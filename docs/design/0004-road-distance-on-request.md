@@ -103,10 +103,10 @@ Request: `GET /match/v1/driving/{lng,lat;...}` with `timestamps`, `radiuses`, `g
 - Timestamps in seconds since the first coordinate, not epoch seconds: OSRM uses only the
   differences, and the server does not learn the date. A start stop takes the trip's start
   time, an end stop the trip's end time, a fix its corrected time (SRC-06), a Timeline point its
-  own time. They must strictly increase after rounding to whole seconds. Anchors are never
-  dropped: on a tie between a point and an anchor the point is dropped; on a tie between two
-  points the later one is. If two anchors tie (distinct fixes within one second),
-  the later anchor gets the previous timestamp plus 1 s.
+  own time. They must strictly increase after rounding to whole seconds; one rule applied in
+  list order ensures it: a point whose rounded timestamp is not greater than the last kept
+  timestamp is dropped; an anchor whose rounded timestamp is not greater than the last kept
+  timestamp gets the last kept timestamp plus 1 s. Anchors are never dropped.
 - Radiuses: 100 m for stops (a stop position can be a building center or a parking lot), 50 m
   for Timeline points, 25 m for dashcam fixes.
 
@@ -180,7 +180,10 @@ if both are under 4 min; then the one whose start is closest wins.
 - Exactly one match: applied.
 - The trip is now fully covered by the dashcam: not applied, no review (D-19). The evidence says
   "an earlier accepted road distance is not used: the dashcam covers this trip".
-- No match: each drive trip overlapping the answer's time range gets a review item "The road
+- No match: drive trips overlapping the answer's time range that DIST-07 c covers get no review,
+  only the evidence line above (a later dashcam file usually moves the boundaries by more than
+  2 min, SEG-11). If every overlapping drive trip is covered, the answer is deleted. Each other
+  overlapping drive trip gets a review item "The road
   distance you accepted earlier no longer fits this trip", with the old routed distance as
   evidence and two answers: "Route again" (the button) and "Keep the current distance" (deletes
   the answer). With no overlapping drive trip, the item is shown on the day.
@@ -234,7 +237,8 @@ this trip's recorded points to the OSRM demo server." Nothing is sent automatica
 - Routed distance shorter than current: shown and acceptable the same way; the difference is
   negative.
 - Trip later split by DIST-05 or reshaped by a new import: stale answer, review (5.6).
-- A dashcam file imported later covers the trip fully: answer ignored, no review (D-19).
+- A dashcam file imported later covers the trip fully: answer ignored, no review (D-19), even
+  when SEG-11 moves its boundaries so that the answer no longer matches.
 - Later covered only partly, after a whole-trip answer: pieces differ, stale, review.
 - Pressing again after accept with the same inputs: cache hit, same numbers, no request.
 
@@ -255,7 +259,8 @@ places):
   the leg sums plus track length; a split inside a piece gives no distance; a split between
   pieces does not matter; a null anchor fails.
 - `dist09-answer-match.json`: answer applied within 2 min and 200 m; a boundary moved by 3 min
-  gives the stale review; full dashcam coverage gives no review; accepting a new answer over a
+  gives the stale review; full dashcam coverage gives no review, also when a later dashcam file
+  moves a boundary by more than 2 min; accepting a new answer over a
   stale one deletes it and the review item is gone.
 - Distance assembly: a partly covered trip equals DIST-07 d with the gap paths swapped for the
   routed pieces; an accepted trip under 2 mph raises no DIST-08 item; its VEH-09 dashcam share is
@@ -269,7 +274,7 @@ routed without a press.
 ## 8. Where the button is offered (D-32)
 
 Kirill chose option B on 2026-12-07 (issue #19). The button is on every eligible trip, and also
-inside the review items that already doubt a trip's distance (DIST-04, DIST-06, DIST-07 d,
+inside those trips' review items that already doubt the distance (DIST-04, DIST-06, DIST-07 d,
 DIST-08), so the user meets it where the doubt is raised. No new signal: there is no ranked list
 of trips that "may be undercounted" and no estimate of which trips would gain, because offering
 routing only where it adds miles would tilt the total upward in a way an auditor could question.
