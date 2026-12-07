@@ -266,23 +266,15 @@ Critical failure path: any failed or partial answer leaves the trip's distance u
 Golden impact: none by rule. Golden datasets hold no user answers of this kind, and nothing is
 routed without a press.
 
-## 8. Open questions
+## 8. Where the button is offered (D-32)
 
-**Q1. Should the app point the user to trips that would likely gain from routing?** The issue
-leaves it open. The answer changes only which trips show a hint; the button, the request and the
-acceptance stay the same either way.
-
-- A. No hint. The button is on every eligible trip; the user picks.
-- B. Put the button inside the review items that already doubt a trip's distance (DIST-04,
-  DIST-06, DIST-07 d, DIST-08), plus on every eligible trip as in A. No new signal.
-- C. B plus a ranked list "may be undercounted", by a new estimate (for example the largest jump
-  between consecutive points, or Google's distance against the point path).
-
-Recommendation: B. It uses only doubts the rules already raise, adds no heuristic to explain,
-and keeps one press per trip. C invites routing only the trips that gain, which tilts the total
-upward in a way an auditor could question.
-
-Until Kirill answers, build A; B and C add to it without changing anything else.
+Kirill chose option B on 2026-12-07 (issue #19). The button is on every eligible trip, and also
+inside the review items that already doubt a trip's distance (DIST-04, DIST-06, DIST-07 d,
+DIST-08), so the user meets it where the doubt is raised. No new signal: there is no ranked list
+of trips that "may be undercounted" and no estimate of which trips would gain, because offering
+routing only where it adds miles would tilt the total upward in a way an auditor could question.
+Rejected: A (no hint, button on the trip view only) and C (B plus a ranked list by a new
+estimate).
 
 ## 9. Dependencies and build order
 
