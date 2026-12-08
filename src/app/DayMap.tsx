@@ -66,8 +66,8 @@ export default function DayMap({ day, selectedId, onSelect }: Props) {
         const m = new maplibregl.Map({ container: el.current, style: 'https://tiles.openfreemap.org/styles/liberty', center: [0, 0], zoom: 1 });
         map.current = m;
         m.on('load', () => {
-          m.addSource('tracks', { type: 'geojson', data: build({ day: '', rows: [] }, null).lines as never });
-          m.addSource('stops', { type: 'geojson', data: build({ day: '', rows: [] }, null).stops as never });
+          m.addSource('tracks', { type: 'geojson', data: build({ day: '', rows: [], events: [] }, null).lines as never });
+          m.addSource('stops', { type: 'geojson', data: build({ day: '', rows: [], events: [] }, null).stops as never });
           const sel = ['case', ['get', 'selected'], '#e65100', '#1565c0'] as never;
           m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['!', ['get', 'dashed']], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
           m.addLayer({ id: 'lines-dashed', type: 'line', source: 'tracks', filter: ['get', 'dashed'], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3], 'line-dasharray': [2, 2] } });

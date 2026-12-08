@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAnswers, buildAnswers, emptyAnswers, parseDraft, setCorrection, setDayOk, setStatus, uncheckedCount,
+  applyAnswers, buildAnswers, emptyAnswers, eventsByRow, parseDraft, setCorrection, setDayOk, setStatus, uncheckedCount,
   type Draft,
 } from '../../src/core/golden';
 import text from '../fixtures/synthetic/golden-draft-mini.json?raw';
@@ -34,6 +34,30 @@ describe('parseDraft (SEG-01)', () => {
     const r = parseDraft(bad);
     expect('draft' in r).toBe(false);
     expect('errors' in r && r.errors.join('\n')).toContain('day 2031-05-12, row t2');
+  });
+});
+
+describe('order events', () => {
+  const ids = (d: Draft) => [...eventsByRow(d.days[0]!)].map(([id, es]) => `${id}:${es.map((e) => `${e.type}#${e.order}`).join(',')}`);
+
+  it('lists each event under the row whose time holds it; at a trip/stop boundary, under the stop', () => {
+    expect(ids(load())).toEqual(['s2:pickup#1', 's3:delivery#1']);
+  });
+
+  it('shows an event between stops at the trip it falls in', () => {
+    const r = parseDraft(text.replace('"time": "2031-05-12T10:44:00-05:00"', '"time": "2031-05-12T10:35:00-05:00"'));
+    if (!('draft' in r)) throw new Error(r.errors.join('; '));
+    expect(ids(r.draft)).toEqual(['s2:pickup#1', 't2:delivery#1']);
+  });
+
+  it('rejects a pickup without a store and an event outside the day', () => {
+    const bad = text.replace('"store": "Example Burger"', '"store": null')
+      .replace('"time": "2031-05-12T10:44:00-05:00"', '"time": "2031-05-13T00:20:01-05:00"');
+    const r = parseDraft(bad);
+    expect('errors' in r && r.errors).toEqual([
+      'day 2031-05-12, event #1: store must be set on pickups only',
+      "day 2031-05-12, event #2: time is outside the day's rows",
+    ]);
   });
 });
 
