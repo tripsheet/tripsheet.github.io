@@ -1,7 +1,7 @@
 # 0005 — Refuel trips and gas station detection
 
-Issue #23. Decision D-33. Rules: CLS-14 (new), LOC-04 (rewritten), CAN-03, LOC-06, OUT-02,
-OUT-05. Out of scope: fuel costs, bank card fuel payments (issue #25).
+Issue #23. Decision D-33. Rules: CLS-14 (new), LOC-04 (rewritten), CLS-07, FLX-03, CAN-03,
+LOC-06, OUT-02, OUT-05. Out of scope: fuel costs, bank card fuel payments (issue #25).
 
 ## 1. Context
 
@@ -24,13 +24,21 @@ Goal: the drive into a confirmed gas station between business stops is `refuel`,
 explained. Gas stations are suggested, confirmed by the user, and learned.
 
 Non-goals: fuel costs and receipts; automatic gas station typing; changing commute rules
-(issue #24 is separate); any change to distances.
+(issue #24 is separate); any change to distances; Google Places lookups.
+
+Money impact: inside a dash session or a Flex block, `refuel` mostly renames trips that were
+already deductible (`between_orders`, `flex`). It adds deductible miles only where the trip
+would otherwise be FLX-03 review (between gigs) or CLS-07 `cancelled_order` (a gas station that
+is also a registry venue).
 
 ## 3. Rules
 
-- CLS-14 (new): defines `refuel`; checked before CLS-12 and the DoorDash rules.
-- LOC-04: learned stations, four suggestion sources, the OSM tile lookup, answers.
-- CAN-03: no cancelled-order question at a confirmed gas station.
+- CLS-14 (new): defines `refuel`; checked before CLS-12 and the DoorDash rules. Flex block
+  stops count only without a DoorDash order event, so CLS-12's review stays.
+- LOC-04: learned stations, two suggestion sources (learned station, OSM `amenity=fuel`), the
+  OSM tile lookup, answers. The Timeline `placeId` is used only to match a learned station.
+- CLS-07, CAN-03: no cancelled-order inference at a confirmed gas station.
+- FLX-03: its "anywhere else" review yields to CLS-14.
 - LOC-06, OUT-05: destination "Gas station, <city>", purpose "Refuel during deliveries".
 - OUT-02: adds `refuel`. OUT-09 and OUT-10 line 30 follow from OUT-02; commuting is unchanged.
 
@@ -55,12 +63,13 @@ The exact statements are in docs/spec/RULES.md.
 3. OSM: collect the 0.1° tiles of the candidates; for each tile not in the cache, one Overpass
    query `nwr["amenity"="fuel"]` in the tile's box with `out center`. A driver's area is tens of
    tiles, fetched once, so this stays far under the daily budget. Only tile bounds are sent.
-4. For each candidate, check the four sources (LOC-04 b); the strongest gives the confidence.
+4. For each candidate, check the two sources (LOC-04 b); the strongest gives the confidence.
    Each source is a lookup by position or `placeId`: linear in stops times nearby stations.
-5. Every suggestion is a review item "Gas station?". Bulk confirm (REV-06) writes yes answers.
+5. Every suggestion is a review item "Gas station?". Bulk confirm (REV-06) writes yes answers,
+   except items combined with a CAN-01 or CAN-02 question, which are answered one by one.
 6. Classification (CLS-14): for the drive into a gas station stop G, look at the stops P before
    and N after. Refuel only when P and N lie in the same session, the same Flex block, or form a
-   D-23 pair, and neither is home. No timeline change: only the category of an existing trip.
+   D-23 pair (block stops without DoorDash events), and neither is home. No timeline change: only the category of an existing trip.
 
 A suggestion is a stop item, not a trip item, so it never holds a trip out of the IRS log
 (OUT-05). Until confirmed, trips keep their normal category.
@@ -87,9 +96,14 @@ A suggestion is a stop item, not a trip item, so it never holds a trip out of th
   `commute_to_dash`, no `refuel`.
 - Suggestions: a 6-min stop 40 m from a fixture OSM fuel node gets 0.7; a 30-min stop gets
   nothing; a stop answered "no" is silenced; a yes answer makes a later stop at the same place
-  0.85.
+  0.85, with evidence naming the `placeId` or position match.
+- Between gigs: in `refuel-between-gigs` (last delivery → gas → Flex station) deductible miles
+  rise by exactly the trip into the gas station once it is answered yes (before: FLX-03 review,
+  not deductible; after: `refuel`); the trip out stays in review.
+- Would-be CLS-07: in `refuel-at-venue`, the gas station is also a registry venue; unanswered,
+  the trip in is `cancelled_order`; answered yes, it is `refuel` and deductible.
 - Fixtures: `refuel-between-orders`, `refuel-commute-chain`, `refuel-between-gigs`,
-  `gas-suggestion-osm-tile`.
+  `refuel-at-venue`, `gas-suggestion-osm-tile`.
 - Golden impact: none. Golden runs carry no gas station answers, so CLS-14 never fires, and
   miles never change. When Kirill labels a refuel trip, the comparison needs the new category.
 
