@@ -93,7 +93,7 @@ interface ClockPeriod {
 }
 interface FileSummary {
   fileId: string; read: number; glitches: number; duplicates: number;
-  first: number | null; last: number | null;   // time of its first and last fix in the stream
+  first: number | null; last: number | null;   // its first and last fix in usable periods
 }
 interface ClockAnswer extends FixKey { offsetMs: number | null }   // null: confirm computed
 interface DashcamFacts { periods: ClockPeriod[]; files: FileSummary[] }
@@ -151,17 +151,18 @@ about 60 steps per fix with quickselect (0.04 billion for a full file), not 3 60
 1. Recording stream (f). Order the files by the `epoch` of their first kept fix, longer
    first on a tie (a copy of the growing file is a prefix of the newer copy), then file id.
    Append each file's fixes in line order, skipping a fix whose key (`epoch`, `lat`, `lng`)
-   is already in the stream. Glitches of earlier-placed files count as "in the stream" for
-   this test, so the copy placed first decides about every shared fix. Skipped fixes count
-   as that file's `duplicates`. The camera's files continue each other, so the stream is
-   one recording, and a clock period may continue into the next file: the newest file does
-   not need its own 100 votes.
+   was already given by an earlier-placed file. (f) acts only across files: every line of
+   one file is its own fix, even with a repeated key. Glitches of earlier-placed files count
+   as given for this test, so the copy placed first decides about every shared fix. Skipped
+   fixes count as that file's `duplicates`. The camera's files continue each other, so the
+   stream is one recording, and a clock period may continue into the next file (step 4):
+   the newest file does not need its own 100 votes.
 
    Why (f) after (b): the 1% trigger is per file, and line order inside a file is the only
    order neither clock can break. The longer copy has the fuller hour window, so it decides.
 
-2. Days. A day is a maximal run of consecutive stream fixes with the same UTC date of
-   `epoch`. After a clock reset that repeats dates, the same date is two days.
+2. Days. A day is a maximal run of consecutive stream fixes of one file with the same UTC
+   date of `epoch`. After a clock reset that repeats dates, the same date is two days.
 
 3. Votes (c). The previous fix is the one before it in the stream (glitches are already
    gone; across a file boundary, the last fix of the file before). A fix is moving when
@@ -171,13 +172,25 @@ about 60 steps per fix with quickselect (0.04 billion for a full file), not 3 60
    takes every point within ±12 h of `epoch × 1000`. Each match is one vote,
    `diff = point time − epoch × 1000`, binned to `round(diff / 15 min)`.
 
-4. Resets. For each day with at least 20 votes, its top bin. Walking these days in stream
-   order, a top bin more than one bin away from the previous such day's is a reset. The
-   split goes at the longest pause between the last voting fix of the earlier day and the
-   first voting fix of the later day; a pause is the `epoch` step between consecutive
-   fixes, and a backward step counts as longer than any forward one (earliest on a tie).
-   Keeping each qualifying day's votes on one side means each side's top bin stays as
-   measured. A reset is usually a power loss, so the camera was off: a pause or a jump.
+4. Periods. A qualifying day has at least 20 votes. The stream is split in two passes.
+   - Without votes. A new period starts at every backward `epoch` step between
+     consecutive fixes: copies are already deduplicated, so a clock that goes back was
+     reset. It also starts at a file boundary where the later file's first fix is not
+     within 10 min after the earlier file's last fix, unless both files have a qualifying
+     day (then the vote pass below can see a reset there). These are the resets votes
+     cannot see: a side with no Timeline, or a jump of over 12 h, out of the vote window.
+     10 min: consecutive files continue each other with about a second between them
+     (SOURCES.md), 10 min still allows a short power cycle, and a jump under 10 min is
+     less than one 15 min bin, which the vote test would call drift anyway.
+   - With votes, inside each piece. Each qualifying day's top bin; walking these days in
+     stream order, a top bin more than one bin away from the previous such day's is a
+     reset. The split goes at the longest forward `epoch` step between the last voting fix
+     of the earlier day and the first voting fix of the later day (earliest on a tie).
+     Keeping each qualifying day's votes on one side means each side's top bin stays as
+     measured. A reset is usually a power loss, so the camera was off: a pause or a jump.
+
+   A piece cut off without votes has no winner, so it goes to review with the neighbor's
+   offset as the proposal (step 6), as SRC-06 (e) says for no Timeline overlap.
 
 5. Each period, on its own:
    - fixes sorted by `epoch` (stable), then DIST-10 on them. A constant offset leaves time
@@ -195,9 +208,10 @@ about 60 steps per fix with quickselect (0.04 billion for a full file), not 3 60
 
 6. Status (e), first that applies:
    - an answer whose key is one of the period's fixes (kept or DIST-10 dropped): `answer`,
-     confidence 1. `offsetMs` sets a constant offset; `null` confirms the computed offsets
-     and applies only if the period has a winner. Two answers in one period: the one whose
-     key comes first.
+     confidence 1. `offsetMs` sets a constant offset; `null` means "keep the computed
+     offsets" (drift included) and is ignored when the period has no winner. So when the
+     user confirms a neighbor's proposal, the UI stores that proposal as `offsetMs`. Two
+     answers in one period: the one whose key comes first.
    - a winner, and every file that gave the period fixes dropped at most 1% of its read
      fixes in (b): `settled`, confidence 0.95.
    - otherwise `review`, confidence 0, reasons `no-winner` and/or `dropped-fixes`.
@@ -216,18 +230,21 @@ Why the stop → trip → stop invariant is safe: this note builds no stops or t
 each usable period fixes in time order, which is what SEG-11 needs to build runs once.
 
 Cost: parse is linear plus the block medians. Votes: one hash lookup and a binary search
-per voter. The duplicate test is a hash set of keys; only files whose `epoch` range
-overlaps an earlier-placed file need it.
+per voter. The duplicate test is a hash set of keys holding only the fixes of files whose
+`epoch` range overlaps another file's; other files skip the test and add nothing to it.
 
 Numbers, all starting values to check on golden data: 3 600-fix window in blocks of 60,
 600 s glitch limit, 1% trigger, 5 s and 10 m/s for moving, every 20th, 0.001° cell, ±12 h,
-15 min bins, 20 votes a day, 100 votes and 5× to win, confidence 0.95.
+15 min bins, 20 votes a day, 100 votes and 5× to win, 10 min file-boundary gap,
+confidence 0.95.
 
 ### SRC-08: retention reminder
 
 `checkDashcamRetention` takes `nowMs` from the UI (core reads no clock) and the user's time
-zone. `newestFix` is the latest fix time of any period. `remind` is true when
-`nowMs − newestFix > 30 days` (false with no fixes). A file covers its `first` to `last`.
+zone. It reads usable periods only (settled or answer): a review period's times are raw
+clock values. `newestFix` is the latest fix time of a usable period. `remind` is true when
+`nowMs − newestFix > 30 days` (false with no usable fix). A file covers the time from its
+first to its last fix in usable periods.
 `daysWithoutDashcam`: the local dates of Timeline activities with mode
 `IN_PASSENGER_VEHICLE` that start between the first and the newest fix and overlap no file's
 cover; sorted, each once. Information only, no review.
@@ -243,13 +260,19 @@ cover; sorted, each once. Information only, no review.
   effect would show as `dropped-fixes`. If one side has under half an hour of fixes, it can
   be dropped whole; same signal.
 - Power loss, clock restarts at the same `epoch` values: dates repeat, but days follow the
-  stream, so they are separate days and the votes split the periods. Same `epoch` with
-  different positions: two fixes. Same `epoch` and same position (car parked across the
-  reset): collapsed by (f); accepted.
-- Clock set back across a file boundary: that file sorts first. The boundary then shows a
-  clock jump, which the votes treat as a reset like any other.
-- A small backward clock step inside one bin: no reset by votes; sorting by `epoch`
-  interleaves those minutes. Not seen in the sample; count it on golden data.
+  stream, and the backward step starts a new period. Within one file, two lines with the
+  same `epoch` and position are two fixes; across files, the same key is collapsed by (f)
+  (a car parked across a reset that lands in another file: accepted).
+- Clock set back years across a file boundary: that file sorts first, and the boundary to
+  the older file is a forward jump of years. If both files have a qualifying day, the votes
+  split there; if not, the 10 min boundary rule does, and the side without votes goes to
+  review.
+- A reset at a file boundary where the newer side has no Timeline: split by the boundary
+  rule; that side goes to review with the older side's offset proposed.
+- Any backward clock step, even one second, starts a period; a tiny one without votes goes
+  to review. Not seen in the sample; count it on golden data.
+- Not caught: a forward clock jump inside one file where one side has no qualifying day.
+  Without votes it looks like an ordinary pause. Count suspicious long pauses on golden data.
 - No Timeline overlap at all: no votes, `review`, proposal from the nearest usable period.
 - A period with 100 votes spread over days with under 20 each: one anchor from all votes.
 - Another pass of the same road within 12 h votes for a wrong bin: these votes spread over
@@ -279,6 +302,10 @@ the same path, with given clock offsets. All in tests/fixtures/synthetic/, inven
   the same times.
 - `SRC-06-reset.json`: two days at +8 h, a 10 h pause, two days at +3 h. Two periods split
   in that pause, each `settled`, keys = their first fixes.
+- `SRC-06-reset-no-votes.json`: day 1 at +8 h with Timeline; a second file, 5 h later on
+  the clock, at +3 h with no Timeline: two periods, the second `review` with day 1's
+  offset proposed. Variant: the second file's clock set 7 years back: it sorts first, still
+  two periods, the old-clock one in review.
 - `SRC-06-reset-repeat.json`: the clock restarts at `epoch` values already used, at other
   places: two periods, no fix collapsed.
 - `SRC-06-drift.json`: +8 h on day 1, +8 h 4 min on day 3, no driving with votes on day 2:
@@ -294,7 +321,8 @@ the same path, with given clock offsets. All in tests/fixtures/synthetic/, inven
   vote, if any, discarded.
 - Win boundary (inline votes): top 100 vs runner-up 20 wins; vs 21 does not; 99 vs 0 does
   not. Day with 19 votes gives no reset.
-- `SRC-08-retention.json`: newest fix 31 days before `nowMs`: remind; 30 days: not. A drive
+- `SRC-08-retention.json`: newest usable fix 31 days before `nowMs`: remind; 30 days: not;
+  a later fix in a review period changes nothing. A drive
   on a day in a gap between two files is listed; a drive before the first fix is not.
 
 Golden: p01 and p02 have no dashcam, so no change. On Kirill's sample files (private
@@ -305,4 +333,5 @@ dozen glitches per file, the share of 20th fixes that vote, and the starting val
 
 None for Kirill. SRC-06 and SRC-08 fix the behavior. This note settles reading details:
 the window of (b), the recording stream across files, days in stream order, the split
-point, fine-offset anchors, and that confirming a proposal keeps the computed drift.
+point and the splits votes cannot make (backward steps, gapped file boundaries), fine-offset
+anchors, and that confirming a proposal keeps the computed drift.
