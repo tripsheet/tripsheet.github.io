@@ -21,8 +21,7 @@ Six phases. A phase ends only when its gate passes. Status is updated by the coo
 - [x] Golden dataset format and the first draft period (docs/design/0002-golden-datasets.md, issue #8)
 - [x] Day review screen to check golden periods on a map (D-30, issue #35), built ahead of phase 3
 - [x] First golden period checked by Kirill in that screen (issue #8)
-- [ ] Second golden period, a week inside v1's import, checked by Kirill (D-28, issue #8): drafted,
-      waiting for his check
+- [x] Second golden period, a week inside v1's import, checked by Kirill (D-28, issue #8)
 - [ ] Vault import format for v1's expensive data: v1's databases hold no manual corrections and the
       persistent DB is empty, so the import shrinks to learned store locations and three labeled places
 - [x] Dashcam format documented from the first sample (D-09): SRC-06, SRC-08, DIST-07
