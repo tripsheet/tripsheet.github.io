@@ -1,8 +1,8 @@
 # 0011 — Timeline builder: stop → trip → stop, dashcam first
 
 Issue #69. Decisions D-19, D-35. Rules: SEG-01 to SEG-14 (implemented); clarifying sentences
-in SEG-02, SEG-05, SEG-11, SEG-13 c, SEG-14 (e). Two open questions (section 8): Q1 in SEG-02,
-Q2 in SEG-12.
+in SEG-02, SEG-05, SEG-11, SEG-13 c, SEG-14 (e). Two questions answered by Kirill (section 8,
+D-37): Q1 in SEG-02, Q2 in SEG-12.
 
 ## 1. Context
 
@@ -55,7 +55,7 @@ answer (no store for it until phase 3).
 
 Money impact: this is the first code that makes trips, so every later total rests on it. It
 adds no behavior beyond the rules; the clarifications of section 3 settle cases the rules left
-unsaid, each rare. Q1 and Q2 can move miles between "counted" and "in review".
+unsaid, each rare. Q1 and Q2 (D-37) decide whether some miles are counted or in review.
 
 ## 3. Rules
 
@@ -64,13 +64,14 @@ Exact statements are in docs/spec/RULES.md. Implemented: SEG-01 to SEG-14. Clari
 
 - SEG-02: overlapping Google segments resolve by drive, then visit, then other movement (the
   order SRC-07 already uses). An activity with no visit at an end gets a zero-length stop at
-  that end's point, because a trip needs both stops (SEG-01). Q1 is marked *Open*.
+  that end's point, because a trip needs both stops (SEG-01). Q1 (D-37): same-mode activities
+  back to back are one trip.
 - SEG-05: "inside a session" uses SES-01's span from order events; SES-02 and SES-04 need stops,
   so they cannot feed the rule that builds them. The difference is fast non-drive movement at
   home or in a Flex block, which walking cannot reach (500 m in 5 min).
 - SEG-11: the runs SRC-07 scores with are found before the Timeline files merge, so their
   1 min pause test reads order events only. Both files are judged against the same runs.
-- SEG-12: Q2 is marked *Open*.
+- SEG-12: Q2 (D-37): the time between two dashcam files is outside dashcam time.
 - SEG-13 c: a trip meets a trip as one trip only when the Google one is a drive; a walk meeting
   a run keeps a zero-length stop between them (walks never count, D-35 (3); one mode per trip,
   SEG-09).
@@ -191,7 +192,9 @@ Fixes of usable periods only, each period on its own, in time order.
    pause overlaps a visit or holds an order event. A run lasts at least 2 min and has at least
    500 m of track (`trackMeters`); shorter groups are hops and stay in the halt. A run spans the
    first fix of its first moving step to the last fix of its last.
-2. Dashcam time (SEG-12): each usable period from its first to its last fix (Q2).
+2. Dashcam time (SEG-12): each usable period from its first to its last fix, cut where two
+   consecutive fixes come from different files more than 60 s apart (Q2, D-37): that time is
+   outside dashcam time, a Google range like the days before the first file.
 3. A halt is the time between two runs, or between a run and the edge of dashcam time.
 4. A silence is a fix gap over 60 s inside a halt. Each side is open when the fix there belongs
    to a run's moving step, else closed. Two sides: displacement between the two fixes,
@@ -237,8 +240,10 @@ Same steps everywhere, over facts clipped to the range:
 5. Each Google drive trip: SEG-08, then SEG-07 (v1's 6.1 before 6.4), each via `splitTrip`.
 6. SEG-09 modes and the no-mode review; SEG-10 types; SEG-14 positions.
 
-Q1, meanwhile: two activities of the same mode back to back keep their two zero-length end
-stops (step 3), merged into one by SEG-04 b; that stop gets a review with Q1 as its note.
+Q1 (D-37): in step 3, two activities of the same mode back to back (the next starts no later
+than the previous ends, after step 2) with no visit between are one trip candidate holding
+both activities; no stop is made between them. A change of mode keeps the zero-length stop.
+With a time gap between them step 3 and step 4 apply as written.
 
 ### One sweep with an appender
 
@@ -324,7 +329,9 @@ Dashcam (0007 section 6, restated where this note decides something):
 - A halt at the edge of dashcam time (a run on one side only) is never a traffic halt:
   SEG-11 c joins two runs.
 - Car moved 2 km in a silence, Google shows only a walk: one DIST-06 drive replaces it.
-- Two usable periods with a gap between: outside dashcam time as written (Q2).
+- Two usable periods with a gap between: outside dashcam time as written. Two files of one
+  period more than 60 s apart: the time between is outside dashcam time too (Q2, D-37); a
+  Google drive straddling either edge asks SEG-12 a as at any edge.
 - An event before any data: no stop holds it; #71 decides.
 
 ## 7. Test plan
@@ -349,7 +356,7 @@ tests/fixtures/synthetic/, each named after its rule:
 | `SEG-01-starts-with-drive` | zero-length stops at both data ends |
 | `SEG-02-google-day` | visit, drive, visit, walk, visit: S T S T S, positions from visits |
 | `SEG-02-overlaps` | nested visit; drive 30 s into a visit; drive wins |
-| `SEG-02-back-to-back` | Q1: drive, drive: zero-length stop, review with the Q1 note; walk, drive: stop, no review |
+| `SEG-02-back-to-back` | Q1 (D-37): drive, drive: one trip, no stop, no review; walk, drive: zero-length stop, no review |
 | `SEG-03-gap-points` | drive between point times, boundaries moved, review |
 | `SEG-03-gap-no-points` | 2 km: DIST-06 drive; 600 m after 15 min: `other`; home exception |
 | `SEG-04-merges` | (a) 15 m drive; (b) 5 min, 300 m; venue + customer kept; (c) 20 h home, event in gap kept, 25 h kept |
@@ -368,6 +375,7 @@ tests/fixtures/synthetic/, each named after its rule:
 | `SEG-12-edge-drive` | (a) straddling drive: trip awaiting, review; each answer; 2 min overhang cut; outside: plain |
 | `SEG-12-not-moved-drive` | critical failure path: 40 m, Google 14 mi: one stop, no trip, review; 0.4 mi: nothing; own car: stretch |
 | `SEG-12-standing-drive` | (c) any length: stop, review; answered: stretch with that mode |
+| `SEG-12-file-gap` | Q2 (D-37): one clock period over two files 2 h apart, positions 5 km apart: the gap is a Google range, its 3 mi drive a plain trip with no review |
 | `SEG-13-moved-150` | 151 m: stretch; 150 m: stop |
 | `SEG-13-moved-drive` | 1.5 mi Google drive: trip, 0.8, evidence SEG-13 with both fixes |
 | `SEG-13-moved-no-drive` | DIST-06 drive with review; walk only: replaced by the drive |
@@ -387,39 +395,24 @@ stand, silence with a move, visit, walk, Google drive, event) and checks the sam
 
 Golden: the comparison job (design 0002) does not exist yet, so nothing runs now. When it
 does, expect D-35 differences against the drafts (stop positions about 65 m, visits split by
-runs, traffic halts as stops in review) and count Q1 and Q2 cases.
+runs, traffic halts as stops in review) and count Q1 and Q2 cases (D-37).
 
-## 8. Open questions
+## 8. Questions answered
+
+Both answered by Kirill on 2026-12-08 in issue #69 (D-37), each with the recommended option.
 
 Q1. Two Google movements back to back with no visit between (SEG-02). Google sometimes
-reports a drive followed directly by another drive, with no place between. Every trip needs a
-stop at each end (SEG-01), and no rule says whether this point is a stop. When the mode
-changes (a walk, then a drive), the note puts a zero-length stop there: the car was parked at
-that point. For two movements of the same mode:
-
-- (a) A zero-length stop between them: each Google movement stays its own trip.
-- (b) One trip: a stop needs evidence (a visit, an order event, the camera standing), and an
-  order event inside still splits the trip (EVT-02).
-
-A stop there breaks a straight commute (home office, D-34 (3)) and a straight drive between
-gigs (D-23). Recommendation: (b). Meanwhile: (a), and that stop goes to review with this
-question. Only outside dashcam time and in Google stretches; the camera decides elsewhere.
+reports a drive followed directly by another drive, with no place between. Options: (a) a
+zero-length stop between them; (b) one trip, since a stop needs evidence (a visit, an order
+event, the camera standing), an order event inside still splitting it (EVT-02). Answer: (b).
+A stop there would break a straight commute (D-34 (3)) and a straight drive between gigs
+(D-23). A change of mode (a walk, then a drive) keeps the zero-length stop: the car was parked
+there. Only outside dashcam time and in Google stretches.
 
 Q2. Gaps between dashcam files (SEG-12). The camera keeps only its two newest files; a file
-Kirill did not copy leaves a gap of days or weeks. SEG-12 measures dashcam time by clock
-periods, and one period can span two files when both have enough clock votes. Then the gap
-is a "silence": the car's positions on both sides differ, so every Google drive there counts
-and each over 2 mi goes to review "dashcam off for this drive". When the votes split the
-period, the same gap is outside dashcam time with no review. D-19 and SRC-08 speak of "the
-time the dashcam files cover" and list days without a file as information only.
-
-- (a) As written: a gap inside one clock period is a silence; drives count, over 2 mi reviewed.
-- (b) The time between two files (more than 60 s from the last fix of one to the first fix of
-  the next) is outside dashcam time, like the days before the first file: Google drives count
-  as on Timeline-only days, no review, and SRC-08 lists those days.
-
-Recommendation: (b): what the camera did not record should not depend on clock votes.
-Meanwhile: as written (a), and the reviews inside such a gap carry this question as their note.
-
-Affected parts while open: the SEG-02 back-to-back step (Q1) and dashcam time (Q2). Everything
-else in this note stays correct whichever option Kirill picks.
+not copied leaves a gap of days or weeks, and one clock period can span both files when both
+have enough clock votes. Options: (a) as first written, such a gap is a silence (Google drives
+count, over 2 mi reviewed); (b) the time between two files (more than 60 s from the last fix
+of one to the first fix of the next) is outside dashcam time, like the days before the first
+file. Answer: (b): what the camera did not record should not depend on clock votes. Google
+drives there count as on Timeline-only days, with no review; SRC-08 lists those days.
