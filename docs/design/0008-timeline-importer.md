@@ -166,7 +166,10 @@ time ranges, each owned by one file.
 4. A shared minute agrees when the newer label matches some older label within ±2 min and
    the older label matches some newer label within ±2 min. So boundaries Google moved by up
    to 2 min agree, but a visit or drive that only one side has disagrees in its middle,
-   however short.
+   however short. A window in which the other side has no label at all (the edge of its
+   coverage) counts as matching, so a boundary Google moved by seconds at the first or last
+   shared minute is no conflict. Only a strict match (a real label in the window) makes an
+   agreed stop, the place where a seam may go.
 5. Conflict stretches: each run of disagreeing minutes, extended both ways through shared
    agreeing minutes up to (not including) a minute where both sides are `stop` and agree, or
    to the edge of shared time. Stretches that touch or overlap join.
@@ -175,15 +178,25 @@ time ranges, each owned by one file.
      newer file or one of the older files: that side, confidence 1;
    - evidence: score both sides; if one is at least 0.3 higher, it wins, confidence 0.8;
    - otherwise pending: the newer file provisionally, confidence 0, one review item.
+
+   After the last fold, a stretch is kept only over the time whose final owner is one of its
+   two sides (its newer file or one of its older files): a later file may have taken the time
+   over, and a stretch nobody owns any more asks no question. Parts with no such time are
+   dropped.
 7. Agreeing shared minutes go to the newer file (latest import wins).
 8. Seams. Where the owner changes, a seam not already at an agreed stop minute moves,
    through agreeing shared minutes only, to the nearest one (earlier on a tie); it stays put
    if there is none. Moving it only swaps two files that agree there. The seam time is the
-   midpoint of that minute, or the start of the minute where the new owner begins.
+   midpoint of that minute, or the start of the minute where the new owner begins. Pieces are
+   whole minutes, so each is clipped to its owner's real coverage, and the time this frees goes
+   to the side that covers it (the newer file first). So a seam at the edge of shared time sits
+   at the real edge of coverage and leaves no hole.
 9. Facts. Each owner contributes its visits and activities that overlap its ranges. At a
    seam time `t`, the two segments that contain it are cut at `t`; when both are visits, or
    both activities, the two parts are one segment (left start, right end, other fields from
-   the newer of the two files, both origins). A cut activity has `distanceMeters` null:
+   the newer of the two files, both origins). Same-kind segments that meet at a seam are also
+   one segment when only one of them was cut (the other starts or ends exactly there), and
+   visits must then be within 500 m. A cut activity has `distanceMeters` null:
    Google's distance exists only for its whole trip (D-35 (4)). Cut segments get `cut: true`.
 10. Points (kept and dropped) come from the owner of their time. In time no file's visits or
     activities cover, from the latest file that has points in that minute. One file per
@@ -212,8 +225,10 @@ visit meeting an activity is an ordinary boundary. No pass repairs it afterwards
 Pipeline order: parse every file; SRC-06 (c) votes on the union of all files' kept points
 (exact duplicates once); then runs; then `mergeTimelines` with the runs and order events.
 
-Cost: O(shared minutes × 5) label lookups per fold, each a binary search in sorted
-segments; owner maps are range lists, not per-minute arrays. Years of history are fine.
+Cost: each fold builds per-minute label arrays over the newer file's whole span (a few bytes
+per minute plus one owner reference), then O(minutes × 5) comparisons; owner maps and the
+output pieces are range lists. A two-year overlap takes well under a second and some
+hundred MB at worst; the arrays are the part to limit to shared runs if golden data needs it.
 
 Numbers, all starting values to check on golden data: 1-minute grid, ±2 min tolerance,
 500 m for the same stop, margin 0.3, confidence 0.8 for an evidence win, half-overlap for
