@@ -70,7 +70,7 @@ Verdicts:
 | CLS-02 | CORRECTED (absorbs EVT-05) | classifier/rules.py:193-217 (Rule 1) | test_classifier::test_classify_to_pickup, ::test_classify_restaurant_to_restaurant_uses_next_event_pickup |
 | CLS-03 | CHANGED (D-26: any origin, home included; v1 gave `unknown` + review from home or labeled places) | classifier/rules.py:219-256 (Rules 2, 2b) | test_classifier::test_classify_rule2b_extends_to_unknown_origin, ::test_classify_gas_station_both_surrounding_legs_deductible |
 | CLS-04 | CORRECTED (Rule 3 extended dropped) | classifier/rules.py:258-306 (Rule 3) | test_classifier::test_classify_between_orders, ::test_classify_rule3_requires_empty_stack |
-| CLS-05 | MATCH | classifier/rules.py:348-358 (Rule 5) | test_classifier::test_classify_commute_from_dash |
+| CLS-05 | CHANGED (D-34, issue #56: every trip of the chain home after the last delivery; v1 classified only the trip that ends at home) | classifier/rules.py:348-358 (Rule 5) | test_classifier::test_classify_commute_from_dash |
 | CLS-06 | CHANGED (D-26: with an order in hand the trip is `delivery` by CLS-03) | classifier/rules.py:219-233, :360-367; activity.py:683-708 | test_classifier::test_classify_personal_mid_dash, ::test_delivery_to_long_home_stay_keeps_home_type_and_delivery_leg |
 | CLS-07 | CORRECTED (trip duration, not stop) | classifier/rules.py:387-431 (Rule 7); location.py:24; activity.py:676-681 | test_classifier::test_classify_cancelled_order_uses_bounding_circle_radius, ::test_bracket_boundary_14min_both_sides_auto_approved |
 | CLS-08 | MATCH | classifier/rules.py:433-452 (Rule 8) | test_classifier::test_classify_personal_by_isolation_no_events |
@@ -177,3 +177,4 @@ Redesigned in docs/design/0001-vehicles-odometer.md; the v1 tables are the start
 | OUT-08 | CORRECTED (ISO weeks) | application/summary.py:48; config.py:4 | test_api::test_summary_weekly_buckets_by_local_week_not_raw_utc_week |
 | OUT-09 | NEW | none | none |
 | OUT-10 | NEW (v1 had per-vehicle totals only) | db.py:1922 `get_summary_by_vehicle` | none |
+| OUT-12 | NEW (D-34, issue #24: home office setting) | none | none |

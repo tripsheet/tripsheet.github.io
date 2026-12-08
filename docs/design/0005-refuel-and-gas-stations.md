@@ -81,7 +81,8 @@ A suggestion is a stop item, not a trip item, so it never holds a trip out of th
 - Order in hand on the way to the pump: stays `delivery` (D-26, CLS-03).
 - Pickup at a gas station store: `to_pickup` (CLS-02); CLS-14 needs no order event at G.
 - Home → gas → first pickup: commute chain, CLS-01. Last delivery → gas → home: not refuel;
-  the first trip stays CLS-09 review, the second `commute_from_dash`.
+  the first trip stays CLS-09 review, the second `commute_from_dash` (superseded by design
+  0006: both trips `commute_from_dash`).
 - Between two sessions (gap over 180 min) or two Flex blocks: not refuel.
 - Last delivery → gas → Flex station: the trip in is `refuel`; the trip out is
   `between_gigs`. Flex block → gas → first pickup: the trip in is `refuel`; the trip out is
