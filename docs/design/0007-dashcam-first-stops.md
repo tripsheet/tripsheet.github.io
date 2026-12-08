@@ -60,7 +60,7 @@ Money impact:
   CAN-01 may ask "possible cancelled order"; the trip into the road stop is `delivery` (order
   in hand) or `to_pickup`; the log names the road stop's area (LOC-06); a moving fix adds the
   review "order event while the car was moving". Golden data shows how often (section 7).
-- Traffic halts (open, section 8): until Kirill answers, every halt of 3 min or more with no
+- Traffic halts (section 8, option (b)): until golden data sets N, every halt of 3 min or more with no
   Google visit, event or silence is a stop and a review item. A stop splits a trip, so a
   straight commute becomes a chain with a stop and no longer counts as business with the home
   office setting on (D-34 (3), OUT-12 b); a straight drive between gigs loses `between_gigs`
@@ -177,7 +177,8 @@ a stop at the car's fix, where the evidence is.
 - Car moved 2 km during a silence, Google shows only a walk: DIST-06 drive, review.
 - Tunnel or GPS loss over 3 min while driving, no Google visit: both runs and the gap are one
   trip (DIST-07 d).
-- 6 min standstill in a jam, no Google visit: a stop with "traffic or a real stop?" (open).
+- 6 min standstill in a jam, no Google visit: inside the trip when N exceeds 6 min, else a stop;
+  until N is set, a stop with "traffic or a real stop?".
 - Slow parking (car moving 30 m in the last 30 s, under 2 m/s): closed side; the stop sits at
   the run's last moving fix (SEG-14 a). Checked on golden data (section 7).
 - Pickup tapped 3 min after driving away from the store: attaches to the store's stop.
@@ -240,7 +241,7 @@ a stop at the car's fix, where the evidence is.
 
 ## 8. Open questions
 
-Q1, traffic halts (SEG-11 c; asked in DECISIONS.md). The car stands still for 3 minutes or
+Q1, traffic halts (SEG-11 c; answered, see below). The car stands still for 3 minutes or
 more with the camera recording, but there is no Google visit, no DoorDash event and no camera
 gap: a traffic jam, a long light, a drive-through, or a stop Google missed. Is that a stop?
 
@@ -249,10 +250,11 @@ gap: a traffic jam, a long light, a drive-through, or a stop Google missed. Is t
   ones are stops.
 - (c) A stop, and each one goes to review.
 
-Recommendation: (b). A jam is not a destination; a stop there breaks a straight commute
+Answer (Kirill, 2026-12-08, issue #47): (b). A jam is not a destination; a stop there breaks a straight commute
 (D-34 (3)) and a straight drive between gigs (D-23) and adds gas station suggestions, while
-golden data can show where real stops Google missed begin. Until Kirill answers, such a halt
-is a stop and goes to review as "traffic or a real stop?" (no default, CLAUDE.md rule 8).
+golden data can show where real stops Google missed begin. N is measured on golden data
+(section 7); until it is set, such a halt is a stop and goes to review as "traffic or a real
+stop?" (no guessed number).
 
 Settled: #47 and #48. The other thresholds this note adds (60 s silence, 3 min cut, 5 min for
 EVT-07, 60 s fix for a split, 200 m for a stop's Google visit) are starting values for the
