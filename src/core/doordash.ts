@@ -92,7 +92,7 @@ const diffNs = (a: Stamp, b: Stamp) => (b.ms - a.ms) * 1_000_000 + (b.subMsNs - 
 /** SRC-03, SRC-05: reads one DoorDash export into orders with typed warnings. */
 export function parseDoorDash(fileId: string, text: string): DoorDashParse {
   const records = parseCsv(text);
-  if (records === null || records.length === 0) {
+  if (records === null || records.every((rec) => rec.every((c) => c.trim() === ''))) {
     return { ok: false, warning: { code: 'DD_NOT_CSV', text: 'The file is empty or not a CSV file (an unclosed quote).' } };
   }
   const header = records[0]!.map((h) => h.trim());
@@ -163,7 +163,9 @@ function collapse(groups: readonly (readonly Order[])[]): Order[] {
 
 /** SRC-07, SRC-04: the union of all files' orders by order identity; stacked orders stay separate. */
 export function mergeDoorDash(files: readonly DoorDashFile[]): Order[] {
-  return collapse(files.map((f) => f.orders));
+  // The same file imported twice (same SHA-256) changes nothing, not even the origins.
+  const unique = [...new Map(files.map((f) => [f.fileId, f] as const)).values()];
+  return collapse(unique.map((f) => f.orders));
 }
 
 /** Every pickup and delivery time, sorted: CrossCheck.orderEventTimes for SRC-07 (design 0008). */

@@ -81,8 +81,9 @@ while everything downstream uses ms.
 
 1. CSV, by RFC 4180, hand-written (no new dependency): a leading UTF-8 BOM is dropped;
    fields are split on commas; a quoted field may hold commas, newlines and doubled quotes;
-   records end at LF or CRLF; a final empty line is not a record. An unclosed quote or empty
-   text rejects the file with `DD_NOT_CSV`.
+   records end at LF, CRLF or a lone CR; a final empty line is not a record. Text after a
+   closing quote joins the field (lenient, as spreadsheet tools read it). An unclosed quote,
+   or text with no non-blank cell, rejects the file with `DD_NOT_CSV`.
 2. Header (record 1): columns are found by trimmed name, extra columns ignored. Missing any
    of `ACTUAL_PICKUP_TIME`, `ACTUAL_DELIVERY_TIME`, `STORE_NAME`, `ORDER_STATUS` rejects
    the file with `DD_MISSING_COLUMN`, naming the column.
@@ -123,6 +124,10 @@ Cost: linear plus one sort (a year is a few thousand rows).
 - Store names with commas or quotes, such as `"Cafe ""A"", Main St (City)"`: read whole.
 - A time with `T`, an offset or `Z`: not the documented format, `DD_BAD_TIME`.
 - Header only: `DD_NO_ORDERS`, ok.
+- Pickup and delivery less than 1 ms apart (for example `.0000001` and `.0000002`): the
+  delivery is after the pickup, so the order is kept, with equal ms times. Event attachment
+  must not assume delivery ms > pickup ms.
+- The same file merged twice (same file id): counted once, origins not repeated.
 
 ## 7. Test plan
 

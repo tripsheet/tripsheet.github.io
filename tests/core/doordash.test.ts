@@ -52,6 +52,7 @@ describe('parseDoorDash (SRC-03, SRC-05)', () => {
   it('rejects a file that is not a DoorDash CSV', () => {
     const codeOf = (text: string) => { const r = parseDoorDash('x', text); return r.ok ? null : r.warning.code; };
     expect(codeOf('')).toBe('DD_NOT_CSV');
+    expect(codeOf('\r\n')).toBe('DD_NOT_CSV');
     expect(codeOf(`${HEADER}\n"2026-03-02 18:00:00,x`)).toBe('DD_NOT_CSV');
     expect(codeOf('ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,ORDER_STATUS\n')).toBe('DD_MISSING_COLUMN');
   });
@@ -60,6 +61,12 @@ describe('parseDoorDash (SRC-03, SRC-05)', () => {
     const f = read('q', `${HEADER}\n2026-03-02 18:00:00,2026-03-02 18:10:00,"Two\nlines",Order Delivered\n2026-03-02 18:00:00,2026-03-02 18:00:00,A,Order Delivered\n`);
     expect(f.orders[0]!.store).toBe('Two\nlines');
     expect(f.warnings.map((w) => [w.code, w.origin?.row])).toEqual([['DD_NOT_AFTER', 3]]);
+  });
+
+  it('decides the 24 h bound past the millisecond', () => {
+    const row = (p: string, d: string) => `${HEADER}\n2026-03-02 18:00:00.${p},2026-03-03 18:00:00.${d},A,Order Delivered\n`;
+    expect(read('o', row('0000001', '0000002')).warnings.map((w) => w.code)).toEqual(['DD_OVER_24H', 'DD_NO_ORDERS']);
+    expect(read('o', row('0000002', '0000001')).orders).toHaveLength(1);
   });
 });
 
@@ -91,5 +98,10 @@ describe('mergeDoorDash (SRC-07)', () => {
     expect(ba.map((o) => o.id)).toEqual(ab.map((o) => o.id));
     expect(orderEventTimes(ab)).toEqual([at('18:15:00'), at('18:30:00'), at('19:10:00'), at('19:30:00'),
       Date.parse('2026-03-03T12:10:00Z'), Date.parse('2026-03-03T12:35:00Z')]);
+  });
+
+  it('the same file imported twice changes nothing', () => {
+    const a = read('a', ordersA);
+    expect(mergeDoorDash([a, a])).toEqual(mergeDoorDash([a]));
   });
 });
