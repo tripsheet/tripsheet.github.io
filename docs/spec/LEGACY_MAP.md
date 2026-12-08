@@ -22,8 +22,8 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | 5.5 | Merge restaurant stops joined by a short walk ("A + B" names) | SEG-05, EVT-01 |
 | 5.6 | Remove short non-vehicle legs during a dash | SEG-05 |
 | 5.61 | Remove same-place walks with no order activity nearby | SEG-05 |
-| 5.62 | Move a stop/leg boundary onto an order event stranded just outside the stop | EVT-03 |
-| 5.63 | Create a stop for an order event with no stop | EVT-02 (a pickup of a registry venue takes the venue's center) |
+| 5.62 | Move a stop/leg boundary onto an order event stranded just outside the stop | EVT-03; inside a dashcam run EVT-07 (attach without moving the boundary) |
+| 5.63 | Create a stop for an order event with no stop | EVT-02 (a pickup of a registry venue takes the venue's center); inside a dashcam run EVT-07 (a pickup tapped just after leaving goes to the stop before, else a stop at the car's fix) |
 | 5.64 | Merge adjacent same-place stops across a data gap (T6.96) | SEG-04 |
 | 5.65 | Resolve legs bracketed by commute legs | CLS-10 |
 | 5.67 | Type stops as customer from linked delivery legs | SEG-10 |
@@ -102,7 +102,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.3 | Unnamed stops with overlapping times needed a distance check to merge | Dropped: overlaps are impossible under SEG-01 |
 | T6.4 | Minimum extra distance for detours | CAN-04 |
 | T6.5 | Small gaps between stops with no activity lost real miles | SEG-03 (raw points first, then DIST-06) |
-| T6.6 | A stacked pickup logged just after leaving was missing from the stop | EVT-03 |
+| T6.6 | A stacked pickup logged just after leaving was missing from the stop | EVT-03, EVT-07 |
 | T6.7 | Stop typed customer with no order behind it | SEG-10 |
 | T6.8 | Round trip with a near-zero straight line: look for a landmark at the far point | SEG-08, CAN-04 |
 | T6.9 | Round-trip distance check left out the stop-to-first-point segments | DIST-02 |
@@ -189,7 +189,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.92 | Detour analysis skips only `to_pickup` and `delivery` trips linked to their order | CAN-04 |
 | T6.93 | Learned store center for interpolated pickup stops | EVT-02, VEN-03 |
 | T6.94 | Boundary nudge onto an event just outside a stop | EVT-03 |
-| T6.95 | Order events with no stop at all | EVT-02 |
+| T6.95 | Order events with no stop at all | EVT-02, EVT-07 |
 | T6.96 | Merge same-place stops across a data gap | SEG-04 |
 | T6.97 | Continuity audit of the stop and leg chain | SEG-01 |
 | T6.98 | Same-place merge distance | SEG-04 |
