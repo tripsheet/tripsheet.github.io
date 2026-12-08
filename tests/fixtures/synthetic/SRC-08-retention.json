@@ -1,0 +1,12 @@
+{
+  "segments": [
+    { "utc": "2026-03-02T14:00:00Z", "seconds": 3600, "offsetSec": 28800, "file": 0 },
+    { "utc": "2026-03-06T14:00:00Z", "seconds": 3600, "offsetSec": 28800, "file": 1 }
+  ],
+  "drives": [
+    { "label": "before the first fix", "start": "2026-03-01T14:00:00Z", "end": "2026-03-01T14:30:00Z" },
+    { "label": "inside file 0", "start": "2026-03-02T14:10:00Z", "end": "2026-03-02T14:20:00Z" },
+    { "label": "in the gap, late evening Chicago time", "start": "2026-03-04T03:00:00Z", "end": "2026-03-04T03:30:00Z" },
+    { "label": "inside file 1", "start": "2026-03-06T14:10:00Z", "end": "2026-03-06T14:20:00Z" }
+  ]
+}

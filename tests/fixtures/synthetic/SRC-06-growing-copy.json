@@ -1,0 +1,6 @@
+{
+  "segments": [
+    { "utc": "2026-03-02T14:00:00Z", "seconds": 3600, "offsetSec": 28800, "file": 0 },
+    { "utc": "2026-03-02T15:00:00Z", "seconds": 3600, "offsetSec": 28800, "file": 1, "lane": 0, "startMeters": 54000, "continues": true }
+  ]
+}

@@ -1,0 +1,574 @@
+// Dashcam importer and clock correction (design 0010).
+// Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; `epoch` is the camera clock in seconds.
+import { haversineMeters, type LatLng } from './geo';
+import type { Activity } from './timeline';
+import { dropOutliers, type TimedPoint } from './track';
+
+// ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
+const SECOND_MS = 1000;
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+/** SRC-06 b: a block of fixes shares one median. */
+const BLOCK = 60;
+/** SRC-06 b: the surrounding hour is this many fixes (one per second), centered on the block. */
+const WINDOW = 3600;
+const WINDOW_SIDE = (WINDOW - BLOCK) / 2;
+/** SRC-06 b: a fix this far (seconds) from its block's median is a glitch. */
+const GLITCH_SECONDS = 600;
+/** SRC-06 e: more than this share of a file's A fixes dropped in (b) sends its periods to review. */
+const MAX_DROP_PERCENT = 1;
+/** SRC-06 c: a moving fix is at most this many seconds after the previous one, and faster than this. */
+const MOVING_MAX_STEP_S = 5;
+const MOVING_MIN_MPS = 10;
+/** SRC-06 c: every Nth moving fix votes; matched within a cell of 0.001 degrees and this time window. */
+const VOTE_EVERY = 20;
+const CELL_SCALE = 1000;
+const VOTE_WINDOW_MS = 12 * 60 * MINUTE_MS;
+const BIN_MS = 15 * MINUTE_MS;
+/** SRC-06 c, d: votes a day needs to count. */
+const MIN_DAY_VOTES = 20;
+/** SRC-06 c: votes a period's top bin needs to win, and by what factor over the best non-adjacent bin. */
+const MIN_WIN_VOTES = 100;
+const WIN_FACTOR = 5;
+const SETTLED_CONFIDENCE = 0.95;
+const ANSWER_CONFIDENCE = 1;
+const REVIEW_CONFIDENCE = 0;
+/** SRC-08: remind when the newest fix is older than this. */
+const RETENTION_MS = 30 * DAY_MS;
+/** SRC-06 c: a file boundary with a longer gap than this (seconds) starts a new period unless votes can see it. */
+const BOUNDARY_GAP_S = 600;
+/** SEG-09 (only this one value is read here): Google's mode for a drive. */
+const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
+
+// ---- Types (design 0010, section 4) ----
+/** SRC-05: where a dashcam fix came from; the `$V02` line is line 1. */
+export interface DashcamOrigin { readonly fileId: string; readonly line: number }
+export type DashcamWarningCode = 'DC_NOT_V02' | 'DC_BAD_LINES' | 'DC_NO_FIXES';
+export interface DashcamWarning {
+  readonly code: DashcamWarningCode; readonly text: string;
+  readonly count?: number; readonly origin?: DashcamOrigin;
+}
+
+/** clip: the clip start from the video file name, seconds, read as if UTC (a clock value). */
+export interface RawFix extends LatLng { readonly epoch: number; readonly clip: number; readonly origin: DashcamOrigin }
+
+export interface DashcamFile {
+  fileId: string;
+  fixes: RawFix[];
+  glitches: RawFix[];
+  noFixLines: number;
+  warnings: DashcamWarning[];
+}
+export type DashcamParse = { ok: true; file: DashcamFile } | { ok: false; warning: DashcamWarning };
+
+/** time: corrected ms in a usable period; the clock value (epoch x 1000) otherwise. */
+export interface Fix extends TimedPoint { readonly epoch: number; readonly origin: DashcamOrigin }
+
+export interface FixKey { epoch: number; lat: number; lng: number }
+export interface OffsetBin { offsetMs: number; votes: number }
+export interface DayOffset { atEpoch: number; offsetMs: number; votes: number }
+export interface ClockPeriod {
+  key: FixKey;
+  firstEpoch: number; lastEpoch: number;
+  start: number; end: number;
+  fixes: Fix[]; droppedFixes: Fix[];
+  votes: number;
+  top: OffsetBin | null; runnerUp: OffsetBin | null;
+  winningBinMs: number | null;
+  dayOffsets: DayOffset[];
+  status: 'settled' | 'answer' | 'review';
+  reasons: ('no-winner' | 'dropped-fixes')[];
+  proposalMs: number | null;
+  confidence: number;
+}
+export interface FileSummary {
+  fileId: string; read: number; glitches: number; duplicates: number;
+  first: number | null; last: number | null; // its first and last fix in usable periods
+}
+/**
+ * offsetMs null: keep the computed offsets (drift included); ignored when the period has no winner. To confirm a
+ * neighbor's proposal the UI stores it as `offsetMs`.
+ */
+export interface ClockAnswer extends FixKey { offsetMs: number | null }
+export interface DashcamFacts { periods: ClockPeriod[]; files: FileSummary[] }
+export interface RetentionCheck { remind: boolean; newestFix: number | null; daysWithoutDashcam: string[] }
+
+// ---- Parsing (SRC-06 a, b) ----
+const DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+const CLIP_RE = /(?<!\d)(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?!\d)/;
+
+/** SRC-06 a: the clip start in the video file name as seconds, read as UTC; null unless a valid date and time. */
+function parseClip(name: string): number | null {
+  const m = CLIP_RE.exec(name);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number) as [number, number, number, number, number, number];
+  if (h > 23 || mi > 59 || s > 59) return null;
+  const ms = Date.UTC(y, mo - 1, d, h, mi, s);
+  const back = new Date(ms);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  return ms / SECOND_MS;
+}
+
+/** SRC-06 a: reads one A line (13 fields) or returns null. */
+function readFix(f: string[], origin: DashcamOrigin): RawFix | null {
+  if (f.length !== 13 || f[1] !== 'A') return null;
+  const e = f[0]!;
+  if (!/^\d{1,16}$/.test(e)) return null;
+  const epoch = Number(e);
+  if (!Number.isSafeInteger(epoch)) return null;
+  const latText = f[2]!, lngText = f[3]!;
+  if (!DECIMAL_RE.test(latText) || !DECIMAL_RE.test(lngText)) return null;
+  const lat = Number(latText), lng = Number(lngText);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const clip = parseClip(f[9]!);
+  if (clip === null) return null;
+  return { lat, lng, epoch, clip, origin };
+}
+
+/** Lower median of buf[0..n) by quickselect; reorders buf. */
+function lowerMedianInPlace(buf: Float64Array, n: number): number {
+  const k = (n - 1) >> 1;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const pivot = buf[(lo + hi) >> 1]!;
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (buf[i]! < pivot) i++;
+      while (buf[j]! > pivot) j--;
+      if (i <= j) {
+        const t = buf[i]!; buf[i] = buf[j]!; buf[j] = t;
+        i++; j--;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else return buf[k]!;
+  }
+  return buf[k]!;
+}
+
+/**
+ * SRC-06 b: glitch filter. d = epoch - clip per fix; fixes in line order, blocks of 60; a block's median is the
+ * lower median of d over the 3 600 fixes centered on it (all of them in a shorter file). A fix more than 600 s
+ * from its block's median is a glitch.
+ */
+function splitGlitches(all: RawFix[]): { fixes: RawFix[]; glitches: RawFix[] } {
+  const n = all.length;
+  const d = new Float64Array(n);
+  all.forEach((f, i) => { d[i] = f.epoch - f.clip; });
+  const scratch = new Float64Array(Math.min(n, WINDOW + BLOCK));
+  const fixes: RawFix[] = [];
+  const glitches: RawFix[] = [];
+  for (let b = 0; b < n; b += BLOCK) {
+    const bEnd = Math.min(n, b + BLOCK);
+    const from = n < WINDOW ? 0 : Math.max(0, b - WINDOW_SIDE);
+    const to = n < WINDOW ? n : Math.min(n, bEnd + WINDOW_SIDE);
+    scratch.set(d.subarray(from, to));
+    const median = lowerMedianInPlace(scratch, to - from);
+    for (let i = b; i < bEnd; i++) {
+      (Math.abs(d[i]! - median) > GLITCH_SECONDS ? glitches : fixes).push(all[i]!);
+    }
+  }
+  return { fixes, glitches };
+}
+
+/** SRC-06 a, b: reads one dashcam file (design 0010, section 5). `fileId` is the SHA-256 of the bytes. */
+export function parseDashcam(fileId: string, text: string): DashcamParse {
+  const notV02 = (): DashcamParse => ({ ok: false, warning: { code: 'DC_NOT_V02', text: 'This is not a 70mai GPS file.' } });
+  let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let end = text.indexOf('\n', pos);
+  if (end < 0) end = text.length;
+  if (text.slice(pos, end).replace(/\r$/, '') !== '$V02') return notV02();
+  pos = end + 1;
+
+  const read: RawFix[] = [];
+  let noFixLines = 0, bad = 0, firstBad = 0, line = 1;
+  while (pos < text.length) {
+    line++;
+    end = text.indexOf('\n', pos);
+    if (end < 0) end = text.length;
+    const raw = text.slice(pos, end).replace(/\r$/, '');
+    pos = end + 1;
+    if (raw.trim() === '') continue;
+    const f = raw.split(',');
+    if (f.length === 13 && f[1] === 'V') { noFixLines++; continue; }
+    const fix = readFix(f, { fileId, line });
+    if (fix) read.push(fix);
+    else if (bad++ === 0) firstBad = line;
+  }
+
+  const warnings: DashcamWarning[] = [];
+  if (bad > 0) {
+    warnings.push({
+      code: 'DC_BAD_LINES', count: bad, origin: { fileId, line: firstBad },
+      text: `Skipped ${bad} lines that are not valid GPS fixes; the first is line ${firstBad}.`,
+    });
+  }
+  if (read.length === 0) warnings.push({ code: 'DC_NO_FIXES', text: 'The file has no valid GPS fixes.' });
+  const { fixes, glitches } = splitGlitches(read);
+  return { ok: true, file: { fileId, fixes, glitches, noFixLines, warnings } };
+}
+
+// ---- Combining (SRC-06 c to f, DIST-10) ----
+const keyOf = (k: FixKey): string => `${k.epoch},${k.lat},${k.lng}`;
+const binOf = (diffMs: number): number => Math.round(diffMs / BIN_MS) + 0;
+
+function lowerMedian(values: number[]): number {
+  const buf = Float64Array.from(values);
+  return lowerMedianInPlace(buf, buf.length);
+}
+
+/** First index in sorted `a` whose value is >= x. */
+function lowerBound(a: readonly number[], x: number): number {
+  let lo = 0, hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid]! < x) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+/** Best bin of a count map: most votes, the lower offset on a tie; `skip` excludes bins. */
+function bestBin(counts: ReadonlyMap<number, number>, skip: (bin: number) => boolean): { bin: number; votes: number } | null {
+  let best: { bin: number; votes: number } | null = null;
+  for (const [bin, votes] of counts) {
+    if (skip(bin)) continue;
+    if (!best || votes > best.votes || (votes === best.votes && bin < best.bin)) best = { bin, votes };
+  }
+  return best;
+}
+
+interface Vote { readonly epoch: number; readonly day: number; readonly diff: number }
+interface Pt extends TimedPoint { readonly i: number }
+/** Offset in ms at a camera epoch; internal to one period. */
+type OffsetFn = (epoch: number) => number;
+
+/** SRC-06 d: linear between anchors, constant before the first and after the last. */
+function interpolator(anchors: readonly DayOffset[]): OffsetFn {
+  const a = [...anchors].sort((x, y) => x.atEpoch - y.atEpoch);
+  return (epoch) => {
+    const first = a[0]!, last = a[a.length - 1]!;
+    if (epoch <= first.atEpoch) return first.offsetMs;
+    if (epoch >= last.atEpoch) return last.offsetMs;
+    let lo = 0, hi = a.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (a[mid]!.atEpoch <= epoch) lo = mid; else hi = mid;
+    }
+    const p = a[lo]!, q = a[hi]!;
+    return p.offsetMs + ((q.offsetMs - p.offsetMs) * (epoch - p.atEpoch)) / (q.atEpoch - p.atEpoch);
+  };
+}
+
+/**
+ * SRC-06 c to f and DIST-10: combines all dashcam files with the kept Timeline points into clock periods, each with
+ * its offsets, status and fixes. `answers` come from the vault (SRC-06 e).
+ */
+export function mergeDashcam(
+  files: readonly DashcamFile[], timelinePoints: readonly TimedPoint[], answers: readonly ClockAnswer[],
+): DashcamFacts {
+  // SRC-06 f: one recording stream. Files ordered by their first kept fix, longer copy first, then file id.
+  const order = files.map((_, i) => i).sort((a, b) => {
+    const fa = files[a]!, fb = files[b]!;
+    const ea = fa.fixes[0]?.epoch ?? Infinity, eb = fb.fixes[0]?.epoch ?? Infinity;
+    if (ea !== eb) return ea < eb ? -1 : 1;
+    if (fa.fixes.length !== fb.fixes.length) return fb.fixes.length - fa.fixes.length;
+    return fa.fileId < fb.fileId ? -1 : fa.fileId > fb.fileId ? 1 : 0;
+  });
+  // SRC-06 f: only files whose epoch range overlaps another file's can share a fix, so only they use the key set.
+  const range = files.map((f) => {
+    if (f.fixes.length === 0) return null;
+    let lo = Infinity, hi = -Infinity;
+    for (const x of f.fixes) { if (x.epoch < lo) lo = x.epoch; if (x.epoch > hi) hi = x.epoch; }
+    return { lo, hi };
+  });
+  const overlaps = range.map((r, i) => r !== null && range.some((q, j) => j !== i && q !== null && r.lo <= q.hi && q.lo <= r.hi));
+  const stream: RawFix[] = [];
+  const fileOf: number[] = [];
+  const seen = new Map<string, number>(); // key -> stream index; -1 for a glitch of an earlier-placed file
+  const placed = order.map((fi) => {
+    const f = files[fi]!;
+    const added: [string, number][] = [];
+    const refs: number[] = [];
+    let duplicates = 0;
+    for (const fix of f.fixes) {
+      // (f) acts across files only: every line of one file is its own fix.
+      const key = overlaps[fi] ? keyOf(fix) : '';
+      const hit = overlaps[fi] ? seen.get(key) : undefined;
+      let ref: number;
+      if (hit === undefined) {
+        ref = stream.length;
+        stream.push(fix);
+        fileOf.push(fi);
+        if (overlaps[fi]) added.push([key, ref]);
+      } else {
+        duplicates++;
+        ref = hit;
+      }
+      if (ref >= 0) refs.push(ref);
+    }
+    if (overlaps[fi]) for (const g of f.glitches) added.push([keyOf(g), -1]);
+    for (const [key, idx] of added) if (!seen.has(key)) seen.set(key, idx);
+    return { fi, duplicates, refs };
+  });
+  const n = stream.length;
+
+  // SRC-06 c: votes. Timeline points indexed by cell, each cell's times sorted.
+  const cells = new Map<string, number[]>();
+  const cellKey = (p: LatLng): string => `${Math.floor(p.lat * CELL_SCALE)},${Math.floor(p.lng * CELL_SCALE)}`;
+  for (const p of timelinePoints) {
+    const k = cellKey(p);
+    const list = cells.get(k);
+    if (list) list.push(p.time); else cells.set(k, [p.time]);
+  }
+  for (const list of cells.values()) list.sort((a, b) => a - b);
+  const votesOf = new Map<number, number[]>(); // voter stream index -> diffs (Timeline time - epoch x 1000)
+  let moving = 0;
+  for (let i = 1; i < n; i++) {
+    const prev = stream[i - 1]!, cur = stream[i]!;
+    const dt = cur.epoch - prev.epoch;
+    if (dt <= 0 || dt > MOVING_MAX_STEP_S || haversineMeters(prev, cur) / dt <= MOVING_MIN_MPS) continue;
+    if (++moving % VOTE_EVERY !== 0) continue;
+    const times = cells.get(cellKey(cur));
+    if (!times) continue;
+    const t0 = cur.epoch * SECOND_MS;
+    const diffs: number[] = [];
+    for (let j = lowerBound(times, t0 - VOTE_WINDOW_MS); j < times.length && times[j]! <= t0 + VOTE_WINDOW_MS; j++) {
+      diffs.push(times[j]! - t0);
+    }
+    if (diffs.length > 0) votesOf.set(i, diffs);
+  }
+
+  // SRC-06 c: days. A day is a run of consecutive fixes of one file with the same UTC date of epoch, cut also at
+  // every period start found without votes.
+  const utcDay = (i: number): number => Math.floor(stream[i]!.epoch / 86_400);
+  const dayIds = (cuts: ReadonlySet<number>): Int32Array => {
+    const ids = new Int32Array(n);
+    for (let i = 1; i < n; i++) {
+      const same = fileOf[i] === fileOf[i - 1] && utcDay(i) === utcDay(i - 1) && !cuts.has(i);
+      ids[i] = ids[i - 1]! + (same ? 0 : 1);
+    }
+    return ids;
+  };
+  type DayRec = { bins: Map<number, number>; total: number; firstVoter: number; lastVoter: number };
+  const countDays = (ids: Int32Array): Map<number, DayRec> => {
+    const recs = new Map<number, DayRec>();
+    for (const [i, diffs] of votesOf) {
+      const day = ids[i]!;
+      let rec = recs.get(day);
+      if (!rec) { rec = { bins: new Map(), total: 0, firstVoter: i, lastVoter: i }; recs.set(day, rec); }
+      rec.lastVoter = i;
+      for (const diff of diffs) {
+        const b = binOf(diff);
+        rec.bins.set(b, (rec.bins.get(b) ?? 0) + 1);
+        rec.total++;
+      }
+    }
+    return recs;
+  };
+
+  // SRC-06 c: period starts without votes: a backward epoch step (copies are deduplicated, so the clock was reset),
+  // and a file boundary with a gap of over 10 min unless both files have a qualifying day (then votes can see it).
+  const fileDays = countDays(dayIds(new Set()));
+  const qualifies = new Set<number>();
+  for (const rec of fileDays.values()) if (rec.total >= MIN_DAY_VOTES) qualifies.add(fileOf[rec.firstVoter]!);
+  const cuts = new Set<number>();
+  for (let i = 1; i < n; i++) {
+    const step = stream[i]!.epoch - stream[i - 1]!.epoch;
+    const boundary = fileOf[i] !== fileOf[i - 1];
+    if (step < 0 || (boundary && step > BOUNDARY_GAP_S && !(qualifies.has(fileOf[i]!) && qualifies.has(fileOf[i - 1]!)))) cuts.add(i);
+  }
+  const pieceOf = new Int32Array(n);
+  for (let i = 1; i < n; i++) pieceOf[i] = pieceOf[i - 1]! + (cuts.has(i) ? 1 : 0);
+
+  // SRC-06 c: resets by votes inside each piece. Days with at least 20 votes, in stream order; a top bin more than
+  // one bin away from the previous such day's is a reset, split at the longest forward pause between the days.
+  const dayOf = dayIds(cuts);
+  const dayCounts = countDays(dayOf);
+  const starts = [0, ...[...cuts].sort((a, b) => a - b)];
+  let before: { top: number; lastVoter: number; piece: number } | null = null;
+  for (const day of [...dayCounts.keys()].sort((a, b) => a - b)) {
+    const rec = dayCounts.get(day)!;
+    if (rec.total < MIN_DAY_VOTES) continue;
+    const top = bestBin(rec.bins, () => false)!.bin;
+    const piece = pieceOf[rec.firstVoter]!;
+    if (before && before.piece === piece && Math.abs(top - before.top) > 1) {
+      let bestJ = before.lastVoter, bestStep = -Infinity;
+      for (let j = before.lastVoter; j < rec.firstVoter; j++) {
+        const step = stream[j + 1]!.epoch - stream[j]!.epoch;
+        if (step > bestStep) { bestStep = step; bestJ = j; }
+      }
+      starts.push(bestJ + 1);
+    }
+    before = { top, lastVoter: rec.lastVoter, piece };
+  }
+  starts.sort((a, b) => a - b);
+  if (n === 0) starts.length = 0;
+
+  const answerKeys = new Map<string, ClockAnswer>();
+  for (const a of answers) if (!answerKeys.has(keyOf(a))) answerKeys.set(keyOf(a), a);
+  const timeOfStream = new Float64Array(n);
+  const usableAt = new Uint8Array(n);
+
+  interface Built { period: ClockPeriod; offsetFn: OffsetFn | null; hasWinner: boolean }
+  const built: Built[] = starts.map((s, pi) => {
+    const e = pi + 1 < starts.length ? starts[pi + 1]! : n;
+    // DIST-10 on the period's fixes in epoch order (a constant offset leaves steps and order unchanged).
+    const pts: Pt[] = [];
+    for (let i = s; i < e; i++) pts.push({ lat: stream[i]!.lat, lng: stream[i]!.lng, time: stream[i]!.epoch * SECOND_MS, i });
+    pts.sort((a, b) => a.time - b.time);
+    const { dropped } = dropOutliers(pts);
+    const droppedSet = new Set<Pt>(dropped);
+
+    // Votes of the fixes DIST-10 dropped are discarded.
+    const recs: Vote[] = [];
+    const bins = new Map<number, number>();
+    for (const p of pts) {
+      const diffs = droppedSet.has(p) ? undefined : votesOf.get(p.i);
+      if (!diffs) continue;
+      for (const diff of diffs) {
+        recs.push({ epoch: stream[p.i]!.epoch, day: dayOf[p.i]!, diff });
+        const b = binOf(diff);
+        bins.set(b, (bins.get(b) ?? 0) + 1);
+      }
+    }
+    // SRC-06 c: the top bin wins with at least 100 votes and 5 times the best non-adjacent bin.
+    const topB = bestBin(bins, () => false);
+    const runB = topB ? bestBin(bins, (b) => Math.abs(b - topB.bin) <= 1) : null;
+    const top = topB ? { offsetMs: topB.bin * BIN_MS + 0, votes: topB.votes } : null;
+    const runnerUp = runB ? { offsetMs: runB.bin * BIN_MS + 0, votes: runB.votes } : null;
+    const hasWinner = top !== null && top.votes >= MIN_WIN_VOTES && top.votes >= WIN_FACTOR * (runnerUp?.votes ?? 0);
+    const winningBinMs = hasWinner ? top.offsetMs : null;
+
+    // SRC-06 d: fine offsets, day by day from the winning bin.
+    const dayOffsets: DayOffset[] = [];
+    if (winningBinMs !== null) {
+      const byDay = new Map<number, Vote[]>();
+      for (const r of recs) {
+        const list = byDay.get(r.day);
+        if (list) list.push(r); else byDay.set(r.day, [r]);
+      }
+      const anchor = (sel: Vote[]): DayOffset => ({
+        atEpoch: lowerMedian(sel.map((r) => r.epoch)),
+        offsetMs: lowerMedian(sel.map((r) => r.diff)),
+        votes: sel.length,
+      });
+      let ref = winningBinMs;
+      for (const day of [...byDay.keys()].sort((a, b) => a - b)) {
+        const sel = byDay.get(day)!.filter((r) => Math.abs(r.diff - ref) <= BIN_MS);
+        if (sel.length < MIN_DAY_VOTES) continue;
+        const a = anchor(sel);
+        dayOffsets.push(a);
+        ref = a.offsetMs;
+      }
+      if (dayOffsets.length === 0) dayOffsets.push(anchor(recs.filter((r) => Math.abs(r.diff - winningBinMs) <= BIN_MS)));
+    }
+
+    // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
+    const fileIdxs = new Set<number>();
+    for (let i = s; i < e; i++) fileIdxs.add(fileOf[i]!);
+    const droppedTooMany = [...fileIdxs].some((fi) => {
+      const f = files[fi]!;
+      return f.glitches.length * 100 > MAX_DROP_PERCENT * (f.fixes.length + f.glitches.length);
+    });
+    const reasons: ClockPeriod['reasons'] = [];
+    if (!hasWinner) reasons.push('no-winner');
+    if (droppedTooMany) reasons.push('dropped-fixes');
+    let answer: ClockAnswer | undefined;
+    for (const p of pts) {
+      const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
+      if (a && (a.offsetMs !== null || hasWinner)) { answer = a; break; }
+    }
+    const computed = hasWinner ? interpolator(dayOffsets) : null;
+    let offsetFn: OffsetFn | null;
+    let status: ClockPeriod['status'];
+    if (answer) {
+      const typed = answer.offsetMs;
+      offsetFn = typed !== null ? () => typed : computed;
+      status = 'answer';
+    } else if (hasWinner && !droppedTooMany) {
+      offsetFn = computed;
+      status = 'settled';
+    } else {
+      offsetFn = null;
+      status = 'review';
+    }
+
+    const timeOf = (epoch: number): number =>
+      offsetFn ? Math.round(epoch * SECOND_MS + offsetFn(epoch)) : epoch * SECOND_MS;
+    const fixes: Fix[] = [];
+    const droppedFixes: Fix[] = [];
+    for (const p of pts) {
+      const raw = stream[p.i]!;
+      const time = timeOf(raw.epoch);
+      timeOfStream[p.i] = time;
+      usableAt[p.i] = status === 'review' ? 0 : 1;
+      (droppedSet.has(p) ? droppedFixes : fixes).push({ lat: raw.lat, lng: raw.lng, time, epoch: raw.epoch, origin: raw.origin });
+    }
+    const first = pts[0]!, last = pts[pts.length - 1]!;
+    const period: ClockPeriod = {
+      key: { epoch: stream[first.i]!.epoch, lat: first.lat, lng: first.lng },
+      firstEpoch: stream[first.i]!.epoch, lastEpoch: stream[last.i]!.epoch,
+      start: timeOfStream[first.i]!, end: timeOfStream[last.i]!,
+      fixes, droppedFixes,
+      votes: recs.length, top, runnerUp, winningBinMs, dayOffsets,
+      status, reasons,
+      proposalMs: dayOffsets.length > 0 ? dayOffsets[0]!.offsetMs : null,
+      confidence: status === 'settled' ? SETTLED_CONFIDENCE : status === 'answer' ? ANSWER_CONFIDENCE : REVIEW_CONFIDENCE,
+    };
+    return { period, offsetFn: status === 'review' ? null : offsetFn, hasWinner };
+  });
+
+  // SRC-06 e: a period without its own winner proposes the offset of the nearest usable period, at its end
+  // facing this one (the earlier on a tie).
+  built.forEach((b, k) => {
+    if (b.hasWinner) return;
+    for (let dist = 1; dist < built.length; dist++) {
+      const earlier = built[k - dist], later = built[k + dist];
+      if (earlier?.offsetFn) { b.period.proposalMs = earlier.offsetFn(earlier.period.lastEpoch); return; }
+      if (later?.offsetFn) { b.period.proposalMs = later.offsetFn(later.period.firstEpoch); return; }
+    }
+  });
+
+  // SRC-08: a file's first and last fix count only in usable periods.
+  const summaries: FileSummary[] = placed.map((p) => {
+    const f = files[p.fi]!;
+    let first: number | null = null, last: number | null = null;
+    for (const ref of p.refs) {
+      if (!usableAt[ref]) continue;
+      const t = timeOfStream[ref]!;
+      if (first === null || t < first) first = t;
+      if (last === null || t > last) last = t;
+    }
+    return { fileId: f.fileId, read: f.fixes.length + f.glitches.length, glitches: f.glitches.length, duplicates: p.duplicates, first, last };
+  });
+  return { periods: built.map((b) => b.period), files: summaries };
+}
+
+// ---- SRC-08: retention reminder ----
+/**
+ * SRC-08: remind when the newest fix is more than 30 days before `nowMs` (the UI passes the time in), and list the
+ * local dates (in `timeZone`) of drives between the first and newest fix that no file covers. A file covers its
+ * first to its last fix. Information only.
+ */
+export function checkDashcamRetention(
+  facts: DashcamFacts, activities: readonly Activity[], nowMs: number, timeZone: string,
+): RetentionCheck {
+  const usable = facts.periods.filter((p) => p.status !== 'review');
+  if (usable.length === 0) return { remind: false, newestFix: null, daysWithoutDashcam: [] };
+  const firstFix = Math.min(...usable.map((p) => p.start));
+  const newestFix = Math.max(...usable.map((p) => p.end));
+  const covers = facts.files.filter((f) => f.first !== null && f.last !== null);
+  const format = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const localDate = (ms: number): string => {
+    const part = (type: string): string => format.formatToParts(ms).find((x) => x.type === type)!.value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  };
+  const days = new Set<string>();
+  for (const a of activities) {
+    if (a.mode !== DRIVE_MODE || a.start < firstFix || a.start > newestFix) continue;
+    if (covers.some((f) => a.start <= f.last! && a.end >= f.first!)) continue;
+    days.add(localDate(a.start));
+  }
+  return { remind: nowMs - newestFix > RETENTION_MS, newestFix, daysWithoutDashcam: [...days].sort() };
+}
