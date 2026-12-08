@@ -79,6 +79,7 @@ Verdicts:
 | CLS-11 | MATCH | db.py:1283-1318 `get_summary` | test_db::test_get_summary_taxi_counted_separately |
 | CLS-12 | NEW | none | none |
 | CLS-13 | MATCH (answers keyed to source facts, not rows) | `user_override` guards, e.g. classifier/graph_repair.py:418 | test_post_processing::test_cancelled_order_user_override_unchanged |
+| CLS-14 | NEW (issue #23, D-33; v1 had no refuel category: with no order in hand a trip from a gas station fell to Rule 3) | none | none |
 
 ## VEN
 
@@ -123,7 +124,7 @@ Verdicts:
 | LOC-01 | CORRECTED | classifier/location.py:93-162 `detect_home`; engine.py:549-581; config.py:5 | test_location::test_detect_home_uses_regular_locations_home_label_when_no_visit_or_cluster; test_classifier::test_home_undetermined_emits_warning |
 | LOC-02 | CORRECTED (details) | classifier/location_models.py:23-96; config.py:98-99 | test_post_processing::test_detect_regular_locations_excludes_home |
 | LOC-03 | CORRECTED | classifier/location_models.py:32-44, :80-88; config.py:106 | test_classifier::test_regular_location_label_available_on_first_reimport_after_wipe |
-| LOC-04 | MATCH | classifier/location.py:480-570; final_polish.py (Stage 6.5); config.py:311 | test_post_processing::test_suggest_gas_station_stops_flags_ambiguous_unknown_stop |
+| LOC-04 | CHANGED (issue #23, D-33: adds `placeId`, OSM and Google Places sources, the duration window, "not a gas station" answers; v1 learned circles kept) | classifier/location.py:480-570; final_polish.py (Stage 6.5); config.py:311 | test_post_processing::test_suggest_gas_station_stops_flags_ambiguous_unknown_stop |
 | LOC-05 | NEW | none | none |
 | LOC-06 | CHANGED (D-27: city and neighborhood; v1 wrote `customer`); "no registry" MATCH | v1 CLAUDE.md:1084-1086; app.py:1626-1640 | none |
 

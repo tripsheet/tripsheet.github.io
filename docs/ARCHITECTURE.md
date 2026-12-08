@@ -72,7 +72,7 @@ Every host must also be allowed in the CSP (vite.config.ts).
 | Service | Use | Policy limits we must respect |
 | --- | --- | --- |
 | [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) | Address for a stop | At most 1 request per second for the whole app; identify the app (User-Agent or Referer); show OSM attribution; cache results; no periodic bulk geocoding |
-| [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) | Venues around a point | For regular use, under about 100 queries and 10 MB per day; identify the app |
+| [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) | Venues around a point; gas stations (`amenity=fuel`) per tile for LOC-04 suggestions | For regular use, under about 100 queries and 10 MB per day; identify the app |
 | [OSRM demo server](https://github.com/Project-OSRM/osrm-backend/wiki/API%20Usage%20Policy) | Route for a GPS gap (DIST-06); road distance of one trip on the user's request (DIST-09) | Demo service: no heavy use, may disappear without notice; check CORS from the browser. DIST-09 sends one request per button press, cached, never in bulk |
 | [OpenFreeMap](https://openfreemap.org) | Map tiles | Free, no key; keep OSM attribution. MapLibre fetches style, tiles, glyphs and sprites directly, an exception to the shared client (D-14); no rate limits are published |
 | Anthropic API (user's key) | In-app assistant | Direct browser calls need the `anthropic-dangerous-direct-browser-access: true` header; the key stays in the user's browser |

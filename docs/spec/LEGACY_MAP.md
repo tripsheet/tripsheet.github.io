@@ -39,7 +39,7 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | 6.35 | Merge adjacent stops with overlapping times (T6.20) | Dropped: impossible under SEG-01 |
 | 6.4 | Find a stationary dwell hidden inside a leg | SEG-07 |
 | 6.45 | Re-resolve long ambiguous dwell stops once home is known | CAN-05 (a home stop between a long stop and the nearest order event makes it isolated) |
-| 6.5 | Suggest gas stations | LOC-04 |
+| 6.5 | Suggest gas stations | LOC-04; confirmed ones feed CLS-14 (`refuel`) |
 
 ## Classification rules
 
@@ -125,7 +125,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.25 | "Drive over 90 min" review had no note | REV-02, REV-05 |
 | T6.26 | "Drive over 90 min" review overrode a confident personal trip | REV-02 |
 | T6.27 | A stationary dwell hidden inside one activity | SEG-07 |
-| T6.28, T6.29 | Gas station stop type and learning | LOC-04 |
+| T6.28, T6.29 | Gas station stop type and learning | LOC-04, CLS-14 |
 | T6.30 | Small-gap reconciliation | Dropped: SEG-01; the raw-point trip window it added is SEG-03 |
 | T6.31 | Continuity audit of every stop/trip boundary | SEG-01 (invariant test) |
 | T6.32 | Small gaps between an existing stop and trip | Dropped: SEG-01 |
