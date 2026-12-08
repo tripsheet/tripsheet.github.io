@@ -1,0 +1,115 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2026-03-02T08:00:00Z",
+   "endTime": "2026-03-02T08:30:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "home-1",
+     "semanticType": "HOME",
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:30:00Z",
+   "endTime": "2026-03-02T08:45:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.0500°, 20.0000°"
+    },
+    "distanceMeters": 5600,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:45:00Z",
+   "endTime": "2026-03-02T09:30:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.0500°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T09:30:00Z",
+   "endTime": "2026-03-02T09:40:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0500°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.0510°, 20.0000°"
+    },
+    "distanceMeters": 120,
+    "topCandidate": {
+     "type": "WALKING"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T09:40:00Z",
+   "endTime": "2026-03-02T10:30:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.0510°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:00:00Z",
+   "endTime": "2026-03-02T10:00:00Z",
+   "timelinePath": [
+    {
+     "point": "10.0000°, 20.0000°",
+     "time": "2026-03-02T08:30:00Z"
+    },
+    {
+     "point": "10.0054°, 20.0000°",
+     "time": "2026-03-02T08:31:00Z"
+    },
+    {
+     "point": "10.0108°, 20.0000°",
+     "time": "2026-03-02T08:32:00Z"
+    },
+    {
+     "point": "10.0162°, 20.0000°",
+     "time": "2026-03-02T08:33:00Z"
+    }
+   ]
+  },
+  {
+   "startTime": "2026-03-02T08:30:00Z",
+   "endTime": "2026-03-02T10:30:00Z",
+   "timelinePath": [
+    {
+     "point": "10.0108°, 20.0000°",
+     "time": "2026-03-02T08:32:00Z"
+    },
+    {
+     "point": "10.0162°, 20.0000°",
+     "time": "2026-03-02T08:33:00Z"
+    },
+    {
+     "point": "10.0216°, 20.0000°",
+     "time": "2026-03-02T08:34:00Z"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2026-03-02T12:00:00Z",
+   "endTime": "2026-03-02T13:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-s",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.1000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T13:00:00Z",
+   "endTime": "2026-03-02T13:20:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.1000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.2000°, 20.0000°"
+    },
+    "distanceMeters": 11100,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T13:20:00Z",
+   "endTime": "2026-03-02T18:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.2000°, 20.0000°"
+     }
+    }
+   }
+  }
+ ]
+}
