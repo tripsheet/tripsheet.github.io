@@ -10,6 +10,8 @@ import linesText from '../fixtures/synthetic/SRC-06-lines.txt?raw';
 import knownOffset from '../fixtures/synthetic/SRC-06-known-offset.json';
 import glitchScenario from '../fixtures/synthetic/SRC-06-glitch.json';
 import resetScenario from '../fixtures/synthetic/SRC-06-reset.json';
+import noVotesScenario from '../fixtures/synthetic/SRC-06-reset-no-votes.json';
+import repeatFilesScenario from '../fixtures/synthetic/SRC-06-reset-repeat-files.json';
 import repeatScenario from '../fixtures/synthetic/SRC-06-reset-repeat.json';
 import driftScenario from '../fixtures/synthetic/SRC-06-drift.json';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
@@ -158,11 +160,47 @@ describe('mergeDashcam: clock resets (SRC-06 c, e)', () => {
     });
   });
 
+  it('splits where the clock restarts at repeated epoch values when the restart is in its own file', () => {
+    const { facts } = run(repeatFilesScenario);
+    expect(facts.periods.map((p) => [p.fixes.length, p.status])).toEqual([[7200, 'settled'], [3600, 'settled']]);
+    expect(facts.files.map((f) => f.duplicates)).toEqual([0, 0]);
+  });
+
+  it('puts a reset with no Timeline on the newer side into review and proposes the neighbor offset', () => {
+    const { facts } = run(noVotesScenario);
+    expect(facts.periods).toHaveLength(2);
+    const [a, b] = facts.periods as [ClockPeriod, ClockPeriod];
+    expect(a.status).toBe('settled');
+    expect(b).toMatchObject({ status: 'review', reasons: ['no-winner'], votes: 0 });
+    expect(b.proposalMs).toBe(a.dayOffsets[0]!.offsetMs);
+    for (const f of b.fixes) expect(f.time).toBe(f.epoch * 1000);
+  });
+
+  it('does the same when the newer file clock is set seven years back and sorts first', () => {
+    const [s1, s2] = noVotesScenario.segments as [Scenario['segments'][0], Scenario['segments'][0]];
+    const back = (Date.parse(s2.utc) - Date.parse('2019-03-03T11:00:00Z')) / 1000;
+    const { facts } = run({ segments: [s1, { ...s2, offsetSec: back, clipOffsetSec: back + 18_000 }] });
+    expect(facts.periods).toHaveLength(2);
+    const [old, good] = facts.periods as [ClockPeriod, ClockPeriod];
+    expect(good.status).toBe('settled');
+    expect(old).toMatchObject({ status: 'review', reasons: ['no-winner'] });
+    expect(old.proposalMs).toBe(good.dayOffsets[0]!.offsetMs);
+  });
+
+  it('starts a period at any backward clock step', () => {
+    const { facts } = run({ segments: [
+      { utc: '2026-03-02T14:00:00Z', seconds: 3600, offsetSec: 28800 },
+      { utc: '2026-03-02T15:00:00Z', seconds: 3600, offsetSec: 28800 + 7200, lane: 1 },
+    ] });
+    expect(facts.periods).toHaveLength(2);
+  });
+
   it('needs 20 votes in a day for a reset: 19 give none, 20 give one', () => {
+    // One file, so the file-boundary rule does not cut: only votes can split it.
     const three = (n: number): Scenario => ({ segments: [
-      { utc: '2026-03-02T14:00:00Z', seconds: 3600, offsetSec: 28800, file: 0 },
-      { utc: '2026-03-03T14:00:00Z', seconds: 3600, offsetSec: 28800, file: 1, timeline: { votes: [{ offsetSec: 10800, count: n }] } },
-      { utc: '2026-03-04T14:00:00Z', seconds: 3600, offsetSec: 28800, file: 2 },
+      { utc: '2026-03-02T14:00:00Z', seconds: 3600, offsetSec: 28800 },
+      { utc: '2026-03-03T14:00:00Z', seconds: 3600, offsetSec: 28800, timeline: { votes: [{ offsetSec: 10800, count: n }] } },
+      { utc: '2026-03-04T14:00:00Z', seconds: 3600, offsetSec: 28800 },
     ] });
     expect(run(three(19)).facts.periods).toHaveLength(1);
     const split = run(three(20)).facts.periods;
@@ -301,6 +339,16 @@ describe('checkDashcamRetention (SRC-08)', () => {
     const r = checkDashcamRetention(facts, drives, newest, 'America/Chicago');
     expect(r.daysWithoutDashcam).toEqual(['2026-03-03']); // 03:00 UTC is the evening before in Chicago
     expect(checkDashcamRetention(facts, drives, newest, 'UTC').daysWithoutDashcam).toEqual(['2026-03-04']);
+  });
+
+  it('ignores a later fix in a review period', () => {
+    const later = expand({ segments: [...retentionScenario.segments, { utc: '2026-04-20T14:00:00Z', seconds: 600, offsetSec: 10800, file: 2, timeline: false }] });
+    const f2 = later.files.map((t, i) => parseOk(`f${i}`, t));
+    const withReview = mergeDashcam(f2, later.timeline, []);
+    expect(withReview.periods.map((p) => p.status)).toEqual(['settled', 'review']);
+    expect(checkDashcamRetention(withReview, drives, newest + 30 * DAY, 'America/Chicago'))
+      .toEqual(checkDashcamRetention(facts, drives, newest + 30 * DAY, 'America/Chicago'));
+    expect(withReview.files[2]).toMatchObject({ first: null, last: null });
   });
 
   it('does not remind and lists nothing when there are no fixes', () => {
