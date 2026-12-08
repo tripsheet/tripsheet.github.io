@@ -23,7 +23,7 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | 5.6 | Remove short non-vehicle legs during a dash | SEG-05 |
 | 5.61 | Remove same-place walks with no order activity nearby | SEG-05 |
 | 5.62 | Move a stop/leg boundary onto an order event stranded just outside the stop | EVT-03; inside a dashcam run EVT-07 (attach without moving the boundary) |
-| 5.63 | Create a stop for an order event with no stop | EVT-02 (a pickup of a registry venue takes the venue's center); inside a dashcam run EVT-07 (the nearby stop, else a stop at the car's fix) |
+| 5.63 | Create a stop for an order event with no stop | EVT-02 (a pickup of a registry venue takes the venue's center); inside a dashcam run EVT-07 (a pickup tapped just after leaving goes to the stop before, else a stop at the car's fix) |
 | 5.64 | Merge adjacent same-place stops across a data gap (T6.96) | SEG-04 |
 | 5.65 | Resolve legs bracketed by commute legs | CLS-10 |
 | 5.67 | Type stops as customer from linked delivery legs | SEG-10 |
