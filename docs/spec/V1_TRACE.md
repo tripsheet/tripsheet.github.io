@@ -41,6 +41,8 @@ Verdicts:
 | SEG-10 | CORRECTED (home yields to an order event within 2 min on stays under 2 h) | classifier/stops.py:343-360 `_process_visit_seg`, :591-619; config.py:98; graph_repair.py:492 | test_classifier::test_delivery_to_home_address_classified_as_delivery, ::test_delivery_to_long_home_stay_keeps_home_type_and_delivery_leg |
 | SEG-11 | NEW | none | none |
 | SEG-12 | NEW | none | none |
+| SEG-13 | NEW (D-35, issue #48: v1 had no dashcam) | none | none |
+| SEG-14 | NEW (D-35, issue #47: v1 took positions from visits and interpolation only) | none | none |
 
 ## EVT
 
@@ -52,6 +54,7 @@ Verdicts:
 | EVT-04 | CORRECTED (in hand by CSV pairing; v1 counted first in, first out) | classifier/sessions.py:297-311, :329-420, :423-512 | test_sessions::test_compute_dd_event_id_for_leg_skips_already_claimed_delivery_event; test_db::test_paired_event_id_links_pickup_and_delivery |
 | EVT-05 | CORRECTED: merged into CLS-02 | classifier/graph_repair.py:1275-1374 | test_post_processing::test_late_pickup_unknown_becomes_to_pickup, ::test_late_pickup_from_home_with_delivery_leg_not_reclassified |
 | EVT-06 | NEW (v1 spec only, CLAUDE.md:997) | none | none |
+| EVT-07 | NEW (D-35; extends Stage 5.62 and T6.6 to dashcam runs, without moving boundaries) | classifier/graph_repair.py:902-1006 (the 60 s nudge it extends) | test_post_processing::test_nudge_near_end_extends_to_stop_arrival, ::test_nudge_skips_event_beyond_threshold |
 
 ## SES
 
