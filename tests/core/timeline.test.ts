@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeTimelines, parseTimeline, type CrossCheck, type TimelineFile } from '../../src/core/timeline';
+import { mergeTimelines, parseTimeline, type CrossCheck, type TimelineFacts, type TimelineFile } from '../../src/core/timeline';
 import validDay from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 import skipped from '../fixtures/synthetic/SRC-01-skipped-segments.json?raw';
 import rejected from '../fixtures/synthetic/SRC-01-rejected.json?raw';
@@ -18,6 +18,21 @@ const read = (id: string, text: string): TimelineFile => {
 };
 const at = (hm: string) => Date.parse(`2026-03-02T${hm}:00Z`);
 const NO_CHECK: CrossCheck = { orderEventTimes: [], dashcamRuns: [] };
+
+// Inline synthetic segments for off-minute edges. Times are HH:MM or HH:MM:SS on 2026-03-02 (UTC).
+const iso = (hm: string) => `2026-03-02T${hm.length === 5 ? `${hm}:00` : hm}Z`;
+const ll = (lat: number) => `${lat}°, 20°`;
+const vis = (s: string, e: string, lat: number) => ({ startTime: iso(s), endTime: iso(e), visit: { topCandidate: { placeLocation: { latLng: ll(lat) } } } });
+const drive = (s: string, e: string, from: number, to: number, meters: number) => ({
+  startTime: iso(s), endTime: iso(e),
+  activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: meters, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } },
+});
+const fileOf = (id: string, ...segs: object[]) => read(id, JSON.stringify({ semanticSegments: segs }));
+// SEG-01 style: visits and activities touch, never overlap and leave no hole.
+const expectSeamless = (m: TimelineFacts) => {
+  const all = [...m.visits, ...m.activities].sort((x, y) => x.start - y.start);
+  all.slice(1).forEach((x, i) => expect(x.start).toBe(all[i]!.end));
+};
 const sum = (xs: { distanceMeters: number | null }[]) => xs.reduce((s, x) => s + (x.distanceMeters ?? 0), 0);
 
 describe('parseTimeline (SRC-01, SRC-02, SRC-05)', () => {
@@ -98,8 +113,7 @@ describe('mergeTimelines (SRC-07)', () => {
     expect(joined).toMatchObject({ start: at('09:20'), end: at('13:00'), cut: true });
     expect(joined.origins).toEqual([{ fileId: 'a', segment: 2 }, { fileId: 'b', segment: 0 }]);
     expect(m.activities.map((x) => x.distanceMeters)).toEqual([11000, 11100]);
-    const all = [...m.visits, ...m.activities].sort((x, y) => x.start - y.start);
-    all.slice(1).forEach((s, i) => expect(s.start).toBeGreaterThanOrEqual(all[i]!.end));
+    expectSeamless(m);
   });
 
   describe('a personal drive only the newer file has', () => {
@@ -121,6 +135,7 @@ describe('mergeTimelines (SRC-07)', () => {
       expect(m.stretches[0]).toMatchObject({ resolution: 'evidence', winner: 'older', confidence: 0.8, olderScore: 1, newerScore: 0, units: 1 });
       expect(m.activities).toEqual([]);
       expect(m.visits).toHaveLength(1);
+      expectSeamless(m);
       expect(m.visits[0]!.origins.map((o) => o.fileId).sort()).toEqual(['a', 'b']);
     });
 
@@ -128,6 +143,7 @@ describe('mergeTimelines (SRC-07)', () => {
       const m = mergeTimelines([a, b], { orderEventTimes: [], dashcamRuns: [{ start: at('08:22'), end: at('08:38') }] }, []);
       expect(m.stretches[0]).toMatchObject({ resolution: 'evidence', winner: 'newer', newerScore: 1, olderScore: 0 });
       expect(m.activities).toEqual(b.activities);
+      expectSeamless(m);
     });
 
     it('a stored answer decides, whatever the evidence', () => {
@@ -147,5 +163,79 @@ describe('mergeTimelines (SRC-07)', () => {
       const clear = mergeTimelines([a, b], { orderEventTimes: [at('08:30'), at('08:35'), at('08:50'), at('08:55')], dashcamRuns: [] }, []);
       expect(clear.stretches[0]).toMatchObject({ olderScore: 1, newerScore: 0.5, resolution: 'evidence', winner: 'older' });
     });
+  });
+});
+
+describe('mergeTimelines at off-minute edges and with several files (SRC-07)', () => {
+  it('a boundary Google moved by seconds at the edge of shared time is no conflict', () => {
+    const a = fileOf('a', vis('08:00', '09:00', 10), drive('09:00', '09:30:40', 10, 10.1, 11000));
+    const b = fileOf('b', vis('08:30', '09:00', 10), drive('09:00', '09:30', 10, 10.1, 11000), vis('09:30', '10:00', 10.1));
+    const m = mergeTimelines([a, b], NO_CHECK, []);
+    expect(m.stretches).toEqual([]);
+    expect(m.activities).toHaveLength(1);
+    expectSeamless(m);
+  });
+
+  it('leaves no hole where the newer file covers only part of the minute it is given', () => {
+    const a = fileOf('a', vis('09:30', '10:00:50', 10));
+    const b = fileOf('b', drive('10:00:20', '10:20', 10, 10.1, 11000), vis('10:20', '11:00', 10.1));
+    const m = mergeTimelines([a, b], NO_CHECK, []);
+    expect(m.visits.map((v) => [v.start, v.end])).toEqual([[at('09:30'), at('10:00') + 20_000], [at('10:20'), at('11:00')]]);
+    expectSeamless(m);
+  });
+
+  it('joins a visit cut at a seam with the next file visit that starts exactly there', () => {
+    const a = fileOf('a', vis('09:00', '10:00:50', 10));
+    const b = fileOf('b', vis('10:00:40', '11:00', 10));
+    const m = mergeTimelines([a, b], NO_CHECK, []);
+    expect(m.visits).toHaveLength(1);
+    expect(m.visits[0]).toMatchObject({ start: at('09:00'), end: at('11:00'), cut: true });
+  });
+
+  it('keeps one zero-length segment that two identical exports share', () => {
+    const segs = [vis('08:00', '08:30', 10), drive('08:30', '08:30', 10, 10.05, 5000)];
+    const m = mergeTimelines([fileOf('a', ...segs), fileOf('b', ...segs)], NO_CHECK, []);
+    expect(m.activities).toHaveLength(1);
+  });
+
+  it('switches phones off the minute without a hole, with one joined visit', () => {
+    const a = fileOf('a', vis('08:00', '09:00:20', 10), drive('09:00:20', '09:20:40', 10, 10.1, 11000), vis('09:20:40', '12:00:30', 10.1));
+    const b = fileOf('b', vis('11:00:15', '13:00:40', 10.1), drive('13:00:40', '13:20:10', 10.1, 10.2, 11100), vis('13:20:10', '18:00', 10.2));
+    const m = mergeTimelines([a, b], NO_CHECK, []);
+    expect(m.stretches).toEqual([]);
+    expect(m.visits.map((v) => [v.start, v.end])).toEqual([[at('08:00'), at('09:00') + 20_000], [at('09:20') + 40_000, at('13:00') + 40_000], [at('13:20') + 10_000, at('18:00')]]);
+    expect(m.activities).toHaveLength(2);
+    expectSeamless(m);
+  });
+
+  it('drops a stretch a later file took over, and keeps the later one it won', () => {
+    const a = fileOf('a', vis('08:00', '09:00', 10));
+    const b = fileOf('b', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '09:00', 10.1));
+    const c = fileOf('c', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '08:45', 10.1),
+      drive('08:45', '08:55', 10.1, 10.05, 9000), vis('08:55', '09:00', 10.05));
+    const m = mergeTimelines([a, b, c], { orderEventTimes: [], dashcamRuns: [{ start: at('08:46'), end: at('08:54') }] }, []);
+    expect(m.stretches).toHaveLength(1);
+    expect(m.stretches[0]).toMatchObject({ newerFile: 'c', resolution: 'evidence', winner: 'newer', start: at('08:45'), end: at('09:00') });
+    expect(m.activities.map((x) => x.distanceMeters)).toEqual([11000, 9000]);
+    expectSeamless(m);
+  });
+
+  it('takes path points from the owner of their time, never interleaved, dropped ones too', () => {
+    const STEP = 0.0054;
+    const line = (from: number, to: number, spike: number) => ({
+      startTime: iso('08:00'), endTime: iso('10:00'),
+      timelinePath: Array.from({ length: to - from + 1 }, (_, i) => {
+        const min = from + i;
+        const hm = `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+        return { point: `${10 + (min - 480) * STEP}°, ${min === spike ? 20.02 : 20}°`, time: iso(hm) };
+      }),
+    });
+    const a = fileOf('a', vis('08:00', '09:00', 10), line(480, 539, 490), line(480, 539, 525));
+    const b = fileOf('b', vis('08:30', '10:00', 10), line(510, 569, 530));
+    const m = mergeTimelines([a, b], NO_CHECK, []);
+    const owner = m.points.map((p) => p.origin.fileId);
+    expect(owner.join('').replace(/a+b+/, '')).toBe('');
+    expect(m.points.map((p) => p.time)).toEqual([...m.points.map((p) => p.time)].sort((x, y) => x - y));
+    expect(m.droppedPoints.map((p) => [p.origin.fileId, p.time])).toEqual([['a', at('08:10')], ['b', at('08:50')]]);
   });
 });

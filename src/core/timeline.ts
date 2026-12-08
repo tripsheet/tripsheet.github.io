@@ -151,7 +151,7 @@ export function parseTimeline(fileId: string, text: string): TimelineParse {
       });
     } else {
       const path = seg.timelinePath;
-      if (!Array.isArray(path)) return warn('TL_UNKNOWN_KIND', `Segment ${i} skipped: its path is not a list.`, origin);
+      if (!Array.isArray(path)) return warn('TL_BAD_POINT', `Path segment ${i} skipped: its points are not a list.`, origin);
       path.forEach((p: unknown, j) => {
         const pointOrigin: Origin = { fileId, segment: i, point: j };
         const pos = latLngOf(pick(p, 'point'));
@@ -293,13 +293,17 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
   for (let i = 0; i < len; i++) {
     if (nL.lab[i] === NONE || oLab[i] === NONE) continue;
     shared[i] = 1;
-    let newerOk = false, olderOk = false;
-    for (let j = i - TOLERANCE_MIN; j <= i + TOLERANCE_MIN && !(newerOk && olderOk); j++) {
+    // Strict: each label matches a label of the other side within the window. Edge: the other side has no
+    // label somewhere in the window (the edge of its coverage), where Google moving a boundary by seconds
+    // must not count as a disagreement. Only a strict match makes an agreed stop (a place to put a seam).
+    let newerOk = false, olderOk = false, newerEdge = false, olderEdge = false;
+    for (let j = i - TOLERANCE_MIN; j <= i + TOLERANCE_MIN; j++) {
       if (!within(i, j)) continue;
-      if (oLab[j] !== NONE && matches(nL.lab[i]!, nL.pos[i], oLab[j]!, oPos[j])) newerOk = true;
-      if (nL.lab[j] !== NONE && matches(oLab[i]!, oPos[i], nL.lab[j]!, nL.pos[j])) olderOk = true;
+      if (oLab[j] === NONE) newerEdge = true; else if (matches(nL.lab[i]!, nL.pos[i], oLab[j]!, oPos[j])) newerOk = true;
+      if (nL.lab[j] === NONE) olderEdge = true; else if (matches(oLab[i]!, oPos[i], nL.lab[j]!, nL.pos[j])) olderOk = true;
     }
-    if (newerOk && olderOk) { agree[i] = 1; if (nL.lab[i] === STOP && oLab[i] === STOP) agreedStop[i] = 1; }
+    if ((newerOk || newerEdge) && (olderOk || olderEdge)) agree[i] = 1;
+    if (newerOk && olderOk && nL.lab[i] === STOP && oLab[i] === STOP) agreedStop[i] = 1;
   }
 
   // Steps 5 and 6: conflict stretches and their owners. Runs of shared minutes are cut at agreed stops.
@@ -368,9 +372,12 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
   }
 
   // Step 8: seams.
-  const S: Rng[] = runs.map(([a, b]) => ({ start: (kA + a) * MINUTE_MS, end: (kA + b + 1) * MINUTE_MS }));
   const outside = (t: number): string | null => findRange(cov, t) ? N.fileId : (findRange(owners, t)?.owner ?? null);
   const pieces: Owned[] = [];
+  const pushPiece = (r: Owned) => {
+    const last = pieces[pieces.length - 1];
+    if (last && last.end === r.start && last.owner === r.owner) last.end = r.end; else pieces.push(r);
+  };
   for (const [a, b] of runs) {
     const split = new Map<number, [string, string]>();
     const leftOut = outside((kA + a) * MINUTE_MS - 1), rightOut = outside((kA + b + 1) * MINUTE_MS);
@@ -393,14 +400,27 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
     for (let i = a; i <= b; i++) {
       const t = (kA + i) * MINUTE_MS, sp = split.get(i);
       if (sp) {
-        pieces.push({ start: t, end: t + HALF_MINUTE_MS, owner: sp[0] }, { start: t + HALF_MINUTE_MS, end: t + MINUTE_MS, owner: sp[1] });
-      } else pieces.push({ start: t, end: t + MINUTE_MS, owner: own[i]! });
+        pushPiece({ start: t, end: t + HALF_MINUTE_MS, owner: sp[0] });
+        pushPiece({ start: t + HALF_MINUTE_MS, end: t + MINUTE_MS, owner: sp[1] });
+      } else pushPiece({ start: t, end: t + MINUTE_MS, owner: own[i]! });
+    }
+  }
+  // Pieces are whole minutes, so each is clipped to its owner's real coverage. What that frees, and all time
+  // outside shared minutes, goes to the newer file where it covers it, else to the older owner.
+  const covCache = new Map<string, Rng[]>([[N.fileId, cov]]);
+  const covOf = (id: string) => { let c = covCache.get(id); if (!c) { c = coverage(older.get(id)!); covCache.set(id, c); } return c; };
+  const claimed: Owned[] = [];
+  for (const p of pieces) {
+    for (const c of covOf(p.owner)) {
+      if (c.end <= p.start) continue;
+      if (c.start >= p.end) break;
+      claimed.push({ start: Math.max(p.start, c.start), end: Math.min(p.end, c.end), owner: p.owner });
     }
   }
   const next = joinOwned([
-    ...pieces,
-    ...subtract(cov, S).map((r) => ({ ...r, owner: N.fileId })),
-    ...subtract(subtract(owners, S), cov),
+    ...claimed,
+    ...subtract(cov, claimed).map((r) => ({ ...r, owner: N.fileId })),
+    ...subtract(subtract(owners, claimed), cov),
   ]);
   return { owners: next, stretches };
 }
@@ -408,7 +428,7 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
 interface Piece {
   kind: 'visit' | 'activity'; src: Visit | Activity; fileIdx: number;
   start: number; end: number; range: number;
-  cutStart: boolean; cutEnd: boolean; cut: boolean; origins: Origin[];
+  seamStart: boolean; cutStart: boolean; cutEnd: boolean; cut: boolean; origins: Origin[];
 }
 
 /**
@@ -443,21 +463,30 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
       const start = Math.max(s.start, r.start), end = Math.min(s.end, r.end);
       if (s.end > s.start ? start >= end : s.start < r.start || s.start >= r.end) return;
       const cutStart = seamStart && s.start < r.start, cutEnd = seamEnd && s.end > r.end;
-      pieces.push({ kind, src: s, fileIdx: idx.get(r.owner)!, start, end, range: ri, cutStart, cutEnd, cut: cutStart || cutEnd, origins: s.origins });
+      pieces.push({ kind, src: s, fileIdx: idx.get(r.owner)!, start, end, range: ri, seamStart, cutStart, cutEnd, cut: cutStart || cutEnd, origins: s.origins });
     };
     f.visits.forEach((v) => add('visit', v));
     f.activities.forEach((a) => add('activity', a));
   });
-  // Zero-length segments no range contains are kept as they are (nothing else can own them).
+  // Zero-length segments no range contains are kept (nothing else can own them), once per kind and time:
+  // from the latest file that has one.
+  const lone = new Map<string, Piece>();
   list.forEach((f, fi) => {
-    const lone = (s: Visit | Activity) => s.end === s.start && !findRange(owners, s.start);
-    for (const v of f.visits) if (lone(v)) pieces.push({ kind: 'visit', src: v, fileIdx: fi, start: v.start, end: v.end, range: -1, cutStart: false, cutEnd: false, cut: false, origins: v.origins });
-    for (const a of f.activities) if (lone(a)) pieces.push({ kind: 'activity', src: a, fileIdx: fi, start: a.start, end: a.end, range: -1, cutStart: false, cutEnd: false, cut: false, origins: a.origins });
+    const take = (kind: Piece['kind'], sg: Visit | Activity) => {
+      if (sg.end !== sg.start || findRange(owners, sg.start)) return;
+      lone.set(`${kind}|${sg.start}`, { kind, src: sg, fileIdx: fi, start: sg.start, end: sg.end, range: -1, seamStart: false, cutStart: false, cutEnd: false, cut: false, origins: sg.origins });
+    };
+    f.visits.forEach((v) => take('visit', v));
+    f.activities.forEach((a) => take('activity', a));
   });
+  pieces.push(...lone.values());
   const joined: Piece[] = [];
   for (const p of pieces) {
-    if (p.cutStart) {
-      const l = joined.find((q) => q.kind === p.kind && q.cutEnd && q.range === p.range - 1 && q.end === p.start);
+    if (p.seamStart) {
+      // At an owner change, same-kind pieces that meet are one segment when at least one was cut; visits
+      // also must be the same place.
+      const l = joined.find((q) => q.kind === p.kind && (q.cutEnd || p.cutStart) && q.range === p.range - 1 && q.end === p.start &&
+        (p.kind === 'activity' || haversineMeters((q.src as Visit).position, (p.src as Visit).position) <= SAME_STOP_METERS));
       if (l) {
         l.end = p.end; l.range = p.range; l.cutEnd = p.cutEnd; l.cut = true;
         if (p.fileIdx > l.fileIdx) { l.src = p.src; l.fileIdx = p.fileIdx; }
@@ -480,7 +509,7 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
 
   // Step 10: points from the owner of their time; elsewhere from the latest file with points in that minute.
   const latest = new Map<number, string>();
-  for (const f of list) for (const p of [...f.points, ...f.droppedPoints]) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+  for (const f of list) for (const p of f.points) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
   const ownerOfPoint = (t: number) => findRange(owners, t)?.owner ?? latest.get(Math.floor(t / MINUTE_MS));
   const points: PathPoint[] = [], droppedPoints: PathPoint[] = [];
   for (const f of list) {
@@ -489,5 +518,17 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   }
   points.sort((a, b) => a.time - b.time);
   droppedPoints.sort((a, b) => a.time - b.time);
-  return { visits, activities, points, droppedPoints, stretches };
+  // A stretch stays only over time whose final owner is one of its two sides: a later file may have taken it over.
+  const kept: ConflictStretch[] = [];
+  for (const st of stretches) {
+    let part: ConflictStretch | null = null;
+    for (const r of owners) {
+      if (r.end <= st.start || r.start >= st.end) continue;
+      const s0 = Math.max(r.start, st.start), e0 = Math.min(r.end, st.end);
+      if (r.owner !== st.newerFile && !st.olderFiles.includes(r.owner)) { if (part) kept.push(part); part = null; continue; }
+      if (part && part.end === s0) part.end = e0; else { if (part) kept.push(part); part = { ...st, start: s0, end: e0 }; }
+    }
+    if (part) kept.push(part);
+  }
+  return { visits, activities, points, droppedPoints, stretches: kept };
 }
