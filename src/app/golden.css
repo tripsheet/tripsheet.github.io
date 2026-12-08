@@ -15,6 +15,7 @@
 .golden li.row { border-bottom: 1px solid #ddd; scroll-margin-top: calc(40vh + 0.75rem); } /* a selected row scrolls to just below the pinned map */
 .golden li.row.selected { background: #fff3c4; }
 .golden .rowbtn { display: block; width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 0.5rem; }
+.golden ul.events { list-style: none; margin: 0; padding: 0 0.5rem 0.5rem 2.5rem; font-size: 0.875rem; color: #444; }
 .golden .tag { font-size: 0.75rem; background: #ddd; border-radius: 4px; padding: 0 0.3rem; margin-left: 0.3rem; }
 .golden .st-ok { color: #1b7a2b; }
 .golden .st-unsure { color: #b36b00; }

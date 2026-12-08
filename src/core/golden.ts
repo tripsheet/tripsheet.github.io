@@ -25,7 +25,10 @@ export interface Trip {
   track: TrackSegment[]; note: string;
 }
 export type Row = Stop | Trip;
-export interface Day { day: string; rows: Row[] }
+export const EVENT_TYPES = ['pickup', 'delivery'] as const;
+/** A DoorDash order event: `order` numbers the day's orders (1, 2...) so a pickup and its delivery match; store on pickups only. */
+export interface OrderEvent { time: string; type: (typeof EVENT_TYPES)[number]; order: number; store: string | null }
+export interface Day { day: string; rows: Row[]; events: OrderEvent[] }
 export interface Draft { period: string; time_zone: string; days: Day[] }
 
 export interface RowAnswer {
@@ -65,13 +68,38 @@ function capped(errors: string[]): string[] {
   return errors.length <= MAX_SHOWN ? errors : [...errors.slice(0, MAX_SHOWN), `and ${errors.length - MAX_SHOWN} more`];
 }
 
+/** Order events: valid, in time order, inside the day's rows (so each one lands on a row). */
+function checkEvents(events: unknown, rows: unknown[], dl: string, errors: string[]) {
+  if (!Array.isArray(events)) { errors.push(`${dl}: events is not a list`); return; }
+  const first = rows[0], last = rows[rows.length - 1];
+  const lo = isObj(first) && isTime(first.start) ? Date.parse(first.start) : null;
+  const hi = isObj(last) && isTime(last.end) ? Date.parse(last.end) : null;
+  let prev = -Infinity;
+  events.forEach((e: unknown, k: number) => {
+    const el = `${dl}, event #${k + 1}`;
+    if (!isObj(e)) { errors.push(`${el}: not an object`); return; }
+    if (!isTime(e.time)) errors.push(`${el}: time is not a valid time`);
+    else {
+      const t = Date.parse(e.time);
+      if (t < prev) errors.push(`${el}: events are not in time order`);
+      if (lo !== null && hi !== null && (t < lo || t > hi)) errors.push(`${el}: time is outside the day's rows`);
+      prev = t;
+    }
+    if (!(EVENT_TYPES as readonly unknown[]).includes(e.type)) errors.push(`${el}: unknown event type`);
+    if (!(typeof e.order === 'number' && Number.isInteger(e.order) && e.order >= 1)) errors.push(`${el}: order is not a positive whole number`);
+    if (e.type === 'pickup' ? !(typeof e.store === 'string' && e.store !== '') : e.store !== null) {
+      errors.push(`${el}: store must be set on pickups only`);
+    }
+  });
+}
+
 export function parseDraft(text: string): { draft: Draft } | { errors: string[] } {
   const errors: string[] = [];
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { errors: ['the file is not valid JSON'] }; }
   if (!isObj(raw)) return { errors: ['the file is not a draft object'] };
   if (raw.format !== 'tripsheet-golden-draft') errors.push('format is not tripsheet-golden-draft');
-  if (raw.version !== 2) errors.push('version is not 2');
+  if (raw.version !== 3) errors.push('version is not 3');
   if (typeof raw.period !== 'string' || !/^p\d+$/.test(raw.period)) errors.push('period is not p followed by digits');
   let tzOk = typeof raw.time_zone === 'string';
   if (tzOk) { try { new Intl.DateTimeFormat('en', { timeZone: raw.time_zone as string }); } catch { tzOk = false; } }
@@ -139,9 +167,30 @@ export function parseDraft(text: string): { draft: Draft } | { errors: string[] 
         }
       }
     });
+    checkEvents(d.events, d.rows, dl, errors);
   });
   if (errors.length > 0) return { errors: capped(errors) };
   return { draft: raw as unknown as Draft };
+}
+
+/**
+ * The order events under each row, keyed by row id: the row whose time holds the event. An event at
+ * the instant a trip ends and a stop starts goes to the stop.
+ */
+export function eventsByRow(day: Day): Map<string, OrderEvent[]> {
+  const out = new Map<string, OrderEvent[]>();
+  const spans = day.rows.map((r) => [Date.parse(r.start), Date.parse(r.end)] as const);
+  for (const e of day.events) {
+    const t = Date.parse(e.time);
+    const holds = (i: number) => spans[i]![0] <= t && t <= spans[i]![1];
+    let i = day.rows.findIndex((r, j) => r.type === 'stop' && holds(j));
+    if (i < 0) i = day.rows.findIndex((_, j) => holds(j));
+    if (i < 0) continue; // parseDraft keeps events inside the day's rows
+    const id = day.rows[i]!.id;
+    const list = out.get(id);
+    if (list) list.push(e); else out.set(id, [e]);
+  }
+  return out;
 }
 
 // ---------- answers state ----------

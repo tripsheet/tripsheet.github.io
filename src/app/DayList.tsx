@@ -1,7 +1,7 @@
 // Rows of one work day and the inline row editor (design 0003).
 // Text from the file is rendered as React text only (CLAUDE.md rule 7).
 import {
-  CATEGORIES, STOP_KINDS, canMergeNext, canNotAStop, rowAnswer,
+  CATEGORIES, STOP_KINDS, canMergeNext, canNotAStop, eventsByRow, rowAnswer,
   type AnswerState, type Correction, type Day, type MilesSource, type Row, type Status,
 } from '../core/golden';
 
@@ -25,6 +25,7 @@ function fmtTime(t: string, day: string, firstOffset: string): string {
 
 export function DayList({ day, answers, selectedId, onSelect, onStatus, onCorrect }: Props) {
   const firstOffset = (day.rows[0]?.start ?? '').slice(19);
+  const events = eventsByRow(day);
   return (
     <ul className="rows">
       {day.rows.map((row, i) => {
@@ -47,6 +48,15 @@ export function DayList({ day, answers, selectedId, onSelect, onStatus, onCorrec
               {a.merge_next ? ' [merge next]' : ''}{a.not_a_stop ? ' [not a stop]' : ''}
               {row.note ? ` (${row.note})` : ''}
             </button>
+            {events.has(row.id) ? (
+              <ul className="events" aria-label={`Order events in ${row.id}`}>
+                {events.get(row.id)!.map((e, k) => (
+                  <li key={k}>
+                    {fmtTime(e.time, day.day, firstOffset)} {e.type} #{e.order}{e.store !== null ? ` ${e.store}` : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {selected ? (
               <div className="editor">
                 <button type="button" onClick={() => onStatus(row, 'ok')}>Ok</button>

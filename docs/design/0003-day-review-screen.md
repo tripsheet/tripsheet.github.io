@@ -1,6 +1,6 @@
 # 0003 — Day review screen
 
-Issue #35; draft version 2 (segmented tracks, partly covered trips) from issue #39. Rules: none added or changed (test tooling, section 3). Builds on D-14, D-21, D-28,
+Issue #35; draft version 2 (segmented tracks, partly covered trips) from issue #39; version 3 (order events) from issue #49. Rules: none added or changed (test tooling, section 3). Builds on D-14, D-21, D-28,
 D-29, D-30 and design 0002. Roadmap: phase 1, built to stay as the first piece of the phase 3
 day view.
 
@@ -45,7 +45,7 @@ executable copy. Nothing in this section is stored in the vault.
 ```json
 {
   "format": "tripsheet-golden-draft",
-  "version": 2,
+  "version": 3,
   "period": "p01",
   "time_zone": "America/Chicago",
   "days": [{
@@ -61,6 +61,10 @@ executable copy. Nothing in this section is stored in the vault.
           { "source": "timeline", "points": [[41.13502, -100.76511], [41.13311, -100.75804]] },
           { "source": "dashcam", "points": [[41.13311, -100.75804], [41.13120, -100.75002]] }
         ], "note": "" }
+    ],
+    "events": [
+      { "time": "2031-05-12T10:25:12-05:00", "type": "pickup", "order": 1, "store": "Example Burger" },
+      { "time": "2031-05-12T10:44:00-05:00", "type": "delivery", "order": 1, "store": null }
     ]
   }]
 }
@@ -100,6 +104,17 @@ executable copy. Nothing in this section is stored in the vault.
   is downsampled by keeping a point only when it lies 20 m or more from the last kept one, plus
   the last point; a segment left with fewer than 2 points is dropped. A week is then roughly 1
   to 2 MB. `golden.py` prints the file size; the app refuses files over 20 MB before reading them.
+
+- `events` (issue #49): the DoorDash pickups and deliveries the draft placed in the day's stops,
+  in time order (`[]` when none), so Kirill can tell which order a stop belongs to. `time` as
+  above (floored to the second, like the rows, so an event stays inside its stop); `type`
+  `pickup` or `delivery`; `order` numbers the day's orders 1, 2… by their first event in the day,
+  so a pickup and its delivery share a number; `store` the store name on pickups, `null` on
+  deliveries. Every event lies within the day's rows (first row's start to last row's end).
+  Read-only: answers do not refer to events. `golden.py draft --json-only` rewrites only
+  `draft.json` and refuses unless the rebuilt rows equal the existing ones, so a period whose
+  answers are already merged gets events without touching its day files. Rewriting changes `draft_sha256`, so
+  open answers are exported and merged first.
 
 **Answers file** (exported by the app; committed by the agent as
 `golden/<id>/answers-<checked_on>.json`):
@@ -161,6 +176,8 @@ nothing; the screen renders nothing from a file with errors. Checks, in order:
 5. Kinds known; category a CLS name and only on drives; car only on drives; miles >= 0 or null,
    with `miles_source` to match; coordinates finite, lat within ±90, lng within ±180, both or
    neither null; each track segment has a known `source` and at least 2 valid points.
+6. Events: a list; each with a valid time, in time order, inside the day's rows; a known type;
+   `order` a whole number from 1; a non-empty store on pickups and `null` on deliveries.
 
 Error messages name the place and the problem, for example `day 2031-05-12, row t3: category
 on a walk trip`. A day or row id appears only after it matched its pattern; otherwise its
@@ -205,7 +222,10 @@ screen across reloads.
 - Top: file picker, then the day picker by work day, each entry with its unchecked count;
   `checked_by` field; Export button (disabled until `checked_by` is set).
 - List row: time, kind, label, miles with their source ("camera", "camera + Google",
-  "Google" for `dashcam`, `dashcam+timeline`, `timeline`), category with a "prefilled" tag, status. Tapping a row
+  "Google" for `dashcam`, `dashcam+timeline`, `timeline`), category with a "prefilled" tag, status. Under
+  the row, its order events, one per line: time, `pickup` or `delivery`, `#order`, and the store on
+  pickups (React text). An event goes under the row whose time holds it; at the instant a trip
+  ends and a stop starts, under the stop; an event between stops shows at its trip. Tapping a row
   selects it and opens its editor: Ok, Unsure, Clear; category select (drives); kind select
   (stops); "merge with next stop"; "not a stop"; note. A "Day ok" button above the list.
 - Map: MapLibre GL with the OpenFreeMap `liberty` style (D-14), default attribution kept. One
@@ -244,6 +264,8 @@ host and adds any that it does, with a reason, in the same PR.
   never move from the screen.
 - Redraft with `--force` after Kirill started: old answers do not restore (different
   fingerprint) and `merge` refuses them; the agent merges before redrafting.
+- Two stops joined by a trip under one second long share a floored instant; an event at it shows
+  under the first stop even if the draft placed it in the second. Rare, and the time is still right.
 - Storage full or unavailable: the screen says answers will not survive a reload and keeps
   working; export still works.
 
@@ -260,6 +282,9 @@ category), s2 venue, t2 drive (prefilled `delivery`), s3 customer, t3 drive into
   onto the draft; the unchecked count drops to zero.
 - Merge, conflict: one saved row with a shifted end time is reported and not applied; the
   others apply.
+- Events (issue #49): the fixture's pickup lands on s2 and its delivery, at the t2/s3 boundary, on
+  s3; moved into t2's time it lands on t2; a pickup without a store and an event after the day's
+  last row are rejected.
 
 Private repository: `tools/test_golden.py` (standard library `unittest`) on an invented
 two-row day in a temporary directory: merge main path, and a row already answered differently
