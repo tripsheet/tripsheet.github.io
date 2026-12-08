@@ -16,21 +16,20 @@ Six phases. A phase ends only when its gate passes. Status is updated by the coo
 - [x] First draft of docs/spec/SOURCES.md, RULES.md and LEGACY_MAP.md from v1 (CLAUDE.md, engine stages)
 - [x] Architect verifies every rule against v1 code and tests; maps all remaining v1 task numbers
       (docs/spec/V1_TRACE.md, issue #7)
-- [ ] Synthetic fixtures for each rule family
 - [x] Private fixtures repository with fresh exports plus v1's results
 - [x] Golden dataset format and the first draft period (docs/design/0002-golden-datasets.md, issue #8)
 - [x] Day review screen to check golden periods on a map (D-30, issue #35), built ahead of phase 3
 - [x] First golden period checked by Kirill in that screen (issue #8)
 - [x] Second golden period, a week inside v1's import, checked by Kirill (D-28, issue #8)
-- [ ] Vault import format for v1's expensive data: v1's databases hold no manual corrections and the
-      persistent DB is empty, so the import shrinks to learned store locations and three labeled places
 - [x] Dashcam format documented from the first sample (D-09): SRC-06, SRC-08, DIST-07
 
-**Gate:** Kirill approves the spec and the open questions in docs/DECISIONS.md.
+**Gate:** Kirill approves the spec and the open questions in docs/DECISIONS.md. Passed 2026-12-08 (D-36,
+issue #63): synthetic fixtures moved to phase 2 and the v1 vault import to phase 3.
 
 ## Phase 2 — Core
 
 - [ ] Parsers: Timeline, DoorDash, dashcam
+- [ ] Synthetic fixtures for each rule family, written with each rule's code (from phase 1)
 - [ ] Segmentation into stop → trip → stop with the invariant tested
 - [ ] Event attachment, sessions, classification, distances
 - [ ] Golden comparison against v1 with every difference explained
@@ -40,6 +39,8 @@ Six phases. A phase ends only when its gate passes. Status is updated by the coo
 ## Phase 3 — App
 
 - [ ] Storage: SQLite on OPFS, vault, export and import
+- [ ] Vault import of v1's expensive data (from phase 1): v1's databases hold no manual corrections and
+      the persistent DB is empty, so the import shrinks to learned store locations and three labeled places
 - [ ] Import screen, day view with map, review queue, report and export
 - [ ] Amazon Flex bulk marking (D-09)
 - [ ] PWA install and offline use
