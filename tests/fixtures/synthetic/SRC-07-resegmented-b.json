@@ -1,0 +1,62 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2026-03-02T08:00:00Z",
+   "endTime": "2026-03-02T08:31:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.0010°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:31:00Z",
+   "endTime": "2026-03-02T08:51:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0010°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.0700°, 20.0000°"
+    },
+    "distanceMeters": 8100,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:51:00Z",
+   "endTime": "2026-03-02T09:30:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.0700°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T09:00:00Z",
+   "endTime": "2026-03-02T09:05:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0700°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.0705°, 20.0000°"
+    },
+    "distanceMeters": 40,
+    "topCandidate": {
+     "type": "WALKING"
+    }
+   }
+  }
+ ]
+}
