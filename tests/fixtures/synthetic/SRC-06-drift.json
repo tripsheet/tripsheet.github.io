@@ -1,0 +1,7 @@
+{
+  "segments": [
+    { "utc": "2026-03-02T14:00:00Z", "seconds": 3600, "offsetSec": 28800 },
+    { "utc": "2026-03-03T14:00:00Z", "seconds": 3600, "offsetSec": 28920, "timeline": false },
+    { "utc": "2026-03-04T14:00:00Z", "seconds": 3600, "offsetSec": 29040 }
+  ]
+}
