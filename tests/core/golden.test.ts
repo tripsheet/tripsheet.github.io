@@ -50,6 +50,11 @@ describe('order events', () => {
     expect(ids(r.draft)).toEqual(['s2:pickup#1', 't2:delivery#1']);
   });
 
+  it('rejects events out of time order', () => {
+    const r = parseDraft(text.replace('"time": "2031-05-12T10:44:00-05:00"', '"time": "2031-05-12T10:20:00-05:00"'));
+    expect('errors' in r && r.errors).toEqual(['day 2031-05-12, event #2: events are not in time order']);
+  });
+
   it('rejects a pickup without a store and an event outside the day', () => {
     const bad = text.replace('"store": "Example Burger"', '"store": null')
       .replace('"time": "2031-05-12T10:44:00-05:00"', '"time": "2031-05-13T00:20:01-05:00"');

@@ -113,7 +113,8 @@ executable copy. Nothing in this section is stored in the vault.
   deliveries. Every event lies within the day's rows (first row's start to last row's end).
   Read-only: answers do not refer to events. `golden.py draft --json-only` rewrites only
   `draft.json` and refuses unless the rebuilt rows equal the existing ones, so a period whose
-  answers are already merged gets events without touching its day files.
+  answers are already merged gets events without touching its day files. Rewriting changes `draft_sha256`, so
+  open answers are exported and merged first.
 
 **Answers file** (exported by the app; committed by the agent as
 `golden/<id>/answers-<checked_on>.json`):
