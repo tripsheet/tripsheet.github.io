@@ -5,7 +5,7 @@ CLS-10, CLS-12, CLS-14, OUT-02, OUT-05, OUT-10, LOC-06, plus a "chain" conventio
 
 ## 1. Context
 
-- #24, answered by Kirill 2026-12-05: a drive to the first business stop of a gig from
+- #24, answered by Kirill 2026-12-05 (one point still open, section 8): a drive to the first business stop of a gig from
   anywhere other than home is a commute, for DoorDash and Flex alike. Whether commute is
   personal or business is the user's call with the tax preparer, so commute miles stay
   visible on their own (OUT-10 line 31). A home office setting (option 1) is how the user
@@ -32,7 +32,8 @@ What v1 did (from docs/spec/V1_TRACE.md; v1 could not be re-read in this session
 ## 2. Goal and non-goals
 
 Goal: commute is a chain both ways, for DoorDash and Flex, built by one mechanism; the user
-can count commute as business with one per-year setting.
+can count commute as business with one per-year setting (straight trips now; chains with a
+stop on the way wait for section 8).
 
 Non-goals: inferring a home office; splitting a personal detour out of a commute; a day that
 ends away from home (existing rules); D-23's stop between gigs (stays review); two Flex
@@ -42,17 +43,22 @@ Money impact:
 
 - DoorDash outbound: none (CLS-01 already said "any origin").
 - #56: trips that were `unknown` or `cancelled_order` review become commute. Review items go
-  away; deductible miles do not change (review trips never counted).
+  away; deductible miles do not change (review trips never counted). Their miles move from
+  Part V line 32 (other personal) to line 31 (commuting).
 - Flex: trips that were FLX-03 review become `commute_to_flex` or `commute_from_flex`,
   not deductible, as Kirill answered. Home → errand → block: the first trip moves from
-  `personal` (line 32) to commute (line 31).
-- Home office: off by default, so nothing changes until the user turns it on. On, the four
-  commute categories add to deductible miles for that year.
+  `personal` (line 32) to commute (line 31). Flex trips leaving review also land in line 31.
+- Home office: off by default, so nothing changes until the user turns it on. On, deductible
+  miles change only through straight commute trips (one trip, no stop on the way). Commute
+  trips of a chain with a stop go to review with no default (section 8).
 
 ## 3. Rules
 
 - Convention "chain": the trips between two anchors (home, a stop with a DoorDash order
-  event, a Flex block stop). Two uses: CLS-05 and FLX-03.
+  event inside it or within 2 min, as SEG-10 tests it, a Flex block stop). A chain reaches
+  home only when its trip into home is a drive; otherwise the other rules decide (CLS-09
+  review). A chain is straight when it is one trip. Uses: CLS-05, FLX-03, OUT-12.
+- All 180 min limits include 180 min exactly, as CLS-01.
 - CLS-05: every trip of the chain from the last delivery D's stop is `commute_from_dash`
   when the chain ends at home and the trip into home starts within 180 min of D. Stops on
   the way do not matter, long ones included, as in CLS-01.
@@ -64,7 +70,10 @@ Money impact:
 - FLX-03: (a) into a block and (b) out of it, each as a chain, with `between_gigs` for the
   straight D-23 drive and review for a stop between gigs or an unexplained trip out.
 - CLS-12 covers the Flex chains; CLS-14 drops CLS-09 from its commute-chain list.
-- OUT-12 (new): the home office setting. OUT-02, OUT-05, OUT-10 and LOC-06 follow it.
+- OUT-12 (new): the home office setting. On, a straight commute trip counts as business; a
+  commute trip of a chain with a stop goes to review with no default (open question).
+  OUT-02, OUT-05, OUT-10 and LOC-06 follow it; LOC-06 names a confirmed gas station on a
+  commute "Gas station, <city>", as for `refuel`.
 
 The exact statements are in docs/spec/RULES.md.
 
@@ -92,7 +101,8 @@ One linear pass over the timeline finds every chain, so cost is O(trips).
    from L. Home, with the trip into home starting within 180 min of leaving L → all
    `commute_from_flex`. Otherwise the trip out of L is review (stop between gigs if the next
    gig starts within 180 min, else "where did this drive go?").
-4. Reports: OUT-02 adds the commute categories for years with the setting on.
+4. Reports: for years with the setting on, OUT-02 adds straight commute trips; commute
+   trips of chains with a stop get a review item (OUT-12 b), not deductible until answered.
 
 Only categories of existing trips change; the timeline is untouched (SEG-01).
 
@@ -101,9 +111,10 @@ CLS-05 already reads to find its session. So the trip into home keeps today's li
 nothing that is a commute today stops being one. A direct Flex trip home starts when the
 block ends, and the direct trip into F always counts, so those stay commute too.
 
-Why line 31 shows 0 with the setting on: under Rev. Rul. 99-7 these trips are not commuting
-once home is the principal place of business. Each mile sits on one line; the row says how
-many of line 30's miles came from commute categories, so it stays traceable (OUT-06).
+Why counted commute trips move to line 30 with the setting on: under Rev. Rul. 99-7 they are
+not commuting once home is the principal place of business. Each mile sits on one line; the
+row says how many of line 30's miles came from commute categories, so it stays traceable
+(OUT-06). Commute trips waiting in OUT-12's review stay in line 31 until answered.
 
 ## 6. Edge cases
 
@@ -124,8 +135,9 @@ many of line 30's miles came from commute categories, so it stays traceable (OUT
   180 min: `commute_to_flex` (was review).
 - Block → gas → home: both `commute_from_flex`. Block → X (4 h) → home: trip out of L
   is review, as today.
-- Home office on and a long personal stop in a chain: the whole chain counts as business.
-  That follows Kirill's "the four categories count as business"; the tax preparer decides.
+- Home office on and a stop in a chain (errand, dinner, gas): its commute trips go to review
+  with no default (OUT-12 b, section 8). A straight commute trip counts as business.
+- Chain whose trip into home is a walk or other mode: no commute home; CLS-09 review.
 
 ## 7. Test plan
 
@@ -142,15 +154,41 @@ many of line 30's miles came from commute categories, so it stays traceable (OUT
   venue `cancelled_order` becomes `personal`).
 - Unchanged: `commute-chain-no-home`, `commute-from-store-to-first-pickup`.
 - Flex: `flex-commute-chain-in` (home → X → F), `flex-commute-from-store`,
-  `flex-commute-chain-out` (L → gas → home), `flex-stop-between-gigs` (stays review),
-  `flex-out-no-home` (stays review).
+  `flex-commute-chain-out` (L → gas → home), `flex-stop-between-gigs` (stays review).
+- Boundaries: `commute-chain-home-180` (trip home starts exactly 180 min after D: commute;
+  181 min: not); `flex-in-gap-170` and `flex-in-gap-190` (previous gig ended 170 min before
+  arrival at F: review; 190 min: `commute_to_flex`); `flex-in-chain-early-trip` (a chain
+  trip starting over 180 min before arrival follows the DoorDash rules);
+  `flex-out-no-home` (block → X for 4 h → home: trip out stays review);
+  `commute-chain-home-walk` (trip into home is a walk: CLS-09 review).
 - Home office: `home-office-on`: same day off and on. On, deductible miles rise by exactly
-  the commute miles, line 31 is 0, the log lists those trips with the OUT-05 purposes; no
-  category or review item changes.
+  the straight commute trips' miles, which move from line 31 to line 30 and enter the log
+  with the OUT-05 purposes; a chain with a stop gets one review item per commute trip and
+  adds nothing until answered; no category changes. `home-office-year-boundary`: a trip
+  starting 23:50 on Dec 31 of a year with the setting on, ending in a year with it off,
+  counts by its start (OUT-08).
+- Design 0005's fixture `refuel-commute-chain` is updated if it covers the way home (last
+  delivery → gas → home is now commute both trips).
 - Invariant test (SEG-01) runs on every fixture.
 - Golden impact: deductible miles unchanged (no setting in golden runs). Category agreement
   should improve where Kirill labeled chain trips as commute.
 
 ## 8. Open questions
 
-None. #24 was answered 2026-12-05; #56 is Kirill's request of 2026-12-08.
+1. *Open (issue #24, needs-decision).* With the home office setting on, does a commute with
+   a stop on the way count as business? Examples: home → errand → first pickup; last
+   delivery → dinner → home. Kirill decided that commute is classified and that the setting
+   counts commute as business, but not what happens to personal stops inside a chain. The
+   IRS treats a personal stop on a commute as part of the commute; with a home office the
+   personal leg is arguably not business.
+   - (a) Only a straight commute trip (one trip from its origin to the business stop, or
+     from the last business stop to home) counts as business; trips of a chain with a stop
+     stay commute and non-deductible.
+   - (b) The whole chain counts as business.
+   - (c) Commute trips of a chain with a stop go to review when the setting is on, and the
+     user answers each.
+   - Recommendation: (a). It is the conservative reading, needs no answers, and an auditor
+     can follow it.
+   - Until answered: such trips go to review with this question as the note and no default
+     (OUT-12 b); straight trips count as business. Everything else in this note stands
+     whichever option is chosen.
