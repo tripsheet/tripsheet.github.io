@@ -1,7 +1,7 @@
 # Processing rules
 
-**Status: draft** until Kirill approves the specification (phase 1 gate). Every rule was verified
-against v1's code and tests at commit `4d0b1c9986904dfbcb94397b105c08e07134db07` (issue #7);
+**Status: approved** by Kirill on 2026-12-08 (phase 1 gate, D-36); changes go through issues.
+Every rule was verified against v1's code and tests at commit `4d0b1c9986904dfbcb94397b105c08e07134db07` (issue #7);
 docs/spec/V1_TRACE.md records the verdict, code and tests for each ID. Items marked *Open* wait for
 Kirill: until he answers, the affected case goes to the review queue with the question as the note.
 

@@ -124,4 +124,4 @@ Kirill's v1 databases hold no manual corrections (no rows with `user_override = 
 `mileage_persistent.db` (v1 T6.54) is empty. What is worth importing from `mileage.db` is the store
 locations learned from pickups and three labeled places.
 
-The mapping from those v1 tables to vault records is a phase 1 task.
+The mapping from those v1 tables to vault records is a phase 3 task (D-36).
