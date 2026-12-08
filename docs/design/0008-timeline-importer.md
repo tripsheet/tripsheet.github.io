@@ -168,7 +168,8 @@ time ranges, each owned by one file.
    to 2 min agree, but a visit or drive that only one side has disagrees in its middle,
    however short. A window in which the other side has no label at all (the edge of its
    coverage) counts as matching, so a boundary Google moved by seconds at the first or last
-   shared minute is no conflict. Only a strict match (a real label in the window) makes an
+   shared minute is no conflict. The same tolerance covers short holes inside a file, bounded
+   by the 2 min band. Only a strict match (a real label in the window) makes an
    agreed stop, the place where a seam may go.
 5. Conflict stretches: each run of disagreeing minutes, extended both ways through shared
    agreeing minutes up to (not including) a minute where both sides are `stop` and agree, or
@@ -179,10 +180,10 @@ time ranges, each owned by one file.
    - evidence: score both sides; if one is at least 0.3 higher, it wins, confidence 0.8;
    - otherwise pending: the newer file provisionally, confidence 0, one review item.
 
-   After the last fold, a stretch is kept only over the time whose final owner is one of its
-   two sides (its newer file or one of its older files): a later file may have taken the time
-   over, and a stretch nobody owns any more asks no question. Parts with no such time are
-   dropped.
+   After the last fold, an earlier stretch is kept except where a stretch of a later fold covers
+   its time (a later conflict decided that time again). A later file that merely agrees with the
+   provisional owner supersedes nothing: the question stays until answered. Accepted: where
+   file C beats B on evidence, A is not compared with C over that time.
 7. Agreeing shared minutes go to the newer file (latest import wins).
 8. Seams. Where the owner changes, a seam not already at an agreed stop minute moves,
    through agreeing shared minutes only, to the nearest one (earlier on a tie); it stays put

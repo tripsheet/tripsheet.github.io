@@ -94,6 +94,7 @@ describe('mergeTimelines (SRC-07)', () => {
     expect(mergeTimelines([f, read('v', validDay)], NO_CHECK, [])).toEqual(one);
   });
 
+  // No expectSeamless here: b's walk lies inside its visit, a nested segment of one file that passes through to #69.
   it('files that agree after Google re-segmented count once, the latest wins, no stretch', () => {
     const a = read('a', reA), b = read('b', reB);
     const m = mergeTimelines([a, b], NO_CHECK, []);
@@ -208,14 +209,24 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     expectSeamless(m);
   });
 
-  it('drops a stretch a later file took over, and keeps the later one it won', () => {
+  it('keeps a stretch where a later file only agrees with the provisional owner', () => {
+    const a = fileOf('a', vis('08:00', '09:00', 10));
+    const segs = [vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 1000), vis('08:40', '09:00', 10.1)];
+    const m = mergeTimelines([a, fileOf('b', ...segs), fileOf('c', ...segs)], NO_CHECK, []);
+    expect(m.stretches).toMatchObject([{ newerFile: 'b', resolution: 'pending', start: at('08:20'), end: at('09:00') }]);
+    expect(m.activities).toHaveLength(1);
+  });
+
+  it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {
     const a = fileOf('a', vis('08:00', '09:00', 10));
     const b = fileOf('b', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '09:00', 10.1));
     const c = fileOf('c', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '08:45', 10.1),
       drive('08:45', '08:55', 10.1, 10.05, 9000), vis('08:55', '09:00', 10.05));
     const m = mergeTimelines([a, b, c], { orderEventTimes: [], dashcamRuns: [{ start: at('08:46'), end: at('08:54') }] }, []);
-    expect(m.stretches).toHaveLength(1);
-    expect(m.stretches[0]).toMatchObject({ newerFile: 'c', resolution: 'evidence', winner: 'newer', start: at('08:45'), end: at('09:00') });
+    expect(m.stretches).toMatchObject([
+      { newerFile: 'b', resolution: 'pending', start: at('08:20'), end: at('08:45') },
+      { newerFile: 'c', resolution: 'evidence', winner: 'newer', start: at('08:45'), end: at('09:00') },
+    ]);
     expect(m.activities.map((x) => x.distanceMeters)).toEqual([11000, 9000]);
     expectSeamless(m);
   });

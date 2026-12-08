@@ -444,12 +444,12 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   const idx = new Map(list.map((f, i) => [f.fileId, i]));
 
   let owners: Owned[] = [];
-  const stretches: ConflictStretch[] = [];
+  const folds: ConflictStretch[][] = [];
   list.forEach((f, i) => {
     if (i === 0) { owners = coverage(f).map((r) => ({ ...r, owner: f.fileId })); return; }
     const r = fold(owners, byId, f, check, answers);
     owners = r.owners;
-    stretches.push(...r.stretches);
+    folds.push(r.stretches);
   });
 
   // Step 9: facts from each owner's ranges; segments cut at a seam are joined when of the same kind.
@@ -518,17 +518,12 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   }
   points.sort((a, b) => a.time - b.time);
   droppedPoints.sort((a, b) => a.time - b.time);
-  // A stretch stays only over time whose final owner is one of its two sides: a later file may have taken it over.
+  // A stretch is superseded only where a stretch of a later fold covers its time (a later conflict decided it
+  // again); a later file that merely agrees with the provisional owner leaves it standing.
   const kept: ConflictStretch[] = [];
-  for (const st of stretches) {
-    let part: ConflictStretch | null = null;
-    for (const r of owners) {
-      if (r.end <= st.start || r.start >= st.end) continue;
-      const s0 = Math.max(r.start, st.start), e0 = Math.min(r.end, st.end);
-      if (r.owner !== st.newerFile && !st.olderFiles.includes(r.owner)) { if (part) kept.push(part); part = null; continue; }
-      if (part && part.end === s0) part.end = e0; else { if (part) kept.push(part); part = { ...st, start: s0, end: e0 }; }
-    }
-    if (part) kept.push(part);
-  }
+  folds.forEach((fs, fi) => {
+    const later: Rng[] = folds.slice(fi + 1).flat().map((x) => ({ start: x.start, end: x.end })).sort((x, y) => x.start - y.start);
+    kept.push(...subtract(fs, later));
+  });
   return { visits, activities, points, droppedPoints, stretches: kept };
 }
