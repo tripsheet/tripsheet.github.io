@@ -172,3 +172,15 @@ export function mergeDoorDash(files: readonly DoorDashFile[]): Order[] {
 export function orderEventTimes(orders: readonly Order[]): number[] {
   return orders.flatMap((o) => [o.pickup, o.delivery]).sort((a, b) => a - b);
 }
+
+/** One pickup or delivery moment of an order; `order` is Order.id (design 0011). */
+export interface OrderEvent { time: number; kind: 'pickup' | 'delivery'; order: string }
+
+/** Every pickup and delivery of the orders, in time order (a pickup before a delivery at equal times). */
+export function orderEvents(orders: readonly Order[]): OrderEvent[] {
+  const events: OrderEvent[] = orders.flatMap((o) => [
+    { time: o.pickup, kind: 'pickup' as const, order: o.id },
+    { time: o.delivery, kind: 'delivery' as const, order: o.id },
+  ]);
+  return events.sort((a, b) => a.time - b.time || (a.kind === b.kind ? 0 : a.kind === 'pickup' ? -1 : 1));
+}
