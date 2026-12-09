@@ -399,7 +399,8 @@ export function classify(input: ClassifyInput): Item[] {
     let becomes = false;
     if (r.value === 'unknown' && r.rule === 'CLS-09') {
       const context = spanHas(items[k]!.start) || sessionContext(sessions, items[k]!.start) !== null;
-      becomes = preceded || (followed && !context && !venueAt(k + 1));
+      // CLS-01 reading (design 0015): a too-early trip into a session's first pickup stays in CLS-09's review.
+      becomes = (preceded && !firstPickupStops.has(k + 1)) || (followed && !context && !venueAt(k + 1));
     } else if (r.value === 'cancelled_order' && r.reviews.length > 0) becomes = followed || preceded;
     else if (r.value === 'personal' && r.rule === 'CLS-06') becomes = followed || preceded;
     else if (r.value === 'personal') becomes = preceded && r.reviews.length > 0; // a confident CLS-08 trip keeps REV-04

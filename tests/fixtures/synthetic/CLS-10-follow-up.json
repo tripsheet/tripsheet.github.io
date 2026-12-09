@@ -563,6 +563,146 @@
    "tripReviews": [
     "CLS-13"
    ]
+  },
+  {
+   "name": "after a chain home, a too-early trip into the first pickup keeps its review",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 250,
+     "delivery": 280
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      80
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      15000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      80,
+      260
+     ],
+     "at": [
+      15000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      260,
+      275
+     ],
+     "from": [
+      15000,
+      0
+     ],
+     "to": [
+      19000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      275,
+      300
+     ],
+     "at": [
+      19000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "unknown",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-09"
+   ]
   }
  ]
 }
