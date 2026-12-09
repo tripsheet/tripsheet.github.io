@@ -76,6 +76,123 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "a noisy fix near the far stop during the first, then the move (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     5,
+     0,
+     0
+    ],
+    [
+     10,
+     1490,
+     0
+    ],
+    [
+     15,
+     0,
+     0
+    ],
+    [
+     31,
+     0,
+     0
+    ],
+    [
+     33,
+     500,
+     0
+    ],
+    [
+     35,
+     1000,
+     0
+    ],
+    [
+     37,
+     1500,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "the last point at the first stop well inside its stay: the stay keeps its time (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     33,
+     1000,
+     0
+    ],
+    [
+     36,
+     2000,
+     0
+    ],
+    [
+     38,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }

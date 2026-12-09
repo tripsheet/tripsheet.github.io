@@ -198,35 +198,23 @@ function knownByEvents(ctx: GoogleCtx, a: WStop, b: WStop, ta: string, tb: strin
   return haversineMeters(a.position.value, b.position.value) > SAME_PLACE_METERS && holdsEvent(ctx, a, gap, 'start') && holdsEvent(ctx, b, gap, 'end');
 }
 
-/**
- * SEG-04 b (D-44): do raw points show the car at two places? A point no later than `b`'s start that lies near `a`
- * (within 200 m) and not near `b`, then a later point no earlier than `a`'s end that lies near `b` and not near `a`.
- * Points inside each stay near its own position count, so touching visits are kept apart (PR #109); a noisy fix
- * near `b` during `a`'s stay does not. Never for a dashcam stop: inside dashcam time the camera decides (D-35).
- */
-function pointsShowMove(ctx: GoogleCtx, a: WStop, b: WStop): boolean {
-  if (a.src === 'dash' || b.src === 'dash') return false;
-  const A = a.position.value, B = b.position.value;
-  let atA = false;
-  for (const pt of pointsIn(ctx.facts.points, a.start, b.end)) {
-    const nearA = haversineMeters(pt, A) <= GAP_POINT_METERS, nearB = haversineMeters(pt, B) <= GAP_POINT_METERS;
-    if (pt.time <= b.start && nearA && !nearB) atA = true;
-    else if (atA && pt.time >= a.end && nearB && !nearA) return true;
-  }
-  return false;
-}
+/** SEG-04 b (D-44): raw points show the car at two places (SEG-03's scan, `pointsMove`). Never for a dashcam stop: inside dashcam time the camera decides (D-35). */
+const pointsShowMove = (ctx: GoogleCtx, a: WStop, b: WStop): boolean => a.src !== 'dash' && b.src !== 'dash' && pointsMove(ctx, a, b) !== null;
 
 /** SEG-04 b and c: may two consecutive stops with no activity between them be one? Returns the rule or null. */
 function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   const gap = Math.max(0, b.start - a.end);
   const dist = haversineMeters(a.position.value, b.position.value);
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
-  if (gap < MERGE_GAP_MS && dist <= MERGE_STOP_METERS) {
+  if (dist > MERGE_STOP_METERS) return null;
+  // D-44: stops known to be two places never merge, by (b) or (c).
+  if (knownByEvents(ctx, a, b, ta, tb) || pointsShowMove(ctx, a, b)) return null;
+  if (gap < MERGE_GAP_MS) {
     const homeWithOther = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-    if (!homeWithOther && !knownByEvents(ctx, a, b, ta, tb) && !pointsShowMove(ctx, a, b)) return 'SEG-04';
+    if (!homeWithOther) return 'SEG-04';
   }
   const pa = placeAt(ctx, a.position.value), pb = placeAt(ctx, b.position.value);
-  if (pa !== null && pa === pb && dist <= MERGE_STOP_METERS && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
+  if (pa !== null && pa === pb && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
   return null;
 }
 
@@ -279,17 +267,21 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
 }
 
 // ---- SEG-03: a gap trip between two stops ----
-/** SEG-03: the last raw point within 200 m of `a`, then the first later point within 200 m of `b`, or null. */
+/**
+ * SEG-03, SEG-04 b (D-44): raw points that show the car at `a`, then at `b`, or null. `p` is the last point near `a`
+ * and not near `b` no later than `b`'s start, before `q`, the first such point near `b` no earlier than `a`'s end.
+ * Near is within 200 m, or half the distance between the stops when that is less, so a fix at one stop's far side
+ * never counts for stops close together. Points inside each stay near its own position count (touching visits, PR
+ * #109); a noisy fix near `b` during `a`'s stay does not.
+ */
 function pointsMove(ctx: GoogleCtx, a: WStop, b: WStop): { p: PathPoint; q: PathPoint } | null {
-  const from = a.position.value, to = b.position.value;
-  const pts = pointsIn(ctx.facts.points, a.start, b.end);
-  let lastNear = -1;
-  for (let i = 0; i < pts.length; i++) {
-    if (haversineMeters(pts[i]!, from) <= GAP_POINT_METERS) lastNear = i;
-    else if (lastNear >= 0 && haversineMeters(pts[i]!, to) <= GAP_POINT_METERS) {
-      const p = pts[lastNear]!, q = pts[i]!;
-      return p.time < q.time ? { p, q } : null;
-    }
+  const A = a.position.value, B = b.position.value;
+  const r = Math.min(GAP_POINT_METERS, haversineMeters(A, B) / 2);
+  let p: PathPoint | null = null;
+  for (const pt of pointsIn(ctx.facts.points, a.start, b.end)) {
+    const nearA = haversineMeters(pt, A) <= r, nearB = haversineMeters(pt, B) <= r;
+    if (nearA && !nearB && pt.time <= b.start) p = pt;
+    else if (p && nearB && !nearA && pt.time >= a.end && pt.time > p.time) return { p, q: pt };
   }
   return null;
 }

@@ -180,6 +180,17 @@ describe('rule details', () => {
     expect(run('SEG-04-merges', 'an unclear stop 300 m before a pickup, no points: merged (D-44)')[0]).toMatchObject({ start: at(0), end: at(40) });
   });
 
+  it('SEG-03 and SEG-04 b read raw points the same way (D-44)', () => {
+    const near = trips(run('SEG-04-merges', 'a noisy fix near the second stop during the first, then the move: a drive by points (D-44)'))[0]!;
+    expect(near).toMatchObject({ mode: 'drive', route: null });
+    expect(near.distance!.value).toBeCloseTo(300, -1);
+    const far = trips(run('SEG-03-gap-points', 'a noisy fix near the far stop during the first, then the move (D-44)'))[0]!;
+    expect(far).toMatchObject({ mode: 'drive', route: null });
+    const inside = run('SEG-03-gap-points', 'the last point at the first stop well inside its stay: the stay keeps its time (D-44)');
+    expect([inside[0]!.start, inside[0]!.end]).toEqual([at(0), at(30)]);
+    expect(trips(inside)[0]).toMatchObject({ mode: 'drive', route: null });
+  });
+
   it('SEG-05: a drive is carried into the next drive; none later means a review naming it', () => {
     const t = trips(run('SEG-05-short-movement', 'drive carried'));
     expect(t[0]!.carryInMeters).toBeGreaterThan(400);

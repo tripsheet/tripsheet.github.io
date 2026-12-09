@@ -659,6 +659,106 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "a noisy fix near the second stop during the first, then the move: a drive by points (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     2,
+     0,
+     0
+    ],
+    [
+     5,
+     290,
+     0
+    ],
+    [
+     7,
+     0,
+     0
+    ],
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     12,
+     150,
+     0
+    ],
+    [
+     14,
+     300,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "stops 100 m apart, fixes at their far sides: merged (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      100,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     5,
+     -150,
+     0
+    ],
+    [
+     20,
+     250,
+     0
+    ]
+   ],
+   "expect": "S",
+   "reviews": []
   }
  ]
 }
