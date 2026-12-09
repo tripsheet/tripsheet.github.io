@@ -149,6 +149,19 @@ describe('compare: labels', () => {
   });
 });
 
+describe('compare: an extra trip inside a golden stop (#108)', () => {
+  it('takes the stop row, so a note on the stop with field trips explains it', () => {
+    const extra = t2({ start: m(55), end: m(60), category: 'between_orders' });
+    const plain = compare(mini(), side([t1(), extra, t2()]), []);
+    const d = real(plain).find((x) => x.type === 'extra_trip')!;
+    expect(d.rows).toEqual([expect.objectContaining({ id: 's2' })]);
+    expect(d.label).toBe('unexplained');
+    const note = parseNotes('## K9. A drive inside a stop\n\n- Rows: 2032-03-09 s2\n- Field: trips\n- Status: agreed change (invented)\n').notes;
+    const explained = compare(mini(), side([t1(), extra, t2()]), note);
+    expect(real(explained).find((x) => x.type === 'extra_trip')!.label).toBe('agreed');
+  });
+});
+
 describe('readers', () => {
   it('parsePeriod reads the mini period; a bad time zone is an error', () => {
     expect(must(parsePeriod(periodText))).toMatchObject({ id: 'p90', timeZone: 'America/Chicago', labels: [], flexMarks: [], v1: null });

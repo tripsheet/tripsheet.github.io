@@ -230,7 +230,10 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
   // Extra trips: actual trips no golden trip took; the golden rows they overlap lead to notes.
   a.forEach((at, ai) => {
     if (pairedA.has(ai)) return;
-    const near = allTrips.filter((t) => { const ov = overlap(t, at); return ov > 0 || (ov === 0 && (t.end === t.start || at.end === at.start)); }).flatMap((t) => t.rows);
+    let near = allTrips.filter((t) => { const ov = overlap(t, at); return ov > 0 || (ov === 0 && (t.end === t.start || at.end === at.start)); }).flatMap((t) => t.rows);
+    // An extra trip inside a golden stop (v2 found a drive where the golden has one stop) takes that stop's row,
+    // so a note on the stop with field `trips` can explain it (#108).
+    if (near.length === 0) near = golden.days.flatMap((day) => day.stops).filter((s) => overlap(s, at) > 0 || (at.end === at.start && at.start >= s.start && at.start <= s.end)).map((s) => s.ref);
     add({ type: 'extra_trip', rows: near, golden: null, actual: at.kind, times: { golden: null, actual: [at.start, at.end] }, rules: at.rules, at: at.start });
   });
 
