@@ -1,9 +1,10 @@
 # 0019 — Showing clear evidence against a user answer
 
-Issue #64. Decision D-46 (the issue's direction). Decisions read: D-12, D-15, D-19, D-26,
+Issue #64. Decision D-46. Decisions read: D-12, D-15, D-19, D-26,
 D-27, D-35, D-41. Builds on designs 0011 (timeline builder) and 0015 (classification).
 Rules: REV-07 (new); Conventions (user answers), CLS-13, SEG-12, VEH-03, DIST-09, REV-05,
-REV-06 (one clause each). Questions 1 to 5 wait for Kirill (section 8).
+REV-06 (one clause each). Kirill answered every question on 2026-12-09, option (a) each
+(section 8).
 
 ## 1. Context
 
@@ -50,33 +51,33 @@ Exact statements in docs/spec/RULES.md. In short:
 
 - **Conventions** (changed): an answer is never changed, dropped or overridden silently; when
   its facts no longer match it (CLS-13, VEH-03, DIST-09) or clear evidence contradicts it
-  (REV-07), it still applies and an item shows it. A "not sure" mark is Open (Q1).
+  (REV-07), it still applies and an item shows it. No "not sure" mark (Q1). One stated
+  exception: DIST-09's routed distance gives way to the camera's with no item (Q4).
 - **REV-07** (new): the contradiction check, its evidence list, the item and the kept facts.
 - **CLS-13** (changed): REV-07 (a) checks category answers; a REV-07 item is not one of the
   classification items an answer resolves.
 - **SEG-12** (changed): an own-car answer over recorded standing is applied and checked by
-  REV-07 (b); a taxi or other answer over a camera run waits for Q2, and meanwhile the run's
-  trip applies with one review item showing the replaced answer (Q2 as its note).
-- **VEH-03** (changed): a "no car" answer over a camera run waits for Q2.
+  REV-07 (b); a taxi or other answer over a camera run applies to the run's trip and is
+  checked by REV-07 (c) (Q2).
+- **VEH-03** (changed): a "no car" answer over a camera run is checked by REV-07 (c) (Q2).
 - **REV-05** (changed): an item about an answer shows the answer; keeping it is an answer.
-- **DIST-09** (changed): until Q4 is answered, a routed distance the camera now replaces is
-  kept in the vault, and one review item shows it (Q4 as its note).
-- **REV-06** (changed): whether REV-07 items can be approved in bulk waits for Q5.
+- **DIST-09** (behaviour unchanged): one sentence names it as the exception to D-46 (1) (Q4).
+- **REV-06** (changed): REV-07 items are never approved in bulk (Q5).
 
 ### Inventory: every answer kept in the vault
 
 | Answer (rule) | Checked | Why |
 | --- | --- | --- |
 | Trip category (CLS-13) | yes, REV-07 (a) | Order events are near-certain facts (D-19: DoorDash time is correct). Kirill's own example. |
-| Drive with the camera standing: own car, taxi, other (SEG-12) | own car: yes, REV-07 (b); taxi/other: Q2 | The camera recording the car standing is the strongest fact we have (D-19). Kirill's own example. |
-| Trip vehicle or "no car" (VEH-03) | "no car": Q2 | A camera run means the car with the camera moved. |
+| Drive with the camera standing: own car, taxi, other (SEG-12) | own car: yes, REV-07 (b); taxi/other: yes, REV-07 (c) | The camera recording the car standing is the strongest fact we have (D-19). Kirill's own example. |
+| Trip vehicle or "no car" (VEH-03) | "no car": yes, REV-07 (c) | A camera run means the car with the camera moved. |
 | Traffic or stop for a halt (SEG-11 c) | no | Both answers fit the camera; a pickup in a halt can be a drive-through (EVT-07). |
 | Gas station yes or no (LOC-04 d) | no | A pickup at a gas station is normal (convenience store orders). |
 | Place labels: home, work, Flex station (LOC-03, LOC-05), "Is this your home?" (LOC-01) | no | No source contradicts what a place is; a delivery next to home is a customer stop (SEG-10). |
 | Manual venue (VEN-07) | no new check | VEN-04 already asks about a pickup far from it. |
 | Flex marks and confirmed suggestions (FLX-01, FLX-02) | no new check | CLS-12 already asks about DoorDash events inside a block. |
 | Timeline file choice (SRC-07), dashcam clock (SRC-06) | no | Asked only when the data could not decide; no later fact is clearly stronger. |
-| Accepted routed distance (DIST-09) | no | The camera's distance replaces it (D-19, DIST-09); until Q4 is answered, an item shows the replaced distance. |
+| Accepted routed distance (DIST-09) | no | The camera's distance replaces it with no item and the answer is deleted (D-19, DIST-09): the stated exception to D-46 (1), Q4. |
 
 ## 4. Data
 
@@ -119,19 +120,17 @@ The checks, each on an answer that applies after recomputation:
   the dashcam files of the halt's fixes over the drive. Confidence 0.95 (SEG-11 halt). Typical
   case: the answer was given at the edge of dashcam time (SEG-12 a), and later camera files
   show the car parked.
-- **(c) Not my car vs a camera run** (Open, Q2). A VEH-03 "no car" answer, or a SEG-12 taxi
-  or other answer, over a trip the camera recorded as a run (SEG-11). Facts: the run's files.
-  Confidence 0.95. For SEG-12 answers this also means the answer starts to apply to the run's
-  trip. Until Kirill answers, the run's trip applies (D-19) and one review item on it shows the
-  replaced answer, with Q2 as its note, so nothing is replaced silently.
+- **(c) Not my car vs a camera run** (Q2). A VEH-03 "no car" answer, or a SEG-12 taxi or
+  other answer, over a trip the camera recorded as a run (SEG-11). Facts: the run's files.
+  Confidence 0.95. A SEG-12 answer now applies to the run's trip, which becomes `taxi` or
+  other as answered; before, the run silently replaced it.
 
 For each check that fires:
 
 1. Compute its fact keys. If every key is in the answer's `kept`, stop: same evidence, no item.
 2. Otherwise raise one REV-07 item on the answered trip (for (b), the first drive trip of the
-   Google stretch the answer made), keyed to the answer's time range. Whether keys not in
-   `kept` after a keep ask again is Q3; until Kirill answers, such evidence raises the item,
-   with the question as its note.
+   Google stretch the answer made), keyed to the answer's time range. After a keep, a key
+   not in `kept` (another order, another camera file) asks again (Q3).
 3. The answer still applies: value as answered, confidence 1, evidence CLS-13 or SEG-12 plus
    REV-07 and the facts. The item holds the trip out of the IRS log until resolved, as any open
    item does (OUT-05, D-27).
@@ -142,14 +141,17 @@ reruns, as after any answer.
 
 Where: (a) runs in classify right after the CLS-13 pass (src/core/classify.ts:413), with the
 orders it already has. (b) runs in buildTimeline where SEG-12 (c) applies an answered drive
-(src/core/segment.ts:568-571), which already knows the halt and its fixes. Both call one small
+(src/core/segment.ts:568-571), which already knows the halt and its fixes. (c) runs in
+buildTimeline where a run's trip is built, for SEG-12 answers, and with VEH-03 when vehicles
+are built. All call one small
 helper that filters by `kept` and builds the item. Cost: one pass over answers with a binary
 search over orders; negligible.
 
 ## 6. Edge cases
 
 - Same files imported again: same keys, no item after a keep.
-- Kept, then another order turns out to be in hand (a new DoorDash file): a new key (Q3).
+- Kept, then another order turns out to be in hand (a new DoorDash file): a new key, the item
+  comes back (Q3).
 - Kept, then the answer is changed to another non-business category: new answer, empty
   `kept`, the item comes back for the same order. Correct: a new claim.
 - An answer that no longer matches any trip: CLS-13's orphan item, not REV-07 (never both).
@@ -157,8 +159,10 @@ search over orders; negligible.
   a round trip with it off cannot be ruled out.
 - Detour home with an order in hand, answered personal on a trip CLS-03 sent to review: no
   item (check (a)). A plain delivery that ends at home, answered personal: an item.
-- A routed distance the camera now covers (DIST-09), or a taxi answer a run replaces
-  (SEG-12): the camera's value applies and one interim item shows the old answer (Q4, Q2).
+- A routed distance the camera now covers: the camera's distance applies, no item, the
+  answer is deleted (DIST-09, Q4).
+- A taxi answer given at the edge of dashcam time, then a camera file shows a run there: the
+  run's trip is `taxi`, one REV-07 (c) item (Q2).
 - Golden runs use no answers (`NO_ANSWERS`), so they never raise REV-07.
 
 ## 7. Test plan
@@ -171,56 +175,36 @@ Synthetic fixtures in tests/fixtures/synthetic/, each with the SEG-01 invariant 
 - Critical failure path: `REV-07-kept-same-evidence` (the same answer with that order kept:
   no item; the category stays personal).
 - `REV-07-detour-home` (a trip around a CLS-03 detour-home stop: no item),
-  `REV-07-delivery-to-home` (order in hand, trip ends at home, no detour item: an item), `REV-07-new-order-after-keep` (a second
-  order in hand: an item, pending Q3), `REV-07-changed-answer` (new answer, item again).
+  `REV-07-delivery-to-home` (order in hand, trip ends at home, no detour item: an item),
+  `REV-07-new-order-after-keep` (a second order in hand: an item), `REV-07-changed-answer`
+  (new answer, item again).
 - `REV-07-own-car-standing` (SEG-12 own car, then a camera file covering that time with the
   car standing: the drive still counts, one item naming the file); `REV-07-own-car-silence`
   (silence, car did not move: no item).
-- `DIST-09-camera-replaces-route` and `SEG-12-run-replaces-taxi`: the camera's value
-  applies and one interim item shows the old answer.
+- `REV-07-run-vs-taxi` (SEG-12 taxi answer, then a camera run over that time: the run's trip
+  is `taxi` and counts in no total, one REV-07 item naming the file).
 - Golden impact: none (golden runs carry no answers). Miles and categories never change from
   this rule. A trip with an open REV-07 item leaves the IRS log rows until it is answered
   (D-27, OUT-05), so the log can shrink while items are open.
 
-## 8. Open questions (for Kirill)
+## 8. Answered questions
 
-1. **A "not sure" mark on answers?**
-   (a) No mark. Every answer binds until the user changes it; clear evidence against it is
-   always shown (REV-07). (b) A "not sure" mark makes the app check that answer against weaker
-   evidence too (any computed value of confidence 0.9 that changes deductibility), still never
-   changing it by itself. (c) A "not sure" answer gives way to clear evidence automatically,
-   with a note on the trip.
-   Recommendation: (a). REV-07 already shows clear evidence against every answer, so "not
-   sure" adds a second kind of answer without adding safety; (c) lets the log change without a
-   tap, which the direction rules out.
+1. *Answered by Kirill 2026-12-09: option (a).* No "not sure" mark: every answer binds until
+   the user changes it, and clear evidence against it is always shown (REV-07). Rejected:
+   (b) a mark that checks the answer against weaker evidence; (c) a mark that lets clear
+   evidence replace the answer automatically.
+2. *Answered by Kirill 2026-12-09: option (a).* The first version checks a category against
+   an order in hand, own car against the camera recording the car standing, and "not my car"
+   (VEH-03 "no car", SEG-12 taxi or other) against a camera run; a SEG-12 answer then applies
+   to the run's trip. Rejected: (b) only the issue's two examples; (c) also gas station
+   answers and Timeline file choices.
+3. *Answered by Kirill 2026-12-09: option (a).* After a keep, the same evidence never asks
+   again; evidence naming a fact the user has not kept (another order, another camera file)
+   asks again. Rejected: (b) never ask again until the answer changes.
+4. *Answered by Kirill 2026-12-09: option (a).* An accepted routed distance gives way to the
+   camera's distance with no item, and the answer is deleted (D-19, DIST-09). This is the one
+   stated exception to D-46 (1). Rejected: (b) an item showing both distances.
+5. *Answered by Kirill 2026-12-09: option (a).* REV-07 items are never approved in bulk; each
+   is opened on its own. Rejected: (b) bulk approve like other items.
 
-2. **Which answers are checked in the first version?**
-   (a) The two from the issue (category vs an order in hand; own car vs the camera standing)
-   plus "not my car" (VEH-03 "no car", SEG-12 taxi or other) vs a camera run, which also stops
-   a camera run from silently replacing a taxi answer. (b) Only the two from the issue; then a
-   run keeps replacing a SEG-12 taxi or other answer, an exception to D-46 (1), and only the
-   interim item tells the user.
-   (c) (a) plus more kinds: gas station answers vs an order at the stop, Timeline file choices
-   once new data makes one file clearly better.
-   Recommendation: (a). The third check rests on the same camera evidence as the second;
-   the kinds in (c) have no clear evidence (gas stations sell DoorDash orders).
-
-3. **After "keep", does new evidence ask again?** The same evidence never asks again.
-   (a) Ask again when the evidence names a fact the user has not kept: another order, another
-   camera file. (b) Never ask again about that answer until it is changed.
-   Recommendation: (a). Re-importing the same files never re-asks, and a new file is
-   new evidence the user has not seen.
-
-4. **An accepted routed distance when the camera later covers the trip.** Today the camera's
-   distance replaces it with no item and the answer is deleted (D-19, DIST-09). (a) Keep that:
-   routing is an estimate, the camera measured. This is an exception to D-46 (1): the answer
-   goes without a tap. (b) Raise an item showing both distances once.
-   Recommendation: (a). D-19 already settled that the camera's distance wins without review.
-   Until Kirill answers, the answer is kept and one item shows it, with this question as its
-   note.
-
-5. **Can contradiction items be approved in bulk?** REV-06 lets visible items be approved
-   together. (a) No: each contradiction item is opened on its own, since it exists so the user
-   looks at the evidence (as LOC-04 (e) excludes combined items). (b) Yes, like other items.
-   Recommendation: (a). Until Kirill answers, REV-07 items are answered one at a time (the
-   review route of hard rule 8), with this question as their note.
+No question is open.
