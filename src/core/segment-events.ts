@@ -68,7 +68,7 @@ function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, pos
     kind: 'stop', start: t, end: t, src, synthetic: true, split: true,
     position: { value: pos, confidence: posConfidence, evidence: [ev('SEG-14', posNote)], source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: null, halt: null, carryMeters: 0, events: [],
+    visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, events: [],
     confidence, evidence: [ev(rule, note)],
     reviews: review ? [{ ...review, key: { start: t, end: t, position: pos } }] : [],
   };
@@ -78,7 +78,7 @@ function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, pos
  * EVT-02 position: between the bracketing waypoints by time; before the first or after the last, between the end
  * stop's position (SEG-14) and that waypoint; fewer than 2 waypoints, by time fraction. Review in all but the plain case.
  */
-function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng, to: LatLng, t0: number, t1: number): { pos: LatLng; why: string | null; note: string } {
+export function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng, to: LatLng, t0: number, t1: number): { pos: LatLng; why: string | null; note: string } {
   const frac = (a: number, b: number): number => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : 0);
   if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'the trip has fewer than 2 waypoints, so the position is by time fraction', note: 'by time fraction between the end stops' };
   const i = lowerBound(wps, t);

@@ -1,8 +1,15 @@
 // DoorDash order-offer texts as evidence (design 0018; rules SRC-09, EVT-08, CAN-06). Pure: no DOM, network,
 // storage, clock or randomness. Times are epoch ms UTC. Message bodies never leave readSmsFile: only the kept
 // fields do (never shown, logged, sent to a service or given to the AI assistant).
+import { anchorFlags, chainsOf, type CategoryAnswer, type Chain, type FlexBlock } from './classify';
+import { droppedIn, measureTrip, type DistCtx } from './distance';
 import type { Order } from './doordash';
-import type { Evidence } from './segment';
+import type { LatLng } from './geo';
+import { interpolate } from './segment-events';
+import { splitTrip } from './segment-google';
+import type { DriveAnswer, Evidence, Item, KnownPlace, Review, Stop, Trip, WTrip } from './segment';
+import { SESSION_GAP_MS, type Session } from './sessions';
+import { pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0018, section 4) ----
 const MINUTE_MS = 60_000;
@@ -168,4 +175,187 @@ export function pairOffers(orders: readonly Order[], texts: readonly DoorDashTex
     });
   }
   return { offers, info: info.sort((a, b) => a.time - b.time) };
+}
+
+// ---- EVT-08 (b): placement ----
+/** EVT-08 b: a fix this close to T takes the offer point; T this close to a trip's end or start is taken as the stop there (EVT-03's window). */
+const EDGE_MS = 60_000;
+const FIX_POINT_CONFIDENCE = 0.95;
+const INTERPOLATED_POINT_CONFIDENCE = 0.7;
+const ev = (rule: string, note: string): Evidence => ({ rule, note });
+const iso = (t: number): string => new Date(t).toISOString();
+
+export interface PlaceInput {
+  items: readonly Item[]; orders: readonly Order[]; sessions: readonly Session[]; places: readonly KnownPlace[];
+  blocks: readonly FlexBlock[]; offers: readonly Offer[]; ctx: DistCtx;
+  /** The user's answers: a trip they touch is never split (CLS-13, SEG-12; DIST-09 and VEH-03 are not in the code yet). */
+  answers: { categories: readonly CategoryAnswer[]; drives: readonly DriveAnswer[] };
+}
+
+/** The waypoints of a trip: Timeline points over its Timeline parts, fixes over its dashcam parts (as EVT-02 reads them). */
+function waypointsOf(trip: Trip, ctx: DistCtx): TimedPoint[] {
+  const out: TimedPoint[] = [];
+  for (const p of trip.parts) {
+    if (p.source === 'timeline') out.push(...pointsIn(ctx.facts.points, p.start, p.end));
+    else out.push(...ctx.periods[p.period]!.fixes.slice(p.first, p.last + 1));
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+/** SEG-14 a's reading: the dashcam fix nearest `t` among the trip's dashcam parts. */
+function nearestFix(trip: Trip, t: number, ctx: DistCtx): { fix: TimedPoint; diff: number } | null {
+  let best: { fix: TimedPoint; diff: number } | null = null;
+  for (const p of trip.parts) {
+    if (p.source !== 'dashcam') continue;
+    const fixes = ctx.periods[p.period]!.fixes.slice(p.first, p.last + 1);
+    let lo = 0, hi = fixes.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (fixes[mid]!.time < t) lo = mid + 1; else hi = mid; }
+    for (const k of [lo - 1, lo]) {
+      const f = fixes[k];
+      if (f && (best === null || Math.abs(f.time - t) < best.diff)) best = { fix: f, diff: Math.abs(f.time - t) };
+    }
+  }
+  return best;
+}
+
+/** The first item at or after the start of `lo` that holds `t`; a stop wins over the trip that ends at it. */
+function holding(items: readonly Item[], lo: number, t: number): number {
+  for (let i = lo; i < items.length; i++) if (items[i]!.end >= t) return items[i]!.kind === 'trip' && items[i]!.end === t ? i + 1 : i;
+  return -1;
+}
+
+/** Drops from a trip the working fields splitTrip needed. */
+const plainTrip = (t: WTrip): Trip => ({
+  kind: 'trip', start: t.start, end: t.end, mode: t.mode, parts: t.parts, activities: t.activities, route: t.route, awaiting: t.awaiting,
+  carryInMeters: t.carryInMeters, offerAt: t.offerAt, distance: t.distance, category: t.category, confidence: t.confidence, evidence: t.evidence, reviews: t.reviews,
+});
+const reviewKey = (r: Review): string => `${r.rule}|${r.question}|${r.key.start}|${r.key.end}`;
+
+/**
+ * EVT-08 b, c. After the full buildSessions and before classify: per session, T is the earliest paired offer and P the first
+ * pickup stop; only the chain CLS-01 takes (Conventions) is read. The result keeps SEG-01 because trips are only cut with
+ * splitTrip; the Flex blocks come back re-indexed for the inserted stops.
+ */
+export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlock[] } {
+  const { items, orders, sessions, places, blocks, offers, ctx, answers } = input;
+  const flags = anchorFlags(items, orders, places, blocks);
+  const { blockOf } = flags;
+  const chains = chainsOf(items, flags);
+  const endsAt = new Map(chains.flatMap((c) => (c.to === null ? [] : [[c.to, c] as const])));
+  const ordersById = new Map(orders.map((o) => [o.id, o]));
+  const pickupStop = new Map<string, number>();
+  items.forEach((it, i) => { if (it.kind === 'stop') for (const e of it.events) if (e.kind === 'pickup') pickupStop.set(e.order, i); });
+  const touched = (t: Trip): boolean => answers.categories.some((a) => a.start < t.end && a.end > t.start) || answers.drives.some((a) => a.start < t.end && a.end > t.start);
+
+  interface Plan { P: number; chain: Chain; T: number; offer: Offer; first: Order }
+  const plans: Plan[] = [];
+  for (const s of sessions) {
+    const first = ordersById.get(s.orders[0] ?? '');
+    const P = first ? pickupStop.get(first.id) : undefined;
+    const chain = P === undefined ? undefined : endsAt.get(P);
+    if (!first || P === undefined || !chain) continue;
+    const mine = new Set(s.orders);
+    const offer = offers.filter((o) => mine.has(o.order)).sort((a, b) => a.text.time - b.text.time)[0];
+    if (offer) plans.push({ P, chain, T: offer.text.time, offer, first });
+  }
+
+  // Later sessions first: a split shifts only the items after it, so earlier plans keep their indices.
+  let cur: Item[] = [...items];
+  const splitAt: number[] = [];
+  for (const { P, chain, T, offer, first } of plans.sort((a, b) => b.P - a.P)) {
+    const into = chain.trips[chain.trips.length - 1]!;
+    const last = cur[into] as Trip;
+    const lo = chain.from ?? 0;
+    // EVT-08 b: the chain CLS-01 takes: its origin is no Flex block stop, P is none either, the trip into P is a drive starting at most 180 min early.
+    if (blockOf[P]! >= 0 || (chain.from !== null && blockOf[chain.from]! >= 0)) continue;
+    if (last.mode !== 'drive' || first.pickup - last.start > SESSION_GAP_MS) continue;
+    if (T < cur[lo]!.start || T >= cur[P]!.start) continue; // T must lie from the origin stop's start to the arrival at P
+    const k = holding(cur, lo, T);
+    if (k < 0 || k >= P) continue;
+    const here = cur[k]!;
+
+    /** The stop whose departure is T' carries the offer. */
+    const mark = (j: number): void => {
+      const stop = cur[j] as Stop;
+      cur[j] = { ...stop, offer, evidence: [...stop.evidence, ev('EVT-08', `the offer of order ${offer.order} (text at ${iso(T)}); the effective point is the departure at ${iso(stop.end)}`)] };
+      cur[into] = { ...(cur[into] as Trip), offerAt: stop.end };
+    };
+    if (here.kind === 'stop') { mark(k); continue; }
+    if (touched(here)) continue; // a trip with a user answer: no split, no T'
+    const after = (): void => { if (k + 1 !== P) mark(k + 1); }; // as on the stop after it; P gives none
+    if (here.mode !== 'drive') { after(); continue; }
+    if (first.pickup - here.start > SESSION_GAP_MS) continue;
+    const before = cur[k - 1] as Stop, next = cur[k + 1] as Stop;
+    const near = nearestFix(here, T, ctx);
+    let pos: LatLng, source: 'event_fix' | 'interpolated', confidence: number, note: string;
+    if (near && near.diff <= EDGE_MS) {
+      pos = { lat: near.fix.lat, lng: near.fix.lng }; source = 'event_fix'; confidence = FIX_POINT_CONFIDENCE;
+      note = `the car's fix nearest the offer, ${Math.round(near.diff / 1000)} s away`;
+    } else {
+      const dS = T - here.start, dE = here.end - T;
+      if (dS <= EDGE_MS && dS <= dE) { mark(k - 1); continue; } // within 60 s of the start: the trip's start
+      if (dE <= EDGE_MS) { after(); continue; }
+      const p = interpolate(waypointsOf(here, ctx), T, before.position.value, next.position.value, here.start, here.end);
+      if (p.why !== null) continue; // EVT-02 would ask here: evidence only, no T'
+      pos = p.pos; source = 'interpolated'; confidence = INTERPOLATED_POINT_CONFIDENCE; note = `${p.note}, as EVT-02 places an event`;
+    }
+    // A trip already split (DIST-05 share) cannot be re-measured from the final items.
+    if (here.distance?.evidence.some((e) => e.note.includes("this part's share"))) continue;
+    const point: Stop = {
+      kind: 'stop', start: T, end: T,
+      position: { value: pos, confidence, evidence: [ev('EVT-08', note)], source },
+      type: { value: 'stop', confidence: 0.5, evidence: [], place: null }, visit: null, halt: null, carryMeters: 0,
+      offer, offerPoint: true, events: [], confidence,
+      evidence: [ev('EVT-08', `an offer point: the offer of order ${offer.order} (text at ${iso(T)}); the effective point is here`)], reviews: [],
+    };
+    const wide: WTrip = { ...here, src: 'dash', from: before.position.value, to: next.position.value, noMode: false, lost: false, meters: null };
+    // The reviews and outlier note the trip got from its own measuring are redone for each part (DIST-05).
+    const own = new Set(measureTrip(wide, before, next, ctx).reviews.map(reviewKey));
+    wide.reviews = wide.reviews.filter((r) => !own.has(reviewKey(r)));
+    wide.evidence = wide.evidence.filter((e) => e.rule !== 'DIST-10');
+    const cutItems = splitTrip([...cur.slice(0, k), wide, ...cur.slice(k + 1)], k, point);
+    const parts = [k, k + 2].map((x): WTrip => cutItems[x] as WTrip);
+    const stops = [before, point, next];
+    parts.forEach((part, x) => {
+      const { distance, reviews } = measureTrip(part, stops[x]!, stops[x + 1]!, ctx);
+      part.distance = distance;
+      const dropped = droppedIn(ctx, part.start, part.end);
+      if (dropped > 0) part.evidence.push(ev('DIST-10', `${dropped} outlier point${dropped === 1 ? '' : 's'} dropped inside this trip`));
+      if (reviews.length > 0) { part.confidence = Math.min(part.confidence, 0.5); part.reviews.push(...reviews); }
+    });
+    cur = cutItems.map((x, i) => (i === k || i === k + 2 ? plainTrip(x as WTrip) : x));
+    splitAt.push(k);
+    cur[into + 2] = { ...(cur[into + 2] as Trip), offerAt: T };
+  }
+  const shift = (i: number): number => i + 2 * splitAt.filter((k) => k < i).length;
+  return { items: cur, blocks: blocks.map((b) => ({ ...b, first: shift(b.first), last: shift(b.last) })) };
+}
+
+// ---- EVT-08 (d), CAN-06: map markers ----
+export interface OfferMarker {
+  time: number; store: string;
+  /** 'offered': a paired offer (EVT-08 d); 'info': any other text with a store (CAN-06), shown hollow. */
+  kind: 'offered' | 'info';
+  position: LatLng;
+}
+
+/** The car's position at `t` with no split: the stop holding it, else the trip's fix within 60 s, else EVT-02's interpolation; null outside the data. */
+function positionAt(items: readonly Item[], t: number, ctx: DistCtx): LatLng | null {
+  if (items.length === 0 || t < items[0]!.start || t > items[items.length - 1]!.end) return null;
+  const k = holding(items, 0, t);
+  const here = items[k];
+  if (!here) return null;
+  if (here.kind === 'stop') return here.position.value;
+  const near = nearestFix(here, t, ctx);
+  if (near && near.diff <= EDGE_MS) return { lat: near.fix.lat, lng: near.fix.lng };
+  return interpolate(waypointsOf(here, ctx), t, (items[k - 1] as Stop).position.value, (items[k + 1] as Stop).position.value, here.start, here.end).pos;
+}
+
+/** EVT-08 d: a marker for each paired offer; CAN-06: one for each other text with a store. Texts outside the data get none (D-39). */
+export function offerMarkers(items: readonly Item[], offers: readonly Offer[], info: readonly DoorDashText[], ctx: DistCtx): OfferMarker[] {
+  const mark = (t: DoorDashText, kind: OfferMarker['kind']): OfferMarker[] => {
+    const position = t.store === null ? null : positionAt(items, t.time, ctx);
+    return position && t.store !== null ? [{ time: t.time, store: t.store, kind, position }] : [];
+  };
+  return [...offers.flatMap((o) => mark(o.text, 'offered')), ...info.flatMap((t) => mark(t, 'info'))].sort((a, b) => a.time - b.time);
 }

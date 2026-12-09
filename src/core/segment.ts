@@ -5,6 +5,7 @@ import { droppedIn, measureTrip, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
+import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
 import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
@@ -96,6 +97,10 @@ export interface Stop {
   visit: number | null;
   halt: number | null;
   carryMeters: number;
+  /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
+  offer: Offer | null;
+  /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
+  offerPoint: boolean;
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */
   events: AttachedEvent[];
   confidence: number; evidence: Evidence[]; reviews: Review[];
@@ -118,6 +123,8 @@ export interface Trip {
   route: 'DIST-06' | null;
   awaiting: 'SEG-12' | null;
   carryInMeters: number;
+  /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
+  offerAt: number | null;
   /** DIST-01 to DIST-08: null for a trip that is not a drive; set once, as the last step of the build (design 0014). */
   distance: Distance | null;
   /** CLS-01 to CLS-14: null from the builder; classify sets it on drive trips (design 0015). */
@@ -487,7 +494,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     const pushRun = (r: typeof live[number]) => {
       const trip: WTrip = {
         kind: 'trip', start: r.extStart, end: r.extEnd, mode: 'drive', src: 'dash',
-        parts: runParts(D.period, fx, r.first, r.last), activities: [], route: null, awaiting: null, carryInMeters: 0, distance: null, category: null,
+        parts: runParts(D.period, fx, r.first, r.last), activities: [], route: null, awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null,
         confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-11', `run of ${meters0(r.meters)} of track`)], reviews: [],
         from: fx[r.first]!, to: fx[r.last]!, noMode: false, lost: false, meters: r.meters,
       };
@@ -528,7 +535,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         blocks.push({ kind: 'dash', start: hs, end: he, items: [{
           kind: 'trip', start: hs, end: he, mode: 'drive', src: 'dash',
           parts: [{ source: 'dashcam', start: hs, end: he, period: D.period, first: ia, last: ib }], activities: [], route: null, awaiting: null,
-          carryInMeters: 0, distance: null, category: null, confidence: shortHalt ? TRAFFIC_CONFIDENCE : DASH_CONFIDENCE,
+          carryInMeters: 0, offerAt: null, distance: null, category: null, confidence: shortHalt ? TRAFFIC_CONFIDENCE : DASH_CONFIDENCE,
           evidence: [evidence('SEG-11', shortHalt ? `a halt of ${Math.floor((he - hs) / MINUTE_MS)} min ${Math.floor(((he - hs) % MINUTE_MS) / 1000)} s between two runs, taken as traffic` : 'a short halt between two runs, answered as traffic')],
           reviews: [], from: haltPos, to: haltPos, noMode: false, lost: false, meters: null,
         }] });
@@ -613,7 +620,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           kind: 'stop', start: s, end: e, src: 'dash', synthetic: false, split: false,
           position: { value: pos, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-14', `${source === 'dashcam_arrival' ? 'the last moving fix of the run' : 'the first standing fix in the stop'} ${fmtPos(pos)}`)], source },
           type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-          visit: null, halt: thisHalt, carryMeters: 0, events: [], confidence: DASH_CONFIDENCE,
+          visit: null, halt: thisHalt, carryMeters: 0, offer: null, offerPoint: false, events: [], confidence: DASH_CONFIDENCE,
           evidence: [evidence('SEG-11', 'the car standing, from the dashcam')], reviews: [],
         });
         const items: WItem[] = [];
@@ -628,7 +635,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           const meters = a.start === ws && a.end === we ? googleMeters(a, facts.points, pos, pos) : null;
           const trip: WTrip = {
             kind: 'trip', start: ws, end: we, mode, src: 'dash', parts: [{ source: 'timeline', start: ws, end: we }], activities: [idx],
-            route: null, awaiting: null, carryInMeters: 0, distance: null, category: null, confidence: GOOGLE_CONFIDENCE,
+            route: null, awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, confidence: GOOGLE_CONFIDENCE,
             evidence: [evidence('SEG-11', 'a Google movement inside a halt is a trip of its own mode')], reviews: [],
             from: pos, to: pos, noMode: false, lost: false, meters,
           };
@@ -701,7 +708,7 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
     kind: 'stop', start: t, end: t, src, synthetic: true, split: false,
     position: { value: pos, confidence: source === 'dashcam_arrival' || source === 'dashcam_fix' ? DASH_CONFIDENCE : POSITION_GOOGLE_CONFIDENCE, evidence: [evidence('SEG-14', why)], source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: null, halt: null, carryMeters: 0, events: [], confidence: POSITION_GOOGLE_CONFIDENCE,
+    visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, events: [], confidence: POSITION_GOOGLE_CONFIDENCE,
     evidence: [evidence('SEG-01', 'a zero-length stop, because a trip needs a stop at both ends')], reviews: [],
   };
 }
@@ -717,7 +724,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const next = blocks[bi + 1]?.items[0];
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
         kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
-        awaiting: null, carryInMeters: 0, distance: null, category: null, confidence: REVIEW_CONFIDENCE,
+        awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, confidence: REVIEW_CONFIDENCE,
         evidence: [evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} while the dashcam was silent and Google shows no drive`), evidence('DIST-06', 'route unknown')],
         reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
         from, to, noMode: false, lost: false, meters: null,
@@ -902,10 +909,10 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, offer: null, offerPoint: false, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
-      awaiting: it.awaiting, carryInMeters: it.carryInMeters, distance: it.distance, category: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
   });
   return { items: plain, registry };
 }
