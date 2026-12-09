@@ -164,16 +164,25 @@ describe('EVT-03: an event at a trip edge moves the boundary', () => {
     assertEvents(c, 'two at the start');
   });
 
-  it('90 s after the start, pickup to pickup 300 m: split, then joined to the stop by SEG-05, attached by EVT-02', () => {
+  it('90 s after the start, pickup to pickup 300 m: each stop holds its own pickup, so the drive stays (D-42, issue #98)', () => {
     const tl = run('EVT-03-edges', '90 s, pickup to pickup');
+    const s = stops(tl.items);
+    expect(s[0]!.events.map((e) => [e.order, e.rule])).toEqual([['o0', 'EVT-01']]);
+    expect(s[1]).toMatchObject({ start: at(11.5), end: at(11.5) });
+    expect(s[1]!.events.map((e) => [e.order, e.rule])).toEqual([['o1', 'EVT-02']]);
+    expect(trips(tl.items).map((t) => [t.start, t.end, t.carryInMeters])).toEqual([[at(10), at(11.5), 0], [at(11.5), at(20), 0]]);
+  });
+
+  it('90 s after the start, no event at the stop before: split, then joined to the stop by SEG-05, attached by EVT-02', () => {
+    const tl = run('EVT-03-edges', '90 s, no event at the stop before');
     const s = stops(tl.items)[0]!;
     expect(s.end).toBe(at(11.5));
-    expect(s.events.map((e) => [e.order, e.rule])).toEqual([['o0', 'EVT-01'], ['o1', 'EVT-02']]);
-    expect(s.events[1]!.evidence.map((e) => e.rule)).toEqual(['EVT-02', 'SEG-05']);
+    expect(s.events.map((e) => [e.order, e.rule])).toEqual([['o0', 'EVT-02']]);
+    expect(s.events[0]!.evidence.map((e) => e.rule)).toEqual(['EVT-02', 'SEG-05']);
     expect(trips(tl.items)[0]!.start).toBe(at(11.5));
     expect(trips(tl.items)[0]!.carryInMeters).toBeGreaterThan(250);
     // VEN-01: an event that reached its stop by EVT-02 is no observation, even at a real stop.
-    expect(tl.registry.skipped.map((x) => x.order)).toContain('o1');
+    expect(tl.registry.skipped.map((x) => x.order)).toContain('o0');
   });
 
   it('90 s after the start, pickup then delivery: the venue-to-customer exception keeps the split', () => {

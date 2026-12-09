@@ -196,6 +196,83 @@
    "reviews": [
     "SEG-05"
    ]
+  },
+  {
+   "name": "two venue stops with their own pickups keep the drive (D-42, issue #98)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      12
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      12,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 50,
+     "store": "Taco"
+    },
+    {
+     "pickup": 15,
+     "delivery": 51,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
   }
  ]
 }
