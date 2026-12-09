@@ -34,7 +34,7 @@ export const EVENT_EDGE_MS = 60_000;
 /** SEG-05 */
 const SHORT_MS = 5 * MINUTE_MS;
 const SHORT_METERS = 500;
-/** SEG-07, SEG-08 */
+/** SEG-07, SEG-08, SEG-15 */
 const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
 const DWELL_MAX_MPS = 3 * 0.44704;
@@ -130,6 +130,15 @@ const placeAt = (ctx: GoogleCtx, p: LatLng): string | null => {
 };
 
 // ---- Splitting (SEG-07, SEG-08; EVT-02 and EVT-07 later) ----
+/**
+ * DIST-05 (issues #124, #126): records time the parent drive gave to a stop (SEG-15 edges, a SEG-07 dwell, EVT-03
+ * clips). The record is shared by every piece of the drive, so all of them learn of it; empty ranges are skipped.
+ */
+export function addStanding(whole: NonNullable<WTrip['whole']>, ...ranges: readonly { start: number; end: number }[]): void {
+  const add = ranges.filter((r) => r.end > r.start).map((r) => ({ start: r.start, end: r.end }));
+  if (add.length > 0) whole.standing = [...(whole.standing ?? []), ...add];
+}
+
 const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: number): P | null =>
   Math.min(p.end, e) > Math.max(p.start, s) || (p.start === p.end && p.start >= s && p.start <= e) ? { ...p, start: Math.max(p.start, s), end: Math.min(p.end, e) } : null;
 
@@ -151,14 +160,17 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
   const t = items[trip];
   if (!t || t.kind !== 'trip') throw new Error('splitTrip: not a trip');
   if (stop.start < t.start || stop.end > t.end) throw new Error('splitTrip: the stop is outside the trip');
+  // DIST-05: both pieces share one record of the trip as it was before its first split. The stop's own time (a SEG-07
+  // dwell) is standing: it carries no distance under a DIST-01 total (issue #126).
+  const w = t as Trip & Partial<WTrip>;
+  const whole = w.from && w.to ? w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to } : undefined;
+  if (whole) addStanding(whole, stop);
   const piece = (s: number, e: number, to: 'to' | 'from'): Trip => {
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
     if (to === 'from') cut.carryInMeters = 0;
-    // DIST-05: both pieces remember the trip as it was before its first split.
-    const w = t as Trip & Partial<WTrip>;
-    if (w.from && w.to) cut.whole = w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to };
+    if (whole) cut.whole = whole;
     return cut;
   };
   return [...items.slice(0, trip), piece(t.start, stop.start, 'to'), stop, piece(stop.end, t.end, 'from'), ...items.slice(trip + 1)];
@@ -521,8 +533,12 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const split = splitDwell(ctx, items, i, t);
     if (split) { items = split; i += 3; } else i++;
   }
-  const result = items as WItem[];
-  return result;
+  // SEG-15 on every drive piece left by SEG-08 and SEG-07.
+  for (let i = 0; i < items.length; i++) {
+    const t = items[i] as WItem;
+    if (t.kind === 'trip' && t.mode === 'drive' && !t.lost) items = trimEdges(ctx, items, i, t) ?? items;
+  }
+  return items as WItem[];
 }
 
 /** Parts of a merged trip: contiguous, from `start` to `end`, no overlaps. */
@@ -574,7 +590,68 @@ function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   return splitTrip(items, i, stop);
 }
 
-// ---- SEG-07 ----
+// ---- SEG-07 and SEG-15 ----
+/** SEG-07, SEG-15: a step between two waypoints is stationary when it is at most 3 mph. */
+const still = (a: PathPoint, b: PathPoint): boolean => {
+  const dt = (b.time - a.time) / 1000;
+  return dt > 0 && haversineMeters(a, b) / dt <= DWELL_MAX_MPS;
+};
+
+/**
+ * SEG-15 (issue #121): a stationary period of 20 min or more at the start or end of a drive, within 200 m of that
+ * end's stop, belongs to the stop: the trip starts at the period's last waypoint (or ends at its first). The stop
+ * grows to meet it, so the sequence stays a tiling. No review: the raw points decide (Kirill, 2026-12-09, #74).
+ */
+function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
+  const before = items[i - 1], after = items[i + 1];
+  const wp = pointsIn(ctx.facts.points, t.start, t.end);
+  if (wp.length === 0) return null;
+  const [from, to] = endStops(items, i, t);
+  const near = (p: PathPoint, e: LatLng) => haversineMeters(p, e) <= DWELL_END_METERS;
+  // The stop itself, at the trip's start or end, is the first vertex of the walk: a phone logs few points while
+  // standing, so the period runs from the trip's edge, not from its first waypoint.
+  const anchor = (e: LatLng, time: number): PathPoint => ({ ...wp[0]!, lat: e.lat, lng: e.lng, time });
+  // Two vertices at one instant, both near the stop (a waypoint on the trip's edge), stay put.
+  const stays = (a: PathPoint, b: PathPoint) => a.time === b.time || still(a, b);
+  let start = t.start, end = t.end;
+  if (before?.kind === 'stop') {
+    const v = [anchor(from, t.start), ...wp];
+    let k = 0;
+    while (k + 1 < v.length && near(v[k + 1]!, from) && stays(v[k]!, v[k + 1]!)) k++;
+    if (v[k]!.time - t.start >= DWELL_MIN_MS) start = v[k]!.time;
+  }
+  if (after?.kind === 'stop') {
+    const v = [...wp, anchor(to, t.end)];
+    let k = v.length - 1;
+    while (k > 0 && near(v[k - 1]!, to) && stays(v[k - 1]!, v[k]!)) k--;
+    if (t.end - v[k]!.time >= DWELL_MIN_MS) end = v[k]!.time;
+  }
+  // A drive whose points never leave its stops stays as it is (nothing shows when it moved).
+  if ((start === t.start && end === t.end) || start >= end) return null;
+  const mins = (ms: number) => Math.round(ms / MINUTE_MS);
+  const trip = clipTrip(t, start, end);
+  // Reviews stay: their keys are the activity's times, which answers match on (a SEG-12 question must survive).
+  trip.reviews = [...t.reviews];
+  // DIST-05: the trip is measured as a part of the drive as built; the time cut off is recorded on that drive, for
+  // every piece of it, because it carries no distance under a DIST-01 total (issue #124).
+  const whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  addStanding(whole, { start: t.start, end: start }, { start: end, end: t.end });
+  trip.whole = whole;
+  const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');
+  trip.evidence.push(ev('SEG-15', `the car stood at its stop for ${cut} of the Google drive; that time belongs to the stop`));
+  const out = [...items];
+  out[i] = trip;
+  if (start > t.start) {
+    const s = before as WStop;
+    out[i - 1] = { ...s, end: start, evidence: [...s.evidence, ev('SEG-15', `the car stood here ${mins(start - t.start)} min into the Google drive after it`)] };
+  }
+  if (end < t.end) {
+    const s = after as WStop;
+    out[i + 1] = { ...s, start: end, evidence: [...s.evidence, ev('SEG-15', `the car stood here for the last ${mins(t.end - end)} min of the Google drive before it`)] };
+  }
+  return out;
+}
+
 /** SEG-07: a drive of 20 min or more with a stationary period becomes trip, stop, trip. */
 function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
   if (t.end - t.start < DWELL_MIN_MS) return null;
@@ -590,8 +667,7 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
   for (let k = 0; k < wp.length; k++) {
     if (!ok(k)) { flush(k - 1); from = -1; continue; }
     if (from < 0) { from = k; continue; }
-    const dt = (wp[k]!.time - wp[k - 1]!.time) / 1000;
-    if (dt <= 0 || haversineMeters(wp[k - 1]!, wp[k]!) / dt > DWELL_MAX_MPS) { flush(k - 1); from = k; }
+    if (!still(wp[k - 1]!, wp[k]!)) { flush(k - 1); from = k; }
   }
   flush(wp.length - 1);
   if (!best) return null;

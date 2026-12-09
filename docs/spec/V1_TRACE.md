@@ -43,6 +43,7 @@ Verdicts:
 | SEG-12 | NEW | none | none |
 | SEG-13 | NEW (D-35, issue #48: v1 had no dashcam) | none | none |
 | SEG-14 | NEW (D-35, issue #47: v1 took positions from visits and interpolation only) | none | none |
+| SEG-15 | NEW (issue #121: v1 kept a night at home inside one long Google drive) | none | none |
 
 ## EVT
 

@@ -163,8 +163,12 @@ export interface WTrip extends Trip {
   noMode: boolean; lost: boolean; meters: number | null;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
-  /** DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. */
-  whole?: { start: number; end: number; from: LatLng; to: LatLng };
+  /**
+   * DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. `standing` lists the
+   * time it gave to stops: SEG-15 edges, a SEG-07 dwell, EVT-03 clips (issues #124, #126). addStanding mutates this
+   * one object in place so every piece sees it: never copy it (no spread, no structured clone) between stages.
+   */
+  whole?: { start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[] };
 }
 export type WItem = WStop | WTrip;
 

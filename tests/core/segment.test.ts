@@ -237,6 +237,66 @@ describe('rule details', () => {
     expect(haversineMeters(s.position.value, plane(5000, 0))).toBeLessThan(5);
   });
 
+  it('SEG-15: a night at home inside one Google drive belongs to the home stop (issue #121)', () => {
+    const items = run('SEG-15-edge-dwell', 'night at home at the start of a drive (issue #121)');
+    expect(items[0]).toMatchObject({ kind: 'stop', end: at(780) });
+    const t = trips(items)[0]!;
+    expect([t.start, t.end]).toEqual([at(780), at(800)]);
+    // DIST-05: only the drive after the night is measured, not the jitter at home (Google's 400 m is under the
+    // straight line, so DIST-03 takes the padded path and DIST-04 sends it to review, as before).
+    expect(t.distance!.value).toBeGreaterThan(4990);
+    expect(t.distance!.value).toBeLessThan(5100);
+    expect(t.evidence.map((e) => e.rule)).toContain('SEG-15');
+  });
+
+  it('SEG-15: standing at the destination ends the drive; under 20 min it stays in the drive', () => {
+    expect(stops(run('SEG-15-edge-dwell', 'standing at the destination at the end of a drive'))[1]!.start).toBe(at(10));
+    expect(trips(run('SEG-15-edge-dwell', 'standing 15 min at the start stays in the drive'))[0]!.start).toBe(at(0));
+  });
+
+  it('SEG-15: sparse points at home still make a night (the period runs from the trip\'s edge)', () => {
+    expect(trips(run('SEG-15-edge-dwell', 'sparse points at home before the drive'))[0]!.start).toBe(at(785));
+  });
+
+  it('SEG-15: with a trusted Google total the trimmed drive takes all of it; the standing carries none (DIST-05, issue #124)', () => {
+    const t = trips(run('SEG-15-edge-dwell', "night at home with Google's distance trusted"))[0]!;
+    expect(t.start).toBe(at(780));
+    expect(t.distance!.source).toBe('activity');
+    expect(t.distance!.value).toBeCloseTo(6000, 0);
+  });
+
+  it('SEG-15: too sparse a path divides by time without the standing; the trimmed drive takes all of the total (DIST-05)', () => {
+    const t = trips(run('SEG-15-edge-dwell', "one waypoint at home with Google's distance trusted (issue #124)"))[0]!;
+    expect(t.start).toBe(at(785));
+    expect(t.distance!.source).toBe('activity');
+    expect(t.distance!.value).toBeCloseTo(6000, 0);
+  });
+
+  it('SEG-15 with SEG-07: the pieces of a trimmed drive share all of the trusted total (DIST-05, issue #124)', () => {
+    const ts = trips(run('SEG-15-edge-dwell', "night at home, then a dwell on the way, with Google's distance trusted (issue #124)"));
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(780), at(790)], [at(820), at(830)]]);
+    expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
+    expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6000, 0);
+    // Each piece by its own path: 2460 m and 2500 m of the 4960 m the car moved.
+    expect(ts[0]!.distance!.value).toBeCloseTo(6000 * 2460 / 4960, -1);
+  });
+
+  it('SEG-07: the dwell\'s jitter carries no share of a trusted Google total; the pieces add up to it (DIST-05, issue #126)', () => {
+    const ts = trips(run('SEG-07-dwell', "jitter in the dwell, with Google's distance trusted (issue #126)"));
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(0), at(10)], [at(40), at(50)]]);
+    expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
+    // 2500 m of path each side of the dwell; the ~384 m of jitter inside it leaves the whole.
+    expect(ts[0]!.distance!.value).toBeCloseTo(3000, 0);
+    expect(ts[1]!.distance!.value).toBeCloseTo(3000, 0);
+  });
+
+  it('SEG-15: a trimmed SEG-12 drive keeps its question', () => {
+    const t = trips(run('SEG-15-edge-dwell', 'a SEG-12 drive keeps its question when trimmed'))[0]!;
+    expect(t.start).toBe(at(30));
+    expect(t.awaiting).toBe('SEG-12');
+    expect(t.reviews.map((r) => r.rule)).toContain('SEG-12');
+  });
+
   it('SEG-08: the loop is split at a zero-duration stop at the waypoint nearest the place', () => {
     const items = run('SEG-08-loop', 'loop past a known place');
     expect(items[2]).toMatchObject({ kind: 'stop', start: at(10), end: at(10) });
