@@ -16,7 +16,7 @@ function pipeline(c: DayScenario) {
   expect(checkTimeline(tl.items)).toEqual([]);
   const blocks = flexBlocks(tl.items, (c.flex ?? []).map(([start, end]) => ({ start: at(start), end: at(end) })));
   const sessions = c.sessionsFrom === 'none' ? [] : c.sessionsFrom === 'ses01' ? buildSessions(input.orders, [], [], []) : buildSessions(input.orders, tl.items, input.places, blocks);
-  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, points: { facts: input.facts, periods: input.periods } };
+  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } };
   const items = classify(ci);
   expect(checkTimeline(items)).toEqual([]);
   return { items, input: ci, built: tl.items };

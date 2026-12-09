@@ -95,6 +95,16 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   return moved > 0 ? (at(t.end) - at(t.start)) / moved : 1;
 }
 
+/** DIST-10, then DIST-01 to DIST-08 written into the trip (a drive only); a review caps its confidence at 0.5. */
+export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void {
+  const n = droppedIn(ctx, t.start, t.end);
+  if (n > 0) t.evidence.push(ev('DIST-10', `${n} outlier point${n === 1 ? '' : 's'} dropped inside this trip`));
+  if (t.mode !== 'drive') return;
+  const { distance, reviews } = measureTrip(t, from, to, ctx);
+  t.distance = distance;
+  if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
+}
+
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */
 export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { distance: Distance; reviews: Review[] } {
   const A = from.position.value, B = to.position.value;

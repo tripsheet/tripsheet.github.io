@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parseDoorDash } from '../../src/core/doordash';
 import { NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline } from '../../src/core/segment';
+import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline } from '../../src/core/timeline';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 
 const given = { timeZone: 'UTC', labels: [], flexMarks: [] };
-const base: PipelineInput = { timeline: [], doordash: [], dashcam: [], given, answers: NO_ANSWERS };
+const base: PipelineInput = { timeline: [], doordash: [], dashcam: [], sms: [], given, answers: NO_ANSWERS };
 
 describe('runPipeline (design 0016)', () => {
   it('runs the raw synthetic files: SEG-01 holds and every drive trip has a distance and a category', () => {
@@ -24,6 +25,22 @@ describe('runPipeline (design 0016)', () => {
       expect(t.distance).not.toBeNull();
       expect(t.category).not.toBeNull();
     }
+  });
+
+  it('texts: an offer pairs with its order (EVT-08 a), the other texts are information, and SEG-01 holds', () => {
+    const t = parseTimeline('in1', day);
+    const d = parseDoorDash('in2', orders);
+    const sms = readSmsFile(JSON.stringify({ listSms: [
+      { adress: '+15550000000', body: 'New Order: Go to Test Burger', time: Date.UTC(2026, 2, 2, 17, 55, 0), type: 1 },
+      { adress: '+15550000000', body: 'New Order: Go to Sample Tacos and 1 other store', time: Date.UTC(2026, 2, 2, 19, 0, 0), type: 1 },
+    ] }), 'in3');
+    if (!t.ok || !d.ok || !sms.ok) throw new Error('fixture does not parse');
+    const plain = runPipeline({ ...base, timeline: [t.file], doordash: [d.file] });
+    const r = runPipeline({ ...base, timeline: [t.file], doordash: [d.file], sms: [sms.file] });
+    expect(r.offers.map((o) => o.text.others)).toEqual([0]);
+    expect(r.info.map((x) => x.others)).toEqual([1]);
+    expect(checkTimeline(r.items)).toEqual([]);
+    expect(r.items.flatMap((i) => i.reviews).length).toBe(plain.items.flatMap((i) => i.reviews).length);
   });
 
   it('empty inputs give an empty result and do not throw', () => {

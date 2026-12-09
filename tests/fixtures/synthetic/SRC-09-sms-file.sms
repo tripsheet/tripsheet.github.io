@@ -1,0 +1,11 @@
+{"listSms":[
+{"adress":"+15551112222","body":"Your verification code is 123456","name":"+15551112222","read":1,"time":1767654000000,"type":1},
+{"adress":"+15550000000","body":"New Order: Go to Pizza Place","name":"+15550000000","read":1,"serviceCenter":"+15550000001","time":1767655800000,"type":1},
+{"adress":"+15550000000","body":"New Order: Go to Pizza Place and 1 other store","name":"+15550000000","read":1,"time":1767656400000,"type":1},
+{"adress":"+15550000000","body":"Alex, your order from Taco Spot was canceled. You will receive proportional pay.","name":"+15550000000","read":1,"time":1767657000000,"type":1},
+{"adress":"+15550000000","body":"Sam, unfortunately your order from Noodle Bar was cancelled. You will be paid half.","name":"+15550000000","read":1,"time":1767657600000,"type":1},
+{"adress":"+15550000000","body":"Thanks, got it","name":"+15550000000","read":1,"time":1767657700000,"type":2},
+{"adress":"+15550000000","body":"You didn't confirm this delivery in time. We removed it from your app.","name":"+15550000000","read":1,"time":1767658200000,"type":1},
+{"adress":"+15550000000","body":"Jordan's order is ready for pickup at Pizza Place. Deliver to 12 Example Street.","name":"+15550000000","read":1,"time":1767658800000,"type":1},
+{"adress":"+15550000000","body":"Jordan changed the address to 99 Fake Road.","name":"+15550000000","read":1,"time":1767659400000,"type":1}
+],"size":0}

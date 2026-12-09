@@ -9,6 +9,7 @@ import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import type { Evidence, Item, KnownPlace, Review, Stop, Trip } from './segment';
 import type { TimeRange } from './timeline';
 import { pointsIn } from './track';
+import type { DoorDashText } from './sms';
 import { storeMatchMeters, type Registry } from './venues';
 
 // ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----
@@ -34,6 +35,10 @@ const LONG_DRIVE_MS = 90 * MINUTE_MS;
 /** CLS-13, LOC-04 d. */
 const ANSWER_MS = 2 * MINUTE_MS;
 const ANSWER_M = 200;
+/** CAN-06: a cancel or removed text is evidence on a review overlapping this long before it. */
+export const CANCEL_EVIDENCE_MS = 60 * MINUTE_MS;
+/** CLS-13: an answer matches a drive when its start and end each lie within 2 min of the drive's (SEG-12 uses the same tolerance). */
+export const answerMatches = (a: TimeRange, t: TimeRange): boolean => Math.abs(t.start - a.start) <= ANSWER_MS && Math.abs(t.end - a.end) <= ANSWER_MS;
 /** FLX-02. */
 const FLEX_SHORT_STOP_MS = 10 * MINUTE_MS;
 const FLEX_MIN_STOPS = 3;
@@ -64,6 +69,8 @@ export interface ClassifyInput {
   gas: readonly GasYes[];
   answers: readonly CategoryAnswer[];
   points: Pick<DistCtx, 'facts' | 'periods'>;
+  /** CAN-06: the texts that are information only; [] when there are none. */
+  info: readonly DoorDashText[];
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -110,9 +117,44 @@ export function flexBlocks(items: readonly Item[], marks: readonly TimeRange[]):
 }
 
 // ---- classify ----
+// ---- Chains (Conventions) ----
+export interface Chain { from: number | null; to: number | null; trips: number[] }
+export interface AnchorFlags { home: boolean[]; hasEv: boolean[]; blockOf: number[] }
+
+/** Conventions: which stops are homes, hold or sit next to an order event, or belong to a Flex block. An offer point (EVT-08 c) is none of them. */
+export function anchorFlags(items: readonly Item[], orders: readonly Order[], places: readonly KnownPlace[], blocks: readonly FlexBlock[]): AnchorFlags {
+  const times = orderEvents(orders).map((e) => e.time);
+  const homes = places.filter((p) => p.kind === 'home');
+  const home: boolean[] = new Array(items.length).fill(false);
+  const hasEv: boolean[] = new Array(items.length).fill(false);
+  const blockOf: number[] = new Array(items.length).fill(-1);
+  blocks.forEach((b, bi) => { for (let i = b.first; i <= b.last; i++) blockOf[i] = bi; });
+  items.forEach((it, i) => {
+    if (it.kind !== 'stop' || it.offerPoint) return;
+    home[i] = homes.some((h) => haversineMeters(h.center, it.position.value) <= h.reach);
+    const j = lowerBound(times, it.start - EVENT_NEAR_MS);
+    hasEv[i] = it.events.length > 0 || (j < times.length && times[j]! <= it.end + EVENT_NEAR_MS);
+  });
+  return { home, hasEv, blockOf };
+}
+
+/** Conventions: the consecutive trips between two anchors; an offer point is passed through, never an end of a chain. */
+export function chainsOf(items: readonly Item[], flags: AnchorFlags): Chain[] {
+  const chains: Chain[] = [];
+  let from: number | null = null, trips: number[] = [];
+  items.forEach((it, i) => {
+    if (it.kind === 'trip') { trips.push(i); return; }
+    if (flags.home[i] || flags.hasEv[i] || flags.blockOf[i]! >= 0) {
+      if (trips.length > 0) chains.push({ from, to: i, trips });
+      from = i; trips = [];
+    }
+  });
+  if (trips.length > 0) chains.push({ from, to: null, trips });
+  return chains;
+}
+
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
 interface Res { value: Category; confidence: number; evidence: Evidence[]; rule: string; reviews: Review[] }
-interface Chain { from: number | null; to: number | null; trips: number[] }
 
 const tripReview = (t: TimeRange, rule: string, question: string): Review => ({ rule, question, key: { start: t.start, end: t.end } });
 const sure = (value: Category, rule: string, note: string): Res => ({ value, confidence: SURE, evidence: [ev(rule, note)], rule, reviews: [] });
@@ -121,7 +163,7 @@ const asked = (value: Category, rule: string, note: string, t: TimeRange, questi
 
 /** CLS, FLX, CAN, REV-01 to REV-04: a new item list; drive trips get `category`, trips and stops get their review items. */
 export function classify(input: ClassifyInput): Item[] {
-  const { items, orders, sessions, places, registry, blocks, gas, answers, points } = input;
+  const { items, orders, sessions, places, registry, blocks, gas, answers, points, info } = input;
   const n = items.length;
   if (n === 0) return [];
   const stopOf = (i: number): Stop => items[i] as Stop;
@@ -142,17 +184,12 @@ export function classify(input: ClassifyInput): Item[] {
     registry.venues.flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; }).sort((a, b) => a.meters - b.meters);
   const workNear = (p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
 
-  const home: boolean[] = new Array(n).fill(false);
-  const hasEv: boolean[] = new Array(n).fill(false);
+  const { home, hasEv, blockOf } = anchorFlags(items, orders, places, blocks);
   const gasAt: (GasYes | null)[] = new Array(n).fill(null);
-  const blockOf: number[] = new Array(n).fill(-1);
   const pickupStop = new Map<string, number>(), deliveryStop = new Map<string, number>();
   const pickups: number[] = new Array(n).fill(0), deliveries: number[] = new Array(n).fill(0);
-  blocks.forEach((b, bi) => { for (let i = b.first; i <= b.last; i++) blockOf[i] = bi; });
   items.forEach((it, i) => {
-    if (it.kind !== 'stop') return;
-    home[i] = atHome(it.position.value);
-    hasEv[i] = it.events.length > 0 || anyIn(it.start - EVENT_NEAR_MS, it.end + EVENT_NEAR_MS);
+    if (it.kind !== 'stop' || it.offerPoint) return; // EVT-08 c: an offer point holds nothing
     gasAt[i] = gas.find((g) => Math.abs(g.start - it.start) <= ANSWER_MS && Math.abs(g.end - it.end) <= ANSWER_MS && haversineMeters(g.position, it.position.value) <= ANSWER_M) ?? null;
     for (const e of it.events) {
       if (e.kind === 'pickup') { pickupStop.set(e.order, i); pickups[i]!++; } else { deliveryStop.set(e.order, i); deliveries[i]!++; }
@@ -192,16 +229,7 @@ export function classify(input: ClassifyInput): Item[] {
 
   // ---- Pass 2: chains and marks ----
   // Conventions: a chain is the trips between two anchors (a home, a stop with an order event, a block stop).
-  const chains: Chain[] = [];
-  { let from: number | null = null, trips: number[] = [];
-    for (let i = 0; i < n; i++) {
-      if (items[i]!.kind === 'trip') { trips.push(i); continue; }
-      if (home[i] || hasEv[i] || blockOf[i]! >= 0) {
-        if (trips.length > 0) chains.push({ from, to: i, trips });
-        from = i; trips = [];
-      }
-    }
-    if (trips.length > 0) chains.push({ from, to: null, trips }); }
+  const chains = chainsOf(items, { home, hasEv, blockOf });
   const endsAt = new Map<number, Chain>(), startsAt = new Map<number, Chain>();
   for (const c of chains) { if (c.to !== null) endsAt.set(c.to, c); if (c.from !== null) startsAt.set(c.from, c); }
 
@@ -227,6 +255,10 @@ export function classify(input: ClassifyInput): Item[] {
     const p = first ? pickupStop.get(first.id) : undefined;
     const c = p !== undefined ? endsAt.get(p) : undefined;
     if (!first || !c) return;
+    // CLS-15: T' sits on the trip into P; the offer is on the stop whose end is T' (EVT-08 b).
+    const tAt = tripOf(c.trips[c.trips.length - 1]!).offerAt;
+    const offer = tAt === null ? undefined : items.slice(c.from ?? 0, p).find((it) => it.kind === 'stop' && it.offer !== null && it.end === tAt) as Stop | undefined;
+    const offerNote = offer?.offer ? `an order offered at ${new Date(offer.offer.text.time).toISOString()} for ${offer.offer.text.store} (text message), order ${offer.offer.order}` : '';
     for (const k of c.trips) {
       if (!isDrive(k) || fromDash.has(k) || home[k + 1]) continue;
       if (first.pickup - items[k]!.start > SESSION_GAP_MS) {
@@ -241,7 +273,12 @@ export function classify(input: ClassifyInput): Item[] {
       }
       const note = `the drive to the first pickup of the session (${new Date(first.pickup).toISOString()})`;
       // Q1 (answered 2026-12-09, option a): CLS-01 uses the session whose first pickup the chain reaches, whatever SES-03 says.
-      toDash.set(k, sure('commute_to_dash', 'CLS-01', note));
+      const r = sure('commute_to_dash', 'CLS-01', note);
+      if (offer && tAt !== null && items[k]!.start >= tAt) {
+        // CLS-15: the trip into P from T' on is commute_accepted; the others after the offer only carry it as evidence.
+        if (k + 1 === p) toDash.set(k, { ...r, value: 'commute_accepted', rule: 'CLS-15', evidence: [ev('CLS-15', offerNote), ...r.evidence] });
+        else { r.evidence.push(ev('CLS-15', `after ${offerNote}`)); toDash.set(k, r); }
+      } else toDash.set(k, r);
     }
   });
 
@@ -304,8 +341,11 @@ export function classify(input: ClassifyInput): Item[] {
 
   // CLS-14: refuel at a gas station the user confirmed, between business stops.
   items.forEach((it, g) => {
-    if (it.kind !== 'stop' || gasAt[g] === null || hasEv[g] || g < 2 || g + 2 > n - 1) return;
-    const into = g - 1, P = g - 2, N = g + 2;
+    if (it.kind !== 'stop' || gasAt[g] === null || hasEv[g] || g < 2) return;
+    let N = g + 2;
+    while (N <= n - 1 && stopOf(N).offerPoint) N += 2; // EVT-08 c: CLS-14 reads N past an offer point
+    if (N > n - 1) return;
+    const into = g - 1, P = g - 2;
     if (!isDrive(into) || hand[into]!.length > 0 || home[P] || home[N]) return;
     const si = sessions.findIndex((s) => stopInSpan(P, s) && stopInSpan(N, s));
     const sameBlock = blockOf[P]! >= 0 && blockOf[P] === blockOf[N] && !hasEv[P] && !hasEv[N];
@@ -378,7 +418,7 @@ export function classify(input: ClassifyInput): Item[] {
     let hit = -1, best = Infinity;
     for (let x = lowerBound(driveStarts, a.start - ANSWER_MS); x < drives.length && items[drives[x]!]!.start <= a.start + ANSWER_MS; x++) {
       const k = drives[x]!, off = Math.abs(items[k]!.start - a.start) + Math.abs(items[k]!.end - a.end);
-      if (Math.abs(items[k]!.end - a.end) <= ANSWER_MS && off < best) { hit = k; best = off; }
+      if (answerMatches(a, items[k]!) && off < best) { hit = k; best = off; }
     }
     if (hit >= 0) {
       const old = cat.get(hit)!;
@@ -395,7 +435,8 @@ export function classify(input: ClassifyInput): Item[] {
   for (const k of drives) {
     if (answered.has(k)) continue;
     const r = cat.get(k)!;
-    const followed = snap.get(k + 2) === 'commute_to_dash', preceded = snap.get(k - 2) === 'commute_from_dash';
+    const toDashLike = (v: Category | undefined): boolean => v === 'commute_to_dash' || v === 'commute_accepted'; // CLS-15
+    const followed = toDashLike(snap.get(k + 2)), preceded = snap.get(k - 2) === 'commute_from_dash';
     let becomes = false;
     if (r.value === 'unknown' && r.rule === 'CLS-09') {
       const context = spanHas(items[k]!.start) || sessionContext(sessions, items[k]!.start) !== null;
@@ -463,7 +504,7 @@ export function classify(input: ClassifyInput): Item[] {
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), r]);
   };
   items.forEach((it, i) => {
-    if (it.kind !== 'stop') return;
+    if (it.kind !== 'stop' || it.offerPoint) return; // EVT-08 c: CAN-01 to CAN-05 never test an offer point
     const pos = it.position.value;
     const cands = nearVenue(pos);
     // CAN-05: a stop over 2 h near a venue, with no order event on or near it, is not a venue stop.
@@ -490,11 +531,13 @@ export function classify(input: ClassifyInput): Item[] {
   });
   // FLX-02: a Flex station followed by a run of short stops suggests a block.
   items.forEach((it, i) => {
-    if (it.kind !== 'stop' || blockOf[i]! >= 0) return;
+    if (it.kind !== 'stop' || it.offerPoint || blockOf[i]! >= 0) return;
     const pos = it.position.value;
     if (!places.some((p) => p.kind === 'place' && p.tag === 'flex_station' && haversineMeters(p.center, pos) <= p.reach)) return;
     let last = i, run = 0;
-    for (let j = i + 2; j < n && items[j]!.end - items[j]!.start < FLEX_SHORT_STOP_MS && !home[j] && !hasEv[j]; j += 2) { run++; last = j; }
+    for (let j = i + 2; j < n && items[j]!.end - items[j]!.start < FLEX_SHORT_STOP_MS && !home[j] && !hasEv[j]; j += 2) {
+      if (!stopOf(j).offerPoint) { run++; last = j; } // EVT-08 c: an offer point is no stop of the run
+    }
     if (run >= FLEX_MIN_STOPS) stopReview(i, 'FLX-02', `Is this a Flex block? A visit to the Flex station is followed by ${run} short stops.`, { start: it.start, end: items[last]!.end });
   });
 
@@ -514,15 +557,31 @@ export function classify(input: ClassifyInput): Item[] {
     });
   }
 
+  // CAN-06: a cancel or removed text is evidence on an existing CAN-01 or CLS-07 item that overlaps the 60 min before it.
+  // Texts never add or change a review item, a category or a distance.
+  const textEv = new Map<number, Evidence[]>();
+  const held = items.flatMap((_, i): number[] => (items[i]!.kind === 'stop'
+    ? (stopReviews.get(i) ?? []).some((r) => r.rule === 'CAN-01')
+    : (cat.get(i)?.reviews ?? []).some((r) => r.rule === 'CLS-07')) ? [i] : []);
+  for (const t of info) {
+    if (t.kind === 'offer') continue;
+    for (const i of held) {
+      if (items[i]!.start > t.time || items[i]!.end < t.time - CANCEL_EVIDENCE_MS) continue;
+      const note = `a ${t.kind === 'cancel' ? 'cancellation' : 'removal'} text${t.store ? ` for ${t.store}` : ''} at ${new Date(t.time).toISOString()} (text message)`;
+      textEv.set(i, [...(textEv.get(i) ?? []), ev('CAN-06', note)]);
+    }
+  }
+
   // ---- Output; REV-01: a category with a review item is held at 0.5 ----
   return items.map((it, i): Item => {
     if (it.kind === 'stop') {
-      const more = stopReviews.get(i);
-      return more ? { ...it, reviews: [...it.reviews, ...more] } : it;
+      const more = stopReviews.get(i), tev = textEv.get(i);
+      const evidence = tev ? [...it.evidence, ...tev] : it.evidence;
+      return more ? { ...it, evidence, reviews: [...it.reviews, ...more] } : it;
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
     const confidence = r.reviews.length > 0 ? Math.min(r.confidence, IN_REVIEW) : r.confidence;
-    return { ...it, category: { value: r.value, confidence, evidence: r.evidence }, reviews: [...it.reviews, ...r.reviews] };
+    return { ...it, category: { value: r.value, confidence, evidence: [...r.evidence, ...(textEv.get(i) ?? [])] }, reviews: [...it.reviews, ...r.reviews] };
   });
 }

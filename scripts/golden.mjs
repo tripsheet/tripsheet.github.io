@@ -60,13 +60,17 @@ function readV1(v1) {
   } finally { rmSync(dir, { recursive: true, force: true }); tempDir = null; }
 }
 
+const isSmsJson = (text) => {
+  try { const j = JSON.parse(text); return typeof j === 'object' && j !== null && !Array.isArray(j) && 'listSms' in j; } catch { return false; }
+};
+
 class Stage extends Error {
   constructor(stage, cause) { super(stage); this.stage = stage; this.cause = cause; }
 }
 const stage = (name, f) => { try { return f(); } catch (e) { throw e instanceof Stage ? e : new Stage(name, e); } };
 const failed = (r) => r && typeof r === 'object' && 'errors' in r;
 
-let cmp, pipe, golden, tl, dd, dc;
+let cmp, pipe, golden, tl, dd, dc, sm;
 
 async function runPeriod(dir) {
   const base = join(fx, 'golden', dir);
@@ -75,12 +79,20 @@ async function runPeriod(dir) {
     if (failed(p)) throw new Error(p.errors.join('; '));
     return p;
   });
-  const timeline = [], doordash = [], dashcam = [];
+  const timeline = [], doordash = [], dashcam = [], sms = [];
   stage('inputs', () => {
     period.inputs.forEach((input, i) => {
       const id = `in${i + 1}`; // never the path: it holds a date
       const text = readPinned(input.path, input.sha256).toString('utf8');
       const ext = input.path.replace(/\.gz$/, '').split('.').pop();
+      // DoorDash's texts (SRC-09): `.sms`, or a `.json` whose top-level object has a `listSms` key; never the Timeline parser.
+      const texts = ext === 'sms' || (ext === 'json' && isSmsJson(text));
+      if (texts) {
+        const r = sm.readSmsFile(text, id);
+        if (!r.ok) throw new Error(r.error);
+        sms.push(r.file);
+        return;
+      }
       const parse = ext === 'json' ? tl.parseTimeline : ext === 'csv' ? dd.parseDoorDash : ext === 'txt' ? dc.parseDashcam : null;
       if (!parse) throw new Error('unknown input type');
       const r = parse(id, text);
@@ -89,7 +101,7 @@ async function runPeriod(dir) {
     });
   });
   const result = stage('pipeline', () => pipe.runPipeline({
-    timeline, doordash, dashcam,
+    timeline, doordash, dashcam, sms,
     given: { timeZone: period.timeZone, labels: period.labels, flexMarks: period.flexMarks },
     answers: pipe.NO_ANSWERS,
   }));
@@ -126,6 +138,7 @@ async function main() {
   tl = await load('timeline.ts');
   dd = await load('doordash.ts');
   dc = await load('dashcam.ts');
+  sm = await load('sms.ts');
   const dirs = readdirSync(join(fx, 'golden'), { withFileTypes: true })
     .filter((e) => e.isDirectory() && /^p\d+$/.test(e.name) && (!only || e.name === only)).map((e) => e.name).sort();
   if (dirs.length === 0) { console.error('no golden period found'); return 2; }

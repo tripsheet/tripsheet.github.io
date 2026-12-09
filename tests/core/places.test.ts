@@ -22,7 +22,7 @@ const stopOf = (x: number, y: number, minutes: number, day: number): Stop => ({
   kind: 'stop', start: T0 + day * 24 * HOUR, end: T0 + day * 24 * HOUR + minutes * 60_000,
   position: { value: plane(x, y), confidence: 0.95, evidence: [], source: 'dashcam_fix' },
   type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-  visit: null, halt: null, carryMeters: 0, events: [], confidence: 0.9, evidence: [], reviews: [],
+  visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, events: [], confidence: 0.9, evidence: [], reviews: [],
 });
 const near = (a: LatLng | undefined, xy: XY | null, meters = 5) => {
   if (xy === null) return expect(a).toBeUndefined();

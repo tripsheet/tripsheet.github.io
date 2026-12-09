@@ -142,7 +142,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
   activities.sort((p, q) => p.start - q.start);
 
   const orders: Order[] = (sc.orders ?? []).map((o, i) => ({
-    id: `o${i}`, store: o.store ?? `Store ${i}`, pickup: at(o.pickup), delivery: at(o.delivery), origins: [],
+    id: `o${i}`, store: o.store ?? `Store ${i}`, pickup: at(o.pickup), delivery: at(o.delivery), created: null, origins: [],
   }));
   const places: KnownPlace[] = (sc.places ?? []).map((p) => ({
     kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150, ...(p.tag ? { tag: p.tag } : {}),

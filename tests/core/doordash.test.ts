@@ -70,6 +70,21 @@ describe('parseDoorDash (SRC-03, SRC-05)', () => {
   });
 });
 
+describe('SRC-03: ORDER_CREATED_TIME', () => {
+  it('is kept when parsable and null otherwise, with no warning', () => {
+    const csv = [
+      'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,ORDER_STATUS',
+      '2026-03-02 17:50:00,2026-03-02 18:00:00,2026-03-02 18:20:00,A,Order Delivered',
+      'soon,2026-03-02 19:00:00,2026-03-02 19:20:00,B,Order Delivered',
+      ',2026-03-02 20:00:00,2026-03-02 20:20:00,C,Order Delivered',
+    ].join('\n');
+    const f = read('c', csv);
+    expect(f.warnings).toEqual([]);
+    expect(f.orders.map((o) => o.created)).toEqual([at('17:50:00'), null, null]);
+    expect(read('d', `${HEADER}\n2026-03-02 18:00:00,2026-03-02 18:20:00,A,Order Delivered`).orders[0]!.created).toBeNull();
+  });
+});
+
 describe('order identity (SRC-04)', () => {
   it('stacked orders stay two; an identical row collapses keeping both origins', () => {
     const orders = read('k', stacked).orders;
@@ -109,8 +124,8 @@ describe('mergeDoorDash (SRC-07)', () => {
 describe('orderEvents (design 0011)', () => {
   it('lists pickups and deliveries in time order, naming the order', () => {
     const orders = [
-      { id: 'b', store: 'B', pickup: 5000, delivery: 9000, origins: [] },
-      { id: 'a', store: 'A', pickup: 1000, delivery: 5000, origins: [] },
+      { id: 'b', store: 'B', pickup: 5000, delivery: 9000, created: null, origins: [] },
+      { id: 'a', store: 'A', pickup: 1000, delivery: 5000, created: null, origins: [] },
     ];
     expect(orderEvents(orders).map((e) => `${e.time}${e.kind[0]}${e.order}`)).toEqual(['1000pa', '5000pb', '5000da', '9000db']);
   });
