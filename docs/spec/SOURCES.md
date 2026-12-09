@@ -95,10 +95,11 @@ number (SRC-05); speed is computed when needed.
 
 ## DoorDash texts (SMS export of DoorDash's conversation)
 
-Design 0018; rules SRC-09, EVT-08, CAN-06. Documented from Kirill's first file (issue #99). The
-exporting Android app is not named, so this shape is the contract; another shape is rejected with a
-clear message. The user exports only DoorDash's conversation; the file is stored as imported (D-12),
-except that messages from any other sender are dropped before storage.
+Design 0018; D-44; rules SRC-09, EVT-08, CAN-06. Documented from the first real file (issue #99).
+The exporting Android app is not named, so this shape is the contract; another shape is rejected with
+a clear message. The user exports only DoorDash's conversation, and then the file is stored as
+imported (D-12). A file that also holds other senders is stored as a copy with only DoorDash's
+messages; the file id is the SHA-256 of the original bytes (SRC-09).
 
 The file has the extension `.sms` and a name like `Mon, Jan 5, 2026, 18.30.00.sms` (invented). It is
 one JSON object:
@@ -127,10 +128,12 @@ one JSON object:
 
 Texts (examples invented):
 
-- **Offer**: "New Order: Go to Pizza Place", or "... and 2 other stores" for a stacked offer. A text
-  is an offer, not an acceptance: many offers are declined, and not every order gets a text. The
-  store is usually the brand name, sometimes with a number or place, without the export's " (...)"
-  suffix.
+- **Offer**: "New Order: Go to Pizza Place". A text is an offer, not an acceptance: many offers are
+  declined, and not every order gets a text. The store is usually the brand name, sometimes with a
+  number or place, without the export's " (...)" suffix.
+- **Stacked offer**: "New Order: Go to Pizza Place and 2 other stores", sent while an order is in
+  hand. The named store is usually the order already in hand, so the new store is unknown; such a
+  text never pairs with an order (EVT-08).
 - **Cancel**, several wordings: "Alex, your order from Pizza Place was canceled. You will receive
   proportional pay ...", "Alex, unfortunately your order from Pizza Place was cancelled. You will be
   paid half ...", "... cancelled. Since you weren't assigned for long you won't be paid ...". The
