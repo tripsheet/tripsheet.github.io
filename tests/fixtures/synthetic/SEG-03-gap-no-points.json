@@ -31,7 +31,7 @@
    ]
   },
   {
-   "name": "600 m after 15 min: other",
+   "name": "600 m after 15 min: drive (issue #100)",
    "google": [
     {
      "visit": [
@@ -50,6 +50,35 @@
      ],
      "at": [
       600,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "100 m after 15 min: other",
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      45,
+      60
+     ],
+     "at": [
+      100,
       0
      ]
     }

@@ -17,7 +17,10 @@ const GAP_POINT_METERS = 200;
 const GAP_MOVE_MS = 60_000;
 /** SEG-02: a hole between an activity and a visit under this long counts as touching (SEG-03's boundary tolerance). */
 const HOLE_MS = 60_000;
-const GAP_DRIVE_METERS = 800;
+/** SEG-04 b: farther apart than this, two stops are two places (position noise; SEG-13 a's 150 m, issue #100). */
+const SAME_PLACE_METERS = 150;
+/** SEG-03: a gap trip between two places is a drive, so the miles between them are kept (issue #100). */
+const GAP_DRIVE_METERS = SAME_PLACE_METERS;
 /** SEG-04 */
 const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
@@ -184,7 +187,8 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   const gap = Math.max(0, b.start - a.end);
   const dist = haversineMeters(a.position.value, b.position.value);
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
-  if (gap < MERGE_GAP_MS && dist <= MERGE_STOP_METERS) {
+  // SEG-04 b: only stops at the same place merge; farther apart, SEG-03 keeps a trip between them (issue #100).
+  if (gap < MERGE_GAP_MS && dist <= SAME_PLACE_METERS) {
     const venueWithCustomer = (isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb));
     const homeWithOther = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
     if (!venueWithCustomer && !homeWithOther) return 'SEG-04';

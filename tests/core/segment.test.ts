@@ -148,18 +148,31 @@ describe('rule details', () => {
     expect(trips(items)[0]).toMatchObject({ mode: 'drive', route: null });
   });
 
-  it('SEG-03: no points means DIST-06 over 800 m, other when shorter, other at home', () => {
+  it('SEG-03: no points means DIST-06 over 150 m, other when shorter, other at home', () => {
     expect(trips(run('SEG-03-gap-no-points', '2 km: drive'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
-    expect(trips(run('SEG-03-gap-no-points', '600 m after 15 min: other'))[0]!.mode).toBe('other');
+    expect(trips(run('SEG-03-gap-no-points', '600 m after 15 min: drive (issue #100)'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
+    expect(trips(run('SEG-03-gap-no-points', '100 m after 15 min: other'))[0]!.mode).toBe('other');
     expect(trips(run('SEG-03-gap-no-points', 'home exception'))[0]!.mode).toBe('other');
   });
 
   it('SEG-04: merges keep the earlier arrival', () => {
-    expect(run('SEG-04-merges', '5 min 300 m')[0]).toMatchObject({ start: at(0), end: at(30) });
+    expect(run('SEG-04-merges', '5 min 100 m')[0]).toMatchObject({ start: at(0), end: at(30) });
     expect(run('SEG-04-merges', 'home 20 h')[0]).toMatchObject({ start: at(0), end: at(1300) });
     // SEG-04 a tests the straight line between the stops (SEG-14), so a 10 m drive between stops 300 m apart is
     // SEG-05 short movement and its distance is carried (issue #94).
     expect(stops(run('SEG-04-merges', "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)"))[0]!.carryMeters).toBe(10);
+  });
+
+  it('SEG-04 b (issue #100): stops at two places are never merged; the drive between them keeps its miles', () => {
+    for (const name of ['5 min 300 m: two places keep the drive between them (issue #100)', 'a short visit 400 m before the store, then a pickup there: the drive is kept (issue #100)']) {
+      const t = trips(run('SEG-04-merges', name));
+      expect(t, name).toHaveLength(1);
+      expect(t[0], name).toMatchObject({ mode: 'drive', route: 'DIST-06' });
+      expect(t[0]!.distance!.value, name).toBeGreaterThan(290);
+    }
+    const store = stops(run('SEG-04-merges', 'a short visit 400 m before the store, then a pickup there: the drive is kept (issue #100)'));
+    expect(store[0]!.events).toHaveLength(0);
+    expect(store[1]!.events).toHaveLength(1);
   });
 
   it('SEG-05: a drive is carried into the next drive; none later means a review naming it', () => {
