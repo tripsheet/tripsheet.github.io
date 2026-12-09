@@ -346,6 +346,125 @@
    "reviews": [
     "DIST-04"
    ]
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-02"
+   ],
+   "name": "no waypoints, Google's end 3 km short of the stop (issue #103)",
+   "points": []
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 15,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-04",
+    "EVT-02"
+   ],
+   "name": "the event before the first waypoint, Google's start 2 km past the stop (issue #103)",
+   "points": [
+    [
+     20.5,
+     3000,
+     0
+    ],
+    [
+     25,
+     4500,
+     0
+    ],
+    [
+     30,
+     6000,
+     0
+    ]
+   ]
   }
  ]
 }

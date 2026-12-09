@@ -71,16 +71,16 @@ function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, pos
 }
 
 /**
- * EVT-02 position: between the bracketing waypoints by time; before the first or after the last, between the trip's
- * end point and that waypoint; fewer than 2 waypoints, by time fraction. Review in all but the plain case.
+ * EVT-02 position: between the bracketing waypoints by time; before the first or after the last, between the end
+ * stop's position (SEG-14) and that waypoint; fewer than 2 waypoints, by time fraction. Review in all but the plain case.
  */
 function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng, to: LatLng, t0: number, t1: number): { pos: LatLng; why: string | null; note: string } {
   const frac = (a: number, b: number): number => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : 0);
-  if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'the trip has fewer than 2 waypoints, so the position is by time fraction', note: 'by time fraction between the trip ends' };
+  if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'the trip has fewer than 2 waypoints, so the position is by time fraction', note: 'by time fraction between the end stops' };
   const i = lowerBound(wps, t);
   const next = wps[i], prev = next !== undefined && next.time === t ? next : wps[i - 1];
-  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'the event is before the first waypoint', note: 'between the trip start and the first waypoint' };
-  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'the event is after the last waypoint', note: 'between the last waypoint and the trip end' };
+  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'the event is before the first waypoint', note: 'between the start stop and the first waypoint' };
+  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'the event is after the last waypoint', note: 'between the last waypoint and the end stop' };
   if (prev === next) return { pos: { lat: prev.lat, lng: prev.lng }, why: null, note: 'at the waypoint with the event time' };
   const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the waypoints around the event are more than 5 minutes apart' : null;
   return { pos: lerp(prev, next, frac(prev.time, next.time)), why, note: 'by time between the bracketing waypoints' };
@@ -118,7 +118,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     if (it.kind === 'stop' || !evs) { out.push(it); continue; }
     const before = out[out.length - 1] as WStop;
     const after = items[i + 1] as WStop;
-    if (it.parts.some((p) => p.source === 'dashcam')) runTrip(it, evs, before, out);
+    if (it.parts.some((p) => p.source === 'dashcam')) runTrip(it, evs, before, after, out);
     else if (otherTrip(it, evs, before, after, out)) i++;
   }
 
@@ -138,7 +138,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   return { items: out, unattached };
 
   // ---- EVT-07: a trip built from a dashcam run; no boundary moves, no SEG-05 join ----
-  function runTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, sink: WItem[]): void {
+  function runTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, after: WStop, sink: WItem[]): void {
     let split = false;
     const stops: WStop[] = [];
     for (const g of groupByTime(evs)) {
@@ -154,7 +154,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       }
       if (rest.length === 0) continue;
       split = true;
-      const { stop, rule } = runSplit(trip, g.time);
+      const { stop, rule } = runSplit(trip, g.time, before, after);
       for (const e of rest) attach(stop, e, rule, stop.confidence, stop.evidence[0]!.note);
       stops.push(stop);
     }
@@ -164,7 +164,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   }
 
   /** EVT-07 split at the car's fix nearest the event; with no fix within 60 s, EVT-02 over the fixes and Timeline points. */
-  function runSplit(trip: WTrip, t: number): SplitResult {
+  function runSplit(trip: WTrip, t: number, before: WStop, after: WStop): SplitResult {
     let best: { fix: TimedPoint; diff: number; moving: boolean } | null = null;
     const waypoints: TimedPoint[] = [];
     for (const part of trip.parts) {
@@ -190,11 +190,12 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       return { stop, rule: 'EVT-07' };
     }
     waypoints.sort((a, b) => a.time - b.time);
-    return { stop: evt02Stop(trip, t, waypoints), rule: 'EVT-02' };
+    return { stop: evt02Stop(trip, t, waypoints, before, after), rule: 'EVT-02' };
   }
 
-  function evt02Stop(trip: WTrip, t: number, waypoints: readonly TimedPoint[], t0 = trip.start, t1 = trip.end): WStop {
-    const p = interpolate(waypoints, t, trip.from, trip.to, t0, t1);
+  // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
+  function evt02Stop(trip: WTrip, t: number, waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
+    const p = interpolate(waypoints, t, before.position.value, after.position.value, trip.start, trip.end);
     return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
       p.why ? { rule: 'EVT-02', question: `An order happened inside a trip and its place is a guess: ${p.why}. Where did it happen?` } : null);
@@ -228,7 +229,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     // EVT-02: a zero-length stop at each remaining instant.
     const wps = pointsIn(ctx.facts.points, trip.start, trip.end);
     const stops = groupByTime(rest).map((g) => {
-      const stop = evt02Stop(trip, g.time, wps);
+      const stop = evt02Stop(trip, g.time, wps, before, after);
       for (const e of g.events) attach(stop, e, 'EVT-02', stop.confidence, stop.evidence[0]!.note);
       return stop;
     });
