@@ -1,0 +1,166 @@
+{
+ "rule": "EVT-06",
+ "cases": [
+  {
+   "name": "pickups 2 min apart at two stops",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      11
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      11,
+      40
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 9.5,
+     "delivery": 35,
+     "store": "Taco"
+    },
+    {
+     "pickup": 11.5,
+     "delivery": 36,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "EVT-06"
+   ]
+  },
+  {
+   "name": "pickups 2 min apart at one stop",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      11
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      11,
+      40
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 12,
+     "delivery": 35,
+     "store": "Taco"
+    },
+    {
+     "pickup": 14,
+     "delivery": 36,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "pickups exactly 3 min apart at two stops",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      11
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      11,
+      40
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 9,
+     "delivery": 35,
+     "store": "Taco"
+    },
+    {
+     "pickup": 12,
+     "delivery": 36,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

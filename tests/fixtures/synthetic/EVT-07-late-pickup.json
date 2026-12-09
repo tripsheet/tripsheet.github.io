@@ -1,0 +1,115 @@
+{
+ "rule": "EVT-07",
+ "cases": [
+  {
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "name": "pickup 4 min after leaving",
+   "orders": [
+    {
+     "pickup": 14,
+     "delivery": 25
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "name": "pickup exactly 5 min after leaving",
+   "orders": [
+    {
+     "pickup": 15,
+     "delivery": 25
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "name": "pickup 6 min after leaving: split at the fix",
+   "orders": [
+    {
+     "pickup": 16,
+     "delivery": 25
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-07"
+   ]
+  },
+  {
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "name": "pickup 4 min after leaving home: split, never attached to home",
+   "orders": [
+    {
+     "pickup": 14,
+     "delivery": 25
+    }
+   ],
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-07"
+   ]
+  }
+ ]
+}
