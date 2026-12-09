@@ -32,11 +32,8 @@ const POINTS_CONFIDENCE = 0.8;
 const ACTIVITY_CONFIDENCE = 0.8;
 const SUBSTITUTED_CONFIDENCE = 0.7;
 const REVIEW_CONFIDENCE = 0.5;
-/**
- * Q1 of design 0014 (issue #72), not yet decided by Kirill: does DIST-08 apply to a trip the dashcam covers
- * (DIST-07 c)? Written as the rule says: yes. Set to false to skip DIST-08 on such trips.
- */
-const DIST08_ON_COVERED_TRIPS = true;
+/** DIST-08 (D-40): a trip measured from points at most this far apart on average is densely tracked. */
+const DENSE_STEP_MS = 10 * SECOND_MS;
 
 export interface DistCtx {
   facts: TimelineFacts; periods: readonly ClockPeriod[];
@@ -63,6 +60,11 @@ function gapMs(fixes: readonly TimedPoint[], start: number, end: number): number
   if (tail > END_GAP_MS) gap += tail;
   for (let i = 1; i < fixes.length; i++) { const step = fixes[i]!.time - fixes[i - 1]!.time; if (step > FIX_GAP_MS) gap += step; }
   return gap;
+}
+
+/** DIST-08 (D-40): covered by DIST-07 a (no gap over 60 s, ends within 3 min) and at most DENSE_STEP_MS apart on average. */
+function denselyTracked(points: readonly TimedPoint[], start: number, end: number): boolean {
+  return points.length >= 2 && gapMs(points, start, end) === 0 && end - start <= DENSE_STEP_MS * (points.length - 1);
 }
 
 /** DIST-05: the share of the parent's trusted total that the piece [t.start, t.end] gets. */
@@ -98,6 +100,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   const wholeIn = (a: { start: number; end: number }, s: number, e: number) => a.start >= s - EDGE_MS && a.end <= e + EDGE_MS;
   let d: Distance;
   let routeUnknown = false;
+  // DIST-08 (D-40): the points that measured the trip; the dashcam fixes when they did, else the Timeline points.
+  let measuredBy: readonly TimedPoint[] = inside;
 
   const hasDash = t.parts.some((p) => p.source === 'dashcam');
   const overlapsDash = ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
@@ -119,6 +123,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     }
     joins += pathMeters([cursor, ...pending, B]);
     const sum = track + joins;
+    if (used.length > 0) measuredBy = used;
     const gaps = gapMs(used, t.start, t.end);
     const evidence = [ev('DIST-07', `track ${m0(track)}, joins ${m0(joins)}, dashcam missing ${min1(gaps)}`)];
     if (sum < line) evidence.push(ev('DIST-07', `raised to the straight line between the stops, ${m0(line)}`));
@@ -160,14 +165,16 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
 
   // SEG-05: absorbed drives carry their meters into this one.
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${m0(t.carryInMeters)} of an absorbed drive added`)); }
-  // DIST-08: under 2 mph the distance is probably understated.
-  const covered = d.source === 'track';
-  if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && (DIST08_ON_COVERED_TRIPS || !covered) && !routeUnknown) {
-    // DIST-08 never adds a second item to a route-unknown trip (DIST-06).
-    const q1 = covered ? ' This trip is covered by the dashcam; whether this review applies to such trips awaits Kirill\'s decision (issue #72).' : '';
-    reviews.push({ rule: 'DIST-08', question: `This drive averages under 2 mph; its distance is probably understated.${q1}`, key });
-    d.evidence.push(ev('DIST-08', `${m0(d.value)} in ${min1(durMs)}, under 2 mph`));
-    d.confidence = Math.min(d.confidence, REVIEW_CONFIDENCE);
+  // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
+  // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
+  if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && !routeUnknown) {
+    if (denselyTracked(measuredBy, t.start, t.end)) {
+      d.evidence.push(ev('DIST-08', `${m0(d.value)} in ${min1(durMs)}, under 2 mph, measured by a dense track (${measuredBy.length} points); not reviewed`));
+    } else {
+      reviews.push({ rule: 'DIST-08', question: 'This drive averages under 2 mph; its distance is probably understated.', key });
+      d.evidence.push(ev('DIST-08', `${m0(d.value)} in ${min1(durMs)}, under 2 mph`));
+      d.confidence = Math.min(d.confidence, REVIEW_CONFIDENCE);
+    }
   }
   return { distance: d, reviews };
 }
@@ -183,9 +190,11 @@ function fromActivities(
   const trusted = legs.every(({ a, m }) => m.meters !== null && a.start >= w.start - EDGE_MS && a.end <= w.end + EDGE_MS);
   const evidence: Evidence[] = [];
   let value: number, source: Distance['source'], substituted: boolean;
+  // DIST-04 (D-40): DIST-02 fixes a known Google bug; only a DIST-03 or missing-distance substitution checks the ratio.
+  let ratioChecked = false;
   if (!trusted) {
     // DIST-04: no Google distance counts as a substitution; the trip takes the padded waypoint path.
-    value = Math.max(padded, line); source = 'points'; substituted = true;
+    value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${m0(padded)}`));
   } else {
     const total = legs.reduce((sum, { m }) => sum + m.meters!, 0);
@@ -197,14 +206,15 @@ function fromActivities(
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
       evidence.push(ev('DIST-03', `${m0(value)} is under the straight line ${m0(line)}; the waypoint path padded with the stops is used, ${m0(padded)}`));
-      value = padded; source = 'points'; substituted = true;
+      value = padded; source = 'points'; substituted = true; ratioChecked = true;
     }
   }
   let confidence = source === 'activity' ? ACTIVITY_CONFIDENCE : POINTS_CONFIDENCE;
   if (substituted) {
     // DIST-04: a substituted distance needs support, or goes to review.
     const mins = (t.end - t.start) / MINUTE_MS;
-    const supported = inside.length >= SUPPORT_POINTS && mins > 0 && inside.length / mins >= SUPPORT_POINTS_PER_MIN && line > 0 && value / line <= SUPPORT_RATIO;
+    const supported = inside.length >= SUPPORT_POINTS && mins > 0 && inside.length / mins >= SUPPORT_POINTS_PER_MIN
+      && (!ratioChecked || (line > 0 && value / line <= SUPPORT_RATIO));
     confidence = supported ? SUBSTITUTED_CONFIDENCE : REVIEW_CONFIDENCE;
     if (!supported) {
       const note = `${inside.length} waypoints in ${min1(t.end - t.start)}, ${m0(value)} against a straight line of ${m0(line)}`;
