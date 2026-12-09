@@ -38,6 +38,9 @@ const SHORT_METERS = 500;
 const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
 const DWELL_MAX_MPS = 3 * 0.44704;
+/** SEG-15 (issue #135): a gap is a step of 20 min or more with no points; a city speed of 25 mph over the straight line places the departure or arrival inside it. */
+const GAP_MIN_MS = 20 * MINUTE_MS;
+const GAP_CITY_MPS = 25 * 0.44704;
 const LOOP_METERS = 100;
 const LOOP_END_METERS = 200;
 /** SEG-10 */
@@ -600,7 +603,8 @@ const still = (a: PathPoint, b: PathPoint): boolean => {
 
 /**
  * SEG-15 (issue #121): a stationary period of 20 min or more at the start or end of a drive, within 200 m of that
- * end's stop, belongs to the stop: the trip starts at the period's last waypoint (or ends at its first). The stop
+ * end's stop, belongs to the stop: the trip starts at the period's last waypoint (or ends at its first), or, when a
+ * gap with no points follows and the next point is already away, shortly before that point (issue #135). The stop
  * grows to meet it, so the sequence stays a tiling. No review: the raw points decide (Kirill, 2026-12-09, #74).
  */
 function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
@@ -614,18 +618,36 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   const anchor = (e: LatLng, time: number): PathPoint => ({ ...wp[0]!, lat: e.lat, lng: e.lng, time });
   // Two vertices at one instant, both near the stop (a waypoint on the trip's edge), stay put.
   const stays = (a: PathPoint, b: PathPoint) => a.time === b.time || still(a, b);
-  let start = t.start, end = t.end;
+  // A point is moving when the step to (or from) its neighbour is faster than standing; a gap with no movement on
+  // either side cannot tell when the car left, so it stays as it is.
+  const moving = (a: PathPoint, b: PathPoint) => a.time !== b.time && !still(a, b);
+  const travelMs = (a: LatLng, b: LatLng) => Math.round((haversineMeters(a, b) / GAP_CITY_MPS) * 1000);
+  let start = t.start, end = t.end, leftInGap = false, cameInGap = false;
   if (before?.kind === 'stop') {
     const v = [anchor(from, t.start), ...wp];
     let k = 0;
     while (k + 1 < v.length && near(v[k + 1]!, from) && stays(v[k]!, v[k + 1]!)) k++;
-    if (v[k]!.time - t.start >= DWELL_MIN_MS) start = v[k]!.time;
+    // Issue #135: after standing at the stop the points stop, and the next one is already away and moving: the car
+    // left shortly before it, at a city speed over the straight line, never before the last point at the stop.
+    const last = v[k]!, next = v[k + 1];
+    let s = last.time;
+    if (last.time > t.start && next && !near(next, from) && next.time - last.time >= GAP_MIN_MS && moving(next, v[k + 2] ?? anchor(to, t.end))) {
+      s = Math.max(last.time, next.time - travelMs(last, next));
+    }
+    if (s - t.start >= DWELL_MIN_MS) { start = s; leftInGap = s > last.time; }
   }
   if (after?.kind === 'stop') {
     const v = [...wp, anchor(to, t.end)];
     let k = v.length - 1;
     while (k > 0 && near(v[k - 1]!, to) && stays(v[k - 1]!, v[k]!)) k--;
-    if (t.end - v[k]!.time >= DWELL_MIN_MS) end = v[k]!.time;
+    // Issue #135, mirrored: a gap before the first point at the stop, after a point away and moving: the car arrived
+    // shortly after that point.
+    const first = v[k]!, prev = v[k - 1];
+    let e = first.time;
+    if (first.time < t.end && prev && !near(prev, to) && first.time - prev.time >= GAP_MIN_MS && moving(v[k - 2] ?? anchor(from, t.start), prev)) {
+      e = Math.min(first.time, prev.time + travelMs(prev, first));
+    }
+    if (t.end - e >= DWELL_MIN_MS) { end = e; cameInGap = e < first.time; }
   }
   // A drive whose points never leave its stops stays as it is (nothing shows when it moved).
   if ((start === t.start && end === t.end) || start >= end) return null;
@@ -639,7 +661,9 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   addStanding(whole, { start: t.start, end: start }, { start: end, end: t.end });
   trip.whole = whole;
   const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');
-  trip.evidence.push(ev('SEG-15', `the car stood at its stop for ${cut} of the Google drive; that time belongs to the stop`));
+  const gap = [leftInGap ? 'the departure' : '', cameInGap ? 'the arrival' : ''].filter(Boolean).join(' and ');
+  const placed = gap ? `; ${gap} fell in a gap with no points, placed at 25 mph over the straight line to the nearest point away` : '';
+  trip.evidence.push(ev('SEG-15', `the car stood at its stop for ${cut} of the Google drive; that time belongs to the stop${placed}`));
   const out = [...items];
   out[i] = trip;
   if (start > t.start) {
