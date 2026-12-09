@@ -182,8 +182,10 @@
      "delivery": 610
     }
    ],
-   "expect": "S T S",
+   "expect": "S T S T S T S",
    "reviews": [
+    "EVT-02",
+    "EVT-02",
     "SEG-03"
    ]
   },

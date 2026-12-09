@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Recomputed from all observations on every build.
 import { haversineMeters, type LatLng } from './geo';
 import { HOME_RADIUS_METERS } from './places';
-import type { Evidence, Inferred, PositionSource, Review } from './segment';
+import type { AttachRule, Evidence, Inferred, PositionSource, Review } from './segment';
 import type { TimeRange } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----
@@ -26,7 +26,7 @@ const REAL_SOURCES: readonly PositionSource[] = ['dashcam_arrival', 'dashcam_fix
 export interface PickupObservation {
   store: string;
   order: string;
-  attach: 'EVT-01' | 'EVT-03' | 'EVT-07';
+  attach: AttachRule;
   stop: TimeRange;
   position: LatLng;
   source: PositionSource;
