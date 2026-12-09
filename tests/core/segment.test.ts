@@ -157,6 +157,9 @@ describe('rule details', () => {
   it('SEG-04: merges keep the earlier arrival', () => {
     expect(run('SEG-04-merges', '5 min 300 m')[0]).toMatchObject({ start: at(0), end: at(30) });
     expect(run('SEG-04-merges', 'home 20 h')[0]).toMatchObject({ start: at(0), end: at(1300) });
+    // SEG-04 a tests the straight line between the stops (SEG-14), so a 10 m drive between stops 300 m apart is
+    // SEG-05 short movement and its distance is carried (issue #94).
+    expect(stops(run('SEG-04-merges', "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)"))[0]!.carryMeters).toBe(10);
   });
 
   it('SEG-05: a drive is carried into the next drive; none later means a review naming it', () => {
@@ -175,6 +178,11 @@ describe('rule details', () => {
     const items = run('SEG-07-dwell', 'stationary 30 min');
     expect(stops(items)[1]!.position.value.lat).toBeCloseTo(plane(5000, 0).lat, 4);
     expect(stops(items)[1]!.end - stops(items)[1]!.start).toBe(30 * 60_000);
+  });
+
+  it('SEG-07: "both end stops" are the stops, not Google\'s activity endpoints (issue #94)', () => {
+    const s = stops(run('SEG-07-dwell', "Google's endpoints both at the dwell (issue #94)"))[1]!;
+    expect(haversineMeters(s.position.value, plane(5000, 0))).toBeLessThan(5);
   });
 
   it('SEG-08: the loop is split at a zero-duration stop at the waypoint nearest the place', () => {

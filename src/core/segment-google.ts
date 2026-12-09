@@ -200,7 +200,8 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
 export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
   // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
   if (t.activities.length === 0) return null;
-  const straight = haversineMeters(t.from, t.to);
+  // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
+  const straight = haversineMeters(a.position.value, b.position.value);
   if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
   const dur = t.end - t.start;
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
@@ -268,7 +269,7 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(last.from, last.to);
+        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(before.position.value, s.position.value);
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         mergeStops(before, s);
         return;
@@ -494,7 +495,11 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
   const wp = pointsIn(ctx.facts.points, t.start, t.end);
   let best: { from: number; to: number } | null = null;
   let from = -1;
-  const ok = (k: number) => haversineMeters(wp[k]!, t.from) > DWELL_END_METERS && haversineMeters(wp[k]!, t.to) > DWELL_END_METERS;
+  // SEG-14: "both end stops" are the stops' positions, not Google's activity endpoints (issue #94). A range that
+  // ends in this trip (it meets the dashcam side, SEG-13 c) has no stop there yet: that end is the trip's own point.
+  const end = (k: number, own: LatLng): LatLng => (items[k]?.kind === 'stop' ? (items[k] as Stop).position.value : own);
+  const ends = [end(i - 1, t.from), end(i + 1, t.to)];
+  const ok = (k: number) => ends.every((e) => haversineMeters(wp[k]!, e) > DWELL_END_METERS);
   const flush = (to: number) => {
     if (from >= 0 && to > from && wp[to]!.time - wp[from]!.time >= DWELL_MIN_MS && (!best || wp[to]!.time - wp[from]!.time > wp[best.to]!.time - wp[best.from]!.time)) best = { from, to };
   };
