@@ -295,12 +295,12 @@ review rules on trips and stops, and `checkTimeline` empty.
 
 | Fixture | Asserts (Done-when item) |
 | --- | --- |
-| `CLS-01-commute-chain` | home → errand → first pickup: both `commute_to_dash`; store → first pickup: same; trip start 180 min before: in, 181: out; home → shop → home → pickup: only the last (commute chain out) |
+| `CLS-01-commute-chain` | home → errand → first pickup: both `commute_to_dash`; store → first pickup: same; trip start 180 min before: in, 181: out (CLS-10 turns the out trip to `personal`); the trip into the first pickup starting 185 min early (a 30 min drive and a long wait, or a 185 min drive): `unknown` + review, never `to_pickup`; D → P between two gap-split sessions: `unknown` + review; home → shop → home → pickup: only the last (commute chain out) |
 | `CLS-02-to-pickup` | delivery → next store: `to_pickup`; pickup tapped after arrival: same |
 | `CLS-03-delivery` | store → customer: `delivery` 0.9, no review; via an unanswered short stop: `delivery` |
 | `CLS-03-detour-home` | order in hand, home stop, detour ratio 3 and 4 km extra: both `delivery`, both reviewed; ratio 1.5: no review (detour home with an order in hand) |
 | `CLS-04-between-orders` | customer → coffee → store: `between_orders`, then `to_pickup` |
-| `CLS-05-commute-home` | last delivery → gas → home: both `commute_from_dash`; trip home 181 min after D: CLS-09; walk into home: CLS-09 (commute chain home) |
+| `CLS-05-commute-home` | last delivery → gas → home: both `commute_from_dash`; trip home 181 min after D: CLS-08 `personal` (no event within 3 h); walk into home: CLS-09 (commute chain home) |
 | `CLS-06-mid-session-home` | short home visit between orders: `commute_from_dash`, `commute_to_dash` (mid-session trip home); with SES-01-only sessions passed in: `personal` + review |
 | `CLS-07-cancelled-order` | venue with no event, events 30 min around: `cancelled_order` + review; 14 min both sides: no review; gas answer there: not CLS-07 |
 | `CLS-08-personal` | no event within 3 h: `personal` 0.8, no review, even over 90 min |
