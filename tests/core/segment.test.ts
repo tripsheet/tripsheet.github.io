@@ -157,6 +157,9 @@ describe('rule details', () => {
   it('SEG-04: merges keep the earlier arrival', () => {
     expect(run('SEG-04-merges', '5 min 300 m')[0]).toMatchObject({ start: at(0), end: at(30) });
     expect(run('SEG-04-merges', 'home 20 h')[0]).toMatchObject({ start: at(0), end: at(1300) });
+    // SEG-04 a tests the straight line between the stops (SEG-14), so a 10 m drive between stops 300 m apart is
+    // SEG-05 short movement and its distance is carried (issue #94).
+    expect(stops(run('SEG-04-merges', "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)"))[0]!.carryMeters).toBe(10);
   });
 
   it('SEG-05: a drive is carried into the next drive; none later means a review naming it', () => {

@@ -269,7 +269,7 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(last.from, last.to);
+        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(before.position.value, s.position.value);
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         mergeStops(before, s);
         return;

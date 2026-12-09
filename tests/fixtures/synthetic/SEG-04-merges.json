@@ -274,6 +274,50 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      12
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5,
+      0
+     ],
+     "meters": 10
+    },
+    {
+     "visit": [
+      12,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-05"
+   ]
   }
  ]
 }
