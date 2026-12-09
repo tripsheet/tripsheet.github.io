@@ -1,0 +1,731 @@
+// Timeline builder: stop -> trip -> stop, dashcam first (design 0011; rules SEG-01 to SEG-14).
+// Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
+import type { ClockPeriod } from './dashcam';
+import { orderEvents, type Order, type OrderEvent } from './doordash';
+import { haversineMeters, type LatLng } from './geo';
+import { absorbs, buildGoogleRange, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
+import type { TimelineFacts, TimeRange } from './timeline';
+import { googleMeters, trackMeters, type TimedPoint } from './track';
+
+export { stopType, splitTrip };
+
+// ---- Numbers (starting values, to check on golden data; design 0011) ----
+const SECOND_MS = 1000;
+const MINUTE_MS = 60_000;
+/** SEG-11: a moving step joins two fixes at most this far apart in time, at over MOVING_MPS. */
+const STEP_MAX_MS = 5 * SECOND_MS;
+const MOVING_MPS = 2;
+/** SEG-11: a run lasts at least this long and covers at least this much track (DIST-07 b). */
+const RUN_MIN_MS = 2 * MINUTE_MS;
+const RUN_MIN_METERS = 500;
+/** SEG-11: the pause that ends a run, and the shorter one at a Timeline stop or order event. */
+const PAUSE_MS = 3 * MINUTE_MS;
+const PAUSE_AT_STOP_MS = 1 * MINUTE_MS;
+/** SEG-13 / DIST-07 a: a fix gap over this is a silence. */
+const GAP_MS = 60 * SECOND_MS;
+/** SEG-13 a: the car moved when the fixes around a silence are farther apart than this. */
+const MOVED_METERS = 150;
+/** SEG-13 b: a Google drive reaching at most this far into a silence from a closed side is cut off. */
+const CUT_MS = 3 * MINUTE_MS;
+/** SEG-12 b: a Google drive of at least this long (0.5 mi) in a silence where the car did not move asks a question. */
+const HALF_MILE_METERS = 804.672;
+/** SEG-11 c answers and SEG-12 answers match a fact within this long. */
+const ANSWER_TOLERANCE_MS = 2 * MINUTE_MS;
+const HALT_ANSWER_METERS = 200;
+const DASH_CONFIDENCE = 0.95;
+const GOOGLE_CONFIDENCE = 0.8;
+const SILENCE_STOP_CONFIDENCE = 0.9;
+const REVIEW_CONFIDENCE = 0.5;
+const POSITION_GOOGLE_CONFIDENCE = 0.7;
+const VISIT_MATCH_METERS = 200;
+const EVENT_NEAR_MS = 2 * MINUTE_MS;
+
+// ---- Types (design 0011, section 4) ----
+export interface Evidence { rule: string; note: string }
+export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[] }
+/** key: what an answer is stored against (source facts, never an item index). */
+export interface Review { rule: string; question: string; key: TimeRange & { position?: LatLng } }
+
+export interface KnownPlace {
+  kind: 'home' | 'place' | 'venue'; id: string; label: string;
+  center: LatLng; reach: number;
+}
+export interface DriveAnswer extends TimeRange { answer: 'own_car' | 'taxi' | 'other' }
+export interface HaltAnswer extends TimeRange { position: LatLng; answer: 'traffic' | 'stop' }
+
+export interface FixRef { period: number; index: number }
+export interface Run { start: number; end: number; period: number; first: number; last: number; meters: number }
+export interface Silence {
+  start: number; end: number;
+  before: FixRef | null; after: FixRef | null;
+  open: [boolean, boolean];
+  meters: number | null;
+  verdict: 'moved' | 'not_moved' | 'one_sided';
+}
+
+export type StopKind = 'home' | 'venue' | 'customer' | 'venue+customer' | 'place' | 'stop';
+export type PositionSource = 'dashcam_arrival' | 'dashcam_fix' | 'timeline_visit'
+  | 'timeline_activity' | 'timeline_point' | 'event_fix' | 'interpolated';
+export interface Stop {
+  kind: 'stop'; start: number; end: number;
+  position: Inferred<LatLng> & { source: PositionSource };
+  type: Inferred<StopKind> & { place: string | null };
+  visit: number | null;
+  halt: number | null;
+  carryMeters: number;
+  confidence: number; evidence: Evidence[]; reviews: Review[];
+}
+export type TripPart =
+  | { source: 'dashcam'; start: number; end: number; period: number; first: number; last: number }
+  | { source: 'timeline'; start: number; end: number };
+export interface Trip {
+  kind: 'trip'; start: number; end: number;
+  mode: 'drive' | 'walk' | 'cycle' | 'other' | 'taxi';
+  parts: TripPart[];
+  activities: number[];
+  route: 'DIST-06' | null;
+  awaiting: 'SEG-12' | null;
+  carryInMeters: number;
+  confidence: number; evidence: Evidence[]; reviews: Review[];
+}
+export type Item = Stop | Trip;
+export interface Timeline { items: Item[]; runs: Run[]; silences: Silence[]; dashcamTime: TimeRange[] }
+
+export interface BuildInput {
+  periods: readonly ClockPeriod[];
+  facts: TimelineFacts;
+  orders: readonly Order[];
+  sessions: readonly TimeRange[];
+  places: readonly KnownPlace[];
+  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[] };
+}
+
+/** Working items: the output types plus what the build needs and then drops. */
+export type Src = 'dash' | 'google';
+export interface WStop extends Stop { src: Src; synthetic: boolean }
+export interface WTrip extends Trip {
+  src: Src; from: LatLng; to: LatLng;
+  noMode: boolean; lost: boolean; meters: number | null;
+  /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
+  gEnd?: boolean;
+}
+export type WItem = WStop | WTrip;
+
+// ---- SEG-01: the checker ----
+/** SEG-01: every violation of the alternating sequence, in words; [] when valid. Empty input is valid. */
+export function checkTimeline(items: readonly Item[]): string[] {
+  const problems: string[] = [];
+  if (items.length === 0) return problems;
+  if (items[0]!.kind !== 'stop') problems.push('the first item is not a stop');
+  if (items[items.length - 1]!.kind !== 'stop') problems.push('the last item is not a stop');
+  items.forEach((it, i) => {
+    if (it.end < it.start) problems.push(`item ${i} ends before it starts`);
+    if (!(it.confidence >= 0 && it.confidence <= 1)) problems.push(`item ${i} has a confidence outside 0 to 1`);
+    if (it.evidence.length === 0) problems.push(`item ${i} has no evidence`);
+    const prev = items[i - 1];
+    if (prev) {
+      if (prev.kind === it.kind) problems.push(`items ${i - 1} and ${i} are both ${it.kind}s`);
+      if (it.start > prev.end) problems.push(`gap between items ${i - 1} and ${i}`);
+      if (it.start < prev.end) problems.push(`overlap between items ${i - 1} and ${i}`);
+    }
+    if (it.kind === 'trip') {
+      let at = it.start;
+      let tiles = it.parts.length > 0;
+      for (const p of it.parts) { if (p.start !== at || p.end < p.start) tiles = false; at = p.end; }
+      if (!tiles || at !== it.end) problems.push(`trip ${i} has parts that do not tile it`);
+    }
+  });
+  return problems;
+}
+
+// ---- SEG-11: runs ----
+/** Index of the first element with time >= t. */
+function lowerBoundBy<T>(xs: readonly T[], t: number, time: (x: T) => number): number {
+  let lo = 0, hi = xs.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (time(xs[mid]!) < t) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+const overlapsRange = (xs: readonly TimeRange[], s: number, e: number): boolean => {
+  for (const x of xs) if (x.start < e && x.end > s) return true;
+  return false;
+};
+
+/**
+ * SEG-11: the runs of every usable period (offset settled), each period on its own. `stops` are the Timeline
+ * stops that shorten the pause to 1 min, `eventTimes` the order events (sorted) that do the same.
+ */
+export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRange[], eventTimes: readonly number[]): Run[] {
+  const runs: Run[] = [];
+  const sortedStops = [...stops].sort((a, b) => a.start - b.start);
+  periods.forEach((period, pi) => {
+    if (period.status === 'review') return;
+    const fx = period.fixes;
+    // Moving steps as [first fix, last fix] index pairs, grouped while the pause is short enough.
+    let group: { first: number; last: number } | null = null;
+    const close = (g: { first: number; last: number }) => {
+      const start = fx[g.first]!.time, end = fx[g.last]!.time;
+      const meters = trackMeters(fx, start, end);
+      // SEG-11: shorter or shorter-track groups are hops and stay in the halt.
+      if (end - start >= RUN_MIN_MS && meters >= RUN_MIN_METERS) runs.push({ start, end, period: pi, first: g.first, last: g.last, meters });
+    };
+    for (let i = 1; i < fx.length; i++) {
+      const a = fx[i - 1]!, b = fx[i]!;
+      const dt = b.time - a.time;
+      if (dt <= 0 || dt > STEP_MAX_MS || haversineMeters(a, b) / (dt / SECOND_MS) <= MOVING_MPS) continue;
+      if (group === null) { group = { first: i - 1, last: i }; continue; }
+      const from = fx[group.last]!.time, to = a.time;
+      const short = overlapsRange(sortedStops, from, to) || eventTimes[lowerBoundBy(eventTimes, from, (x) => x)] !== undefined && eventTimes[lowerBoundBy(eventTimes, from, (x) => x)]! <= to;
+      if (to - from < (short ? PAUSE_AT_STOP_MS : PAUSE_MS)) group.last = i;
+      else { close(group); group = { first: i - 1, last: i }; }
+    }
+    if (group !== null) close(group);
+  });
+  return runs.sort((a, b) => a.start - b.start);
+}
+
+// ---- helpers ----
+const evidence = (rule: string, note: string): Evidence => ({ rule, note });
+const fmtPos = (p: LatLng): string => `(${p.lat.toFixed(5)}, ${p.lng.toFixed(5)})`;
+const meters0 = (m: number): string => `${Math.round(m)} m`;
+
+/** Dashcam spans of fixes first..last, split at fix gaps over 60 s, with timeline parts between (DIST-07 a, d). */
+function runParts(period: number, fx: readonly TimedPoint[], first: number, last: number): TripPart[] {
+  const parts: TripPart[] = [];
+  let from = first;
+  for (let i = first + 1; i <= last; i++) {
+    if (fx[i]!.time - fx[i - 1]!.time > GAP_MS) {
+      parts.push({ source: 'dashcam', start: fx[from]!.time, end: fx[i - 1]!.time, period, first: from, last: i - 1 });
+      parts.push({ source: 'timeline', start: fx[i - 1]!.time, end: fx[i]!.time });
+      from = i;
+    }
+  }
+  parts.push({ source: 'dashcam', start: fx[from]!.time, end: fx[last]!.time, period, first: from, last });
+  return parts;
+}
+
+/** Extends a trip over a hole [s, e] with a timeline part, or shrinks nothing. */
+function growTrip(t: WTrip, start: number, end: number): void {
+  if (end > t.end) { t.parts.push({ source: 'timeline', start: t.end, end }); t.end = end; }
+  if (start < t.start) { t.parts.unshift({ source: 'timeline', start, end: t.start }); t.start = start; }
+}
+
+// ---- Build ----
+interface DashRange { start: number; end: number; period: number; first: number; last: number }
+
+/** SEG-12, Q2 (D-37): usable periods from first to last fix, cut where two files are more than 60 s apart. */
+function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; overlaps: TimeRange[] } {
+  const out: DashRange[] = [];
+  periods.forEach((p, pi) => {
+    if (p.status === 'review' || p.fixes.length === 0) return;
+    let first = 0;
+    const close = (last: number) => {
+      const start = p.fixes[first]!.time, end = p.fixes[last]!.time;
+      if (end > start) out.push({ start, end, period: pi, first, last });
+    };
+    for (let i = 1; i < p.fixes.length; i++) {
+      const a = p.fixes[i - 1]!, b = p.fixes[i]!;
+      if (a.origin.fileId !== b.origin.fileId && b.time - a.time > GAP_MS) { close(i - 1); first = i; }
+    }
+    close(p.fixes.length - 1);
+  });
+  out.sort((a, b) => a.start - b.start);
+  // Two settled periods that overlap in corrected time are an SRC-06 problem: the later range starts where the
+  // earlier one ends, and the overlap is reviewed (design 0011).
+  const kept: DashRange[] = [];
+  const overlaps: TimeRange[] = [];
+  for (const r of out) {
+    const prev = kept[kept.length - 1];
+    if (!prev || r.start >= prev.end) { kept.push(r); continue; }
+    overlaps.push({ start: r.start, end: Math.min(r.end, prev.end) });
+    const fx = periods[r.period]!.fixes;
+    let first = r.first;
+    while (first < r.last && fx[first]!.time < prev.end) first++;
+    if (first < r.last) kept.push({ ...r, start: fx[first]!.time, first });
+  }
+  return { ranges: kept, overlaps };
+}
+
+interface Block { kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence }
+
+const isDriveTrip = (i: WItem): i is WTrip => i.kind === 'trip' && i.mode === 'drive';
+
+/** SEG-01 to SEG-14: builds the whole timeline from the merged facts. */
+export function buildTimeline(input: BuildInput): Timeline {
+  const { periods, facts, orders, sessions, places, answers } = input;
+  const events = orderEvents(orders);
+  const eventTimes = events.map((e) => e.time);
+  const ctx: GoogleCtx = { facts, events, eventTimes, sessions, places, drives: answers.drives };
+  const runs = findRuns(periods, facts.visits, eventTimes);
+  const { ranges, overlaps } = dashRanges(periods);
+  const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));
+  const silences: Silence[] = [];
+
+  // The span of the data: visits, activities and usable fixes (path points alone are not data).
+  let lo = Infinity, hi = -Infinity;
+  const see = (s: number, e: number) => { if (s < lo) lo = s; if (e > hi) hi = e; };
+  facts.visits.forEach((v) => see(v.start, v.end));
+  facts.activities.forEach((a) => see(a.start, a.end));
+  periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
+  if (lo > hi) return { items: [], runs, silences, dashcamTime };
+
+  const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
+  const answerFor = (a: { start: number; end: number }) =>
+    answers.drives.find((d) => Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS);
+
+  const blocks: Block[] = [];
+  const awaiting = new Set<number>();
+  let haltCounter = 0;
+  const skipped = new Map<number, string>();
+  const effective: TimeRange[] = []; // the part of dashcam time the dashcam builds
+
+  for (const D of ranges) {
+    const fx = periods[D.period]!.fixes;
+    // A run that straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
+    const myRuns = runs.filter((r) => r.period === D.period && r.last > D.first && r.first < D.last).flatMap((r) => {
+      const first = Math.max(r.first, D.first), last = Math.min(r.last, D.last);
+      if (last <= first) return [];
+      const start = fx[first]!.time, end = fx[last]!.time;
+      const meters = first === r.first && last === r.last ? r.meters : trackMeters(fx, start, end);
+      return [{ ...r, first, last, start, end, meters, extStart: start, extEnd: end }];
+    });
+    // SEG-12 a, SEG-13 b at the edges of dashcam time: a Google drive that straddles an edge.
+    let lo2 = D.start, hi2 = D.end;
+    const leftOpen = myRuns.length > 0 && myRuns[0]!.start <= D.start;
+    const rightOpen = myRuns.length > 0 && myRuns[myRuns.length - 1]!.end >= D.end;
+    const firstRun = myRuns[0], lastRun = myRuns[myRuns.length - 1];
+    const touched: number[] = [];
+    for (const { a, idx } of driveActs) {
+      if (a.start < D.start && a.end > D.start && !leftOpen) {
+        // The drive's overhang on recorded standing, up to the first run (SEG-13 b, SEG-12 a).
+        const stop = Math.min(a.end, firstRun?.start ?? D.end);
+        const over = stop - D.start;
+        const reaches = firstRun !== undefined && a.end > firstRun.start;
+        if (reaches || over > CUT_MS) lo2 = Math.max(lo2, stop);
+        if (over > CUT_MS) { awaiting.add(idx); touched.push(idx); }
+      }
+      if (a.start < D.end && a.end > D.end && !rightOpen) {
+        const from = Math.max(a.start, lastRun?.end ?? D.start);
+        const over = D.end - from;
+        const reaches = lastRun !== undefined && a.start < lastRun.end;
+        if (reaches || over > CUT_MS) hi2 = Math.min(hi2, from);
+        if (over > CUT_MS) { awaiting.add(idx); touched.push(idx); }
+      }
+    }
+    if (hi2 < lo2) hi2 = lo2;
+    if (hi2 > lo2) effective.push({ start: lo2, end: hi2 });
+    else {
+      // A drive covers the whole range with the car standing: the range is left to the drive, which asks SEG-12 (design 0011).
+      for (const idx of touched) skipped.set(idx, `it covers dashcam time ${D.start} to ${D.end}, which the dashcam saw standing and is not built`);
+      continue;
+    }
+    if (lo2 > D.start) silences.push({ start: D.start, end: lo2, before: null, after: null, open: [false, false], meters: null, verdict: 'one_sided' });
+    if (hi2 < D.end) silences.push({ start: hi2, end: D.end, before: null, after: null, open: [false, false], meters: null, verdict: 'one_sided' });
+
+    const idxAtOrAfter = (t: number) => lowerBoundBy(fx, t, (f) => f.time);
+    const live = myRuns.filter((r) => r.end > lo2 && r.start < hi2);
+
+    // Halts between the runs (SEG-11 b).
+    interface Halt { start: number; end: number; prev: typeof live[number] | null; next: typeof live[number] | null; ia: number; ib: number }
+    const halts: Halt[] = [];
+    let cur = lo2, prev: typeof live[number] | null = null;
+    for (const r of live) {
+      if (r.start > cur) halts.push({ start: cur, end: r.start, prev, next: r, ia: prev ? prev.last : idxAtOrAfter(cur), ib: r.first });
+      cur = r.end; prev = r;
+    }
+    if (hi2 > cur) halts.push({ start: cur, end: hi2, prev, next: null, ia: prev ? prev.last : idxAtOrAfter(cur), ib: Math.min(D.last, lowerBoundBy(fx, hi2 + 1, (f) => f.time) - 1) });
+
+    // Silences of each halt (SEG-13) and what they do to the runs next to them.
+    interface Sil { s: Silence; k: number }
+    const haltSils = halts.map((h): Sil[] => {
+      const list: Sil[] = [];
+      for (let k = h.ia; k < h.ib; k++) {
+        const a = fx[k]!, b = fx[k + 1]!;
+        if (b.time - a.time <= GAP_MS || a.time < h.start || b.time > h.end) continue;
+        const meters = haversineMeters(a, b);
+        const open: [boolean, boolean] = [h.prev !== null && k === h.prev.last, h.next !== null && k + 1 === h.next.first];
+        // SEG-12 b answered "own car": the silence becomes a Google stretch.
+        const own = driveActs.some(({ a: d }) => d.start < b.time && d.end > a.time && answerFor(d)?.answer === 'own_car');
+        const s: Silence = {
+          start: a.time, end: b.time, before: { period: D.period, index: k }, after: { period: D.period, index: k + 1 },
+          open, meters, verdict: meters > MOVED_METERS || own ? 'moved' : 'not_moved',
+        };
+        list.push({ s, k });
+      }
+      return list;
+    });
+    // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run.
+    halts.forEach((h, hi3) => {
+      for (const { s } of haltSils[hi3]!) {
+        if (s.verdict !== 'not_moved') continue;
+        if (s.open[0] && h.prev) for (const { a } of driveActs) if (a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
+        if (s.open[1] && h.next) for (const { a } of driveActs) if (a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start));
+        // SEG-13 b on both sides: edge drives that meet or cross make both runs and the silence one trip.
+        if (h.prev && h.next && h.prev.extEnd >= h.next.extStart) h.next.extStart = h.prev.extEnd;
+      }
+    });
+
+    // Order of blocks: halt, run, halt, run, ...
+    let haltAt = 0;
+    const pushRun = (r: typeof live[number]) => {
+      const trip: WTrip = {
+        kind: 'trip', start: r.extStart, end: r.extEnd, mode: 'drive', src: 'dash',
+        parts: runParts(D.period, fx, r.first, r.last), activities: [], route: null, awaiting: null, carryInMeters: 0,
+        confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-11', `run of ${meters0(r.meters)} of track`)], reviews: [],
+        from: fx[r.first]!, to: fx[r.last]!, noMode: false, lost: false, meters: r.meters,
+      };
+      if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
+      if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
+      // SEG-11 a, D-35 (3): Google activities over the run belong to its trip.
+      facts.activities.forEach((a, i) => { if (a.start < r.end && a.end > r.start) trip.activities.push(i); });
+      trip.evidence.push(...(trip.activities.length > 0 ? [evidence('SEG-09', 'a trip that contains a dashcam run is a drive whatever Google says')] : []));
+      blocks.push({ kind: 'dash', start: trip.start, end: trip.end, items: [trip] });
+    };
+    const pushHalt = () => {
+      const h = halts[haltAt]!;
+      const sils = haltSils[haltAt]!;
+      haltAt++;
+      const hs = h.prev ? h.prev.extEnd : h.start, he = h.next ? h.next.extStart : h.end;
+      if (he < hs || (he === hs && h.prev !== null && h.next !== null)) return;
+      // SEG-11 c: a halt between two runs that overlaps no visit, no event and no silence.
+      const onlyHalt = sils.length === 0 && h.prev !== null && h.next !== null && hs === h.start && he === h.end;
+      const visitOver = facts.visits.some((v) => v.start < he && v.end > hs);
+      const eventIn = eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)] !== undefined && eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)]! <= he;
+      const traffic = onlyHalt && !visitOver && !eventIn;
+      const arrival = h.prev ? fx[h.prev.last]! : null;
+      const haltPos: LatLng = arrival ?? fx[Math.max(h.ia, idxAtOrAfter(hs))]!;
+      const ans = traffic ? answers.halts.find((x) => Math.abs(x.start - hs) <= ANSWER_TOLERANCE_MS && Math.abs(x.end - he) <= ANSWER_TOLERANCE_MS && haversineMeters(x.position, haltPos) <= HALT_ANSWER_METERS) : undefined;
+      if (traffic && ans?.answer === 'traffic') {
+        const ia = h.ia, ib = h.ib;
+        blocks.push({ kind: 'dash', start: hs, end: he, items: [{
+          kind: 'trip', start: hs, end: he, mode: 'drive', src: 'dash',
+          parts: [{ source: 'dashcam', start: hs, end: he, period: D.period, first: ia, last: ib }], activities: [], route: null, awaiting: null,
+          carryInMeters: 0, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-11', 'a short halt between two runs, answered as traffic')],
+          reviews: [], from: haltPos, to: haltPos, noMode: false, lost: false, meters: null,
+        }] });
+        return;
+      }
+      // SEG-12 b and c: Google drives with the camera saying the car stood.
+      const overlapsRun = (a: { start: number; end: number }) =>
+        (h.prev !== null && a.start < h.prev.end && a.end > h.prev.start) || (h.next !== null && a.start < h.next.end && a.end > h.next.start);
+      const silenceOf = (a: { start: number; end: number }) => sils.map(({ s }) => s).find((s) => {
+        if (a.start >= s.end || a.end <= s.start) return false;
+        if (!s.open[0] && a.start < s.start && a.end <= s.start + CUT_MS) return false; // SEG-13 b: cut off
+        if (!s.open[1] && a.end > s.end && a.start >= s.end - CUT_MS) return false;
+        return true;
+      });
+      const questions: { at: number; review: Review }[] = [];
+      const gPieces: { start: number; end: number; silence?: Silence }[] = [];
+      for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: s.start, end: s.end, silence: s });
+      for (const { a } of driveActs) {
+        if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
+        if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
+        const sil = silenceOf(a);
+        const answered = answerFor(a);
+        if (sil) {
+          // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts.
+          if (sil.verdict === 'not_moved' && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
+            questions.push({ at: sil.start, review: { rule: 'SEG-12', question: 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?', key: { start: a.start, end: a.end } } });
+          }
+        } else if (answered) {
+          // (c) answered: the drive's time becomes a Google stretch with the answered mode.
+          const s = Math.max(a.start, hs), e = Math.min(a.end, he);
+          if (e > s && !gPieces.some((g) => g.start < e && g.end > s)) gPieces.push({ start: s, end: e });
+        } else {
+          questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
+        }
+      }
+      gPieces.sort((x, y) => x.start - y.start);
+      // Pieces of the halt: stop pieces and Google stretches in between.
+      const piecesOf: { start: number; end: number; silence?: Silence; google?: boolean }[] = [];
+      let at = hs;
+      for (const g of gPieces) {
+        const openLeft = g.silence?.open[0] ?? false;
+        if (g.start > at || !openLeft) piecesOf.push({ start: at, end: Math.max(at, g.start) });
+        piecesOf.push({ ...g, google: true });
+        at = g.end;
+      }
+      const lastG = gPieces[gPieces.length - 1];
+      if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silence?.open[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
+      let firstPiece = true;
+      let haltId = haltCounter++;
+      for (const p of piecesOf) {
+        if (p.google) {
+          const s = p.silence;
+          const items = buildGoogleRange({
+            start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: s ? !s.open[0] : false, rightClosed: s ? !s.open[1] : false,
+            awaiting: new Set<number>(),
+          }, ctx);
+          for (const it of items) {
+            if (it.kind !== 'trip' || it.mode !== 'drive') continue;
+            if (s) {
+              // SEG-13 d: each drive of a stretch is a drive of the car, confidence 0.8, evidence both fixes and the distance.
+              if (!it.lost && it.evidence.every((e) => e.rule !== 'SEG-03')) it.confidence = Math.min(it.confidence, GOOGLE_CONFIDENCE);
+              it.evidence.push(evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
+            } else it.evidence.push(evidence('SEG-12', 'the user answered the question about this drive'));
+          }
+          blocks.push({ kind: s ? 'silence' : 'answered', start: p.start, end: p.end, items, ...(s ? { silence: s } : {}) });
+          firstPiece = false;
+          haltId = haltCounter++;
+          continue;
+        }
+        // A stop piece, with Google walks and the like inside it as trips of the same halt (SEG-11 b).
+        const startsAfterRun = firstPiece && h.prev !== null && p.start === h.prev.extEnd;
+        const fixAt = startsAfterRun && arrival ? arrival : fx[Math.min(D.last, idxAtOrAfter(p.start))]!;
+        const pos: LatLng = { lat: fixAt.lat, lng: fixAt.lng };
+        const source: PositionSource = startsAfterRun ? 'dashcam_arrival' : 'dashcam_fix';
+        const thisHalt = haltId;
+        const mkStop = (s: number, e: number): WStop => ({
+          kind: 'stop', start: s, end: e, src: 'dash', synthetic: false,
+          position: { value: pos, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-14', `${source === 'dashcam_arrival' ? 'the last moving fix of the run' : 'the first fix in the stop'} ${fmtPos(pos)}`)], source },
+          type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
+          visit: null, halt: thisHalt, carryMeters: 0, confidence: DASH_CONFIDENCE,
+          evidence: [evidence('SEG-11', 'the car standing, from the dashcam')], reviews: [],
+        });
+        const items: WItem[] = [];
+        const walks = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode !== 'IN_PASSENGER_VEHICLE' && a.start < p.end && a.end > p.start && a.end > a.start)
+          .sort((x, y) => x.a.start - y.a.start);
+        let tailStart = p.start;
+        for (const { a, idx } of walks) {
+          const ws = Math.max(a.start, tailStart), we = Math.min(a.end, p.end);
+          if (we <= ws) continue;
+          const before = mkStop(tailStart, ws), after = mkStop(we, p.end);
+          const mode = a.mode === 'WALKING' || a.mode === 'ON_FOOT' ? 'walk' : a.mode === 'CYCLING' ? 'cycle' : 'other';
+          const meters = a.start === ws && a.end === we ? googleMeters(a, facts.points, pos, pos) : null;
+          const trip: WTrip = {
+            kind: 'trip', start: ws, end: we, mode, src: 'dash', parts: [{ source: 'timeline', start: ws, end: we }], activities: [idx],
+            route: null, awaiting: null, carryInMeters: 0, confidence: GOOGLE_CONFIDENCE,
+            evidence: [evidence('SEG-11', 'a Google movement inside a halt is a trip of its own mode')], reviews: [],
+            from: pos, to: pos, noMode: false, lost: false, meters,
+          };
+          if (absorbs(ctx, before, trip, after) !== null) continue;
+          items.push(before, trip);
+          tailStart = we;
+        }
+        const stop = mkStop(tailStart, p.end);
+        items.push(stop);
+        const stopsOf = items.filter((i): i is WStop => i.kind === 'stop');
+        const stopAt = (t: number) => stopsOf.find((i) => i.end >= t) ?? stop;
+        // SEG-13 a: silences where the car did not move stay in the stop.
+        for (const { s } of sils) {
+          if (s.verdict !== 'not_moved' || s.start < p.start || s.end > p.end) continue;
+          const target = stopAt(s.start);
+          target.confidence = Math.min(target.confidence, SILENCE_STOP_CONFIDENCE);
+          target.evidence.push(evidence('SEG-13', `the car did not move across the silence: fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)} are ${meters0(s.meters ?? 0)} apart`));
+        }
+        for (const q of questions) {
+          if (q.at < p.start || q.at > p.end) continue;
+          const target = stopAt(q.at);
+          target.confidence = Math.min(target.confidence, REVIEW_CONFIDENCE);
+          target.reviews.push(q.review);
+        }
+        // SEG-11 c: no answer means a stop in review.
+        if (traffic && !ans) {
+          stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
+          stop.reviews.push({ rule: 'SEG-11', question: 'Traffic or a real stop?', key: { start: hs, end: he, position: haltPos } });
+        }
+        blocks.push({ kind: 'dash', start: p.start, end: p.end, items });
+        firstPiece = false;
+      }
+    };
+    let ri = 0;
+    // Interleave halts and runs in time order.
+    while (haltAt < halts.length || ri < live.length) {
+      const nextHalt = halts[haltAt], nextRun = live[ri];
+      if (nextHalt && (!nextRun || nextHalt.start <= nextRun.start)) pushHalt();
+      else { pushRun(nextRun!); ri++; }
+    }
+    for (const { s } of haltSils.flat()) silences.push(s);
+  }
+
+  // Google ranges: everything the dashcam does not build (SEG-02 to SEG-10).
+  const outside: Block[] = [];
+  let cursor = lo;
+  const ahead: { start: number; end: number }[] = [...effective];
+  const rangesOut: { start: number; end: number; left: 'data' | 'seam'; right: 'data' | 'seam' }[] = [];
+  ahead.forEach((e, i) => {
+    if (e.start > cursor) rangesOut.push({ start: cursor, end: e.start, left: i === 0 ? 'data' : 'seam', right: 'seam' });
+    cursor = e.end;
+  });
+  if (ahead.length === 0) rangesOut.push({ start: lo, end: hi, left: 'data', right: 'data' });
+  else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
+  for (const r of rangesOut) {
+    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting }, ctx);
+    for (const it of items) {
+      if (it.kind !== 'trip') continue;
+      for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
+    }
+    outside.push({ kind: 'outside', start: r.start, end: r.end, items });
+  }
+  // Empty gaps between dashcam ranges are blocks too, so the stitch sees every hole.
+  const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
+  const out = stitch(all, ctx);
+  return { items: finish(out, ctx, overlaps), runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime };
+}
+
+// ---- Stitching (SEG-01, SEG-13 c): one appender, no repair ----
+function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, src: Src): WStop {
+  return {
+    kind: 'stop', start: t, end: t, src, synthetic: true,
+    position: { value: pos, confidence: source === 'dashcam_arrival' || source === 'dashcam_fix' ? DASH_CONFIDENCE : POSITION_GOOGLE_CONFIDENCE, evidence: [evidence('SEG-14', why)], source },
+    type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
+    visit: null, halt: null, carryMeters: 0, confidence: POSITION_GOOGLE_CONFIDENCE,
+    evidence: [evidence('SEG-01', 'a zero-length stop, because a trip needs a stop at both ends')], reviews: [],
+  };
+}
+
+function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
+  const out: WItem[] = [];
+  blocks.forEach((block, bi) => {
+    let items = block.items;
+    // SEG-13 d: a moved silence with no drive trip.
+    if (block.kind === 'silence' && block.silence) {
+      const s = block.silence;
+      const prev = out[out.length - 1];
+      const next = blocks[bi + 1]?.items[0];
+      const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
+        kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
+        awaiting: null, carryInMeters: 0, confidence: REVIEW_CONFIDENCE,
+        evidence: [evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} while the dashcam was silent and Google shows no drive`), evidence('DIST-06', 'route unknown')],
+        reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
+        from, to, noMode: false, lost: false, meters: null,
+      });
+      if (!items.some(isDriveTrip)) {
+        const stops = items.filter((i): i is WStop => i.kind === 'stop');
+        const posOf = (it: WItem | undefined, side: 'prev' | 'next'): LatLng | null =>
+          it === undefined ? null : it.kind === 'stop' ? it.position.value : side === 'prev' ? it.to : it.from;
+        const pl = posOf(prev, 'prev'), pr = posOf(next, 'next');
+        if (stops.length === 0) {
+          // SEG-13 c: an empty stretch next to an open side extends that run's trip (the hole rule); SEG-13 d otherwise.
+          if (!(items.length === 0 && (prev?.kind !== 'stop' || next?.kind !== 'stop')) && (items.length > 0 || (pl && pr))) {
+            const from = items.length > 0 ? (items[0] as WTrip).from : pl!;
+            const to = items.length > 0 ? (items[items.length - 1] as WTrip).to : pr!;
+            items = [mk(s.start, s.end, from, to)];
+          }
+        } else if (stops.length === 1 && pl && pr) {
+          // SEG-13 d: the car moved, so a drive joins the Google stop to the dashcam side farther from it.
+          const only = stops[0]!;
+          const farLeft = haversineMeters(only.position.value, pl) >= haversineMeters(only.position.value, pr);
+          items = farLeft ? [mk(s.start, only.start, pl, only.position.value), only] : [only, mk(only.end, s.end, only.position.value, pr)];
+        } else if (stops.length >= 2) {
+          const first = stops[0]!, last = stops[stops.length - 1]!;
+          const a = items.indexOf(first), b = items.indexOf(last);
+          items = [...items.slice(0, a + 1), mk(first.end, last.start, first.position.value, last.position.value), ...items.slice(b)];
+        }
+      }
+    }
+    for (const it of items) append(out, it, block, ctx);
+  });
+  const last = out[out.length - 1];
+  if (last?.kind === 'trip') out.push(zeroStop(last.end, last.to, last.src === 'dash' ? 'dashcam_arrival' : 'timeline_activity', 'the end of the data', last.src));
+  return out;
+}
+
+function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
+  const last = out[out.length - 1];
+  if (!last) {
+    if (n.kind === 'trip') out.push(zeroStop(n.start, n.from, n.src === 'dash' ? 'dashcam_fix' : 'timeline_activity', 'the start of the data', n.src));
+    out.push(n);
+    return;
+  }
+  if (n.start < last.end) throw new Error(`timeline builder bug: ${n.kind} starts at ${n.start} before the previous item ends at ${last.end}`);
+  const hole = n.start > last.end;
+  if (last.kind !== n.kind) {
+    // A hole goes to the dashcam-side item; when both are dashcam-side, to the trip (SEG-13 c).
+    if (hole) {
+      const lastDash = last.src === 'dash' && !(last.kind === 'trip' && last.gEnd), nDash = n.src === 'dash';
+      const extendLast = lastDash && nDash ? last.kind === 'trip' : lastDash ? true : nDash ? false : last.kind === 'stop';
+      if (extendLast) { if (last.kind === 'trip') growTrip(last, last.start, n.start); else last.end = n.start; }
+      else if (n.kind === 'trip') growTrip(n, last.end, n.end); else n.start = last.end;
+    }
+    if (n.kind === 'stop' && last.src === 'google') joinStops(ctx, out, n);
+    else out.push(n);
+    return;
+  }
+  if (n.kind === 'stop') {
+    const l = last as WStop;
+    // SEG-13 c in a stretch; elsewhere a Google stop cut from a visit that overlaps the dashcam stop is the same
+    // stay (SEG-14: the dashcam position stays); otherwise SEG-04 and SEG-03.
+    const visitOf = (x: WStop) => (x.visit !== null && !x.synthetic ? ctx.facts.visits[x.visit] : undefined);
+    const sameStay = (g: WStop, d: WStop) => { const v = visitOf(g); return g.src === 'google' && d.src === 'dash' && v !== undefined && v.start < d.end && v.end > d.start && haversineMeters(g.position.value, d.position.value) <= MOVED_METERS; };
+    if (block.kind === 'silence' || block.kind === 'answered' || sameStay(n, l) || sameStay(l, n)) mergeStops(l, n);
+    else joinStops(ctx, out, n);
+    return;
+  }
+  // trip after trip
+  const l = last as WTrip;
+  const googleSide = l.src === 'google' ? l : n.src === 'google' ? n : null;
+  if (googleSide && (googleSide.mode !== 'drive' || googleSide.awaiting !== null)) {
+    // SEG-13 c: a walk, cycle, other, answered or waiting trip meeting a run keeps a zero-length stop at the run's fix.
+    const dashFix = l.src === 'dash' ? l.to : n.from;
+    const z = zeroStop(l.end, dashFix, l.src === 'dash' ? 'dashcam_arrival' : 'dashcam_fix', 'a Google trip meets a run trip: a zero-length stop at the run fix', 'dash');
+    z.end = n.start;
+    out.push(z, n);
+    return;
+  }
+  // drive + drive, or run + run: one trip
+  if (hole) l.parts.push({ source: 'timeline', start: l.end, end: n.start });
+  l.parts.push(...n.parts);
+  l.end = n.end; l.to = n.to;
+  l.activities = [...new Set([...l.activities, ...n.activities])];
+  l.confidence = Math.min(l.confidence, n.confidence);
+  l.evidence.push(...n.evidence);
+  l.reviews.push(...n.reviews);
+  l.route = l.route ?? n.route;
+  l.carryInMeters += n.carryInMeters;
+  l.gEnd = n.src === 'google' || (n.src === 'dash' && n.gEnd === true);
+  if (n.src === 'dash') l.src = 'dash';
+}
+
+// ---- Final pass: carry, types, positions, plain output ----
+function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[]): Item[] {
+  for (const o of overlaps) {
+    const at = items.find((i) => i.kind === 'stop' && i.start <= o.end && i.end >= o.end) ?? items.find((i) => i.start <= o.end && i.end >= o.end);
+    if (!at) continue;
+    at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
+    at.reviews.push({ rule: 'SRC-06', question: 'Two settled dashcam clock periods overlap in time here. Which clock is right?', key: { start: o.start, end: o.end } });
+  }
+  // SEG-05: an absorbed drive's meters go to the next drive trip anywhere after it; none: the stop is reviewed.
+  items.forEach((it, i) => {
+    if (it.kind !== 'stop' || it.carryMeters <= 0) return;
+    const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive');
+    if (next) { next.carryInMeters += it.carryMeters; it.carryMeters = 0; }
+    else {
+      it.confidence = Math.min(it.confidence, REVIEW_CONFIDENCE);
+      it.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${meters0(it.carryMeters)} has no later drive trip to carry into.`, key: { start: it.start, end: it.end } });
+    }
+  });
+  // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.
+  items.forEach((t, i) => {
+    const stop = items[i + 1];
+    if (t.kind !== 'trip' || !t.noMode || !stop || stop.kind !== 'stop') return;
+    if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
+    t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
+    t.reviews.push({ rule: 'SEG-09', question: 'Google gave no movement type here. Was this a drive?', key: { start: t.start, end: t.end } });
+  });
+  const stops = items.filter((i): i is WStop => i.kind === 'stop');
+  // SEG-14: the stops of one halt share its position; the Google visit with the most overlap within 200 m.
+  const haltPos = new Map<number, WStop>();
+  for (const s of stops) if (s.halt !== null && !haltPos.has(s.halt)) haltPos.set(s.halt, s);
+  for (const s of stops) {
+    if (s.halt !== null) { const h = haltPos.get(s.halt)!; if (h !== s) s.position = h.position; }
+    let best = -1, bestOverlap = -1;
+    ctx.facts.visits.forEach((v, i) => {
+      if (v.start > s.end + 1 || v.end < s.start - 1 || haversineMeters(v.position, s.position.value) > VISIT_MATCH_METERS) return;
+      const ov = Math.min(v.end, s.end) - Math.max(v.start, s.start) + 1;
+      if (ov > bestOverlap) { bestOverlap = ov; best = i; }
+    });
+    if (s.visit === null || s.src === 'dash') s.visit = best >= 0 ? best : s.visit;
+    // SEG-10 with EVT-01: the events inside the stop.
+    s.type = typeOfStop(ctx, s);
+  }
+  return items.map((it): Item => {
+    if (it.kind === 'stop') {
+      return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
+        carryMeters: it.carryMeters, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+    }
+    return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
+      awaiting: it.awaiting, carryInMeters: it.carryInMeters, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+  });
+}
+

@@ -1,0 +1,56 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "90 s before the first moving fix",
+   "carStart": 10,
+   "car": [
+    {
+     "drive": 6,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -30,
+      8.5
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      8.5,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

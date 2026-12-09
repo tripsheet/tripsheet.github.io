@@ -1,0 +1,54 @@
+{
+ "rule": "SEG-12",
+ "cases": [
+  {
+   "name": "drive over a whole standing range",
+   "carStart": 10,
+   "car": [
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -20,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      25
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      25,
+      50
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  }
+ ]
+}

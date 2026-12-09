@@ -1,0 +1,129 @@
+{
+ "rule": "SEG-06",
+ "cases": [
+  {
+   "name": "points far apart",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     30,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-06"
+   ]
+  },
+  {
+   "name": "inside one visit",
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     30,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "an activity overlaps",
+   "google": [
+    {
+     "visit": [
+      -10,
+      5
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "visit": [
+      35,
+      50
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     30,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

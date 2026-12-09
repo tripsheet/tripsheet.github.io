@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeDoorDash, orderEventTimes, parseDoorDash, type DoorDashFile } from '../../src/core/doordash';
+import { mergeDoorDash, orderEvents, orderEventTimes, parseDoorDash, type DoorDashFile } from '../../src/core/doordash';
 import normal from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import skipped from '../fixtures/synthetic/SRC-03-skipped-rows.csv?raw';
 import noDelivered from '../fixtures/synthetic/SRC-03-no-delivered.csv?raw';
@@ -103,5 +103,15 @@ describe('mergeDoorDash (SRC-07)', () => {
   it('the same file imported twice changes nothing', () => {
     const a = read('a', ordersA);
     expect(mergeDoorDash([a, a])).toEqual(mergeDoorDash([a]));
+  });
+});
+
+describe('orderEvents (design 0011)', () => {
+  it('lists pickups and deliveries in time order, naming the order', () => {
+    const orders = [
+      { id: 'b', store: 'B', pickup: 5000, delivery: 9000, origins: [] },
+      { id: 'a', store: 'A', pickup: 1000, delivery: 5000, origins: [] },
+    ];
+    expect(orderEvents(orders).map((e) => `${e.time}${e.kind[0]}${e.order}`)).toEqual(['1000pa', '5000pb', '5000da', '9000db']);
   });
 });

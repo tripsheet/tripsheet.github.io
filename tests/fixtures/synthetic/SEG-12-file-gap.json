@@ -1,0 +1,40 @@
+{
+ "rule": "SEG-12",
+ "cases": [
+  {
+   "name": "two files 2 h apart",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 120,
+     "east": 5000,
+     "file": true
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      30,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      4800,
+      0
+     ],
+     "meters": 4828
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

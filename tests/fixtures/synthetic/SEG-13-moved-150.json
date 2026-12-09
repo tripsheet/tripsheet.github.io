@@ -1,0 +1,41 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "151 m",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 151
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "150 m",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 150
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  }
+ ]
+}

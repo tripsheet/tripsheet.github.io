@@ -1,0 +1,40 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "one drive spans both runs",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "off": 10,
+     "east": 100
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6100,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

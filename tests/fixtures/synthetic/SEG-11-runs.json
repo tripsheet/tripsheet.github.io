@@ -1,0 +1,40 @@
+{
+ "rule": "SEG-11",
+ "cases": [
+  {
+   "name": "2.5 min pause is one run",
+   "car": [
+    {
+     "drive": 3,
+     "east": 2400
+    },
+    {
+     "stand": 2.5
+    },
+    {
+     "drive": 3,
+     "east": 2400
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "90 s hop is a stop",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 1.5,
+     "east": 1000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  }
+ ]
+}

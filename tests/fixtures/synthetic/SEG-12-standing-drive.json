@@ -1,0 +1,99 @@
+{
+ "rule": "SEG-12",
+ "cases": [
+  {
+   "name": "asks",
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car",
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 20,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "taxi",
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 20,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

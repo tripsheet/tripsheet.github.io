@@ -1,0 +1,201 @@
+{
+ "rule": "SEG-05",
+ "cases": [
+  {
+   "name": "cycle in a session",
+   "sessions": [
+    [
+     0,
+     60
+    ]
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "cycle": [
+      10,
+      14
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      700,
+      0
+     ]
+    },
+    {
+     "visit": [
+      14,
+      30
+     ],
+     "at": [
+      700,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "cycle outside a session",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "cycle": [
+      10,
+      14
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      700,
+      0
+     ]
+    },
+    {
+     "visit": [
+      14,
+      30
+     ],
+     "at": [
+      700,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "home loop walk absorbed",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "walk": [
+      10,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "home loop walk with an event kept",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 300
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "walk": [
+      10,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

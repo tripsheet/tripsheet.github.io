@@ -1,0 +1,230 @@
+{
+ "rule": "SEG-04",
+ "cases": [
+  {
+   "name": "15 m drive",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      10.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      15,
+      0
+     ],
+     "meters": 15
+    },
+    {
+     "visit": [
+      10.5,
+      30
+     ],
+     "at": [
+      15,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "5 min 300 m",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "venue and customer kept",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "home 20 h",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      1260,
+      1300
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "home 20 h with an event in the gap",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      1260,
+      1300
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 600,
+     "delivery": 610
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "home 25 h",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      1560,
+      1600
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  }
+ ]
+}
