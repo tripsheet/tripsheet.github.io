@@ -54,10 +54,41 @@ describe('dropOutliers (DIST-10)', () => {
     expect(dropOutliers(slow).dropped).toEqual([]);
   });
 
-  it('keeps a run longer than the burst limit', () => {
-    const fixes = track(14, 1, 15);
-    const long = [fixes[0]!, ...fixes.slice(1, 12).map((p) => east(p, 3000)), fixes[12]!, fixes[13]!];
-    expect(dropOutliers(long).dropped).toEqual([]);
+  it('takes runs of up to 10 points and keeps longer ones', () => {
+    const fixes = track(15, 1, 15);
+    const ten = [fixes[0]!, fixes[1]!, ...fixes.slice(2, 12).map((p) => east(p, 3000)), fixes[12]!, fixes[13]!];
+    expect(dropOutliers(ten).dropped).toEqual(ten.slice(2, 12));
+    const eleven = [fixes[0]!, fixes[1]!, ...fixes.slice(2, 13).map((p) => east(p, 3000)), fixes[13]!, fixes[14]!];
+    expect(dropOutliers(eleven).dropped).toEqual([]);
+  });
+
+  // Streams of 1 s fixes: G good, B 3 km east, W 2 km west. Each case fails if one burst guard is removed.
+  const stream = (code: string): TimedPoint[] => {
+    const fixes = track(code.length, 1, 15);
+    return [...code].map((c, i) => (c === 'B' ? east(fixes[i]!, 3000) : c === 'W' ? east(fixes[i]!, -2000) : fixes[i]!));
+  };
+  const droppedAt = (code: string): number[] => {
+    const pts = stream(code);
+    return dropOutliers(pts).dropped.map((p) => pts.indexOf(p));
+  };
+
+  it('needs the anchor before a run confirmed by its own neighbor', () => {
+    // Without it the lone bad point at 1 anchors a run of the good points 2 and 3.
+    expect(droppedAt('GBGGBBGG')).toEqual([1, 4, 5]);
+  });
+
+  it('needs the anchor after a run confirmed by its own neighbor', () => {
+    // Without it the bad pair at the stream's start anchors a run of the good points 2 and 3.
+    expect(droppedAt('BBGGBGG')).toEqual([4]);
+  });
+
+  it('needs the two anchors to agree with each other', () => {
+    // Two jumps in a row to different places: neither side is trusted.
+    expect(droppedAt('GGBBWWW')).toEqual([]);
+  });
+
+  it('moves on past a burst to its closing anchor', () => {
+    expect(droppedAt('GGBBGGBBGG')).toEqual([2, 3, 6, 7]);
   });
 });
 
