@@ -102,8 +102,15 @@ export function stopType(
   return { value: 'stop', confidence: 0.6, evidence: [ev('SEG-10', 'no evidence for a type')], place: null };
 }
 
-export const typeOfStop = (ctx: GoogleCtx, s: WStop): Stop['type'] =>
-  stopType(s, eventsIn(ctx.events, s.start, s.end), ctx.eventTimes, ctx.places);
+/**
+ * SEG-10 with EVT-01 and EVT-07: the union of the events inside the stop's range and the events attached to it
+ * (design 0013: before attachment `events` is empty, after it the union adds EVT-07's outside ones).
+ */
+export const typeOfStop = (ctx: GoogleCtx, s: WStop): Stop['type'] => {
+  const inside = eventsIn(ctx.events, s.start, s.end);
+  const extra = s.events.filter((e) => !inside.some((x) => x.order === e.order && x.kind === e.kind));
+  return stopType(s, extra.length > 0 ? [...inside, ...extra] : inside, ctx.eventTimes, ctx.places);
+};
 
 const isVenue = (k: string) => k === 'venue' || k === 'venue+customer';
 const isCustomer = (k: string) => k === 'customer' || k === 'venue+customer';
@@ -117,6 +124,16 @@ const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: 
   Math.min(p.end, e) > Math.max(p.start, s) || (p.start === p.end && p.start >= s && p.start <= e) ? { ...p, start: Math.max(p.start, s), end: Math.min(p.end, e) } : null;
 
 /**
+ * The part of trip `t` over [start, end]: parts cut to it so they still tile it. One definition for splitTrip's
+ * pieces and for EVT-03's boundary move (design 0013). Activities, meters and `from`/`to` stay as they are.
+ */
+export function clipTrip<T extends Trip>(t: T, start: number, end: number): T {
+  const parts = t.parts.map((p) => clipPart(p, start, end)).filter((p): p is typeof t.parts[number] => p !== null);
+  if (parts.length === 0) parts.push({ source: 'timeline', start, end });
+  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
+}
+
+/**
  * Replaces trip `trip` by trip, stop, trip over the same range; the stop must lie inside the trip.
  * Parts are cut at the stop, so the invariant holds without any repair.
  */
@@ -125,9 +142,7 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
   if (!t || t.kind !== 'trip') throw new Error('splitTrip: not a trip');
   if (stop.start < t.start || stop.end > t.end) throw new Error('splitTrip: the stop is outside the trip');
   const piece = (s: number, e: number, to: 'to' | 'from'): Trip => {
-    const parts = t.parts.map((p) => clipPart(p, s, e)).filter((p): p is typeof t.parts[number] => p !== null);
-    if (parts.length === 0) parts.push({ source: 'timeline', start: s, end: e });
-    const cut = { ...t, start: s, end: e, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => r.key.start >= s && r.key.start <= e) } as Trip & Partial<WTrip>;
+    const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
     if (to === 'from') cut.carryInMeters = 0;
@@ -140,7 +155,9 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
 /** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. */
 export function mergeStops(a: WStop, b: WStop): void {
   const dash = a.src === 'dash' ? a : b.src === 'dash' ? b : null;
-  const keep = dash ?? (a.synthetic && !b.synthetic ? b : a);
+  // EVT-02 with SEG-05: a split stop never wins its position over a real stop (design 0013).
+  const real = a.split && !b.split ? b : b.split && !a.split ? a : null;
+  const keep = real ?? dash ?? (a.synthetic && !b.synthetic ? b : a);
   const other = keep === a ? b : a;
   const keepPos = keep.position, keepVisit = keep.visit ?? other.visit, keepHalt = keep.halt ?? other.halt;
   a.start = Math.min(a.start, b.start);
@@ -148,6 +165,9 @@ export function mergeStops(a: WStop, b: WStop): void {
   a.position = keepPos; a.visit = keepVisit; a.halt = keepHalt;
   a.src = dash ? 'dash' : a.src;
   a.synthetic = a.synthetic && b.synthetic;
+  a.split = a.split && b.split;
+  // EVT-01: events stay in time order.
+  a.events = [...a.events, ...b.events].sort((x, y) => x.time - y.time);
   a.carryMeters += b.carryMeters;
   a.confidence = Math.min(a.confidence, b.confidence);
   a.evidence.push(...b.evidence);
@@ -273,7 +293,7 @@ function mkStop(c: { start: number; end: number; pos: LatLng; source: 'timeline_
     kind: 'stop', start: c.start, end: c.end, src: 'google', synthetic: c.synthetic,
     position: { value: c.pos, confidence: POSITION_CONFIDENCE, evidence: [ev('SEG-14', `${c.why} ${fmtPos(c.pos)}`)], source: c.source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: c.visit, halt: null, carryMeters: 0,
+    visit: c.visit, halt: null, carryMeters: 0, events: [], split: false,
     confidence: c.synthetic ? POSITION_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev('SEG-02', c.synthetic ? 'a zero-length stop at the end of a Google activity' : 'a Google visit')], reviews: [],
   };

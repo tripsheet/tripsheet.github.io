@@ -1,0 +1,102 @@
+{
+ "rule": "EVT-07",
+ "cases": [
+  {
+   "name": "a delivery 3 min into the drive: split at the fix, reviewed",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 13
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-07"
+   ]
+  },
+  {
+   "name": "a delivery during a 40 s curb pause: split, no review",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 3,
+     "east": 900
+    },
+    {
+     "stand": 0.666667
+    },
+    {
+     "drive": 7,
+     "east": 2100
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 13.333333
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "a delivery in a silence with no fix within 60 s: EVT-02 over fixes and points",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 3,
+     "east": 900
+    },
+    {
+     "off": 2.5,
+     "east": 750
+    },
+    {
+     "drive": 3,
+     "east": 900
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "google": [
+    {
+     "drive": [
+      10,
+      18.5
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 14.25
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  }
+ ]
+}

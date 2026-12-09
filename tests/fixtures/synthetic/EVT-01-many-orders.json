@@ -1,0 +1,159 @@
+{
+ "rule": "EVT-01",
+ "cases": [
+  {
+   "name": "one visit, three pickups of two stores and a delivery",
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      70,
+      90
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 10,
+     "delivery": 20,
+     "store": "Taco"
+    },
+    {
+     "pickup": 12,
+     "delivery": 85,
+     "store": "Taco"
+    },
+    {
+     "pickup": 14,
+     "delivery": 86,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "an event at the end of the stop is on it",
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      70,
+      90
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 60,
+     "delivery": 75,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "an event before the data is on no stop",
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      70,
+      90
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": -5,
+     "delivery": 10,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

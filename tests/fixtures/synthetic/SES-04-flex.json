@@ -1,0 +1,65 @@
+{
+ "rule": "SES-04",
+ "cases": [
+  {
+   "name": "a block between orders",
+   "flex": [
+    [
+     50,
+     80
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 10,
+     "delivery": 20
+    },
+    {
+     "pickup": 100,
+     "delivery": 110
+    }
+   ],
+   "count": 2
+  },
+  {
+   "name": "a pickup during the block starts the later session",
+   "flex": [
+    [
+     50,
+     80
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 10,
+     "delivery": 20
+    },
+    {
+     "pickup": 60,
+     "delivery": 70
+    }
+   ],
+   "count": 2
+  },
+  {
+   "name": "an order in hand at the block start stays in the earlier session",
+   "flex": [
+    [
+     50,
+     80
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 10,
+     "delivery": 70
+    },
+    {
+     "pickup": 60,
+     "delivery": 80
+    }
+   ],
+   "count": 2
+  }
+ ]
+}

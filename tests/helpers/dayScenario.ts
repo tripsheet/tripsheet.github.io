@@ -33,6 +33,10 @@ export interface DayScenario {
   orders?: { pickup: number; delivery: number; store?: string }[];
   sessions?: [number, number][];
   places?: { kind: KnownPlace['kind']; id: string; at: XY; reach?: number }[];
+  /** SES-04: Flex blocks as [start, end] minutes (for buildSessions; the builder does not read them). */
+  flex?: [number, number][];
+  /** VEN-07: venues placed by hand. */
+  venues?: { store: string; at: XY }[];
   points?: [number, number, number][];
   drives?: { start: number; end: number; answer: DriveAnswer['answer'] }[];
   halts?: { start: number; end: number; at: XY; answer: HaltAnswer['answer'] }[];
@@ -136,6 +140,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
       drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer })),
       halts: (sc.halts ?? []).map((h) => ({ start: at(h.start), end: at(h.end), position: plane(...h.at), answer: h.answer })),
     },
+    venues: (sc.venues ?? []).map((v) => ({ store: v.store, position: plane(...v.at) })),
     carPos,
   };
 }

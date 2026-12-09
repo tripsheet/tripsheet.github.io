@@ -1,0 +1,250 @@
+// EVT-01 to EVT-03, EVT-06 and EVT-07 over the stitched working items (design 0013). Pure.
+// Every order event inside the data's span ends up on exactly one stop; trips are split where an event has no stop.
+import type { ClockPeriod } from './dashcam';
+import type { OrderEvent } from './doordash';
+import { haversineMeters, type LatLng } from './geo';
+import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
+import { clipTrip, joinStops, splitTrip, type GoogleCtx } from './segment-google';
+import { pathMeters, pointsIn, type TimedPoint } from './track';
+
+// ---- Numbers (starting values, to check on golden data; design 0013) ----
+const MINUTE_MS = 60_000;
+/** EVT-03: an event this close to a trip's start or end moves that boundary. */
+const EDGE_MS = 60_000;
+/** EVT-07: a pickup this long after leaving the stop before the trip attaches back to it. */
+const LATE_PICKUP_MS = 5 * MINUTE_MS;
+/** EVT-07, SEG-14 a: the nearest fix must be this close to the event. */
+const EVENT_FIX_MS = 60_000;
+/** EVT-07: the car is moving at the fix when its step is over this speed (as SEG-11). */
+const MOVING_MPS = 2;
+/** EVT-02: waypoints farther apart than this ask. */
+const WAYPOINT_GAP_MS = 5 * MINUTE_MS;
+/** EVT-06: two events of one kind closer than this at different stops ask. */
+const CLOSE_EVENTS_MS = 3 * MINUTE_MS;
+const REVIEW_CONFIDENCE = 0.5;
+const FIX_CONFIDENCE = 0.95;
+const INTERPOLATED_CONFIDENCE = 0.7;
+const EVT03_CONFIDENCE = 0.9;
+const EVT07_ATTACH_CONFIDENCE = 0.8;
+
+export interface EventCtx extends GoogleCtx { periods: readonly ClockPeriod[] }
+
+const ev = (rule: string, note: string): Evidence => ({ rule, note });
+const fmtRange = (s: { start: number; end: number }): string => `${new Date(s.start).toISOString()} to ${new Date(s.end).toISOString()}`;
+
+function attach(stop: WStop, e: OrderEvent, rule: AttachRule, confidence: number, note: string): AttachedEvent {
+  const a: AttachedEvent = { ...e, rule, confidence, evidence: [ev(rule, note)] };
+  stop.events.push(a);
+  return a;
+}
+
+const lerp = (a: LatLng, b: LatLng, f: number): LatLng => ({ lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f });
+
+function lowerBound(xs: readonly { time: number }[], t: number): number {
+  let lo = 0, hi = xs.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid]!.time < t) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+/** Events at the same instant, in time order. */
+function groupByTime(evs: readonly OrderEvent[]): { time: number; events: OrderEvent[] }[] {
+  const groups: { time: number; events: OrderEvent[] }[] = [];
+  for (const e of evs) {
+    const g = groups[groups.length - 1];
+    if (g && g.time === e.time) g.events.push(e); else groups.push({ time: e.time, events: [e] });
+  }
+  return groups;
+}
+
+interface SplitResult { stop: WStop; rule: 'EVT-02' | 'EVT-07' }
+
+function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, posConfidence: number, posNote: string,
+  rule: 'EVT-02' | 'EVT-07', confidence: number, note: string, review: Omit<Review, 'key'> | null): WStop {
+  return {
+    kind: 'stop', start: t, end: t, src, synthetic: true, split: true,
+    position: { value: pos, confidence: posConfidence, evidence: [ev('SEG-14', posNote)], source },
+    type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
+    visit: null, halt: null, carryMeters: 0, events: [],
+    confidence, evidence: [ev(rule, note)],
+    reviews: review ? [{ ...review, key: { start: t, end: t, position: pos } }] : [],
+  };
+}
+
+/**
+ * EVT-02 position: between the bracketing waypoints by time; before the first or after the last, between the trip's
+ * end point and that waypoint; fewer than 2 waypoints, by time fraction. Review in all but the plain case.
+ */
+function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng, to: LatLng, t0: number, t1: number): { pos: LatLng; why: string | null; note: string } {
+  const frac = (a: number, b: number): number => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : 0);
+  if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'the trip has fewer than 2 waypoints, so the position is by time fraction', note: 'by time fraction between the trip ends' };
+  const i = lowerBound(wps, t);
+  const next = wps[i], prev = next !== undefined && next.time === t ? next : wps[i - 1];
+  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'the event is before the first waypoint', note: 'between the trip start and the first waypoint' };
+  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'the event is after the last waypoint', note: 'between the last waypoint and the trip end' };
+  if (prev === next) return { pos: { lat: prev.lat, lng: prev.lng }, why: null, note: 'at the waypoint with the event time' };
+  const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the waypoints around the event are more than 5 minutes apart' : null;
+  return { pos: lerp(prev, next, frac(prev.time, next.time)), why, note: 'by time between the bracketing waypoints' };
+}
+
+/**
+ * EVT-01 to EVT-03, EVT-06, EVT-07. `items` is the stitched list (SEG-01 holds); the result holds too, because
+ * trips are only ever cut with `splitTrip` and `clipTrip`, never repaired afterwards.
+ */
+export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; unattached: OrderEvent[] } {
+  const unattached: OrderEvent[] = [];
+  if (items.length === 0) return { items, unattached: [...ctx.events] };
+  const spanStart = items[0]!.start, spanEnd = items[items.length - 1]!.end;
+  const home = ctx.places.filter((p) => p.kind === 'home');
+  const atHome = (s: WStop): boolean => home.some((h) => haversineMeters(h.center, s.position.value) <= h.reach);
+
+  // EVT-01: the stop whose range holds the event, ends included; the earlier stop on a shared instant.
+  const inside = new Map<number, OrderEvent[]>();
+  const ends = items.map((x) => ({ time: x.end }));
+  for (const e of ctx.events) {
+    if (e.time < spanStart || e.time > spanEnd) { unattached.push(e); continue; }
+    let k = lowerBound(ends, e.time);
+    // (items are contiguous, so the first item ending at or after the event holds it)
+    k = Math.min(k, items.length - 1);
+    const it = items[k]!;
+    if (it.kind === 'stop') attach(it, e, 'EVT-01', 1, `the event lies in the stop's range, ${fmtRange(it)}`);
+    else if (e.time === it.end) attach(items[k + 1] as WStop, e, 'EVT-01', 1, 'the event lies at the start of the stop');
+    else { const list = inside.get(k) ?? []; list.push(e); inside.set(k, list); }
+  }
+
+  const out: WItem[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]!;
+    const evs = inside.get(i);
+    if (it.kind === 'stop' || !evs) { out.push(it); continue; }
+    const before = out[out.length - 1] as WStop;
+    const after = items[i + 1] as WStop;
+    if (it.parts.some((p) => p.source === 'dashcam')) runTrip(it, evs, before, out);
+    else if (otherTrip(it, evs, before, after, out)) i++;
+  }
+
+  // EVT-06: two consecutive events of one kind less than 3 min apart on different stops.
+  const placed: { e: AttachedEvent; stop: WStop }[] = [];
+  for (const it of out) if (it.kind === 'stop') for (const e of it.events) placed.push({ e, stop: it });
+  placed.sort((a, b) => a.e.time - b.e.time);
+  for (let k = 1; k < placed.length; k++) {
+    const a = placed[k - 1]!, b = placed[k]!;
+    if (a.e.kind !== b.e.kind || a.stop === b.stop || b.e.time - a.e.time >= CLOSE_EVENTS_MS) continue;
+    b.e.confidence = Math.min(b.e.confidence, REVIEW_CONFIDENCE);
+    b.e.evidence.push(ev('EVT-06', `another ${a.e.kind} ${Math.round((b.e.time - a.e.time) / 1000)} s earlier on a different stop`));
+    b.stop.confidence = Math.min(b.stop.confidence, REVIEW_CONFIDENCE);
+    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${a.e.kind}s less than 3 minutes apart at different stops. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
+  }
+  for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
+  return { items: out, unattached };
+
+  // ---- EVT-07: a trip built from a dashcam run; no boundary moves, no SEG-05 join ----
+  function runTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, sink: WItem[]): void {
+    let split = false;
+    const stops: WStop[] = [];
+    for (const g of groupByTime(evs)) {
+      let rest = g.events;
+      // A pickup tapped soon after leaving a stop that is not home attaches back to it, while the trip is unsplit.
+      if (!split && !atHome(before)) {
+        const late = rest.filter((e) => e.kind === 'pickup' && e.time - trip.start <= LATE_PICKUP_MS);
+        for (const e of late) {
+          const min = ((e.time - trip.start) / MINUTE_MS).toFixed(1);
+          attach(before, e, 'EVT-07', EVT07_ATTACH_CONFIDENCE, `a pickup tapped ${min} min after leaving the stop (${fmtRange(before)})`);
+        }
+        rest = rest.filter((e) => !late.includes(e));
+      }
+      if (rest.length === 0) continue;
+      split = true;
+      const { stop, rule } = runSplit(trip, g.time);
+      for (const e of rest) attach(stop, e, rule, stop.confidence, stop.evidence[0]!.note);
+      stops.push(stop);
+    }
+    let local: WItem[] = [trip];
+    for (const s of stops) local = splitTrip(local, local.length - 1, s) as WItem[];
+    sink.push(...local);
+  }
+
+  /** EVT-07 split at the car's fix nearest the event; with no fix within 60 s, EVT-02 over the fixes and Timeline points. */
+  function runSplit(trip: WTrip, t: number): SplitResult {
+    let best: { fix: TimedPoint; diff: number; moving: boolean } | null = null;
+    const waypoints: TimedPoint[] = [];
+    for (const part of trip.parts) {
+      if (part.source === 'timeline') { waypoints.push(...pointsIn(ctx.facts.points, part.start, part.end)); continue; }
+      const fixes = ctx.periods[part.period]!.fixes;
+      const slice = fixes.slice(part.first, part.last + 1);
+      waypoints.push(...slice);
+      if (slice.length === 0) continue;
+      let k = Math.min(slice.length - 1, lowerBound(slice, t));
+      if (k > 0 && Math.abs(slice[k - 1]!.time - t) <= Math.abs(slice[k]!.time - t)) k--;
+      const diff = Math.abs(slice[k]!.time - t);
+      if (best && best.diff <= diff) continue;
+      const other = slice[k - 1] ?? slice[k + 1];
+      const dt = other ? Math.abs(slice[k]!.time - other.time) / 1000 : 0;
+      best = { fix: slice[k]!, diff, moving: other !== undefined && dt > 0 && haversineMeters(slice[k]!, other) / dt > MOVING_MPS };
+    }
+    if (best && best.diff <= EVENT_FIX_MS) {
+      const pos = { lat: best.fix.lat, lng: best.fix.lng };
+      const note = `the car's fix nearest the event, ${Math.round(best.diff / 1000)} s away`;
+      const stop = splitStop(trip.src, t, pos, 'event_fix', FIX_CONFIDENCE, note, 'EVT-07', best.moving ? REVIEW_CONFIDENCE : FIX_CONFIDENCE,
+        best.moving ? 'an order event while the car was moving: split at the nearest fix' : 'an order event while the car stood: split at the nearest fix',
+        best.moving ? { rule: 'EVT-07', question: 'An order event was tapped while the car was moving. Where did it happen?' } : null);
+      return { stop, rule: 'EVT-07' };
+    }
+    waypoints.sort((a, b) => a.time - b.time);
+    return { stop: evt02Stop(trip, t, waypoints), rule: 'EVT-02' };
+  }
+
+  function evt02Stop(trip: WTrip, t: number, waypoints: readonly TimedPoint[], t0 = trip.start, t1 = trip.end): WStop {
+    const p = interpolate(waypoints, t, trip.from, trip.to, t0, t1);
+    return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
+      'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
+      p.why ? { rule: 'EVT-02', question: `An order happened inside a trip and its place is a guess: ${p.why}. Where did it happen?` } : null);
+  }
+
+  // ---- EVT-03 and EVT-02: any other trip. Returns true when it joined the stop after it. ----
+  function otherTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, after: WStop, sink: WItem[]): boolean {
+    const atStart: OrderEvent[] = [], atEnd: OrderEvent[] = [], rest: OrderEvent[] = [];
+    for (const e of evs) {
+      const dS = e.time - trip.start, dE = trip.end - e.time;
+      if (dS <= EDGE_MS && dS <= dE) atStart.push(e);
+      else if (dE <= EDGE_MS) atEnd.push(e);
+      else rest.push(e);
+    }
+    // EVT-03: the boundary moves to the farthest event at that end; the trip's distance is unchanged.
+    let start = trip.start, end = trip.end;
+    if (atStart.length > 0) {
+      start = Math.max(...atStart.map((e) => e.time));
+      for (const e of atStart) attach(before, e, 'EVT-03', EVT03_CONFIDENCE, `the event is ${Math.round((e.time - trip.start) / 1000)} s after the trip starts: the stop ends at ${new Date(start).toISOString()}`);
+      before.end = start;
+    }
+    if (atEnd.length > 0) {
+      end = Math.min(...atEnd.map((e) => e.time));
+      for (const e of atEnd) attach(after, e, 'EVT-03', EVT03_CONFIDENCE, `the event is ${Math.round((trip.end - e.time) / 1000)} s before the trip ends: the stop starts at ${new Date(end).toISOString()}`);
+      after.start = end;
+    }
+    let t2 = trip;
+    if (start !== trip.start || end !== trip.end) { t2 = clipTrip(trip, start, end); t2.reviews = [...trip.reviews]; }
+    if (rest.length === 0) { sink.push(t2); return false; }
+
+    // EVT-02: a zero-length stop at each remaining instant.
+    const wps = pointsIn(ctx.facts.points, trip.start, trip.end);
+    const stops = groupByTime(rest).map((g) => {
+      const stop = evt02Stop(trip, g.time, wps);
+      for (const e of g.events) attach(stop, e, 'EVT-02', stop.confidence, stop.evidence[0]!.note);
+      return stop;
+    });
+    let local: WItem[] = [t2];
+    for (const s of stops) local = splitTrip(local, local.length - 1, s) as WItem[];
+    // SEG-05: each piece is measured on its waypoint path (start, waypoints inside, end), then joins like any short movement.
+    for (const p of local) if (p.kind === 'trip') p.meters = pathMeters([p.from, ...pointsIn(ctx.facts.points, p.start, p.end), p.to]);
+    const join = (s: WStop): void => {
+      joinStops(ctx, sink, s);
+      const top = sink[sink.length - 1]!;
+      if (top === s || top.kind !== 'stop') return;
+      for (const e of top.events) if (e.rule === 'EVT-02') e.evidence.push(ev('SEG-05', 'the stop was made by this event and joined a stop as short movement'));
+    };
+    sink.push(local[0]!);
+    for (let k = 1; k < local.length; k += 2) { join(local[k] as WStop); sink.push(local[k + 1]!); }
+    join(after);
+    return true;
+  }
+}

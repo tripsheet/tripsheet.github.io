@@ -3,9 +3,11 @@
 import type { ClockPeriod } from './dashcam';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
+import { attachEvents } from './segment-events';
 import { absorbs, buildGoogleRange, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, trackMeters, type TimedPoint } from './track';
+import { buildRegistry, learnedCenter, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
 export { stopType, splitTrip };
 
@@ -70,6 +72,9 @@ export interface Silence {
 export type StopKind = 'home' | 'venue' | 'customer' | 'venue+customer' | 'place' | 'stop';
 export type PositionSource = 'dashcam_arrival' | 'dashcam_fix' | 'timeline_visit'
   | 'timeline_activity' | 'timeline_point' | 'event_fix' | 'interpolated';
+/** EVT-01: which rule put an event on its stop (design 0013). */
+export type AttachRule = 'EVT-01' | 'EVT-02' | 'EVT-03' | 'EVT-07';
+export interface AttachedEvent extends OrderEvent { rule: AttachRule; confidence: number; evidence: Evidence[] }
 export interface Stop {
   kind: 'stop'; start: number; end: number;
   position: Inferred<LatLng> & { source: PositionSource };
@@ -77,6 +82,8 @@ export interface Stop {
   visit: number | null;
   halt: number | null;
   carryMeters: number;
+  /** EVT-01 to EVT-07: the order events on this stop, in time order. */
+  events: AttachedEvent[];
   confidence: number; evidence: Evidence[]; reviews: Review[];
 }
 export type TripPart =
@@ -93,7 +100,13 @@ export interface Trip {
   confidence: number; evidence: Evidence[]; reviews: Review[];
 }
 export type Item = Stop | Trip;
-export interface Timeline { items: Item[]; runs: Run[]; silences: Silence[]; dashcamTime: TimeRange[] }
+export interface Timeline {
+  items: Item[]; runs: Run[]; silences: Silence[]; dashcamTime: TimeRange[];
+  /** VEN-01 to VEN-07, built inside the same call (design 0013). */
+  registry: Registry;
+  /** EVT-01: order events outside the data span, on no stop (pending Q1 of design 0013: no review is added here). */
+  unattached: OrderEvent[];
+}
 
 export interface BuildInput {
   periods: readonly ClockPeriod[];
@@ -102,11 +115,17 @@ export interface BuildInput {
   sessions: readonly TimeRange[];
   places: readonly KnownPlace[];
   answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[] };
+  /** VEN-07: venues placed by hand (the vault); [] until phase 3. */
+  venues: readonly ManualVenue[];
 }
 
 /** Working items: the output types plus what the build needs and then drops. */
 export type Src = 'dash' | 'google';
-export interface WStop extends Stop { src: Src; synthetic: boolean }
+export interface WStop extends Stop {
+  src: Src; synthetic: boolean;
+  /** EVT-02, EVT-07: a zero-length stop made by splitting a trip at an order event. */
+  split: boolean;
+}
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
   noMode: boolean; lost: boolean; meters: number | null;
@@ -256,7 +275,7 @@ const isDriveTrip = (i: WItem): i is WTrip => i.kind === 'trip' && i.mode === 'd
 
 /** SEG-01 to SEG-14: builds the whole timeline from the merged facts. */
 export function buildTimeline(input: BuildInput): Timeline {
-  const { periods, facts, orders, sessions, places, answers } = input;
+  const { periods, facts, orders, sessions, places, answers, venues } = input;
   const events = orderEvents(orders);
   const eventTimes = events.map((e) => e.time);
   const ctx: GoogleCtx = { facts, events, eventTimes, sessions, places, drives: answers.drives };
@@ -271,7 +290,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   facts.visits.forEach((v) => see(v.start, v.end));
   facts.activities.forEach((a) => see(a.start, a.end));
   periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
-  if (lo > hi) return { items: [], runs, silences, dashcamTime };
+  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry([], venues, null), unattached: events };
 
   const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
   const answerFor = (a: { start: number; end: number }) =>
@@ -480,10 +499,10 @@ export function buildTimeline(input: BuildInput): Timeline {
         const source: PositionSource = startsAfterRun ? 'dashcam_arrival' : 'dashcam_fix';
         const thisHalt = haltId;
         const mkStop = (s: number, e: number): WStop => ({
-          kind: 'stop', start: s, end: e, src: 'dash', synthetic: false,
+          kind: 'stop', start: s, end: e, src: 'dash', synthetic: false, split: false,
           position: { value: pos, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-14', `${source === 'dashcam_arrival' ? 'the last moving fix of the run' : 'the first fix in the stop'} ${fmtPos(pos)}`)], source },
           type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-          visit: null, halt: thisHalt, carryMeters: 0, confidence: DASH_CONFIDENCE,
+          visit: null, halt: thisHalt, carryMeters: 0, events: [], confidence: DASH_CONFIDENCE,
           evidence: [evidence('SEG-11', 'the car standing, from the dashcam')], reviews: [],
         });
         const items: WItem[] = [];
@@ -564,16 +583,19 @@ export function buildTimeline(input: BuildInput): Timeline {
   // Empty gaps between dashcam ranges are blocks too, so the stitch sees every hole.
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
   const out = stitch(all, ctx);
-  return { items: finish(out, ctx, overlaps), runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime };
+  // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
+  const attached = attachEvents(out, { ...ctx, periods });
+  const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues);
+  return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
 }
 
 // ---- Stitching (SEG-01, SEG-13 c): one appender, no repair ----
 function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, src: Src): WStop {
   return {
-    kind: 'stop', start: t, end: t, src, synthetic: true,
+    kind: 'stop', start: t, end: t, src, synthetic: true, split: false,
     position: { value: pos, confidence: source === 'dashcam_arrival' || source === 'dashcam_fix' ? DASH_CONFIDENCE : POSITION_GOOGLE_CONFIDENCE, evidence: [evidence('SEG-14', why)], source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: null, halt: null, carryMeters: 0, confidence: POSITION_GOOGLE_CONFIDENCE,
+    visit: null, halt: null, carryMeters: 0, events: [], confidence: POSITION_GOOGLE_CONFIDENCE,
     evidence: [evidence('SEG-01', 'a zero-length stop, because a trip needs a stop at both ends')], reviews: [],
   };
 }
@@ -682,7 +704,7 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
 }
 
 // ---- Final pass: carry, types, positions, plain output ----
-function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[]): Item[] {
+function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[]): { items: Item[]; registry: Registry } {
   for (const o of overlaps) {
     const at = items.find((i) => i.kind === 'stop' && i.start <= o.end && i.end >= o.end) ?? items.find((i) => i.start <= o.end && i.end >= o.end);
     if (!at) continue;
@@ -708,28 +730,63 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[]):
     t.reviews.push({ rule: 'SEG-09', question: 'Google gave no movement type here. Was this a drive?', key: { start: t.start, end: t.end } });
   });
   const stops = items.filter((i): i is WStop => i.kind === 'stop');
-  // SEG-14: the stops of one halt share its position; the Google visit with the most overlap within 200 m.
+  // SEG-14: the stops of one halt share its position.
   const haltPos = new Map<number, WStop>();
   for (const s of stops) if (s.halt !== null && !haltPos.has(s.halt)) haltPos.set(s.halt, s);
-  for (const s of stops) {
-    if (s.halt !== null) { const h = haltPos.get(s.halt)!; if (h !== s) s.position = h.position; }
+  for (const s of stops) if (s.halt !== null) { const h = haltPos.get(s.halt)!; if (h !== s) s.position = h.position; }
+  // SEG-14: the Google visit with the most overlap within 200 m.
+  const visitOf = (s: WStop): number | null => {
     let best = -1, bestOverlap = -1;
     ctx.facts.visits.forEach((v, i) => {
       if (v.start > s.end + 1 || v.end < s.start - 1 || haversineMeters(v.position, s.position.value) > VISIT_MATCH_METERS) return;
       const ov = Math.min(v.end, s.end) - Math.max(v.start, s.start) + 1;
       if (ov > bestOverlap) { bestOverlap = ov; best = i; }
     });
-    if (s.visit === null || s.src === 'dash') s.visit = best >= 0 ? best : s.visit;
+    return (s.visit === null || s.src === 'dash') && best >= 0 ? best : s.visit;
+  };
+
+  // VEN-01, VEN-02: each pickup on a stop is an observation; the registry never reads split stops (design 0013).
+  const storeOf = new Map(orders.map((o) => [o.id, o.store]));
+  const obs: PickupObservation[] = [];
+  for (const s of stops) {
+    const v = visitOf(s);
+    const visitHome = v !== null && ctx.facts.visits[v]!.semanticType === 'HOME';
+    for (const e of s.events) {
+      if (e.kind !== 'pickup') continue;
+      obs.push({ store: storeOf.get(e.order) ?? '', order: e.order, attach: e.rule, stop: { start: s.start, end: s.end }, position: s.position.value, source: s.position.source, visitHome });
+    }
+  }
+  const home = ctx.places.find((p) => p.kind === 'home');
+  const registry = buildRegistry(obs, manual, home ? home.center : null);
+  // VEN-03 with EVT-02: an interpolated stop whose pickups name exactly one store with a learned center moves to it.
+  for (const s of stops) {
+    if (s.position.source !== 'interpolated') continue;
+    const centers = new Map<string, NonNullable<ReturnType<typeof learnedCenter>>>();
+    for (const e of s.events) {
+      if (e.kind !== 'pickup') continue;
+      const store = storeOf.get(e.order) ?? '';
+      const c = store === '' ? null : learnedCenter(registry, store);
+      if (c) centers.set(store, c);
+    }
+    if (centers.size !== 1) continue;
+    const [[store, c]] = [...centers.entries()] as [[string, NonNullable<ReturnType<typeof learnedCenter>>]];
+    s.position = { value: c.value, confidence: c.confidence, evidence: [...c.evidence, evidence('VEN-03', `the learned center of ${store}`)], source: 'interpolated' };
+    // The EVT-02 question keeps its place but names the new position.
+    for (const r of s.reviews) if (r.rule === 'EVT-02') r.key = { ...r.key, position: c.value };
+  }
+  for (const s of stops) {
+    const v = visitOf(s);
+    s.visit = v;
     // SEG-10 with EVT-01: the events inside the stop.
     s.type = typeOfStop(ctx, s);
   }
-  return items.map((it): Item => {
+  const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
   });
+  return { items: plain, registry };
 }
-

@@ -1,0 +1,51 @@
+{
+ "rule": "SES-01",
+ "cases": [
+  {
+   "name": "181 min gap",
+   "orders": [
+    {
+     "pickup": 0,
+     "delivery": 10
+    },
+    {
+     "pickup": 191,
+     "delivery": 200
+    }
+   ],
+   "count": 2
+  },
+  {
+   "name": "180 min gap",
+   "orders": [
+    {
+     "pickup": 0,
+     "delivery": 10
+    },
+    {
+     "pickup": 190,
+     "delivery": 200
+    }
+   ],
+   "count": 1
+  },
+  {
+   "name": "an order in hand over a long gap",
+   "orders": [
+    {
+     "pickup": 0,
+     "delivery": 300
+    },
+    {
+     "pickup": 10,
+     "delivery": 20
+    },
+    {
+     "pickup": 250,
+     "delivery": 260
+    }
+   ],
+   "count": 1
+  }
+ ]
+}
