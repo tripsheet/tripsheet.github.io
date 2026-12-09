@@ -4,13 +4,11 @@ import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
-import { clipTrip, joinStops, splitTrip, type GoogleCtx } from './segment-google';
+import { clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, type GoogleCtx } from './segment-google';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
 const MINUTE_MS = 60_000;
-/** EVT-03: an event this close to a trip's start or end moves that boundary. */
-const EDGE_MS = 60_000;
 /** EVT-07: a pickup this long after leaving the stop before the trip attaches back to it. */
 const LATE_PICKUP_MS = 5 * MINUTE_MS;
 /** EVT-07, SEG-14 a: the nearest fix must be this close to the event. */

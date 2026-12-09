@@ -23,6 +23,8 @@ const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
 const MERGE_STOP_METERS = 800;
 const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
+/** EVT-03: an event this close to a trip's start or end moves that boundary (read by SEG-05 too). */
+export const EVENT_EDGE_MS = 60_000;
 /** SEG-05 */
 const SHORT_MS = 5 * MINUTE_MS;
 const SHORT_METERS = 500;
@@ -193,9 +195,27 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
 }
 
 /**
+ * SEG-05 (D-42): does stop `s`, at the `side` of trip `t`, hold an order event? One attached to it, one in its time
+ * range (EVT-01, ends included), or one EVT-03 would move onto it: within 60 s outside its far side, or inside `t`
+ * within 60 s of that end and nearer to it. So the answer is the same before and after the events are attached. On a
+ * zero-length trip an event on the shared instant is the earlier stop's (EVT-01).
+ */
+function holdsEvent(ctx: GoogleCtx, s: WStop, t: WTrip, side: 'start' | 'end'): boolean {
+  if (s.events.length > 0) return true;
+  if (side === 'start') {
+    if (eventsIn(ctx.events, s.start - EVENT_EDGE_MS, s.end).length > 0) return true;
+  } else if (eventsIn(ctx.events, t.start === t.end ? s.start + 1 : s.start, s.end + EVENT_EDGE_MS).length > 0) return true;
+  return eventsIn(ctx.events, t.start, t.end).some((e) => {
+    const dS = e.time - t.start, dE = t.end - e.time;
+    return side === 'start' ? dS <= EVENT_EDGE_MS && dS <= dE : dE <= EVENT_EDGE_MS && dE < dS;
+  });
+}
+
+/**
  * SEG-04 a and SEG-05: does the trip between two stops belong to the stop? Returns the rule or null.
  * Short movement (under 5 min and 500 m) of any mode, except between a venue stop and a customer stop; inside a
- * session any non-drive movement under 5 min; a non-drive loop at home or one labeled place.
+ * session any non-drive movement under 5 min; a non-drive loop at home or one labeled place. Never a drive between
+ * two stops that each hold an order event (D-42).
  */
 export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
   // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
@@ -203,6 +223,13 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
   if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
+  // SEG-05: a drive between two stops that each hold an order event stays a trip, whatever its length (D-42, issue #98).
+  if (t.mode === 'drive') {
+    const hA = holdsEvent(ctx, a, t, 'start'), hB = holdsEvent(ctx, b, t, 'end');
+    if (hA && hB) return null;
+    // An event in the middle makes EVT-02 split the drive later; a piece with an event at both ends is then kept.
+    if ((hA || hB) && eventsIn(ctx.events, t.start, t.end).some((e) => e.time - t.start > EVENT_EDGE_MS && t.end - e.time > EVENT_EDGE_MS)) return null;
+  }
   const dur = t.end - t.start;
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   if (t.mode !== 'drive') {
