@@ -67,15 +67,21 @@ function denselyTracked(points: readonly TimedPoint[], start: number, end: numbe
   return points.length >= 2 && gapMs(points, start, end) === 0 && end - start <= DENSE_STEP_MS * (points.length - 1);
 }
 
-/** DIST-05: the share of the parent's trusted total that the piece [t.start, t.end] gets. */
-function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly TimedPoint[]): number {
+/**
+ * DIST-05: the share of the parent's trusted total that the piece [t.start, t.end] gets. The `free` ranges (time
+ * SEG-15 gave to the stops under a DIST-01 total, issue #124) carry no distance: they drop out of the whole.
+ */
+function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly TimedPoint[], free: readonly { start: number; end: number }[] = []): number {
   const inside = pointsIn(points, w.start, w.end);
   const verts: { p: LatLng; time: number }[] = [{ p: w.from, time: w.start }, ...inside.map((p) => ({ p: p as LatLng, time: p.time })), { p: w.to, time: w.end }];
   const cum = [0];
   for (let i = 1; i < verts.length; i++) cum.push(cum[i - 1]! + haversineMeters(verts[i - 1]!.p, verts[i]!.p));
   const total = cum[cum.length - 1]!;
   // DIST-05: too sparse a path (fewer than 2 waypoints, or under 1 m) divides by time.
-  if (inside.length < 2 || total < 1) return w.end > w.start ? (t.end - t.start) / (w.end - w.start) : 1;
+  if (inside.length < 2 || total < 1) {
+    const span = w.end - w.start - free.reduce((sum, r) => sum + (r.end - r.start), 0);
+    return span > 0 ? (t.end - t.start) / span : 1;
+  }
   const at = (time: number): number => {
     if (time <= w.start) return 0;
     for (let i = 1; i < verts.length; i++) {
@@ -84,7 +90,8 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
     }
     return total;
   };
-  return (at(t.end) - at(t.start)) / total;
+  const moved = total - free.reduce((sum, r) => sum + at(r.end) - at(r.start), 0);
+  return moved > 0 ? (at(t.end) - at(t.start)) / moved : 1;
 }
 
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */
@@ -198,10 +205,14 @@ function fromActivities(
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${m0(padded)}`));
   } else {
     const total = legs.reduce((sum, { m }) => sum + m.meters!, 0);
-    const f = t.whole === undefined ? 1 : pathFraction(t, w, points);
+    // DIST-05 (issue #124): Google's own distance (DIST-01) holds none of the standing SEG-15 gave to the stops, so
+    // that time leaves the whole; a DIST-02 path does hold its jitter, so under a DIST-02 activity it stays.
+    const free = (w.still ?? []).filter((r) => !legs.some(({ a, m }) => m.dist02 && a.start < r.end && a.end > r.start));
+    const f = t.whole === undefined ? 1 : pathFraction(t, w, points, free);
     value = total * f; source = 'activity';
     substituted = legs.some(({ m }) => m.dist02);
-    evidence.push(ev('DIST-01', `Google's distance ${m0(total)}${t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%`}`));
+    const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${free.length > 0 ? ' of the drive without the standing at its stops' : ''}`;
+    evidence.push(ev('DIST-01', `Google's distance ${m0(total)}${share}`));
     if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used, ${m0(total)}`));
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {

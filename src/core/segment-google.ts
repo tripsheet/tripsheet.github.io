@@ -620,11 +620,16 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   const trip = clipTrip(t, start, end);
   // Reviews stay: their keys are the activity's times, which answers match on (a SEG-12 question must survive).
   trip.reviews = [...t.reviews];
-  // DIST-05: the trip is measured as a part of the drive as built.
-  trip.whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  // DIST-05: the trip is measured as a part of the drive as built; the time cut off is recorded on that drive, for
+  // every piece of it, because it carries no distance under a DIST-01 total (issue #124).
+  const parent = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  const cutOff = [start > t.start ? { start: t.start, end: start } : null, end < t.end ? { start: end, end: t.end } : null].filter((r) => r !== null);
+  const whole = { ...parent, still: [...(parent.still ?? []), ...cutOff] };
+  trip.whole = whole;
   const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');
   trip.evidence.push(ev('SEG-15', `the car stood at its stop for ${cut} of the Google drive; that time belongs to the stop`));
-  const out = [...items];
+  // Other pieces of the same drive (SEG-07, SEG-08) share its path, so they learn of the cut too.
+  const out = items.map((it) => it.kind === 'trip' && (it as WTrip).whole?.start === parent.start && (it as WTrip).whole?.end === parent.end ? { ...it, whole } : it);
   out[i] = trip;
   if (start > t.start) {
     const s = before as WStop;

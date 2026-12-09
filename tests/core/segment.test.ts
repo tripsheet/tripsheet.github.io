@@ -258,12 +258,20 @@ describe('rule details', () => {
     expect(trips(run('SEG-15-edge-dwell', 'sparse points at home before the drive'))[0]!.start).toBe(at(785));
   });
 
-  it('SEG-15: with a trusted Google total the trimmed drive takes its path share (DIST-05)', () => {
+  it('SEG-15: with a trusted Google total the trimmed drive takes all of it; the standing carries none (DIST-05, issue #124)', () => {
     const t = trips(run('SEG-15-edge-dwell', "night at home with Google's distance trusted"))[0]!;
     expect(t.start).toBe(at(780));
     expect(t.distance!.source).toBe('activity');
-    expect(t.distance!.value).toBeGreaterThan(5000);
-    expect(t.distance!.value).toBeLessThan(5500);
+    expect(t.distance!.value).toBeCloseTo(6000, 0);
+  });
+
+  it('SEG-15 with SEG-07: the pieces of a trimmed drive share all of the trusted total (DIST-05, issue #124)', () => {
+    const ts = trips(run('SEG-15-edge-dwell', "night at home, then a dwell on the way, with Google's distance trusted (issue #124)"));
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(780), at(790)], [at(820), at(830)]]);
+    expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
+    expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6000, 0);
+    // Each piece by its own path: 2460 m and 2500 m of the 4960 m the car moved.
+    expect(ts[0]!.distance!.value).toBeCloseTo(6000 * 2460 / 4960, -1);
   });
 
   it('SEG-15: a trimmed SEG-12 drive keeps its question', () => {
