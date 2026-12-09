@@ -136,6 +136,152 @@
    "reviews": [
     "DIST-04"
    ]
+  },
+  {
+   "name": "loop between stops 50 m apart, Google's endpoints 450 m apart (issue #103)",
+   "places": [
+    {
+     "kind": "place",
+     "id": "depot",
+     "at": [
+      3000,
+      50
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      450,
+      0
+     ],
+     "meters": 100,
+     "points": false
+    },
+    {
+     "visit": [
+      20,
+      30
+     ],
+     "at": [
+      50,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     5,
+     1500,
+     0
+    ],
+    [
+     10,
+     3000,
+     50
+    ],
+    [
+     15,
+     1500,
+     0
+    ]
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-04",
+    "DIST-04",
+    "SEG-08"
+   ]
+  },
+  {
+   "name": "stops 450 m apart, Google's endpoints 50 m apart: not a loop (issue #103)",
+   "places": [
+    {
+     "kind": "place",
+     "id": "depot",
+     "at": [
+      3000,
+      50
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      50,
+      0
+     ],
+     "meters": 100,
+     "points": false
+    },
+    {
+     "visit": [
+      20,
+      30
+     ],
+     "at": [
+      450,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     5,
+     1500,
+     0
+    ],
+    [
+     10,
+     3000,
+     50
+    ],
+    [
+     15,
+     1500,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04"
+   ]
   }
  ]
 }

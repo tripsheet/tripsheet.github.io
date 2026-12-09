@@ -469,14 +469,25 @@ function stopAt(t: number, pos: LatLng, source: 'timeline_point', why: string, r
   return s;
 }
 
+/**
+ * SEG-14: the positions of the stops on both sides of trip `i`. A range that ends in this trip (it meets the dashcam
+ * side, SEG-13 c) has no stop there yet: that end is the trip's own point.
+ */
+function endStops(items: readonly Item[], i: number, t: WTrip): [LatLng, LatLng] {
+  const end = (k: number, own: LatLng): LatLng => (items[k]?.kind === 'stop' ? (items[k] as Stop).position.value : own);
+  return [end(i - 1, t.from), end(i + 1, t.to)];
+}
+
 /** SEG-08: a drive that starts and ends at one place with DIST-02's distance is split at the waypoint nearest a known place. */
 function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
   const a = ctx.facts.activities[t.activities[0]!]!;
   if (t.parts.length !== 1 || t.start !== a.start || t.end !== a.end) return null;
-  if (haversineMeters(t.from, t.to) >= LOOP_METERS || !dist02Applies(a, ctx.facts.points)) return null;
+  // SEG-14: "the same place" and "the ends" are the end stops' positions, not Google's activity endpoints (issue #103).
+  const [from, to] = endStops(items, i, t);
+  if (haversineMeters(from, to) >= LOOP_METERS || !dist02Applies(a, ctx.facts.points)) return null;
   let best: { p: PathPoint; d: number } | null = null;
   for (const p of pointsIn(ctx.facts.points, t.start, t.end)) {
-    if (haversineMeters(p, t.from) <= LOOP_END_METERS || haversineMeters(p, t.to) <= LOOP_END_METERS) continue;
+    if (haversineMeters(p, from) <= LOOP_END_METERS || haversineMeters(p, to) <= LOOP_END_METERS) continue;
     for (const k of ctx.places) {
       const d = haversineMeters(p, k.center);
       if (d <= k.reach && (!best || d < best.d)) best = { p, d };
@@ -495,10 +506,8 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
   const wp = pointsIn(ctx.facts.points, t.start, t.end);
   let best: { from: number; to: number } | null = null;
   let from = -1;
-  // SEG-14: "both end stops" are the stops' positions, not Google's activity endpoints (issue #94). A range that
-  // ends in this trip (it meets the dashcam side, SEG-13 c) has no stop there yet: that end is the trip's own point.
-  const end = (k: number, own: LatLng): LatLng => (items[k]?.kind === 'stop' ? (items[k] as Stop).position.value : own);
-  const ends = [end(i - 1, t.from), end(i + 1, t.to)];
+  // SEG-14: "both end stops" are the stops' positions, not Google's activity endpoints (issue #94).
+  const ends = endStops(items, i, t);
   const ok = (k: number) => ends.every((e) => haversineMeters(wp[k]!, e) > DWELL_END_METERS);
   const flush = (to: number) => {
     if (from >= 0 && to > from && wp[to]!.time - wp[from]!.time >= DWELL_MIN_MS && (!best || wp[to]!.time - wp[from]!.time > wp[best.to]!.time - wp[best.from]!.time)) best = { from, to };

@@ -104,6 +104,11 @@ describe('EVT-02: an event splits a trip', () => {
     expect(near(stops(run('EVT-02-split', 'waypoints 6 min apart').items)[1]!.position.value, 3100, 0)).toBeLessThan(5);
     expect(near(stops(run('EVT-02-split', 'no waypoints').items)[1]!.position.value, 3000, 0)).toBeLessThan(5);
     expect(near(stops(run('EVT-02-split', 'the event before the first').items)[1]!.position.value, 3000 * (5 / 10.5), 0)).toBeLessThan(5);
+   });
+
+  it('the fallbacks lean toward the stops\' positions, not Google\'s activity endpoints (SEG-14, issue #103)', () => {
+    expect(near(stops(run('EVT-02-split', 'no waypoints, Google').items)[1]!.position.value, 3000, 0)).toBeLessThan(5);
+    expect(near(stops(run('EVT-02-split', 'the event before the first waypoint, Google').items)[1]!.position.value, 3000 * (5 / 10.5), 0)).toBeLessThan(5);
   });
 
   it('events at the same instant share one split stop (pickup and delivery: venue+customer)', () => {
