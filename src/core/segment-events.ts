@@ -222,7 +222,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       after.start = end;
     }
     let t2 = trip;
-    if (start !== trip.start || end !== trip.end) { t2 = clipTrip(trip, start, end); t2.reviews = trip.reviews; }
+    if (start !== trip.start || end !== trip.end) { t2 = clipTrip(trip, start, end); t2.reviews = [...trip.reviews]; }
     if (rest.length === 0) { sink.push(t2); return false; }
 
     // EVT-02: a zero-length stop at each remaining instant.
