@@ -38,6 +38,7 @@ describe('runPipeline (design 0016)', () => {
     const plain = runPipeline({ ...base, timeline: [t.file], doordash: [d.file] });
     const r = runPipeline({ ...base, timeline: [t.file], doordash: [d.file], sms: [sms.file] });
     expect(r.offers.map((o) => o.text.others)).toEqual([0]);
+    // Information because Cafe Alpha's order is in hand at 19:00 (EVT-08 a; the Sample Tacos order is also created after the text).
     expect(r.info.map((x) => x.others)).toEqual([1]);
     expect(checkTimeline(r.items)).toEqual([]);
     expect(r.items.flatMap((i) => i.reviews).length).toBe(plain.items.flatMap((i) => i.reviews).length);

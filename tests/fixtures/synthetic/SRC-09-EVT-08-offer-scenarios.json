@@ -53,6 +53,58 @@
    "offerPoints": 1
   },
   {
+   "name": "EVT-08-two-store-first-offer",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 12,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 8,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 27,
+     "delivery": 45,
+     "store": "Pizza Place"
+    }
+   ],
+   "texts": [
+    {
+     "at": 13,
+     "store": "Pizza Place",
+     "others": 1
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "commute_accepted",
+    "delivery"
+   ],
+   "offerPoints": 1
+  },
+  {
    "name": "CLS-15-offer-at-home",
    "places": [
     {

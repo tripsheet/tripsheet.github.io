@@ -21,8 +21,10 @@ this design:
   acceptance follows within about a minute.
 - **Stacked offers name the wrong store.** With an order already in hand, the text reads
   "... and N other stores", and the named store is usually the order in hand. Which new store
-  is offered is unknown, so stacked texts never pair (Kirill, 2026-12-09). The first pickup of
-  a session has no order in hand, so its offer is unstacked.
+  is offered is unknown, so such texts never pair (Kirill, 2026-12-09). With no order in hand,
+  "... and N other stores" is one offer with pickups at several stores, and the named store is
+  one of them, so the text pairs like an unstacked one (Kirill, 2026-12-09, issue #136). A
+  session's first offer can read so.
 
 DoorDash also texts cancellations ("your order from <store> was canceled") and removals
 ("We removed it from your app"). The export never lists such orders (CAN rules).
@@ -41,7 +43,7 @@ could not be re-read in this session). LEGACY_MAP.md is unchanged: no v1 stage i
 
 ## 2. Goal and non-goals
 
-Goal: read DoorDash's texts, pair unstacked offers with delivered orders, split the drive
+Goal: read DoorDash's texts, pair offers with delivered orders, split the drive
 CLS-01 takes into a session's first pickup at the paired offer, give the part after it
 `commute_accepted`, mark the point on the map, and show cancel texts as evidence on
 cancelled-order reviews. Without a paired offer, D-34 stays exactly as it is.
@@ -60,7 +62,7 @@ Exact statements in docs/spec/RULES.md. In short:
 - **SRC-09** (new): read the `.sms` file; keep DoorDash's offer (with a stacked flag), cancel
   and "removed" texts as small records; drop every other message (counted).
 - **SRC-03** (clause): an order also keeps `ORDER_CREATED_TIME` when parsable.
-- **EVT-08** (new): (a) pair unstacked offers with orders; (b) after sessions, split the trip
+- **EVT-08** (new): (a) pair unstacked offers, and stacked ones with no order in hand, with orders; (b) after sessions, split the trip
   CLS-01 takes at the earliest paired offer of a session, and define the effective point T';
   (c) the offer point is inert for every other rule; (d) the map marker.
 - **Conventions** (chain): an offer point is not a stop on the way; a chain whose only inner
@@ -68,7 +70,7 @@ Exact statements in docs/spec/RULES.md. In short:
 - **CLS-15** (new): the trip CLS-01 assigns into the first pickup that starts at or after T'
   is `commute_accepted`; every other trip stays as CLS-01 says.
 - **CLS-10** (clause): `commute_accepted` counts as `commute_to_dash`.
-- **CAN-06** (new): unpaired and stacked offers, cancel and removed texts are information, at
+- **CAN-06** (new): unpaired offers, stacked offers with an order in hand, cancel and removed texts are information, at
   most evidence on an existing CAN-01 or CLS-07 review.
 - **OUT-13** (new): the per-year switch that counts `commute_accepted` as business.
 - **OUT-02, OUT-05, OUT-10, LOC-06** (clauses): count it once, its log purpose, its Part V line,
@@ -109,7 +111,7 @@ export function readSmsFile(text: string, fileId: string):
   { texts: DoorDashText[]; counts: { otherSender: number; sent: number; unused: number }; error?: string };
 export interface Offer { order: string; text: DoorDashText; confidence: number; evidence: Evidence[] }
 export function pairOffers(orders: readonly Order[], texts: readonly DoorDashText[]):
-  { offers: Offer[]; info: DoorDashText[] };        // info: unpaired, stacked, cancel, removed
+  { offers: Offer[]; info: DoorDashText[] };        // info: unpaired, stacked in hand, cancel, removed
 export function placeOffers(items: readonly Item[], sessions: readonly Session[],
   blocks: readonly FlexBlock[], offers: readonly Offer[], ctx: DistCtx): Item[];
 // Stop gets `offer: Offer | null`; a stop that is an offer point has `offerPoint: true`.
@@ -142,12 +144,14 @@ logged, sent to a map service or given to the AI assistant; only the kept fields
    sent messages and other senders. Match each body against the templates; keep the record,
    count the rest. Collapse identical `(kind, time, store)` records across files; an offer of
    the same store within 2 min of a kept one is a resend and is dropped.
-2. **Pair offers (EVT-08 a).** Only unstacked offers, in time order. Candidates: orders of the
+2. **Pair offers (EVT-08 a).** Unstacked offers, and stacked offers with no order in hand at
+   their time (EVT-04: picked up, not yet delivered), in time order. Candidates: orders of the
    same store (case and punctuation ignored; equal to `STORE_NAME` or to its part before a
    final " (...)": a comparison, never a key, VEN-05) whose pickup lies 0 to 90 min after the
    text and whose `created` is not after it (not tested when null: an offer cannot precede the
    order). The text takes the unpaired candidate with the earliest pickup. Confidence 0.9.
-   Stacked offers never pair. O(texts · log orders).
+   Stacked offers with an order in hand never pair. O(texts · log orders), plus O(orders) per
+   stacked text for the in-hand test.
 3. **Place (EVT-08 b).** A new step after `buildSessions` and before `classify` (pipeline.ts
    step 8b). Sessions never read offer points, so no step feeds an earlier one. Per session:
    T = the earliest paired offer among its orders; P = its first pickup stop. Only the chain
@@ -176,7 +180,7 @@ logged, sent to a map service or given to the AI assistant; only the kept fields
    the text's time and store, and the order. Every other trip stays `commute_to_dash`; those
    starting at or after T' (a stop on the way after the offer) carry the offer as evidence. A
    trip spanning T' cannot occur (step 3 splits or gives no T'). No review item.
-6. **Information (CAN-06).** Each unpaired or stacked offer, cancel text and removed text is
+6. **Information (CAN-06).** Each unpaired offer, stacked offer with an order in hand, cancel text and removed text is
    listed on its day. A cancel or removed text is shown as evidence on an existing CAN-01 or
    CLS-07 item whose stop or trip overlaps the 60 min before it. Nothing else changes.
 7. **Reports.** `commute_accepted` is commute: Part V line 31 with its own subtotal. With
@@ -207,7 +211,9 @@ logged, sent to a map service or given to the AI assistant; only the kept fields
 - **Home office on**: home → point → P is a straight chain from the office home, so both parts
   count (OUT-12 a), as the whole trip did before; counted once.
 - **Offer point within 150 m of home**: not a home stop; sessions, SES-02, CLS-06 unchanged.
-- **Stacked offer**: information only, never paired.
+- **Stacked offer, order in hand**: information only, never paired.
+- **Stacked offer, no order in hand** (a session's first offer for two stores): pairs with the
+  named store's order like an unstacked offer (issue #136).
 - **Declined offer of the same store just before an accepted one**: it is the earlier text, so
   it takes the order; T is early by the gap. The 2 min resend rule and `created` limit this;
   checked on golden data.
@@ -232,7 +238,8 @@ Synthetic fixtures in tests/fixtures/synthetic/, invented senders, stores and ti
   records; no field holds a customer name, address or other body text; the counts match; the
   stored copy has no second-sender message. A file of another shape is rejected.
 - Pairing: `EVT-08-pair-window` (pickup 90 min after pairs, 91 does not),
-  `EVT-08-created-after-text`, `EVT-08-stacked-never-pairs`, `EVT-08-resend`,
+  `EVT-08-created-after-text`, `EVT-08-stacked-in-hand`, `EVT-08-stacked-first-offer`,
+  `EVT-08-two-store-first-offer` (the main path with a two-store first offer), `EVT-08-resend`,
   `EVT-08-declined-offer` (information only).
 - Placement: `CLS-15-offer-at-home`, `CLS-15-offer-after-arrival`, `CLS-15-offer-on-errand`,
   `CLS-15-offer-before-errand` (no review item), `EVT-08-google-edge-60s` (60 s vs 61 s),
@@ -265,7 +272,9 @@ Synthetic fixtures in tests/fixtures/synthetic/, invented senders, stores and ti
    stored as imported (D-12 holds). Messages from any other sender are still dropped before
    storage.
 5. *Answered by Kirill 2026-12-09.* A stacked offer ("... and N other stores") names the order
-   already in hand, so it never pairs; information only.
+   already in hand, so it never pairs; information only. Amended by Kirill 2026-12-09 (issue
+   #136): with no order in hand the text is one offer for several stores and pairs like an
+   unstacked one.
 
 No question is open. Starting values (90 min, 60 min, 2 min, the name comparison) are checked
 on golden data.
