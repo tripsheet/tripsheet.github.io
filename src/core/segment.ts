@@ -158,7 +158,8 @@ export interface WTrip extends Trip {
   gEnd?: boolean;
   /**
    * DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. `standing` lists the
-   * time it gave to stops: SEG-15 edges, a SEG-07 dwell, EVT-03 clips (issues #124, #126).
+   * time it gave to stops: SEG-15 edges, a SEG-07 dwell, EVT-03 clips (issues #124, #126). addStanding mutates this
+   * one object in place so every piece sees it: never copy it (no spread, no structured clone) between stages.
    */
   whole?: { start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[] };
 }
