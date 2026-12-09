@@ -38,6 +38,9 @@ export interface DayScenario {
   /** VEN-07: venues placed by hand. */
   venues?: { store: string; at: XY }[];
   points?: [number, number, number][];
+  /** DIST-10: Timeline points and dashcam fixes the importer dropped, as [minute, x, y]. */
+  dropped?: [number, number, number][];
+  droppedFixes?: [number, number, number][];
   drives?: { start: number; end: number; answer: DriveAnswer['answer'] }[];
   halts?: { start: number; end: number; at: XY; answer: HaltAnswer['answer'] }[];
   /** Further dashcam periods (their `car` blocks only), for overlap cases. */
@@ -86,7 +89,8 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     key: { epoch: fixes[0]!.epoch, lat: fixes[0]!.lat, lng: fixes[0]!.lng },
     firstEpoch: fixes[0]!.epoch, lastEpoch: fixes[fixes.length - 1]!.epoch,
     start: fixes[0]!.time, end: fixes[fixes.length - 1]!.time,
-    fixes, droppedFixes: [], votes: 0, top: null, runnerUp: null, winningBinMs: 0, dayOffsets: [],
+    fixes, droppedFixes: (sc.droppedFixes ?? []).map(([m, x, y], i): Fix => ({ ...plane(x, y), time: at(m), epoch: at(m) / 1000, origin: { fileId: 'file-0', line: 1000 + i } })),
+    votes: 0, top: null, runnerUp: null, winningBinMs: 0, dayOffsets: [],
     status: 'settled', reasons: [], proposalMs: null, confidence: 0.9,
   }];
 
@@ -134,7 +138,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150,
   }));
   return {
-    periods, facts: { visits, activities, points, droppedPoints: [], stretches: [] }, orders,
+    periods, facts: { visits, activities, points, droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
     sessions: (sc.sessions ?? []).map(([s, e]) => ({ start: at(s), end: at(e) })), places,
     answers: {
       drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer })),

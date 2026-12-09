@@ -1,0 +1,94 @@
+{
+ "rule": "DIST-06",
+ "cases": [
+  {
+   "name": "a SEG-03 gap of 2 km, no points: the straight line, only the SEG-03 item",
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "SEG-06 lost movement: the straight line, only the SEG-06 item",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     30,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-06"
+   ]
+  },
+  {
+   "name": "SEG-13 d route-unknown drive: one DIST-06 item",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  }
+ ]
+}

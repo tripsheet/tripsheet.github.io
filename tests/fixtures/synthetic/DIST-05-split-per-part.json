@@ -1,0 +1,182 @@
+{
+ "rule": "DIST-05",
+ "cases": [
+  {
+   "name": "a 20 min Google drive split by a delivery: shares by path fraction",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 6600
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "fast second half: the faster half gets the larger share",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 6600
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     15,
+     500,
+     0
+    ],
+    [
+     20,
+     2000,
+     0
+    ],
+    [
+     25,
+     4000,
+     0
+    ],
+    [
+     30,
+     6000,
+     0
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "sparse waypoints: the time fraction",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 6600
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "points": [],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-02"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "rule": "DIST-07",
+ "cases": [
+  {
+   "name": "a run of 5 km, Google says 4 km: the track wins, no review",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 5000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "google": [
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "meters": 4000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

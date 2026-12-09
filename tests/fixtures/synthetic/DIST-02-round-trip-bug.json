@@ -1,0 +1,154 @@
+{
+ "rule": "DIST-02",
+ "cases": [
+  {
+   "name": "50 m over a 3 km dense path: the path, no review",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 50
+    },
+    {
+     "visit": [
+      30,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "2 points over 10 min: the path, DIST-04 review",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 50
+    },
+    {
+     "visit": [
+      20,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     12,
+     1000,
+     0
+    ],
+    [
+     18,
+     2000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04"
+   ]
+  },
+  {
+   "name": "1 waypoint on a round trip: Google 50 m kept, DIST-08 reviews it",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 50
+    },
+    {
+     "visit": [
+      20,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     15,
+     1500,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-08"
+   ]
+  }
+ ]
+}

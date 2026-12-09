@@ -1,0 +1,85 @@
+{
+ "rule": "DIST-10",
+ "cases": [
+  {
+   "name": "a dropped point and a dropped fix inside a run trip",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "google": [
+    {
+     "drive": [
+      10,
+      20
+     ]
+    }
+   ],
+   "dropped": [
+    [
+     15,
+     1500,
+     600
+    ]
+   ],
+   "droppedFixes": [
+    [
+     16,
+     1800,
+     500
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "dropped in the stop only",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "google": [
+    {
+     "drive": [
+      10,
+      20
+     ]
+    }
+   ],
+   "dropped": [
+    [
+     5,
+     0,
+     500
+    ]
+   ],
+   "droppedFixes": [
+    [
+     3,
+     0,
+     500
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

@@ -132,8 +132,9 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // DIST-06: the straight line until the shared client exists; always one review item, never two.
     const note = `route unknown; the straight line between the stops, ${m0(line)}`;
     d = { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] };
-    if (t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06')) t.evidence.push(ev('DIST-06', note));
-    else reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is the straight line, ${m0(line)}. Is it right?`, key });
+    const made = t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06');
+    if (made) t.evidence.push(ev('DIST-06', note)); // that item's question already doubts the trip; the evidence names the line
+    else if (!t.reviews.some((r) => r.rule === 'DIST-06')) reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is the straight line, ${m0(line)}. Is it right?`, key });
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
     d = { value: Math.max(padded, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${inside.length} Timeline points between the stops, ${m0(padded)}; straight line ${m0(line)}`)] };

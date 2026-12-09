@@ -1,0 +1,68 @@
+{
+ "rule": "DIST-07",
+ "cases": [
+  {
+   "name": "a 2 min camera gap with Timeline points: track_gaps, no review",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 5,
+     "east": 2500
+    },
+    {
+     "off": 2,
+     "east": 1000
+    },
+    {
+     "drive": 5,
+     "east": 2500
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "google": [
+    {
+     "drive": [
+      10,
+      22
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a 6 min camera gap: DIST-07 review",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "off": 6,
+     "east": 100
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      16
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  }
+ ]
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { haversineMeters } from '../../src/core/geo';
 import { buildTimeline, checkTimeline, findRuns, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
@@ -30,6 +31,19 @@ function assertValid(sc: DayScenario, label: string): void {
     expect(it.confidence).toBeGreaterThanOrEqual(0);
     expect(it.confidence).toBeLessThanOrEqual(1);
   }
+  // DIST-01 to DIST-08: a drive has a finite distance, no other trip has one, and a measured path is never under
+  // the straight line between its stops (design 0014).
+  tl.items.forEach((it, i) => {
+    if (it.kind !== 'trip') return;
+    if (it.mode !== 'drive') { expect(it.distance, label).toBeNull(); return; }
+    const d = it.distance!;
+    expect(Number.isFinite(d.value), label).toBe(true);
+    expect(d.value, label).toBeGreaterThanOrEqual(0);
+    if (d.source === 'track' || d.source === 'track_gaps' || d.source === 'points') {
+      const line = haversineMeters((tl.items[i - 1] as Stop).position.value, (tl.items[i + 1] as Stop).position.value);
+      expect(d.value, label).toBeGreaterThanOrEqual(line - 1e-6);
+    }
+  });
 }
 
 describe('fixtures (SEG-01 invariant on every scenario)', () => {
