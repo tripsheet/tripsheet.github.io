@@ -74,6 +74,42 @@
       "expectCenter": false
     },
     {
+      "name": "half or more flagged (-5 km, 0, +5 km on a meridian): none dropped, the radius is exactly 5 km so the cap does not trigger and all three fold",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            0,
+            -5000
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            0,
+            0
+          ],
+          "from": 60
+        },
+        {
+          "store": "Taco",
+          "order": "o3",
+          "at": [
+            0,
+            5000
+          ],
+          "from": 120
+        }
+      ],
+      "expectDropped": [],
+      "expectFolded": 3,
+      "expectCenter": true,
+      "expectCapped": []
+    },
+    {
       "name": "two places 8 km apart, two pickups each: none dropped, the first place wins, the later two go to review",
       "obs": [
         {

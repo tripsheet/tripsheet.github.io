@@ -288,8 +288,8 @@ on a local plane (as dayScenario.ts) with local times, converted in the test.
 | `LOC-03-reattach` | label 300 m from the new center: linked; 360 m: unlinked but still a known place; two labels, one place: nearer wins |
 | `LOC-04-stations` | answers 100 m apart chain into one station; radius at least 120; match by `placeId`, by position at radius + 150 |
 | `VEN-01-circle` | mean and radius; skipped: home, `HOME` visit, EVT-07, `interpolated`, duplicate in one stop, empty store |
-| `VEN-01-cap` | critical failure path: second observation 7 km away not folded, review VEN-01, venue unchanged |
-| `VEN-03-outlier` | 4 observations, one 3 km away dropped; `learnedCenter` only from 3 folded; half flagged: none dropped |
+| `VEN-01-cap` | critical failure path: second observation 12 km away not folded, review VEN-01, venue unchanged (the radius is measured from the mean, so two points must be more than 10 km apart to exceed 5 km) |
+| `VEN-03-outlier` | 4 observations, one 3 km away dropped; `learnedCenter` only from 3 folded; half flagged (-5 km, 0, +5 km on a line: both ends flagged): none dropped, radius exactly 5 km, the cap does not trigger |
 | `VEN-04-manual-branch` | manual center wins; real stop at 500 m: review; at 300 m: none |
 | `VEN-05-store-names` | two branch names stay two venues |
 
