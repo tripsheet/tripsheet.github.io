@@ -93,19 +93,53 @@ Known quirks:
 Target shape after import: fixes `{ time (UTC), lat, lng, origin }` with `origin` = file plus line
 number (SRC-05); speed is computed when needed.
 
-## SMS archive (DoorDash order texts) — *Open*, issue #99
+## DoorDash texts (SMS export of DoorDash's conversation)
 
-Proposed in design 0018; rules SRC-09, EVT-08, CAN-06. The exporting app and the exact file shape
-are not known yet: Kirill exported his texts as JSON from an Android app (design 0018 lists the
-likely candidates). The importer is written against the shape of his actual file, from a fake
-sample; this section is filled in then. iPhone has no native export.
+Design 0018; rules SRC-09, EVT-08, CAN-06. Documented from Kirill's first file (issue #99). The
+exporting Android app is not named, so this shape is the contract; another shape is rejected with a
+clear message. The user exports only DoorDash's conversation; the file is stored as imported (D-12),
+except that messages from any other sender are dropped before storage.
 
-- The archive holds all of the user's personal messages. Only texts from DoorDash's senders that
-  match a known order template are kept, as time, store and template; everything else is
-  dropped in the browser before storage and never sent anywhere (SRC-09).
-- The text "new order from <store>" is assumed to be sent when an order is assigned, so its
-  receive time is taken as the acceptance time; check this on the first real archive.
-- Never paste a real message or time here; examples are invented.
+The file has the extension `.sms` and a name like `Mon, Jan 5, 2026, 18.30.00.sms` (invented). It is
+one JSON object:
+
+```json
+{ "listSms": [
+    { "adress": "+15550000000", "body": "New Order: Go to Pizza Place and 1 other store",
+      "name": "+15550000000", "read": 1, "serviceCenter": "+15550000001",
+      "time": 1767655800000, "type": 1 }
+  ],
+  "size": 0 }
+```
+
+(all values invented)
+
+| Field | Meaning |
+| --- | --- |
+| `adress` | Sender number (spelled this way in the file). The only sender in the sample is DoorDash's. |
+| `body` | Message text; apostrophes are JSON-escaped. May hold a customer's first name or address. |
+| `name` | Same as `adress` in the sample. Not used. |
+| `read` | Integer. Not used. |
+| `serviceCenter` | Missing in some messages. Not used. |
+| `time` | Integer milliseconds since the Unix epoch, UTC. |
+| `type` | 1 received, 2 sent (rare). Only received messages are read. |
+| `size` | Top level, 0 in the sample. Not used. |
+
+Texts (examples invented):
+
+- **Offer**: "New Order: Go to Pizza Place", or "... and 2 other stores" for a stacked offer. A text
+  is an offer, not an acceptance: many offers are declined, and not every order gets a text. The
+  store is usually the brand name, sometimes with a number or place, without the export's " (...)"
+  suffix.
+- **Cancel**, several wordings: "Alex, your order from Pizza Place was canceled. You will receive
+  proportional pay ...", "Alex, unfortunately your order from Pizza Place was cancelled. You will be
+  paid half ...", "... cancelled. Since you weren't assigned for long you won't be paid ...". The
+  name is never kept.
+- **Removed**: "You didn't confirm this delivery in time. We removed it from your app. ..." No store.
+- Not used: "<name>'s order is ready for pickup at <store> ...", "You don't appear to be heading
+  towards the order", tips added, alcohol ID reminders, customer address changes, shopping tips.
+
+Never paste a real message, number or time here.
 
 ## Amazon Flex
 
