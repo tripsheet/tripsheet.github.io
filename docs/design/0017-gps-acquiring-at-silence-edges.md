@@ -170,7 +170,8 @@ tests/core/segment.test.ts; every case also passes the SEG-01 invariant.
   before the silence end; no DIST-06. Variant `closed both sides`: the camera resumes
   standing at B; expect a DIST-06 trip of 3 min, not zero.
 - **Critical failure path**, `short move after a quiet silence` and `120 m after a moved
-  silence`: no edge run, pattern `S`, and in the second the stop sits at the move's end.
+  silence`: no edge run. The first has pattern `S`; the second keeps `S T S` (the car did move
+  2 km across the silence, so the DIST-06 drive stays) and its second stop sits at the move's end.
 - **findRuns** unit: lead start, edge run kept, period's first fix gives no edge run.
 - **DIST-07**: `SEG-13-open-late-start` (90 s join) now measures `track_gaps`, 0.9, no review.
 
