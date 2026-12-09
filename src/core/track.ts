@@ -7,32 +7,56 @@ export interface TimedPoint extends LatLng {
 
 /** DIST-10 starting value, to check on golden data. */
 export const OUTLIER_SPEED_MPS = 25;
+/** DIST-10 bursts (issue #93): a jump into and out of a run must be faster than this (the DIST-07 b ceiling). */
+export const BURST_SPEED_MPS = 60;
+/** DIST-10 bursts: the longest run of consecutive points tested as one burst. */
+export const BURST_MAX_POINTS = 10;
 
 /** Speed of a step in m/s; points must be in time order, and a step under 1 s counts as 1 s. */
 const speed = (a: TimedPoint, b: TimedPoint, meters: number): number => meters / Math.max(1, (b.time - a.time) / 1000);
 
 /**
- * DIST-10: drops isolated outliers from one point stream in time order. A point is an outlier when it is
- * farther from each neighbor than the neighbors are from each other and both steps are faster than
- * OUTLIER_SPEED_MPS. One pass against the original neighbors; the dropped points
- * are returned for the audit trail.
+ * DIST-10: drops outliers from one point stream in time order, tested against the original stream; the
+ * dropped points are returned for the audit trail.
+ * - A single point is an outlier when it is farther from each neighbor than the neighbors are from each
+ *   other and both steps are faster than OUTLIER_SPEED_MPS.
+ * - A burst (issue #93) is a run of 2 to BURST_MAX_POINTS consecutive points between two anchors: every
+ *   point of the run is farther from each anchor than the anchors are from each other, the jump into the
+ *   run and the jump out of it are both faster than BURST_SPEED_MPS, and the step between the anchors is
+ *   not. Each anchor must be confirmed by its outer neighbor (a step not faster than BURST_SPEED_MPS), so
+ *   two bad points with good ones between them never drop the good ones. Its points are dropped.
  */
 export function dropOutliers<T extends TimedPoint>(points: readonly T[]): { kept: T[]; dropped: T[] } {
-  const kept: T[] = [];
-  const dropped: T[] = [];
+  const out = new Set<number>();
   points.forEach((p, i) => {
     const prev = points[i - 1];
     const next = points[i + 1];
-    let outlier = false;
-    if (prev !== undefined && next !== undefined) {
-      const limit = haversineMeters(prev, next);
-      const dIn = haversineMeters(prev, p);
-      const dOut = haversineMeters(p, next);
-      outlier = dIn > limit && dOut > limit &&
-        speed(prev, p, dIn) > OUTLIER_SPEED_MPS && speed(p, next, dOut) > OUTLIER_SPEED_MPS;
-    }
-    (outlier ? dropped : kept).push(p);
+    if (prev === undefined || next === undefined) return;
+    const limit = haversineMeters(prev, next);
+    const dIn = haversineMeters(prev, p);
+    const dOut = haversineMeters(p, next);
+    if (dIn > limit && dOut > limit &&
+      speed(prev, p, dIn) > OUTLIER_SPEED_MPS && speed(p, next, dOut) > OUTLIER_SPEED_MPS) out.add(i);
   });
+  // Bursts: anchor a at i - 1, the run i..j, anchor b at j + 1; the shortest run that closes wins.
+  const steady = (p: TimedPoint, q: TimedPoint): boolean => speed(p, q, haversineMeters(p, q)) <= BURST_SPEED_MPS;
+  for (let i = 2; i < points.length - 3; i++) {
+    const a = points[i - 1]!;
+    if (steady(a, points[i]!) || !steady(points[i - 2]!, a)) continue;
+    for (let j = i + 1; j < i + BURST_MAX_POINTS && j + 2 < points.length; j++) {
+      const b = points[j + 1]!;
+      if (steady(points[j]!, b) || !steady(a, b) || !steady(b, points[j + 2]!)) continue;
+      const limit = haversineMeters(a, b);
+      if (points.slice(i, j + 1).every((p) => haversineMeters(a, p) > limit && haversineMeters(p, b) > limit)) {
+        for (let k = i; k <= j; k++) out.add(k);
+        i = j + 1; // after the loop's i++ the next anchor is b
+        break;
+      }
+    }
+  }
+  const kept: T[] = [];
+  const dropped: T[] = [];
+  points.forEach((p, i) => (out.has(i) ? dropped : kept).push(p));
   return { kept, dropped };
 }
 
