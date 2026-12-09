@@ -293,6 +293,23 @@ input gives an empty timeline, which is valid.
 
 Cost: O(fixes + segments + points), events by binary search. A million fixes is one pass.
 
+Additions after review (issue #69):
+
+- A hole between a visit and an activity gets a zero-length stop at the activity's end point, then SEG-04 b
+  or a reviewed SEG-03 gap trip: the activity's meters are never absorbed by a stop.
+- Edge drives at the two open sides of a not-moved silence that meet or cross make both runs and the silence
+  one trip (no zero-length stop). A halt that collapses that way is one trip.
+- At an edge of dashcam time the overhang is measured from the edge to the first run (or the other edge); a drive
+  that reaches a run joins its trip without awaiting; a part beyond the 3 min cut stays its own awaiting trip
+  behind a zero-length stop at the run's first fix. A run trip never inherits `awaiting`.
+- A moved silence: with no Google drive and one Google stop, a DIST-06 drive joins that stop to the dashcam
+  side farther from it; with none, one drive crosses the silence; an empty silence next to one open side extends
+  that run's trip. Both dashcam sides are never merged into one stop across a moved silence.
+- SEG-07 runs on every drive piece, also after a SEG-08 split and on Q1-merged trips. SEG-09's no-mode review
+  runs after the stitch. Overlapping settled ranges: the later is trimmed and reviewed. A Google stop cut from a
+  visit that overlaps the dashcam stop is the same stay (the dashcam position stays). A drive over a whole standing
+  range keeps its awaiting trip and records the skipped range as evidence.
+
 ## 6. Edge cases
 
 From v1 tests (V1_TRACE), Google ranges:
