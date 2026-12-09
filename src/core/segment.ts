@@ -1,7 +1,7 @@
 // Timeline builder: stop -> trip -> stop, dashcam first (design 0011; rules SEG-01 to SEG-14).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { ClockPeriod } from './dashcam';
-import { droppedIn, measureTrip, type DistCtx } from './distance';
+import { measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
@@ -899,12 +899,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   items.forEach((t, i) => {
     if (t.kind !== 'trip') return;
-    const n = droppedIn(dist, t.start, t.end);
-    if (n > 0) t.evidence.push(evidence('DIST-10', `${n} outlier point${n === 1 ? '' : 's'} dropped inside this trip`));
-    if (t.mode !== 'drive') return;
-    const { distance, reviews } = measureTrip(t, items[i - 1] as WStop, items[i + 1] as WStop, dist);
-    t.distance = distance;
-    if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
+    measureInto(t, items[i - 1] as WStop, items[i + 1] as WStop, dist);
   });
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
