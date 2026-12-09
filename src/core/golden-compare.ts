@@ -149,6 +149,13 @@ function pair(g: readonly GoldenTrip[], a: readonly ActualTrip[]): Map<number, n
 }
 
 /**
+ * Golden `place` is Google's work/other visit type; v2 types `place` only from a user label (SEG-10),
+ * and golden periods give none, so an unlabeled known place is `stop` on the actual side (design 0016).
+ */
+export const sameStopKind = (golden: string, actual: string): boolean =>
+  golden === actual || (golden === 'place' && actual === 'stop');
+
+/**
  * Compares one side with the golden. `reference` is the other side's report: a difference of this side
  * where the reference matches the golden on the same row and field is a `fix` (v1 differences only).
  */
@@ -210,7 +217,7 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
     }
     const es = gt.endStop;
     if (es && es.status === 'ok' && gt.checked.has('kind') && es.kind !== null && at.endKind !== null) {
-      if (es.kind !== at.endKind) add({ type: 'stop_kind', rows: [es.ref], golden: es.kind, actual: at.endKind, times, rules: at.rules, at: gt.start });
+      if (!sameStopKind(es.kind, at.endKind)) add({ type: 'stop_kind', rows: [es.ref], golden: es.kind, actual: at.endKind, times, rules: at.rules, at: gt.start });
       else matchedKeys.add(`${key(es.ref)}|stop_kind`);
     }
     if (diffs.length === before && !sent && ok) counts.matched++;

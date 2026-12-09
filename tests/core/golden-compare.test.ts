@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEDUCTIBLE, parseDraft, type Draft } from '../../src/core/golden';
 import {
-  compare, formatReport, fromV1, fromV2, parseDayTable, parseNotes, parsePeriod, readGolden,
+  compare, formatReport, sameStopKind, fromV1, fromV2, parseDayTable, parseNotes, parsePeriod, readGolden,
   type Actual, type ActualTrip, type Golden, type PeriodReport, type SideReport, type V1Leg, type V1Stop,
 } from '../../src/core/golden-compare';
 import type { Item } from '../../src/core/segment';
@@ -248,5 +248,14 @@ describe('fromV2', () => {
     const a = fromV2([stop(m(0), m(30), 'home'), trip, stop(m(50), m(70), 'venue')]);
     expect(a.trips).toEqual([{ start: m(30), end: m(50), kind: 'drive', category: 'delivery', inReview: true, miles: 1, endKind: 'venue', rules: ['REV-02', 'CLS-03'] }]);
     expect(a.covers).toEqual({ start: m(0), end: m(70) });
+  });
+});
+
+describe('sameStopKind', () => {
+  it('golden place matches an unlabeled actual stop; other kinds must be equal', () => {
+    expect(sameStopKind('place', 'stop')).toBe(true);
+    expect(sameStopKind('venue', 'venue')).toBe(true);
+    expect(sameStopKind('home', 'stop')).toBe(false);
+    expect(sameStopKind('stop', 'place')).toBe(false);
   });
 });
