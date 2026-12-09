@@ -189,9 +189,9 @@ Fixes of usable periods only, each period on its own, in time order.
 
 1. A moving step joins two fixes at most 5 s apart at over 2 m/s. Moving steps group into one
    candidate run while the pause to the next one is under 3 min, or under 1 min when that
-   pause overlaps a visit or holds an order event. A run has at least 500 m
-   of track (`trackMeters`), whatever its duration (issue #95); shorter groups are hops and stay in the halt. A run spans the
-   first fix of its first moving step to the last fix of its last.
+   pause overlaps a visit or holds an order event. A run has at least 500 m of track
+   (`trackMeters`), whatever its duration (issue #95); shorter groups are hops and stay in the
+   halt. A run spans the first fix of its first moving step to the last fix of its last.
 2. Dashcam time (SEG-12): each usable period from its first to its last fix, cut where two
    consecutive fixes come from different files more than 60 s apart (Q2, D-37): that time is
    outside dashcam time, a Google range like the days before the first file.
