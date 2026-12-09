@@ -92,16 +92,28 @@ export function dist02Applies(leg: GoogleLeg, points: readonly TimedPoint[]): bo
   return path > DIST02_MIN_PATH_METERS && leg.distanceMeters < DIST02_MAX_RATIO * path;
 }
 
+/** DIST-03: the straight line must be at least this long, and the trip must have waypoints, for the check to run. */
+export const DIST03_MIN_LINE_M = DIST03_MIN_LINE_METERS;
+
+/**
+ * DIST-01, DIST-02 on one whole activity: Google's distance, or the waypoint path when the round-trip bug applies.
+ * `meters` is null when Google gave no distance and DIST-02 does not apply; `dist02` says the path was used.
+ */
+export function activityMeters(leg: GoogleLeg, points: readonly TimedPoint[]): { meters: number | null; dist02: boolean } {
+  if (dist02Applies(leg, points)) return { meters: pathMeters([leg.from, ...pointsIn(points, leg.start, leg.end), leg.to]), dist02: true };
+  return { meters: leg.distanceMeters, dist02: false };
+}
+
 /**
  * DIST-01 to DIST-03 for one whole activity between two given ends (the stops): Google's distance, or the
  * waypoint path when DIST-02 says so, never shorter than the straight line between the ends (DIST-03).
  */
 export function googleMeters(leg: GoogleLeg, points: readonly TimedPoint[], from: LatLng, to: LatLng): number {
   const waypoints = pointsIn(points, leg.start, leg.end);
-  let meters = leg.distanceMeters;
-  if (dist02Applies(leg, points)) meters = pathMeters([leg.from, ...waypoints, leg.to]);
+  const { meters } = activityMeters(leg, points);
   const line = haversineMeters(from, to);
+  // DIST-03
   if (meters === null) return waypoints.length > 0 ? pathMeters([from, ...waypoints, to]) : line;
-  if (meters < line && line >= DIST03_MIN_LINE_METERS && waypoints.length > 0) return pathMeters([from, ...waypoints, to]);
+  if (meters < line && line >= DIST03_MIN_LINE_M && waypoints.length > 0) return pathMeters([from, ...waypoints, to]);
   return meters;
 }

@@ -308,6 +308,9 @@
    ],
    "expect": "S T S T S T S",
    "reviews": [
+    "DIST-04",
+    "DIST-04",
+    "DIST-04",
     "SEG-07",
     "SEG-08"
    ]

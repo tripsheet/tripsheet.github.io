@@ -17,7 +17,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "DIST-07"
+   ]
   },
   {
    "name": "open then closed",
@@ -35,7 +37,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "DIST-07"
+   ]
   }
  ]
 }

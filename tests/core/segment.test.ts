@@ -356,7 +356,8 @@ describe('review fixes (design 0011)', () => {
   });
 
   it('SEG-07 after SEG-08, and on a Q1-merged trip', () => {
-    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell'))).toEqual(['SEG-07', 'SEG-08']);
+    // The SEG rules' own items; the DIST-04 items on the sparse synthetic waypoints are DIST tests' business (design 0014).
+    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell')).filter((r) => !r.startsWith('DIST'))).toEqual(['SEG-07', 'SEG-08']);
     const two = run('SEG-07-dwell', 'two drives with a dwell');
     expect(trips(two)[0]!.activities).toEqual([0, 1]);
     expect(stops(two)[1]!.end - stops(two)[1]!.start).toBe(25 * 60_000);

@@ -83,7 +83,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "DIST-07"
+   ]
   },
   {
    "name": "garage",
