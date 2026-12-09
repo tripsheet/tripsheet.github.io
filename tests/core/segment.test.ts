@@ -283,6 +283,19 @@ describe('rule details', () => {
     expect(findRuns(expandDay(fixture('SEG-11-runs', '400 m hop is a stop')).periods, [], [])).toEqual([]);
   });
 
+  it('SEG-11, D-42: a hop between two standstills that each hold an order event is a drive (issue #114)', () => {
+    const tl = build(fixture('SEG-11-order-stops', 'two pickups 200 m apart: stop, drive, stop'));
+    expect(tl.runs[0]).toMatchObject({ start: at(6), end: at(7.5), orderStops: true });
+    const s = stops(tl.items), t = trips(tl.items);
+    expect(s[0]!.events.map((e) => e.order)).toEqual(['o0']);
+    expect(s[1]!.events.map((e) => e.order)).toEqual(['o1']);
+    expect(t[0]!.evidence.some((e) => e.rule === 'SEG-11' && e.note.includes('D-42'))).toBe(true);
+    // DIST-07: the move is measured from its fixes, not lost.
+    expect(t[0]!.distance).toMatchObject({ source: 'track' });
+    expect(t[0]!.distance!.value).toBeCloseTo(200, 0);
+    expect(build(fixture('SEG-11-order-stops', 'a long visit between two hops is not swallowed by a drive')).runs.filter((r) => r.orderStops)).toEqual([]);
+  });
+
   it('SEG-11 b: a walk in a halt sits between two stops of one halt at one position', () => {
     const items = run('SEG-11-halt-walk', 'walk in a halt');
     const s = stops(items);
