@@ -265,6 +265,13 @@ describe('rule details', () => {
     expect(t.distance!.value).toBeCloseTo(6000, 0);
   });
 
+  it('SEG-15: too sparse a path divides by time without the standing; the trimmed drive takes all of the total (DIST-05)', () => {
+    const t = trips(run('SEG-15-edge-dwell', "one waypoint at home with Google's distance trusted (issue #124)"))[0]!;
+    expect(t.start).toBe(at(785));
+    expect(t.distance!.source).toBe('activity');
+    expect(t.distance!.value).toBeCloseTo(6000, 0);
+  });
+
   it('SEG-15 with SEG-07: the pieces of a trimmed drive share all of the trusted total (DIST-05, issue #124)', () => {
     const ts = trips(run('SEG-15-edge-dwell', "night at home, then a dwell on the way, with Google's distance trusted (issue #124)"));
     expect(ts.map((t) => [t.start, t.end])).toEqual([[at(780), at(790)], [at(820), at(830)]]);

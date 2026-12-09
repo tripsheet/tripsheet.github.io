@@ -157,10 +157,10 @@ export interface WTrip extends Trip {
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
   /**
-   * DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. `still` lists the
+   * DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. `standing` lists the
    * stationary periods SEG-15 cut off its edges into the stops (issue #124).
    */
-  whole?: { start: number; end: number; from: LatLng; to: LatLng; still?: readonly { start: number; end: number }[] };
+  whole?: { start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[] };
 }
 export type WItem = WStop | WTrip;
 
