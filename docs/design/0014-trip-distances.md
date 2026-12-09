@@ -294,12 +294,12 @@ dashcam trips within a few percent of the odometer (about 0.97) and Timeline-onl
 
 ## 8. Open questions
 
-Q1. DIST-08 on dashcam-covered trips. DIST-08 reviews every drive averaging under 2 mph as
-"distance probably understated". On a trip the dashcam covers (DIST-07 c) the track measured
-the distance, so a slow average there means a real traffic jam, not a missing distance, and
-DIST-09's routing button, which resolves DIST-08 items, is not offered on such trips (D-19).
-Options: (a) keep DIST-08 for every drive trip, as written; (b) skip DIST-08 on DIST-07 c
-trips. Recommendation: (b). Rare either way, since a dashcam run moves at over 2 m/s; (a)
-adds review items the user can only dismiss. Until answered, core applies DIST-08 as written
-and its note names the question; the code is one condition either way. Affects DIST-08,
-DIST-09, REV-02.
+Q1 (answered, D-40). DIST-08 on dashcam-covered trips. Kirill: decide by point density, not
+by source, so other trackers can be added later. A slow trip measured by a dense track (DIST-07
+a coverage and points on average at most 10 s apart) is real slow movement: evidence only, no
+review. A sparse track (for example one point a minute) may be a GPS glitch: review.
+
+Q2 (answered, D-40). DIST-04 sent every DIST-02 loop to review, because the straight line of a
+loop is about 0 and the ratio test never passed. Kirill: DIST-02 is a known Google bug that we
+know how to fix; with enough points fix it silently. The ratio test now applies only to DIST-03
+and missing-distance substitutions; the point-density tests still apply to all.
