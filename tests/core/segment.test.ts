@@ -226,8 +226,9 @@ describe('rule details', () => {
     // SEG-11, design 0011: the 1 min test needs a stop or an event; a cross-check without visits does not split.
     expect(findRuns(gapped.periods, [{ start: at(3), end: at(5) }], []).length).toBe(2);
     expect(findRuns(gapped.periods, [], [at(4)]).length).toBe(2);
-    const hop = expandDay(fixture('SEG-11-runs', '90 s hop is a stop'));
-    expect(findRuns(hop.periods, [], [])).toEqual([]);
+    // Issue #95: no minimum duration; a short drive with 500 m of track is a run, a shorter track is a hop.
+    expect(findRuns(expandDay(fixture('SEG-11-runs', '90 s hop of 1 km is a trip')).periods, [], []).length).toBe(1);
+    expect(findRuns(expandDay(fixture('SEG-11-runs', '400 m hop is a stop')).periods, [], [])).toEqual([]);
   });
 
   it('SEG-11 b: a walk in a halt sits between two stops of one halt at one position', () => {

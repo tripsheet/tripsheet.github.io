@@ -20,7 +20,7 @@
    "reviews": []
   },
   {
-   "name": "90 s hop is a stop",
+   "name": "90 s hop of 1 km is a trip",
    "car": [
     {
      "stand": 5
@@ -28,6 +28,23 @@
     {
      "drive": 1.5,
      "east": 1000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "400 m hop is a stop",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 1.5,
+     "east": 400
     },
     {
      "stand": 5
