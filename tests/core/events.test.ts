@@ -111,6 +111,19 @@ describe('EVT-02: an event splits a trip', () => {
     expect(near(stops(run('EVT-02-split', 'the event before the first waypoint, Google').items)[1]!.position.value, 3000 * (5 / 10.5), 0)).toBeLessThan(5);
   });
 
+  it('two pickups of one store seconds apart share one split stop at the first time (issue #134)', () => {
+    const tl = run('EVT-02-split', 'two pickups of one store 20 s apart');
+    const s = stops(tl.items)[1]!;
+    expect([s.start, s.end]).toEqual([at(20), at(20)]);
+    expect(s.events.map((e) => [e.order, e.rule])).toEqual([['o0', 'EVT-02'], ['o1', 'EVT-02']]);
+    expect(s.events[1]!.evidence.map((x) => x.note).join(' ')).toContain('20 s after the stop');
+  });
+
+  it('events at one instant stay together when a later pickup cannot join the stop before (issue #134)', () => {
+    const s = stops(run('EVT-02-split', 'a pickup, then a pickup of the same store and a delivery').items);
+    expect(s.slice(1, 3).map((x) => x.events.map((e) => e.order))).toEqual([['o0'], ['o1', 'o2']]);
+  });
+
   it('events at the same instant share one split stop (pickup and delivery: venue+customer)', () => {
     const c = { ...fixture('EVT-02-split', 'a delivery in the middle'), orders: [{ pickup: 5, delivery: 20 }, { pickup: 20, delivery: 40 }] };
     const tl = build(c);
