@@ -2,6 +2,42 @@
  "rule": "SEG-11",
  "cases": [
   {
+   "name": "4 min halt under N",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "5 min halt at N",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
    "name": "6 min halt",
    "car": [
     {
@@ -17,9 +53,7 @@
     }
    ],
    "expect": "S T S T S",
-   "reviews": [
-    "SEG-11"
-   ]
+   "reviews": []
   },
   {
    "name": "with a visit",

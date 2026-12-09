@@ -25,6 +25,8 @@ const RUN_MIN_METERS = 500;
 /** SEG-11: the pause that ends a run, and the shorter one at a Timeline stop or order event. */
 const PAUSE_MS = 3 * MINUTE_MS;
 const PAUSE_AT_STOP_MS = 1 * MINUTE_MS;
+/** SEG-11 c: a halt with no visit, event or silence shorter than this stays in the drive trip (traffic). */
+const TRAFFIC_HALT_MS = 5 * MINUTE_MS;
 /** SEG-13 / DIST-07 a: a fix gap over this is a silence. */
 const GAP_MS = 60 * SECOND_MS;
 /** SEG-13 a: the car moved when the fixes around a silence are farther apart than this. */
@@ -37,6 +39,7 @@ const HALF_MILE_METERS = 804.672;
 const ANSWER_TOLERANCE_MS = 2 * MINUTE_MS;
 const HALT_ANSWER_METERS = 200;
 const DASH_CONFIDENCE = 0.95;
+const TRAFFIC_CONFIDENCE = 0.9;
 const GOOGLE_CONFIDENCE = 0.8;
 const SILENCE_STOP_CONFIDENCE = 0.9;
 const REVIEW_CONFIDENCE = 0.5;
@@ -433,12 +436,15 @@ export function buildTimeline(input: BuildInput): Timeline {
       const arrival = h.prev ? fx[h.prev.last]! : null;
       const haltPos: LatLng = arrival ?? fx[Math.max(h.ia, idxAtOrAfter(hs))]!;
       const ans = traffic ? answers.halts.find((x) => Math.abs(x.start - hs) <= ANSWER_TOLERANCE_MS && Math.abs(x.end - he) <= ANSWER_TOLERANCE_MS && haversineMeters(x.position, haltPos) <= HALT_ANSWER_METERS) : undefined;
-      if (traffic && ans?.answer === 'traffic') {
+      // SEG-11 c: an answer wins; with none, a halt shorter than N is traffic and a longer one a stop, no review.
+      const shortHalt = traffic && !ans && he - hs < TRAFFIC_HALT_MS;
+      if (traffic && (ans?.answer === 'traffic' || shortHalt)) {
         const ia = h.ia, ib = h.ib;
         blocks.push({ kind: 'dash', start: hs, end: he, items: [{
           kind: 'trip', start: hs, end: he, mode: 'drive', src: 'dash',
           parts: [{ source: 'dashcam', start: hs, end: he, period: D.period, first: ia, last: ib }], activities: [], route: null, awaiting: null,
-          carryInMeters: 0, distance: null, category: null, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-11', 'a short halt between two runs, answered as traffic')],
+          carryInMeters: 0, distance: null, category: null, confidence: shortHalt ? TRAFFIC_CONFIDENCE : DASH_CONFIDENCE,
+          evidence: [evidence('SEG-11', shortHalt ? `a halt of ${Math.floor((he - hs) / MINUTE_MS)} min ${Math.floor(((he - hs) % MINUTE_MS) / 1000)} s between two runs, taken as traffic` : 'a short halt between two runs, answered as traffic')],
           reviews: [], from: haltPos, to: haltPos, noMode: false, lost: false, meters: null,
         }] });
         return;
@@ -556,11 +562,6 @@ export function buildTimeline(input: BuildInput): Timeline {
           const target = stopAt(q.at);
           target.confidence = Math.min(target.confidence, REVIEW_CONFIDENCE);
           target.reviews.push(q.review);
-        }
-        // SEG-11 c: no answer means a stop in review.
-        if (traffic && !ans) {
-          stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
-          stop.reviews.push({ rule: 'SEG-11', question: 'Traffic or a real stop?', key: { start: hs, end: he, position: haltPos } });
         }
         blocks.push({ kind: 'dash', start: p.start, end: p.end, items });
         firstPiece = false;
