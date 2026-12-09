@@ -80,6 +80,8 @@ describe('SES-02: a visit home', () => {
     const until = (t: number) => input.places.map((p) => (p.kind === 'home' ? { ...p, until: t } : p));
     expect(buildSessions(input.orders, tl.items, until(home.start - 1), []).map((x) => x.endedBy)).toEqual(['last']);
     expect(buildSessions(input.orders, tl.items, until(home.start), []).map((x) => x.endedBy)).toEqual(['home', 'last']);
+    const gone = buildTimeline({ ...input, places: until(home.start - 1) }); // SEG-10: no home type outside the window
+    expect(gone.items.some((i) => i.kind === 'stop' && i.type.value === 'home')).toBe(false);
     const from = input.places.map((p) => (p.kind === 'home' ? { ...p, from: home.end + 1 } : p));
     expect(buildSessions(input.orders, tl.items, from, []).map((x) => x.endedBy)).toEqual(['last']);
   });

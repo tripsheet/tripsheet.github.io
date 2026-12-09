@@ -580,8 +580,9 @@ function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   for (const p of pointsIn(ctx.facts.points, t.start, t.end)) {
     if (haversineMeters(p, from) <= LOOP_END_METERS || haversineMeters(p, to) <= LOOP_END_METERS) continue;
     for (const k of ctx.places) {
+      if (!placeHolds(k, p, p.time, p.time)) continue; // LOC-01: a home only within its window (issue #85)
       const d = haversineMeters(p, k.center);
-      if (d <= k.reach && (!best || d < best.d)) best = { p, d };
+      if (!best || d < best.d) best = { p, d };
     }
   }
   if (!best) return null;
