@@ -83,11 +83,20 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
     const span = w.end - w.start - standing.reduce((sum, r) => sum + (r.end - r.start), 0);
     return span > 0 ? (t.end - t.start) / span : 1;
   }
+  // The car does not move while it stands: inside a leg between two vertices, the position goes by the leg's time
+  // outside every standing range of the parent (SEG-15 can end one inside a gap, issue #135); a leg that is all
+  // standing goes by time, so its jitter is the standing's path.
+  const still = w.standing ?? [];
+  const moving = (s: number, e: number): number => e - s - still.reduce((sum, r) => sum + Math.max(0, Math.min(e, r.end) - Math.max(s, r.start)), 0);
   const at = (time: number): number => {
     if (time <= w.start) return 0;
     for (let i = 1; i < verts.length; i++) {
       const a = verts[i - 1]!, b = verts[i]!;
-      if (time <= b.time) return b.time === a.time ? cum[i]! : cum[i - 1]! + (cum[i]! - cum[i - 1]!) * ((time - a.time) / (b.time - a.time));
+      if (time > b.time) continue;
+      if (b.time === a.time) return cum[i]!;
+      const leg = moving(a.time, b.time);
+      const f = leg > 0 ? moving(a.time, time) / leg : (time - a.time) / (b.time - a.time);
+      return cum[i - 1]! + (cum[i]! - cum[i - 1]!) * f;
     }
     return total;
   };

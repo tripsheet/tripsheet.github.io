@@ -290,6 +290,37 @@ describe('rule details', () => {
     expect(ts[1]!.distance!.value).toBeCloseTo(3000, 0);
   });
 
+  // SEG-15 (issue #135): across a gap the departure or arrival is the point away, less the straight line at 25 mph.
+  const cityMs = (a: [number, number], b: [number, number]) => Math.round((haversineMeters(plane(...a), plane(...b)) / (25 * 0.44704)) * 1000);
+
+  it('SEG-15: a silent night at home ends shortly before the first point away, not at the last point at home (issue #135)', () => {
+    const items = run('SEG-15-edge-dwell', 'the phone falls silent at home overnight; the next point is already away (issue #135)');
+    const leave = at(790) - cityMs([40, 0], [3000, 0]);
+    expect(items[0]).toMatchObject({ kind: 'stop', end: leave });
+    const t = trips(items)[0]!;
+    expect([t.start, t.end]).toEqual([leave, at(800)]);
+    expect(t.distance!.value).toBeCloseTo(6000, 0);
+  });
+
+  it('SEG-15 with SEG-07 across a gap: the first piece keeps the drive out of the gap (DIST-05, issue #135)', () => {
+    const ts = trips(run('SEG-15-edge-dwell', "silent night at home, then a dwell on the way, with Google's distance trusted (issue #135)"));
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(785) - cityMs([40, 0], [1250, 0]), at(790)], [at(820), at(830)]]);
+    // 2460 m and 2500 m of the 4960 m the car moved: the car stood until it left, so the gap's leg is the first piece's.
+    expect(ts[0]!.distance!.value).toBeCloseTo(6000 * 2460 / 4960, 0);
+    expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6000, 0);
+  });
+
+  it('SEG-15: a gap with the car standing on both sides cannot place the departure; it stays at the last point at home (issue #135)', () => {
+    expect(trips(run('SEG-15-edge-dwell', 'a gap with the car standing on both sides stays as it is (issue #135)'))[0]!.start).toBe(at(240));
+  });
+
+  it('SEG-15: after a gap the stop at the destination starts shortly after the last point away (issue #135)', () => {
+    const items = run('SEG-15-edge-dwell', 'a gap before the first point at the destination (issue #135)');
+    const arrive = at(10) + cityMs([3000, 0], [5000, 20]);
+    expect(stops(items)[1]!.start).toBe(arrive);
+    expect(trips(items)[0]!.distance!.value).toBeCloseTo(6000, 0);
+  });
+
   it('SEG-15: a trimmed SEG-12 drive keeps its question', () => {
     const t = trips(run('SEG-15-edge-dwell', 'a SEG-12 drive keeps its question when trimmed'))[0]!;
     expect(t.start).toBe(at(30));

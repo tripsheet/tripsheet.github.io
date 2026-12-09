@@ -129,7 +129,8 @@ describe('DIST-05: a split trip is measured per part', () => {
     // A1 (0-20 min) keeps Google's 2500 m; A2 (20-40 min) is a loop whose 10 m triggers DIST-02, so its path is used.
     const { facts } = expandDay({
       google: [{ drive: [0, 20], from: [0, 0], to: [2000, 0], meters: 2500, points: false }, { drive: [20, 40], from: [2000, 0], to: [2000, 0], meters: 10, points: false }],
-      points: [[5, 1000, 0], [10, 2000, 0], [15, 2000, 300], [18, 2000, 0], [25, 2000, 300], [30, 2000, 0], [35, 3000, 0], [38, 2000, 0]],
+      // A point at 20 min: a standing range that ends inside a leg moves the car only after it (issue #135), which is not what this case is about.
+      points: [[5, 1000, 0], [10, 2000, 0], [15, 2000, 300], [18, 2000, 0], [20, 2000, 100], [25, 2000, 300], [30, 2000, 0], [35, 3000, 0], [38, 2000, 0]],
     });
     const ctx = ctxOf({ facts });
     const measure = (standing: { start: number; end: number }[]) => {
