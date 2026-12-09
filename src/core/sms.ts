@@ -1,13 +1,13 @@
 // DoorDash order-offer texts as evidence (design 0018; rules SRC-09, EVT-08, CAN-06). Pure: no DOM, network,
 // storage, clock or randomness. Times are epoch ms UTC. Message bodies never leave readSmsFile: only the kept
 // fields do (never shown, logged, sent to a service or given to the AI assistant).
-import { anchorFlags, chainsOf, type CategoryAnswer, type Chain, type FlexBlock } from './classify';
-import { droppedIn, measureTrip, type DistCtx } from './distance';
+import { anchorFlags, answerMatches, chainsOf, type CategoryAnswer, type Chain, type FlexBlock } from './classify';
+import { measureInto, type DistCtx } from './distance';
 import type { Order } from './doordash';
 import type { LatLng } from './geo';
 import { interpolate } from './segment-events';
 import { splitTrip } from './segment-google';
-import type { DriveAnswer, Evidence, Item, KnownPlace, Review, Stop, Trip, WTrip } from './segment';
+import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WTrip } from './segment';
 import { SESSION_GAP_MS, type Session } from './sessions';
 import { pointsIn, type TimedPoint } from './track';
 
@@ -15,8 +15,6 @@ import { pointsIn, type TimedPoint } from './track';
 const MINUTE_MS = 60_000;
 /** EVT-08 a: an order's pickup lies 0 to this long after its offer text. */
 export const OFFER_WINDOW_MS = 90 * MINUTE_MS;
-/** CAN-06: a cancel or removed text is evidence on a review overlapping this long before it. */
-export const CANCEL_EVIDENCE_MS = 60 * MINUTE_MS;
 /** SRC-09: an offer of the same store this soon after a kept one is a resend. */
 export const RESEND_MS = 2 * MINUTE_MS;
 const PAIR_CONFIDENCE = 0.9;
@@ -231,7 +229,6 @@ const plainTrip = (t: WTrip): Trip => ({
   kind: 'trip', start: t.start, end: t.end, mode: t.mode, parts: t.parts, activities: t.activities, route: t.route, awaiting: t.awaiting,
   carryInMeters: t.carryInMeters, offerAt: t.offerAt, distance: t.distance, category: t.category, confidence: t.confidence, evidence: t.evidence, reviews: t.reviews,
 });
-const reviewKey = (r: Review): string => `${r.rule}|${r.question}|${r.key.start}|${r.key.end}`;
 
 /**
  * EVT-08 b, c. After the full buildSessions and before classify: per session, T is the earliest paired offer and P the first
@@ -247,7 +244,10 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
   const ordersById = new Map(orders.map((o) => [o.id, o]));
   const pickupStop = new Map<string, number>();
   items.forEach((it, i) => { if (it.kind === 'stop') for (const e of it.events) if (e.kind === 'pickup') pickupStop.set(e.order, i); });
-  const touched = (t: Trip): boolean => answers.categories.some((a) => a.start < t.end && a.end > t.start) || answers.drives.some((a) => a.start < t.end && a.end > t.start);
+  // An answer blocks a split only when it matches the whole trip as CLS-13 (categories) and SEG-12 (drives, by the trip or its activity) match it;
+  // an answer on a part of an earlier split matches that part again after the next recompute.
+  const touched = (t: Trip): boolean => answers.categories.some((a) => answerMatches(a, t))
+    || answers.drives.some((a) => answerMatches(a, t) || t.activities.some((i) => answerMatches(a, ctx.facts.activities[i]!)));
 
   interface Plan { P: number; chain: Chain; T: number; offer: Offer; first: Order }
   const plans: Plan[] = [];
@@ -301,8 +301,10 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       if (p.why !== null) continue; // EVT-02 would ask here: evidence only, no T'
       pos = p.pos; source = 'interpolated'; confidence = INTERPOLATED_POINT_CONFIDENCE; note = `${p.note}, as EVT-02 places an event`;
     }
-    // A trip already split (DIST-05 share) cannot be re-measured from the final items.
-    if (here.distance?.evidence.some((e) => e.note.includes("this part's share"))) continue;
+    // EVT-08 b readings: a trip already in review is not split, nor one that is a part of an earlier split (an activity reaching
+    // outside it, so DIST-05 cannot be redone from the final items); a split keeps no review item added or dropped.
+    if (here.reviews.length > 0 || here.distance === null) continue;
+    if (here.activities.some((i) => { const a = ctx.facts.activities[i]!; return a.start < here.start - EDGE_MS || a.end > here.end + EDGE_MS; })) continue;
     const point: Stop = {
       kind: 'stop', start: T, end: T,
       position: { value: pos, confidence, evidence: [ev('EVT-08', note)], source },
@@ -311,20 +313,13 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       evidence: [ev('EVT-08', `an offer point: the offer of order ${offer.order} (text at ${iso(T)}); the effective point is here`)], reviews: [],
     };
     const wide: WTrip = { ...here, src: 'dash', from: before.position.value, to: next.position.value, noMode: false, lost: false, meters: null };
-    // The reviews and outlier note the trip got from its own measuring are redone for each part (DIST-05).
-    const own = new Set(measureTrip(wide, before, next, ctx).reviews.map(reviewKey));
-    wide.reviews = wide.reviews.filter((r) => !own.has(reviewKey(r)));
     wide.evidence = wide.evidence.filter((e) => e.rule !== 'DIST-10');
     const cutItems = splitTrip([...cur.slice(0, k), wide, ...cur.slice(k + 1)], k, point);
     const parts = [k, k + 2].map((x): WTrip => cutItems[x] as WTrip);
     const stops = [before, point, next];
-    parts.forEach((part, x) => {
-      const { distance, reviews } = measureTrip(part, stops[x]!, stops[x + 1]!, ctx);
-      part.distance = distance;
-      const dropped = droppedIn(ctx, part.start, part.end);
-      if (dropped > 0) part.evidence.push(ev('DIST-10', `${dropped} outlier point${dropped === 1 ? '' : 's'} dropped inside this trip`));
-      if (reviews.length > 0) { part.confidence = Math.min(part.confidence, 0.5); part.reviews.push(...reviews); }
-    });
+    parts.forEach((part, x) => { part.reviews = []; measureInto(part, stops[x]!, stops[x + 1]!, ctx); });
+    // D-45 (3): the texts never change the review queue, and DIST-05's parts add up; otherwise the offer stays evidence only.
+    if (parts.some((part) => part.reviews.length > 0) || Math.abs(parts[0]!.distance!.value + parts[1]!.distance!.value - here.distance.value) > 1) continue;
     cur = cutItems.map((x, i) => (i === k || i === k + 2 ? plainTrip(x as WTrip) : x));
     splitAt.push(k);
     cur[into + 2] = { ...(cur[into + 2] as Trip), offerAt: T };
@@ -356,7 +351,9 @@ function positionAt(items: readonly Item[], t: number, ctx: DistCtx): LatLng | n
 /** EVT-08 d: a marker for each paired offer; CAN-06: one for each other text with a store. Texts outside the data get none (D-39). */
 export function offerMarkers(items: readonly Item[], offers: readonly Offer[], info: readonly DoorDashText[], ctx: DistCtx): OfferMarker[] {
   const mark = (t: DoorDashText, kind: OfferMarker['kind']): OfferMarker[] => {
-    const position = t.store === null ? null : positionAt(items, t.time, ctx);
+    // EVT-08 d: the stop holding this offer when there is one (the offer point, or the stop whose departure is T'); else the car's position.
+    const held = items.find((i): i is Stop => i.kind === 'stop' && i.offer !== null && i.offer.text === t);
+    const position = t.store === null ? null : (held ? held.position.value : positionAt(items, t.time, ctx));
     return position && t.store !== null ? [{ time: t.time, store: t.store, kind, position }] : [];
   };
   return [...offers.flatMap((o) => mark(o.text, 'offered')), ...info.flatMap((t) => mark(t, 'info'))].sort((a, b) => a.time - b.time);

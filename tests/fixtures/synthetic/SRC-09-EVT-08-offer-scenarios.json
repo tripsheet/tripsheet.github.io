@@ -1359,6 +1359,426 @@
     "delivery"
    ],
    "offerPoints": 0
+  },
+  {
+   "name": "EVT-08-route-unknown-no-split",
+   "note": "a DIST-06 route-unknown trip already carries a review: evidence only",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 8,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 45,
+     "delivery": 62,
+     "store": "Pizza Place"
+    }
+   ],
+   "texts": [
+    {
+     "at": 25,
+     "store": "Pizza Place"
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "delivery"
+   ],
+   "offerPoints": 0
+  },
+  {
+   "name": "EVT-08-dist07-gap-no-split",
+   "note": "a 6 min camera gap is a DIST-07 review on the whole trip, which a split would drop: evidence only",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "off": 6,
+     "east": 100
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 8,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      26
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 30,
+     "delivery": 48,
+     "store": "Pizza Place"
+    }
+   ],
+   "texts": [
+    {
+     "at": 18,
+     "store": "Pizza Place"
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "delivery"
+   ],
+   "offerPoints": 0
+  },
+  {
+   "name": "EVT-08-split-then-flex-block",
+   "note": "a split before a Flex block: the block indices follow the inserted stop",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      48
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      48,
+      60
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      70,
+      100
+     ],
+     "at": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "flex": [
+    [
+     70,
+     100
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 25,
+     "delivery": 50,
+     "store": "Pizza Place"
+    }
+   ],
+   "texts": [
+    {
+     "at": 15,
+     "store": "Pizza Place"
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "commute_accepted",
+    "delivery",
+    "between_gigs"
+   ],
+   "offerPoints": 1
+  },
+  {
+   "name": "EVT-08-two-sessions",
+   "note": "both sessions split; later indices shift once per split",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      48
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      48,
+      60
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      70,
+      90
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      90,
+      100
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      100,
+      120
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      120,
+      128
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      128,
+      140
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 25,
+     "delivery": 50,
+     "store": "Pizza Place"
+    },
+    {
+     "pickup": 105,
+     "delivery": 130,
+     "store": "Taco Spot"
+    }
+   ],
+   "texts": [
+    {
+     "at": 15,
+     "store": "Pizza Place"
+    },
+    {
+     "at": 95,
+     "store": "Taco Spot"
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "commute_accepted",
+    "delivery",
+    "commute_from_dash",
+    "commute_to_dash",
+    "commute_accepted",
+    "delivery"
+   ],
+   "offerPoints": 2
   }
  ]
 }

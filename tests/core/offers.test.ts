@@ -34,7 +34,7 @@ function run(c: Case, withTexts = true) {
     gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info,
   };
   const items = classify(ci);
-  return { items, offers, info, built: tl.items, placed: placed.items, dist, markers: offerMarkers(items, offers, info, dist) };
+  return { items, offers, info, built: tl.items, placed: placed.items, blocks: placed.blocks, dist, markers: offerMarkers(items, offers, info, dist) };
 }
 const trips = (items: readonly Item[]): Trip[] => items.filter((i): i is Trip => i.kind === 'trip');
 const drives = (items: readonly Item[]): Trip[] => trips(items).filter((t) => t.mode === 'drive');
@@ -51,6 +51,8 @@ describe('EVT-08 / CLS-15 scenarios', () => {
       expect(r.items.filter((i) => i.kind === 'stop' && i.offerPoint)).toHaveLength(c.offerPoints);
       expect(r.items.length - run(c, false).items.length).toBe(2 * c.offerPoints);
       expect(reviewRules(r.items)).toEqual(reviewRules(run(c, false).items));
+      const all = (items: readonly Item[]) => drives(items).reduce((sum, t) => sum + t.distance!.value, 0);
+      expect(all(r.items)).toBeCloseTo(all(run(c, false).items), 3);
     });
   }
 });
@@ -134,5 +136,48 @@ describe('CLS-15-offer-at-home / CLS-10', () => {
     expect(r.offers).toHaveLength(1);
     expect(r.placed).toEqual(r.built);
     expect(r.markers).toHaveLength(1);
+  });
+});
+
+describe('EVT-08 readings', () => {
+  it('EVT-08-route-unknown-no-split / EVT-08-dist07-gap-no-split: a trip already in review is not split; the offer is evidence only', () => {
+    for (const name of ['EVT-08-route-unknown-no-split', 'EVT-08-dist07-gap-no-split']) {
+      const r = run(byName(name));
+      expect(r.offers).toHaveLength(1);
+      expect(drives(r.built)[0]!.reviews.length, name).toBeGreaterThan(0);
+      expect(r.placed, name).toEqual(r.built);
+    }
+  });
+
+  it('EVT-08-answer-on-part: an answer on the commute_accepted part keeps the split, is applied, and raises no review', () => {
+    const c = { ...byName('CLS-15-offer-mid-trip'), answers: [{ start: 13, end: 22, category: 'personal' as const }] };
+    const r = run(c);
+    expect(r.items.filter((i) => i.kind === 'stop' && i.offerPoint)).toHaveLength(1);
+    expect(cats(r.items)).toEqual(['commute_to_dash', 'personal', 'delivery']);
+    expect(drives(r.items)[1]!.category!.evidence[0]!.rule).toBe('CLS-13');
+    expect(r.items.flatMap((i) => i.reviews.filter((x) => x.rule === 'CLS-13'))).toEqual([]);
+  });
+
+  it('EVT-08-answer-on-whole-trip: an answer on the whole trip blocks the split', () => {
+    const c = { ...byName('CLS-15-offer-mid-trip'), answers: [{ start: 10, end: 22, category: 'personal' as const }] };
+    expect(run(c).items.filter((i) => i.kind === 'stop' && i.offerPoint)).toHaveLength(0);
+  });
+
+  it('EVT-08-split-then-flex-block: the Flex block follows the inserted stop', () => {
+    const r = run(byName('EVT-08-split-then-flex-block'));
+    expect(r.blocks).toHaveLength(1);
+    expect(r.items[r.blocks[0]!.first]!.start).toBe(at(70));
+    expect(r.items[r.blocks[0]!.last]!.end).toBe(at(100));
+  });
+
+  it('EVT-08-two-sessions: each session keeps its own offer point', () => {
+    const r = run(byName('EVT-08-two-sessions'));
+    const points = r.items.filter((i): i is Stop => i.kind === 'stop' && i.offerPoint);
+    expect(points.map((p) => p.offer!.order)).toEqual(['o0', 'o1']);
+  });
+
+  it('EVT-08 d: the marker of a paired offer sits at the stop holding it', () => {
+    const r = run(byName('CLS-15-offer-at-home'));
+    expect(r.markers[0]!.position).toEqual((r.items[0] as Stop).position.value);
   });
 });

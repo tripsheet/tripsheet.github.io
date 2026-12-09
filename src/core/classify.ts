@@ -9,7 +9,7 @@ import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import type { Evidence, Item, KnownPlace, Review, Stop, Trip } from './segment';
 import type { TimeRange } from './timeline';
 import { pointsIn } from './track';
-import { CANCEL_EVIDENCE_MS, type DoorDashText } from './sms';
+import type { DoorDashText } from './sms';
 import { storeMatchMeters, type Registry } from './venues';
 
 // ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----
@@ -35,6 +35,10 @@ const LONG_DRIVE_MS = 90 * MINUTE_MS;
 /** CLS-13, LOC-04 d. */
 const ANSWER_MS = 2 * MINUTE_MS;
 const ANSWER_M = 200;
+/** CAN-06: a cancel or removed text is evidence on a review overlapping this long before it. */
+export const CANCEL_EVIDENCE_MS = 60 * MINUTE_MS;
+/** CLS-13: an answer matches a drive when its start and end each lie within 2 min of the drive's (SEG-12 uses the same tolerance). */
+export const answerMatches = (a: TimeRange, t: TimeRange): boolean => Math.abs(t.start - a.start) <= ANSWER_MS && Math.abs(t.end - a.end) <= ANSWER_MS;
 /** FLX-02. */
 const FLEX_SHORT_STOP_MS = 10 * MINUTE_MS;
 const FLEX_MIN_STOPS = 3;
@@ -414,7 +418,7 @@ export function classify(input: ClassifyInput): Item[] {
     let hit = -1, best = Infinity;
     for (let x = lowerBound(driveStarts, a.start - ANSWER_MS); x < drives.length && items[drives[x]!]!.start <= a.start + ANSWER_MS; x++) {
       const k = drives[x]!, off = Math.abs(items[k]!.start - a.start) + Math.abs(items[k]!.end - a.end);
-      if (Math.abs(items[k]!.end - a.end) <= ANSWER_MS && off < best) { hit = k; best = off; }
+      if (answerMatches(a, items[k]!) && off < best) { hit = k; best = off; }
     }
     if (hit >= 0) {
       const old = cat.get(hit)!;
