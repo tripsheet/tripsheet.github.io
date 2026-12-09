@@ -183,6 +183,9 @@ describe('EVT-03: an event at a trip edge moves the boundary', () => {
     expect(ts.map((t) => [t.start, t.end])).toEqual([[at(0), at(10)], [at(40.666667), at(50)]]);
     expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
     expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6000, 0);
+    // 2500 m of path each side of the dwell: the car stood through the clip, so the leg after it is the second piece's (issue #135).
+    expect(ts[0]!.distance!.value).toBeCloseTo(3000, 0);
+    expect(ts[1]!.distance!.value).toBeCloseTo(3000, 0);
   });
 
   it('90 s after the start, pickup to pickup 300 m: each stop holds its own pickup, so the drive stays (D-42, issue #98)', () => {

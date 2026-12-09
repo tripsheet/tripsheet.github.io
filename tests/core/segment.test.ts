@@ -321,6 +321,24 @@ describe('rule details', () => {
     expect(trips(items)[0]!.distance!.value).toBeCloseTo(6000, 0);
   });
 
+  it('SEG-15: a gap shorter than the drive at 25 mph keeps the last point at home, with no gap evidence (issue #135)', () => {
+    const t = trips(run('SEG-15-edge-dwell', 'a gap too short for the drive keeps the last point at home (issue #135)'))[0]!;
+    expect(t.start).toBe(at(240));
+    expect(t.evidence.find((e) => e.rule === 'SEG-15')!.note).not.toContain('gap');
+  });
+
+  it('SEG-15: the 20 min count to the placed departure; a point only at the trip\'s start places nothing (issue #135)', () => {
+    const t = trips(run('SEG-15-edge-dwell', 'standing 3 min, then a gap: the 20 min count to the placed departure (issue #135)'))[0]!;
+    expect(t.start).toBe(at(40) - cityMs([20, 0], [3000, 0]));
+    expect(t.evidence.find((e) => e.rule === 'SEG-15')!.note).toContain('gap');
+    expect(trips(run('SEG-15-edge-dwell', "a point only at the trip's start, then a gap, stays as it is (issue #135)"))[0]!.start).toBe(at(0));
+  });
+
+  it('SEG-15: with no point after the one away, its movement is measured toward the destination stop (issue #135)', () => {
+    const t = trips(run('SEG-15-edge-dwell', 'the only point away is the last: moving toward the destination stop (issue #135)'))[0]!;
+    expect(t.start).toBe(at(790) - cityMs([40, 0], [3000, 0]));
+  });
+
   it('SEG-15: a trimmed SEG-12 drive keeps its question', () => {
     const t = trips(run('SEG-15-edge-dwell', 'a SEG-12 drive keeps its question when trimmed'))[0]!;
     expect(t.start).toBe(at(30));

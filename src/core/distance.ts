@@ -95,7 +95,8 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
       if (time > b.time) continue;
       if (b.time === a.time) return cum[i]!;
       const leg = moving(a.time, b.time);
-      const f = leg > 0 ? moving(a.time, time) / leg : (time - a.time) / (b.time - a.time);
+      // Standing ranges never overlap (SEG-15 edges, SEG-07 dwells, EVT-03 clips); the clamp keeps a share in range regardless.
+      const f = leg > 0 ? Math.min(1, Math.max(0, moving(a.time, time) / leg)) : (time - a.time) / (b.time - a.time);
       return cum[i - 1]! + (cum[i]! - cum[i - 1]!) * f;
     }
     return total;
