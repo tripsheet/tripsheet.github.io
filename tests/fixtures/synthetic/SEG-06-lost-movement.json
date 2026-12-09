@@ -165,6 +165,98 @@
    "reviews": [
     "SEG-06"
    ]
+  },
+  {
+   "name": "touching visits cover all of it: still a SEG-06 drive",
+   "google": [
+    {
+     "visit": [
+      0,
+      50
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      120
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     90,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-06"
+   ]
+  },
+  {
+   "name": "touching visits cover all of it, home at one end: still a SEG-06 drive",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      50
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      120
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     90,
+     3000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-06"
+   ]
   }
  ]
 }
