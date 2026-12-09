@@ -164,6 +164,14 @@ describe('EVT-03: an event at a trip edge moves the boundary', () => {
     assertEvents(c, 'two at the start');
   });
 
+  it('a clip on a part of a drive gives the clipped time to the stop: the parts still add up to Google\'s total (DIST-05, issue #126)', () => {
+    const tl = run('EVT-03-edges', '40 s after a SEG-07 piece starts');
+    const ts = trips(tl.items);
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(0), at(10)], [at(40.666667), at(50)]]);
+    expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
+    expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6000, 0);
+  });
+
   it('90 s after the start, pickup to pickup 300 m: each stop holds its own pickup, so the drive stays (D-42, issue #98)', () => {
     const tl = run('EVT-03-edges', '90 s, pickup to pickup');
     const s = stops(tl.items);

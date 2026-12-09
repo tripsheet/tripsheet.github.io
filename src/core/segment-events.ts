@@ -4,7 +4,7 @@ import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
-import { clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, type GoogleCtx } from './segment-google';
+import { addStanding, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, type GoogleCtx } from './segment-google';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
@@ -233,7 +233,8 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       else if (dE <= EDGE_MS) atEnd.push(e);
       else rest.push(e);
     }
-    // EVT-03: the boundary moves to the farthest event at that end; the trip's distance is unchanged.
+    // EVT-03: the boundary moves to the farthest event at that end. A trip measured whole keeps its distance; a part of
+    // a drive (DIST-05 parent) gives the clipped time to the stop, so it carries no share of a DIST-01 total (issue #126).
     let start = trip.start, end = trip.end;
     if (atStart.length > 0) {
       start = Math.max(...atStart.map((e) => e.time));
@@ -246,7 +247,10 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       after.start = end;
     }
     let t2 = trip;
-    if (start !== trip.start || end !== trip.end) { t2 = clipTrip(trip, start, end); t2.reviews = [...trip.reviews]; }
+    if (start !== trip.start || end !== trip.end) {
+      t2 = clipTrip(trip, start, end); t2.reviews = [...trip.reviews];
+      if (trip.whole) addStanding(trip.whole, { start: trip.start, end: start }, { start: end, end: trip.end });
+    }
     if (rest.length === 0) { sink.push(t2); return false; }
 
     // EVT-02: a zero-length stop at each remaining instant.
