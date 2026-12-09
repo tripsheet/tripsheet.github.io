@@ -34,7 +34,7 @@ export const EVENT_EDGE_MS = 60_000;
 /** SEG-05 */
 const SHORT_MS = 5 * MINUTE_MS;
 const SHORT_METERS = 500;
-/** SEG-07, SEG-08 */
+/** SEG-07, SEG-08, SEG-15 */
 const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
 const DWELL_MAX_MPS = 3 * 0.44704;
@@ -521,8 +521,12 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const split = splitDwell(ctx, items, i, t);
     if (split) { items = split; i += 3; } else i++;
   }
-  const result = items as WItem[];
-  return result;
+  // SEG-15 on every drive piece left by SEG-08 and SEG-07.
+  for (let i = 0; i < items.length; i++) {
+    const t = items[i] as WItem;
+    if (t.kind === 'trip' && t.mode === 'drive' && !t.lost) items = trimEdges(ctx, items, i, t) ?? items;
+  }
+  return items as WItem[];
 }
 
 /** Parts of a merged trip: contiguous, from `start` to `end`, no overlaps. */
@@ -574,7 +578,56 @@ function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   return splitTrip(items, i, stop);
 }
 
-// ---- SEG-07 ----
+// ---- SEG-07 and SEG-15 ----
+/** SEG-07, SEG-15: a step between two waypoints is stationary when it is at most 3 mph. */
+const still = (a: PathPoint, b: PathPoint): boolean => {
+  const dt = (b.time - a.time) / 1000;
+  return dt > 0 && haversineMeters(a, b) / dt <= DWELL_MAX_MPS;
+};
+
+/**
+ * SEG-15 (issue #121): a stationary period of 20 min or more at the start or end of a drive, within 200 m of that
+ * end's stop, belongs to the stop: the trip starts at the period's last waypoint (or ends at its first). The stop
+ * grows to meet it, so the sequence stays a tiling. No review: the raw points decide (Kirill, 2026-12-09, #74).
+ */
+function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
+  const before = items[i - 1], after = items[i + 1];
+  const wp = pointsIn(ctx.facts.points, t.start, t.end);
+  if (wp.length < 2) return null;
+  const [from, to] = endStops(items, i, t);
+  const near = (p: PathPoint, e: LatLng) => haversineMeters(p, e) <= DWELL_END_METERS;
+  let start = t.start, end = t.end;
+  if (before?.kind === 'stop' && near(wp[0]!, from)) {
+    let k = 0;
+    while (k + 1 < wp.length && near(wp[k + 1]!, from) && still(wp[k]!, wp[k + 1]!)) k++;
+    if (wp[k]!.time - wp[0]!.time >= DWELL_MIN_MS) start = wp[k]!.time;
+  }
+  if (after?.kind === 'stop' && near(wp[wp.length - 1]!, to)) {
+    let k = wp.length - 1;
+    while (k > 0 && near(wp[k - 1]!, to) && still(wp[k - 1]!, wp[k]!)) k--;
+    if (wp[wp.length - 1]!.time - wp[k]!.time >= DWELL_MIN_MS) end = wp[k]!.time;
+  }
+  // A drive whose points never leave its stops stays as it is (nothing shows when it moved).
+  if ((start === t.start && end === t.end) || start >= end) return null;
+  const mins = (ms: number) => Math.round(ms / MINUTE_MS);
+  const trip = clipTrip(t, start, end);
+  // DIST-05: the trip is measured as a part of the drive as built.
+  trip.whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');
+  trip.evidence.push(ev('SEG-15', `the car stood at its stop for ${cut} of the Google drive; that time belongs to the stop`));
+  const out = [...items];
+  out[i] = trip;
+  if (start > t.start) {
+    const s = before as WStop;
+    out[i - 1] = { ...s, end: start, evidence: [...s.evidence, ev('SEG-15', `the car stood here ${mins(start - t.start)} min into the Google drive after it`)] };
+  }
+  if (end < t.end) {
+    const s = after as WStop;
+    out[i + 1] = { ...s, start: end, evidence: [...s.evidence, ev('SEG-15', `the car stood here for the last ${mins(t.end - end)} min of the Google drive before it`)] };
+  }
+  return out;
+}
+
 /** SEG-07: a drive of 20 min or more with a stationary period becomes trip, stop, trip. */
 function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
   if (t.end - t.start < DWELL_MIN_MS) return null;
@@ -590,8 +643,7 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
   for (let k = 0; k < wp.length; k++) {
     if (!ok(k)) { flush(k - 1); from = -1; continue; }
     if (from < 0) { from = k; continue; }
-    const dt = (wp[k]!.time - wp[k - 1]!.time) / 1000;
-    if (dt <= 0 || haversineMeters(wp[k - 1]!, wp[k]!) / dt > DWELL_MAX_MPS) { flush(k - 1); from = k; }
+    if (!still(wp[k - 1]!, wp[k]!)) { flush(k - 1); from = k; }
   }
   flush(wp.length - 1);
   if (!best) return null;

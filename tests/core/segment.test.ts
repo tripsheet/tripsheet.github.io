@@ -237,6 +237,23 @@ describe('rule details', () => {
     expect(haversineMeters(s.position.value, plane(5000, 0))).toBeLessThan(5);
   });
 
+  it('SEG-15: a night at home inside one Google drive belongs to the home stop (issue #121)', () => {
+    const items = run('SEG-15-edge-dwell', 'night at home at the start of a drive (issue #121)');
+    expect(items[0]).toMatchObject({ kind: 'stop', end: at(780) });
+    const t = trips(items)[0]!;
+    expect([t.start, t.end]).toEqual([at(780), at(800)]);
+    // DIST-05: only the drive after the night is measured, not the jitter at home (Google's 400 m is under the
+    // straight line, so DIST-03 takes the padded path and DIST-04 sends it to review, as before).
+    expect(t.distance!.value).toBeGreaterThan(4990);
+    expect(t.distance!.value).toBeLessThan(5100);
+    expect(t.evidence.map((e) => e.rule)).toContain('SEG-15');
+  });
+
+  it('SEG-15: standing at the destination ends the drive; under 20 min it stays in the drive', () => {
+    expect(stops(run('SEG-15-edge-dwell', 'standing at the destination at the end of a drive'))[1]!.start).toBe(at(10));
+    expect(trips(run('SEG-15-edge-dwell', 'standing 15 min at the start stays in the drive'))[0]!.start).toBe(at(0));
+  });
+
   it('SEG-08: the loop is split at a zero-duration stop at the waypoint nearest the place', () => {
     const items = run('SEG-08-loop', 'loop past a known place');
     expect(items[2]).toMatchObject({ kind: 'stop', start: at(10), end: at(10) });
