@@ -380,7 +380,7 @@ tests/fixtures/synthetic/, each named after its rule:
 | `SEG-02-back-to-back` | Q1 (D-37): drive, drive: one trip, no stop, no review; walk, drive: zero-length stop, no review |
 | `SEG-03-gap-points` | drive between point times, boundaries moved, review |
 | `SEG-03-gap-no-points` | 2 km: DIST-06 drive; 600 m after 15 min: `other`; home exception |
-| `SEG-04-merges` | (a) 15 m drive; (b) 5 min, 300 m; venue + customer kept; two places known apart (two pickups 300 m apart, raw points) kept, two pickups 100 m apart and an unclear stop 300 m away merged (D-43); (c) 20 h home, event in gap kept, 25 h kept |
+| `SEG-04-merges` | (a) 15 m drive; (b) 5 min, 300 m; venue + customer kept; two places known apart (two pickups 300 m apart, raw points) kept, two pickups 100 m apart and an unclear stop 300 m away merged (D-44); (c) 20 h home, event in gap kept, 25 h kept |
 | `SEG-05-short-movement` | walk absorbed; venue → customer kept; drive carried; no later drive: review |
 | `SEG-05-session-and-loops` | 4 min 700 m cycle: absorbed in a session only; home loop walk absorbed, not with an event |
 | `SEG-06-lost-movement` | drive added with review; inside one visit: none; activity overlaps: none |

@@ -7,6 +7,10 @@ import { dist02Applies, googleMeters, pointsIn } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
+/** SEG-13 b: the cut of a Google drive from a closed side, and of a Google stop from a side the car left (D-43). */
+const CUT_MS = 3 * MINUTE_MS;
+/** SEG-13 a: farther than this from the dashcam fix at a side of a silence is another place. */
+const MOVED_METERS = 150;
 /** SEG-09: Google's mode for a drive. */
 const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
 /** SEG-06 */
@@ -23,7 +27,7 @@ const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
 const MERGE_STOP_METERS = 800;
 const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
-/** SEG-04 b (D-43): two stops that each hold an order event are two places when farther apart than this (SEG-13 a's 150 m). */
+/** SEG-04 b (D-44): two stops that each hold an order event are two places when farther apart than this (SEG-13 a's 150 m). */
 const SAME_PLACE_METERS = 150;
 /** EVT-03: an event this close to a trip's start or end moves that boundary (read by SEG-05 too). */
 export const EVENT_EDGE_MS = 60_000;
@@ -60,6 +64,8 @@ export interface RangeSpec {
   leftClosed: boolean; rightClosed: boolean;
   /** SEG-12 a: activities (by index) whose drive waits for an answer. */
   awaiting: ReadonlySet<number>;
+  /** SEG-13 b (D-43): the dashcam fix at the right side of the range, where the camera starts up; a Google stop that reaches it from over 150 m away ends 3 min before it. */
+  rightFix?: LatLng;
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -182,7 +188,7 @@ export function mergeStops(a: WStop, b: WStop): void {
 }
 
 /**
- * SEG-04 b, SEG-03 (D-43): are two consecutive stops known apart by their order events? A venue stop with a customer
+ * SEG-04 b, SEG-03 (D-44): are two consecutive stops known apart by their order events? A venue stop with a customer
  * stop, or two stops that each hold an order event (SEG-05's test, the gap read as the trip) more than 150 m apart:
  * two venues, two customers.
  */
@@ -193,15 +199,21 @@ function knownByEvents(ctx: GoogleCtx, a: WStop, b: WStop, ta: string, tb: strin
 }
 
 /**
- * SEG-04 b (D-43): do raw points show a move between the two stays? SEG-03's points, the move lying in the gap: the
- * first point near `b` after `a` ends, the last near `a` before `b` starts, and no more than the gap (plus 60 s at
- * each end) between them. A single noisy fix inside a stay, or one fix at each stay, shows no move. Never for a
- * dashcam stop: inside dashcam time the camera decides (D-35).
+ * SEG-04 b (D-44): do raw points show the car at two places? A point no later than `b`'s start that lies near `a`
+ * (within 200 m) and not near `b`, then a later point no earlier than `a`'s end that lies near `b` and not near `a`.
+ * Points inside each stay near its own position count, so touching visits are kept apart (PR #109); a noisy fix
+ * near `b` during `a`'s stay does not. Never for a dashcam stop: inside dashcam time the camera decides (D-35).
  */
 function pointsShowMove(ctx: GoogleCtx, a: WStop, b: WStop): boolean {
   if (a.src === 'dash' || b.src === 'dash') return false;
-  const m = pointsMove(ctx, a, b);
-  return m !== null && m.q.time >= a.end && m.p.time <= b.start && m.q.time - m.p.time <= Math.max(0, b.start - a.end) + 2 * GAP_MOVE_MS;
+  const A = a.position.value, B = b.position.value;
+  let atA = false;
+  for (const pt of pointsIn(ctx.facts.points, a.start, b.end)) {
+    const nearA = haversineMeters(pt, A) <= GAP_POINT_METERS, nearB = haversineMeters(pt, B) <= GAP_POINT_METERS;
+    if (pt.time <= b.start && nearA && !nearB) atA = true;
+    else if (atA && pt.time >= a.end && nearB && !nearA) return true;
+  }
+  return false;
 }
 
 /** SEG-04 b and c: may two consecutive stops with no activity between them be one? Returns the rule or null. */
@@ -284,15 +296,16 @@ function pointsMove(ctx: GoogleCtx, a: WStop, b: WStop): { p: PathPoint; q: Path
 
 function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const from = a.position.value, to = b.position.value;
-  // D-43: between two places known apart by their order events the move is a drive, whatever the distance.
+  // D-44: between two places known apart by their order events the move is a drive, whatever the distance.
   const known = knownByEvents(ctx, a, b, typeOfStop(ctx, a).value, typeOfStop(ctx, b).value);
   const move = pointsMove(ctx, a, b);
   let start = a.end, end = b.start;
   let viaPoints = false;
   if (move) {
     const { p, q } = move;
-    const s = Math.abs(p.time - a.end) >= GAP_MOVE_MS ? p.time : a.end;
-    const e = Math.abs(q.time - b.start) >= GAP_MOVE_MS ? q.time : b.start;
+    // A boundary moves only into the gap: a point inside a stay never shortens it (PR #109, touching visits).
+    const s = p.time - a.end >= GAP_MOVE_MS ? p.time : a.end;
+    const e = b.start - q.time >= GAP_MOVE_MS ? q.time : b.start;
     if (s <= e) {
       viaPoints = true;
       start = s; end = e;
@@ -383,8 +396,8 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (e <= s) return;
     const drive = a.mode === DRIVE_MODE;
     // SEG-13 b: a drive that reaches at most 3 min into the range from a closed side is cut off.
-    if (drive && spec.leftClosed && a.start < rs && a.end <= rs + 3 * MINUTE_MS) return;
-    if (drive && spec.rightClosed && a.end > re && a.start >= re - 3 * MINUTE_MS) return;
+    if (drive && spec.leftClosed && a.start < rs && a.end <= rs + CUT_MS) return;
+    if (drive && spec.rightClosed && a.end > re && a.start >= re - CUT_MS) return;
     const whole = s === a.start && e === a.end;
     const ans = drive ? answerFor(a) : undefined;
     const mode: WTrip['mode'] = ans ? (ans.answer === 'own_car' ? 'drive' : ans.answer) : modeOf(a.mode);
@@ -397,7 +410,10 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     cands.push(c);
   });
   facts.visits.forEach((v, idx) => {
-    const s = Math.max(v.start, rs), e = Math.min(v.end, re);
+    let s = Math.max(v.start, rs), e = Math.min(v.end, re);
+    // SEG-13 b (D-43): the mirror of the closed-side cut, at the right side only (where the camera starts up). A Google stop that reaches a side where the dashcam saw the car
+    // elsewhere lags behind the car (the camera was acquiring GPS): it ends 3 min before that side.
+    if (v.end >= re && spec.rightFix && haversineMeters(v.position, spec.rightFix) > MOVED_METERS) e = Math.min(e, re - CUT_MS);
     if (e > s) cands.push({ kind: 'visit', idx, start: s, end: e, pos: v.position, prio: 2 });
   });
   // SEG-06: consecutive points 10 min or more and over 1 mile apart, with no activity over that time and no
