@@ -160,6 +160,11 @@ describe('compare: an extra trip inside a golden stop (#108)', () => {
     const explained = compare(mini(), side([t1(), extra, t2()]), note);
     expect(real(explained).find((x) => x.type === 'extra_trip')!.label).toBe('agreed');
   });
+
+  it('a zero-length extra trip inside a stop takes that stop row too', () => {
+    const r = compare(mini(), side([t1(), t2({ start: m(60), end: m(60) }), t2()]), []);
+    expect(real(r).find((x) => x.type === 'extra_trip')!.rows).toEqual([expect.objectContaining({ id: 's2' })]);
+  });
 });
 
 describe('readers', () => {

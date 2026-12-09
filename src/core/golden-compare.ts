@@ -2,7 +2,7 @@
 // a side's trips (v2 or v1), labels every difference and says whether the gate passes.
 // Pure: no DOM, storage, network or clock. All times are epoch ms; the script does the file I/O.
 import { CATEGORIES, DEDUCTIBLE, type Category, type TripKind } from './golden';
-import type { Field, Golden, GoldenTrip, Note, RowRef } from './golden-read';
+import type { Field, Golden, GoldenStop, GoldenTrip, Note, RowRef } from './golden-read';
 import type { Item, StopKind } from './segment';
 import type { TimeRange } from './timeline';
 
@@ -166,6 +166,7 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
   const matchedKeys = new Set<string>();
   const stemOf = (r: RowRef) => golden.days[r.day]!.stem;
   const allTrips = golden.days.flatMap((d) => d.trips);
+  const allStops = golden.days.flatMap((d) => d.stops);
 
   // Scope: golden trips this side covers; actual trips inside the golden span.
   // v2 runs on all inputs, so it covers the whole golden span: a golden trip it lacks is a missed trip.
@@ -231,9 +232,12 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
   a.forEach((at, ai) => {
     if (pairedA.has(ai)) return;
     let near = allTrips.filter((t) => { const ov = overlap(t, at); return ov > 0 || (ov === 0 && (t.end === t.start || at.end === at.start)); }).flatMap((t) => t.rows);
-    // An extra trip inside a golden stop (v2 found a drive where the golden has one stop) takes that stop's row,
-    // so a note on the stop with field `trips` can explain it (#108).
-    if (near.length === 0) near = golden.days.flatMap((day) => day.stops).filter((s) => overlap(s, at) > 0 || (at.end === at.start && at.start >= s.start && at.start <= s.end)).map((s) => s.ref);
+    // An extra trip that overlaps no golden trip lies inside a golden stop (v2 found a drive where the golden
+    // has one stop): it takes that stop's row, so a note on the stop with field `trips` explains it (#108).
+    if (near.length === 0) {
+      const inside = (s: GoldenStop) => overlap(s, at) > 0 || (at.end === at.start && at.start >= s.start && at.start <= s.end);
+      near = allStops.filter(inside).map((s) => s.ref);
+    }
     add({ type: 'extra_trip', rows: near, golden: null, actual: at.kind, times: { golden: null, actual: [at.start, at.end] }, rules: at.rules, at: at.start });
   });
 
