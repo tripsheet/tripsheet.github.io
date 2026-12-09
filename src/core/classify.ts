@@ -1,0 +1,528 @@
+// Trip classification (design 0015; rules CLS-01 to CLS-14, FLX-01 to FLX-03, CAN-01 to CAN-05, REV-01 to REV-04).
+// Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; distances meters.
+import type { DistCtx } from './distance';
+import { orderEvents, type Order } from './doordash';
+import { haversineMeters, type LatLng } from './geo';
+import type { Category } from './golden';
+import type { GasYes } from './places';
+import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
+import type { Evidence, Item, KnownPlace, Review, Stop, Trip } from './segment';
+import type { TimeRange } from './timeline';
+import { pointsIn } from './track';
+import { storeMatchMeters, type Registry } from './venues';
+
+// ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----
+const MINUTE_MS = 60_000;
+/** Anchors, CLS-14 b, CAN-01, CAN-05: an order event this close to a stop is "on" it. */
+const EVENT_NEAR_MS = 2 * MINUTE_MS;
+/** CLS-07, CLS-08, CAN-03, CAN-05. */
+const NEAR_EVENT_MS = 180 * MINUTE_MS;
+/** CLS-07, CAN-01, CAN-02: events this close on both sides explain a stop or a trip. */
+const BRACKET_MS = 15 * MINUTE_MS;
+/** CLS-07: a cancelled-order trip is shorter than this. */
+const CANCEL_TRIP_MS = 20 * MINUTE_MS;
+/** CAN-04, CLS-03 exception. */
+const DETOUR_RATIO = 2.0;
+const DETOUR_EXTRA_M = 1000;
+const DETOUR_MIN_LINE_M = 100;
+/** CAN-04, REV-03. */
+const LARGE_DETOUR_RATIO = 2.5;
+/** CAN-05. */
+const LONG_STOP_MS = 120 * MINUTE_MS;
+/** REV-02. */
+const LONG_DRIVE_MS = 90 * MINUTE_MS;
+/** CLS-13, LOC-04 d. */
+const ANSWER_MS = 2 * MINUTE_MS;
+const ANSWER_M = 200;
+/** FLX-02. */
+const FLEX_SHORT_STOP_MS = 10 * MINUTE_MS;
+const FLEX_MIN_STOPS = 3;
+const M_PER_DEG = 111_195;
+const MILE_M = 1609.344;
+
+const SURE = 0.9;
+const CONFIDENT_PERSONAL = 0.8;
+const WEAK = 0.7;
+const IN_REVIEW = 0.5;
+
+// ---- Types (design 0015, section 4) ----
+export interface FlexBlock {
+  /** Item indices of F and L. */
+  first: number; last: number;
+  /** F.start .. L.end (what SES-04 reads). */
+  start: number; end: number;
+  evidence: Evidence[];
+}
+export interface CategoryAnswer extends TimeRange { category: Category }
+export interface ClassifyInput {
+  items: readonly Item[];
+  orders: readonly Order[];
+  sessions: readonly Session[];
+  places: readonly KnownPlace[];
+  registry: Registry;
+  blocks: readonly FlexBlock[];
+  gas: readonly GasYes[];
+  answers: readonly CategoryAnswer[];
+  points: Pick<DistCtx, 'facts' | 'periods'>;
+}
+
+const ev = (rule: string, note: string): Evidence => ({ rule, note });
+const mi = (m: number): string => (m / MILE_M).toFixed(1);
+
+function lowerBound(xs: readonly number[], t: number): number {
+  let lo = 0, hi = xs.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid]! < t) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+function upperBound(xs: readonly number[], t: number): number {
+  let lo = 0, hi = xs.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid]! <= t) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+// ---- FLX-01 ----
+/** FLX-01: blocks from the user's marks. A stop is inside a mark when at least half its time is (a zero-length stop: its instant). */
+export function flexBlocks(items: readonly Item[], marks: readonly TimeRange[]): FlexBlock[] {
+  const sorted = [...marks].sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: { start: number; end: number; n: number }[] = [];
+  for (const m of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && m.start < last.end) { last.end = Math.max(last.end, m.end); last.n++; } else merged.push({ start: m.start, end: m.end, n: 1 });
+  }
+  const blocks: FlexBlock[] = [];
+  for (const m of merged) {
+    let first = -1, last = -1;
+    items.forEach((it, i) => {
+      if (it.kind !== 'stop') return;
+      const d = it.end - it.start;
+      const inside = d === 0 ? it.start >= m.start && it.start <= m.end : (Math.min(it.end, m.end) - Math.max(it.start, m.start)) * 2 >= d;
+      if (!inside) return;
+      if (first < 0) first = i;
+      last = i;
+    });
+    if (first < 0) continue; // FLX-01: a mark with no stop makes no block
+    blocks.push({
+      first, last, start: items[first]!.start, end: items[last]!.end,
+      evidence: [ev('FLX-01', `${m.n} mark(s) from ${new Date(m.start).toISOString()} to ${new Date(m.end).toISOString()}; the block runs from the first to the last stop inside`)],
+    });
+  }
+  return blocks;
+}
+
+// ---- classify ----
+/** A category before it is written into the trip: `rule` is the rule that gave it. */
+interface Res { value: Category; confidence: number; evidence: Evidence[]; rule: string; reviews: Review[] }
+interface Chain { from: number | null; to: number | null; trips: number[] }
+
+const tripReview = (t: TimeRange, rule: string, question: string): Review => ({ rule, question, key: { start: t.start, end: t.end } });
+const sure = (value: Category, rule: string, note: string): Res => ({ value, confidence: SURE, evidence: [ev(rule, note)], rule, reviews: [] });
+const asked = (value: Category, rule: string, note: string, t: TimeRange, question: string): Res =>
+  ({ value, confidence: IN_REVIEW, evidence: [ev(rule, note)], rule, reviews: [tripReview(t, rule, question)] });
+
+/** CLS, FLX, CAN, REV-01 to REV-04: a new item list; drive trips get `category`, trips and stops get their review items. */
+export function classify(input: ClassifyInput): Item[] {
+  const { items, orders, sessions, places, registry, blocks, gas, answers, points } = input;
+  const n = items.length;
+  if (n === 0) return [];
+  const stopOf = (i: number): Stop => items[i] as Stop;
+  const tripOf = (i: number): Trip => items[i] as Trip;
+  // CLS-11: only drive trips get a category; walk, cycle, other and taxi trips stay null.
+  const isDrive = (i: number): boolean => i > 0 && i < n - 1 && items[i]!.kind === 'trip' && tripOf(i).mode === 'drive';
+  const drives: number[] = [];
+  items.forEach((_, i) => { if (isDrive(i)) drives.push(i); });
+
+  // ---- Pass 1: facts ----
+  const evs = orderEvents(orders);
+  const times = evs.map((e) => e.time);
+  const anyIn = (a: number, b: number): boolean => { const i = lowerBound(times, a); return i < times.length && times[i]! <= b; };
+  const ordersById = new Map(orders.map((o) => [o.id, o]));
+  const homes = places.filter((p) => p.kind === 'home');
+  const atHome = (p: LatLng): boolean => homes.some((h) => haversineMeters(h.center, p) <= h.reach);
+  const nearVenue = (p: LatLng): { store: string; meters: number }[] =>
+    registry.venues.flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; }).sort((a, b) => a.meters - b.meters);
+  const workNear = (p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
+
+  const home: boolean[] = new Array(n).fill(false);
+  const hasEv: boolean[] = new Array(n).fill(false);
+  const gasAt: (GasYes | null)[] = new Array(n).fill(null);
+  const blockOf: number[] = new Array(n).fill(-1);
+  const pickupStop = new Map<string, number>(), deliveryStop = new Map<string, number>();
+  const pickups: number[] = new Array(n).fill(0), deliveries: number[] = new Array(n).fill(0);
+  blocks.forEach((b, bi) => { for (let i = b.first; i <= b.last; i++) blockOf[i] = bi; });
+  items.forEach((it, i) => {
+    if (it.kind !== 'stop') return;
+    home[i] = atHome(it.position.value);
+    hasEv[i] = it.events.length > 0 || anyIn(it.start - EVENT_NEAR_MS, it.end + EVENT_NEAR_MS);
+    gasAt[i] = gas.find((g) => Math.abs(g.start - it.start) <= ANSWER_MS && Math.abs(g.end - it.end) <= ANSWER_MS && haversineMeters(g.position, it.position.value) <= ANSWER_M) ?? null;
+    for (const e of it.events) {
+      if (e.kind === 'pickup') { pickupStop.set(e.order, i); pickups[i]!++; } else { deliveryStop.set(e.order, i); deliveries[i]!++; }
+    }
+  });
+  // EVT-04 (design 0015 reading): orders in hand at each trip's start, by the stops the events sit on.
+  const hand: string[][] = items.map(() => []);
+  for (const o of orders) {
+    const ps = pickupStop.get(o.id), ds = deliveryStop.get(o.id);
+    const lo = ps !== undefined ? ps + 1 : o.pickup <= items[0]!.start ? 1 : n;
+    const hi = ds !== undefined ? ds - 1 : o.delivery <= items[0]!.start ? 0 : n - 2;
+    for (let k = lo; k <= hi; k += 2) hand[k]!.push(o.id);
+  }
+  const spanHas = (t: number): boolean => sessions.some((s) => s.start <= t && t <= s.end);
+  const tripInSpan = (k: number): boolean => sessions.some((s) => s.start <= items[k]!.start && items[k]!.end <= s.end);
+  const stopInSpan = (i: number, s: Session): boolean => s.start <= items[i]!.end && items[i]!.start <= s.end;
+  /** FLX-03 reading: the first and last order event on a stop or within 2 min of it. */
+  const eventSpan = (i: number): { first: number; last: number } | null => {
+    const it = stopOf(i);
+    const t = [...it.events.map((e) => e.time), ...times.slice(lowerBound(times, it.start - EVENT_NEAR_MS), upperBound(times, it.end + EVENT_NEAR_MS))];
+    return t.length === 0 ? null : { first: Math.min(...t), last: Math.max(...t) };
+  };
+
+  // Per session: first pickup stop and last delivery (CLS-01, CLS-05, CLS-14).
+  interface SessionFacts { first: Order | undefined; last: Order | undefined }
+  const sf: SessionFacts[] = sessions.map((s) => {
+    const os = s.orders.flatMap((id) => { const o = ordersById.get(id); return o ? [o] : []; });
+    return { first: os[0], last: os.reduce<Order | undefined>((a, o) => (a === undefined || o.delivery > a.delivery ? o : a), undefined) };
+  });
+  const lastDeliveryStops = new Set<number>(), firstPickupStops = new Set<number>();
+  for (const f of sf) {
+    const d = f.last ? deliveryStop.get(f.last.id) : undefined, p = f.first ? pickupStop.get(f.first.id) : undefined;
+    if (d !== undefined) lastDeliveryStops.add(d);
+    if (p !== undefined) firstPickupStops.add(p);
+  }
+  const blockFirst = new Set(blocks.map((b) => b.first)), blockLast = new Set(blocks.map((b) => b.last));
+
+  // ---- Pass 2: chains and marks ----
+  // Conventions: a chain is the trips between two anchors (a home, a stop with an order event, a block stop).
+  const chains: Chain[] = [];
+  { let from: number | null = null, trips: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (items[i]!.kind === 'trip') { trips.push(i); continue; }
+      if (home[i] || hasEv[i] || blockOf[i]! >= 0) {
+        if (trips.length > 0) chains.push({ from, to: i, trips });
+        from = i; trips = [];
+      }
+    }
+    if (trips.length > 0) chains.push({ from, to: null, trips }); }
+  const endsAt = new Map<number, Chain>(), startsAt = new Map<number, Chain>();
+  for (const c of chains) { if (c.to !== null) endsAt.set(c.to, c); if (c.from !== null) startsAt.set(c.from, c); }
+
+  const fromDash = new Map<number, Res>(), toDash = new Map<number, Res>(), flexMark = new Map<number, Res>(), refuel = new Map<number, Res>();
+
+  // CLS-05: every drive trip of a chain home is commute_from_dash.
+  sessions.forEach((s, si) => {
+    const D = sf[si]!.last;
+    const d = D ? deliveryStop.get(D.id) : undefined;
+    if (!D || d === undefined || home[d]) return; // reading: a delivery stop at home has no chain home
+    const c = startsAt.get(d);
+    if (!c || c.to === null) return;
+    const into = c.trips[c.trips.length - 1]!;
+    if (!home[c.to] || blockOf[c.to]! >= 0 || !isDrive(into) || items[into]!.start - D.delivery > SESSION_GAP_MS) return;
+    for (const k of c.trips) {
+      if (isDrive(k)) fromDash.set(k, sure('commute_from_dash', 'CLS-05', `after the last delivery of the session (${new Date(D.delivery).toISOString()}); the car reaches home at ${new Date(items[c.to]!.start).toISOString()}`));
+    }
+  });
+
+  // CLS-01: the drive trips of the chain that ends at the session's first pickup stop.
+  sessions.forEach((s, si) => {
+    const first = sf[si]!.first;
+    const p = first ? pickupStop.get(first.id) : undefined;
+    const c = p !== undefined ? endsAt.get(p) : undefined;
+    if (!first || !c) return;
+    for (const k of c.trips) {
+      if (!isDrive(k) || fromDash.has(k) || home[k + 1]) continue;
+      if (first.pickup - items[k]!.start > SESSION_GAP_MS) {
+        // CLS-01 reading (design 0015): the trip into the first pickup that starts too early falls to CLS-08 or CLS-09; CLS-02 must not take it.
+        if (k + 1 === p) {
+          const t = items[k]!;
+          toDash.set(k, anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)
+            ? asked('unknown', 'CLS-09', 'the drive to the first pickup starts more than 3 hours before it', t, 'What was this drive? The first pickup of the dash came more than 3 hours after it started.')
+            : { value: 'personal', confidence: CONFIDENT_PERSONAL, evidence: [ev('CLS-08', 'no order event within 3 hours before or after the trip')], rule: 'CLS-08', reviews: [] });
+        }
+        continue;
+      }
+      const note = `the drive to the first pickup of the session (${new Date(first.pickup).toISOString()})`;
+      // Q1 (answered 2026-12-09, option a): CLS-01 uses the session whose first pickup the chain reaches, whatever SES-03 says.
+      toDash.set(k, sure('commute_to_dash', 'CLS-01', note));
+    }
+  });
+
+  // FLX-03: Flex categories around each block. A review beats a commute when two blocks mark one trip.
+  const setFlex = (k: number, r: Res): void => {
+    const old = flexMark.get(k);
+    if (!old || (old.reviews.length === 0 && r.reviews.length > 0)) flexMark.set(k, r);
+  };
+  blocks.forEach((b, bi) => {
+    const F = b.first, L = b.last;
+    const stamp = (t: number) => new Date(t).toISOString();
+    // (a) into the block
+    if (F > 0) {
+      const into = F - 1;
+      const c = endsAt.get(F)!;
+      if (F >= 2 && deliveries[F - 2]! > 0) {
+        if (isDrive(into)) setFlex(into, sure('between_gigs', 'FLX-03', 'straight from a DoorDash delivery to the Flex block'));
+      } else {
+        const o = c.from;
+        let gigEnd: number | null = null;
+        if (o !== null && !home[o]) {
+          const e = hasEv[o] ? eventSpan(o) : null;
+          const ends = [...(e ? [e.last] : []), ...(blockOf[o]! >= 0 && blockOf[o] !== bi ? [items[o]!.end] : [])];
+          if (ends.length > 0) gigEnd = Math.max(...ends);
+        }
+        if (gigEnd !== null && items[F]!.start - gigEnd <= SESSION_GAP_MS) {
+          if (isDrive(into)) setFlex(into, asked('unknown', 'FLX-03', `the previous gig ended at ${stamp(gigEnd)}, ${Math.round((items[F]!.start - gigEnd) / MINUTE_MS)} min before the block`, items[into]!,
+            'Is this drive between two gigs (DoorDash, then Flex) or a commute to the Flex block? It starts within 3 hours of the end of the previous gig.'));
+        } else {
+          for (const k of c.trips) {
+            if (isDrive(k) && (k === into || items[F]!.start - items[k]!.start <= SESSION_GAP_MS)) setFlex(k, sure('commute_to_flex', 'FLX-03', `the drive to the first stop of the Flex block at ${stamp(items[F]!.start)}`));
+          }
+        }
+      }
+    }
+    // (b) out of the block
+    if (L + 1 < n) {
+      const out = L + 1;
+      const c = startsAt.get(L)!;
+      if (pickups[L + 2]! > 0) {
+        if (isDrive(out)) setFlex(out, sure('between_gigs', 'FLX-03', 'straight from the Flex block to a DoorDash pickup'));
+      } else {
+        const into = c.trips[c.trips.length - 1]!;
+        if (c.to !== null && home[c.to] && isDrive(into) && items[into]!.start - items[L]!.end <= SESSION_GAP_MS) {
+          for (const k of c.trips) if (isDrive(k)) setFlex(k, sure('commute_from_flex', 'FLX-03', `after the Flex block; the car reaches home at ${stamp(items[c.to]!.start)}`));
+        } else if (isDrive(out)) {
+          let begin: number | null = null;
+          if (c.to !== null && !home[c.to]) {
+            const e = hasEv[c.to] ? eventSpan(c.to) : null;
+            const starts = [...(e ? [e.first] : []), ...(blockOf[c.to]! >= 0 && blocks[blockOf[c.to]!]!.first === c.to ? [items[c.to]!.start] : [])];
+            if (starts.length > 0) begin = Math.min(...starts);
+          }
+          const between = begin !== null && begin - items[L]!.end <= SESSION_GAP_MS;
+          setFlex(out, asked('unknown', 'FLX-03', between ? 'the next gig begins within 3 hours of the Flex block' : 'the drive out of the Flex block does not reach home or a gig', items[out]!,
+            between ? 'Is this drive between two gigs (Flex, then DoorDash) or something else? The next gig begins within 3 hours of the Flex block.' : 'Where did this drive go? It leaves the Flex block and does not end at home or at a DoorDash pickup.'));
+        }
+      }
+    }
+  });
+
+  // CLS-14: refuel at a gas station the user confirmed, between business stops.
+  items.forEach((it, g) => {
+    if (it.kind !== 'stop' || gasAt[g] === null || hasEv[g] || g < 2 || g + 2 > n - 1) return;
+    const into = g - 1, P = g - 2, N = g + 2;
+    if (!isDrive(into) || hand[into]!.length > 0 || home[P] || home[N]) return;
+    const si = sessions.findIndex((s) => stopInSpan(P, s) && stopInSpan(N, s));
+    const sameBlock = blockOf[P]! >= 0 && blockOf[P] === blockOf[N] && !hasEv[P] && !hasEv[N];
+    const pair = (lastDeliveryStops.has(P) && blockFirst.has(N)) || (blockLast.has(P) && firstPickupStops.has(N));
+    if (si < 0 && !sameBlock && !pair) return;
+    const where = si >= 0 ? 'the same dash session' : sameBlock ? 'the same Flex block' : 'a straight drive between DoorDash and Flex';
+    refuel.set(into, sure('refuel', 'CLS-14', `into a gas station the user confirmed, between business stops in ${where}`));
+    if (pair && isDrive(g + 1)) refuel.set(g + 1, sure('between_gigs', 'CLS-14', 'out of a confirmed gas station on a straight drive between DoorDash and Flex'));
+  });
+
+  // ---- Pass 3: base category, first match wins ----
+  const cat = new Map<number, Res>();
+  const near3h = (k: number): boolean => anyIn(items[k]!.start - NEAR_EVENT_MS, items[k]!.start) || anyIn(items[k]!.end, items[k]!.end + NEAR_EVENT_MS);
+  const base = (k: number): Res => {
+    const t = tripOf(k), S = k - 1, E = k + 1;
+    const m14 = refuel.get(k); if (m14) return m14;
+    const m12 = flexMark.get(k); if (m12) return m12; // CLS-12
+    if (blockOf[S]! >= 0 && blockOf[S] === blockOf[E]) {
+      return hasEv[S] || hasEv[E]
+        ? asked('flex', 'CLS-12', 'inside a Flex block next to a DoorDash order event', t, 'Is this drive part of the Flex block? A DoorDash pickup or delivery happened at one end of it.')
+        : sure('flex', 'CLS-12', 'inside a Flex block');
+    }
+    const m01 = toDash.get(k); if (m01) return m01;
+    if (pickups[E]! > 0) return sure('to_pickup', 'CLS-02', 'ends at a stop that holds a pickup'); // CLS-02
+    if (hand[k]!.length > 0) return sure('delivery', 'CLS-03', `${hand[k]!.length} order(s) in hand`); // CLS-03
+    if (tripInSpan(k) && !home[S] && !home[E]) return sure('between_orders', 'CLS-04', 'after a delivery, before the next pickup, inside a session'); // CLS-04
+    const m05 = fromDash.get(k); if (m05) return m05;
+    if (home[E] && sessions.some((s) => stopInSpan(E, s))) { // CLS-06
+      return asked('personal', 'CLS-06', 'ends at home while the session continues, no order in hand', t, 'Was this a trip home in the middle of a dash? It counts as personal until you say otherwise.');
+    }
+    // CLS-07
+    const v = nearVenue(stopOf(E).position.value)[0];
+    if (v && gasAt[E] === null && t.end - t.start < CANCEL_TRIP_MS && near3h(k)) {
+      const bracketed = anyIn(t.start - BRACKET_MS, t.start) && anyIn(t.end, t.end + BRACKET_MS) && !home[E];
+      const note = `ends ${Math.round(v.meters)} m from ${v.store}, no order in hand, an order event within 3 hours`;
+      return bracketed
+        ? { value: 'cancelled_order', confidence: WEAK, evidence: [ev('CLS-07', `${note}; order events within 15 min on both sides`)], rule: 'CLS-07', reviews: [] }
+        : asked('cancelled_order', 'CLS-07', note, t, `Did you drive to ${v.store} for an order that was cancelled? ${mi(haversineMeters(stopOf(S).position.value, stopOf(E).position.value))} mi, no order event for it.`);
+    }
+    // CLS-08
+    if (!anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)) {
+      return { value: 'personal', confidence: CONFIDENT_PERSONAL, evidence: [ev('CLS-08', 'no order event within 3 hours before or after the trip')], rule: 'CLS-08', reviews: [] };
+    }
+    // CLS-09
+    return asked('unknown', 'CLS-09', 'an order event within 3 hours but no session context', t, 'What was this drive? An order event lies within 3 hours but nothing explains the trip.');
+  };
+  for (const k of drives) cat.set(k, base(k));
+
+  // ---- Pass 4: CLS-03 detour home with an order in hand ----
+  items.forEach((it, h) => {
+    if (it.kind !== 'stop' || !home[h] || deliveries[h]! > 0 || h < 2 || h + 2 > n - 1) return;
+    const a = cat.get(h - 1), b = cat.get(h + 1);
+    if (a?.rule !== 'CLS-03' || b?.rule !== 'CLS-03') return;
+    const d = tripOf(h - 1).distance, e = tripOf(h + 1).distance;
+    if (!d || !e) return;
+    const line = haversineMeters(stopOf(h - 2).position.value, stopOf(h + 2).position.value);
+    const sum = d.value + e.value;
+    if (sum > DETOUR_RATIO * line && sum - line > DETOUR_EXTRA_M) {
+      for (const k of [h - 1, h + 1]) {
+        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `A detour home with an order in hand: ${mi(sum)} mi around the home stop against ${mi(line)} mi in a straight line. Is the whole drive business?`));
+      }
+    }
+  });
+
+  // ---- Pass 5: CLS-13 answers ----
+  const answered = new Set<number>();
+  const driveStarts = drives.map((k) => items[k]!.start);
+  const orphans: CategoryAnswer[] = [];
+  for (const a of answers) {
+    let hit = -1, best = Infinity;
+    for (let x = lowerBound(driveStarts, a.start - ANSWER_MS); x < drives.length && items[drives[x]!]!.start <= a.start + ANSWER_MS; x++) {
+      const k = drives[x]!, off = Math.abs(items[k]!.start - a.start) + Math.abs(items[k]!.end - a.end);
+      if (Math.abs(items[k]!.end - a.end) <= ANSWER_MS && off < best) { hit = k; best = off; }
+    }
+    if (hit >= 0) {
+      const old = cat.get(hit)!;
+      cat.set(hit, { value: a.category, confidence: 1, rule: 'CLS-13', reviews: [], evidence: [ev('CLS-13', `the user answered ${a.category}; computed ${old.value} (${old.confidence})`), ...old.evidence] });
+      answered.add(hit);
+      continue;
+    }
+    orphans.push(a);
+  }
+
+  // ---- Pass 6: CLS-10 follow-up, once, reading the categories as they are after pass 5 ----
+  const snap = new Map([...cat].map(([k, r]) => [k, r.value]));
+  const venueAt = (i: number): boolean => nearVenue(stopOf(i).position.value).length > 0;
+  for (const k of drives) {
+    if (answered.has(k)) continue;
+    const r = cat.get(k)!;
+    const followed = snap.get(k + 2) === 'commute_to_dash', preceded = snap.get(k - 2) === 'commute_from_dash';
+    let becomes = false;
+    if (r.value === 'unknown' && r.rule === 'CLS-09') {
+      const context = spanHas(items[k]!.start) || sessionContext(sessions, items[k]!.start) !== null;
+      // CLS-01 reading (design 0015): a too-early trip into a session's first pickup stays in CLS-09's review.
+      becomes = (preceded && !firstPickupStops.has(k + 1)) || (followed && !context && !venueAt(k + 1));
+    } else if (r.value === 'cancelled_order' && r.reviews.length > 0) becomes = followed || preceded;
+    else if (r.value === 'personal' && r.rule === 'CLS-06') becomes = followed || preceded;
+    else if (r.value === 'personal') becomes = preceded && r.reviews.length > 0; // a confident CLS-08 trip keeps REV-04
+    if (becomes) {
+      cat.set(k, { value: 'personal', confidence: WEAK, rule: 'CLS-10', reviews: [], evidence: [ev('CLS-10', `next to a commute trip (${followed ? 'followed by commute_to_dash' : 'preceded by commute_from_dash'}); was ${r.value}`), ...r.evidence] });
+    }
+  }
+
+  // ---- Pass 7: trip reviews (CAN-04, REV-02) ----
+  const segDist = (p: LatLng, a: LatLng, b: LatLng): number => {
+    const k = Math.cos((a.lat * Math.PI) / 180);
+    const xy = (q: LatLng): [number, number] => [(q.lng - a.lng) * k * M_PER_DEG, (q.lat - a.lat) * M_PER_DEG];
+    const [px, py] = xy(p), [bx, by] = xy(b);
+    const len2 = bx * bx + by * by;
+    const f = len2 === 0 ? 0 : Math.max(0, Math.min(1, (px * bx + py * by) / len2));
+    return Math.hypot(px - f * bx, py - f * by);
+  };
+  for (const k of drives) {
+    if (answered.has(k)) continue;
+    const t = tripOf(k), r = cat.get(k)!;
+    const confidentPersonal = r.value === 'personal' && r.rule === 'CLS-08'; // REV-04
+    // CAN-04
+    const S = stopOf(k - 1).position.value, E = stopOf(k + 1).position.value;
+    const line = haversineMeters(S, E), dist = t.distance?.value;
+    if (dist !== undefined && line >= DETOUR_MIN_LINE_M && dist > DETOUR_RATIO * line && dist > line + DETOUR_EXTRA_M) {
+      const ratio = dist / line;
+      const fact = `distance ${mi(dist)} mi is ${ratio.toFixed(1)} times the straight line of ${mi(line)} mi`;
+      if (r.value === 'to_pickup' || r.value === 'delivery' || r.value === 'flex' || confidentPersonal) { // Q2 (answered 2026-12-09, option b): flex only records the ratio
+        r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only`));
+      } else {
+        const wps: LatLng[] = [...pointsIn(points.facts.points, t.start, t.end)];
+        for (const part of t.parts) {
+          if (part.source === 'dashcam') wps.push(...(points.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []));
+        }
+        let far: LatLng | null = null, farM = -1;
+        for (const w of wps) { const m = segDist(w, S, E); if (m > farM) { far = w; farM = m; } }
+        // CAN-03: no candidate at home, or near a work label with no order event within 3 h of the trip.
+        const excluded = far !== null && (atHome(far) || (workNear(far) && !anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)));
+        const cands = far !== null && !excluded ? nearVenue(far) : [];
+        if (cands.length > 0) {
+          r.evidence.push(ev('CAN-04', `${fact}; a venue near the farthest point: ${cands.map((c) => c.store).join(', ')}`));
+          r.reviews.push(tripReview(t, 'CAN-04', `Possible cancelled order? This drive of ${mi(dist)} mi went ${Math.round(farM)} m off the straight line, near ${cands.map((c) => c.store).join(', ')}.`));
+        } else if (ratio > LARGE_DETOUR_RATIO) {
+          r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point`));
+          r.reviews.push(tripReview(t, 'CAN-04', `Large detour: ${mi(dist)} mi for a straight line of ${mi(line)} mi, and no venue near the farthest point. What was this drive?`));
+        } else r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point, ratio recorded only`));
+      }
+    }
+    // REV-02
+    if (t.end - t.start > LONG_DRIVE_MS && !confidentPersonal && !anyIn(t.start, t.end)) {
+      r.reviews.push(tripReview(t, 'REV-02', `This drive took ${Math.round((t.end - t.start) / MINUTE_MS)} min and no order event happened during it. Was it one drive?`));
+    }
+  }
+
+  // ---- Pass 8: stop reviews (CAN-05, CAN-01, CAN-02, FLX-02) ----
+  const stopReviews = new Map<number, Review[]>();
+  const stopReview = (i: number, rule: string, question: string, range?: TimeRange): void => {
+    const it = stopOf(i);
+    const r: Review = { rule, question, key: { start: range?.start ?? it.start, end: range?.end ?? it.end, position: it.position.value } };
+    stopReviews.set(i, [...(stopReviews.get(i) ?? []), r]);
+  };
+  items.forEach((it, i) => {
+    if (it.kind !== 'stop') return;
+    const pos = it.position.value;
+    const cands = nearVenue(pos);
+    // CAN-05: a stop over 2 h near a venue, with no order event on or near it, is not a venue stop.
+    if (it.end - it.start > LONG_STOP_MS && cands.length > 0 && !hasEv[i]) {
+      const side = (before: boolean): boolean => {
+        const e = before ? upperBound(times, it.start) - 1 : lowerBound(times, it.end);
+        const t = times[e];
+        if (t === undefined || (before ? it.start - t : t - it.end) > NEAR_EVENT_MS) return true;
+        for (let j = i + (before ? -1 : 1); j >= 0 && j < n; j += before ? -1 : 1) {
+          if (items[j]!.kind === 'stop' && home[j] && (before ? items[j]!.start >= t : items[j]!.end <= t)) return true;
+          if (before ? items[j]!.end <= t : items[j]!.start >= t) break;
+        }
+        return false;
+      };
+      if (!(side(true) && side(false))) stopReview(i, 'CAN-05', `Possible work or personal? You stayed ${Math.round((it.end - it.start) / MINUTE_MS)} min near ${cands.map((c) => c.store).join(', ')} with no order, and orders came before or after.`);
+      return;
+    }
+    // CAN-01, CAN-02: a stop during a session with no order event on or near it.
+    if (!hasEv[i] && sessions.some((s) => stopInSpan(i, s)) && !home[i] && gasAt[i] === null && !(workNear(pos) && !anyIn(it.start - NEAR_EVENT_MS, it.end + NEAR_EVENT_MS))
+      && !(anyIn(it.start - BRACKET_MS, it.start) && anyIn(it.end, it.end + BRACKET_MS))) {
+      if (cands.length > 0) stopReview(i, 'CAN-01', `Possible cancelled order? You stopped ${Math.round((it.end - it.start) / MINUTE_MS)} min during a dash near ${cands.map((c) => c.store).join(', ')} with no order event.`);
+      else stopReview(i, 'CAN-02', `Unmatched stop during dash: ${Math.round((it.end - it.start) / MINUTE_MS)} min with no order event and no known venue near. What was it?`);
+    }
+  });
+  // FLX-02: a Flex station followed by a run of short stops suggests a block.
+  items.forEach((it, i) => {
+    if (it.kind !== 'stop' || blockOf[i]! >= 0) return;
+    const pos = it.position.value;
+    if (!places.some((p) => p.kind === 'place' && p.tag === 'flex_station' && haversineMeters(p.center, pos) <= p.reach)) return;
+    let last = i, run = 0;
+    for (let j = i + 2; j < n && items[j]!.end - items[j]!.start < FLEX_SHORT_STOP_MS && !home[j] && !hasEv[j]; j += 2) { run++; last = j; }
+    if (run >= FLEX_MIN_STOPS) stopReview(i, 'FLX-02', `Is this a Flex block? A visit to the Flex station is followed by ${run} short stops.`, { start: it.start, end: items[last]!.end });
+  });
+
+  // CLS-13 (answered 2026-12-09, option a): an answer that matches no trip sends the drive trips its range overlaps to review;
+  // when it overlaps no drive, the stops and other trips it overlaps carry the item, so the answer never vanishes.
+  const otherTrip = new Map<number, Review[]>();
+  for (const a of orphans) {
+    const lost = (it: Item): string => `Your earlier answer "${a.category}" no longer matches any drive after the last import. Is it still right for this ${it.kind === 'stop' ? 'stop' : 'trip'}?`;
+    const overlaps = (i: number): boolean => items[i]!.start < a.end && items[i]!.end > a.start;
+    const hit = drives.filter((k) => overlaps(k) && !answered.has(k));
+    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-13', lost(items[k]!))); continue; }
+    if (drives.some((k) => overlaps(k))) continue;
+    items.forEach((it, i) => {
+      if (!overlaps(i)) return;
+      if (it.kind === 'stop') stopReview(i, 'CLS-13', lost(it));
+      else otherTrip.set(i, [...(otherTrip.get(i) ?? []), tripReview(it, 'CLS-13', lost(it))]);
+    });
+  }
+
+  // ---- Output; REV-01: a category with a review item is held at 0.5 ----
+  return items.map((it, i): Item => {
+    if (it.kind === 'stop') {
+      const more = stopReviews.get(i);
+      return more ? { ...it, reviews: [...it.reviews, ...more] } : it;
+    }
+    const r = cat.get(i);
+    if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
+    const confidence = r.reviews.length > 0 ? Math.min(r.confidence, IN_REVIEW) : r.confidence;
+    return { ...it, category: { value: r.value, confidence, evidence: r.evidence }, reviews: [...it.reviews, ...r.reviews] };
+  });
+}

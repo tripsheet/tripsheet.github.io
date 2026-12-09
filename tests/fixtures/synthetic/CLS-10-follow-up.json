@@ -1,0 +1,708 @@
+{
+ "rule": "CLS-10",
+ "cases": [
+  {
+   "name": "after a chain home, home to a shop",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      90
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "personal"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "after a chain home, home to a venue",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      90
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "venues": [
+    {
+     "store": "Cafe",
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "personal"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "before commute_to_dash with no session context",
+   "orders": [
+    {
+     "pickup": 195,
+     "delivery": 215
+    }
+   ],
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      180
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      180,
+      190
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      190,
+      200
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      200,
+      206
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      206,
+      230
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "personal",
+    "commute_to_dash",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "a confident CLS-08 trip after a chain home keeps REV-04",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      250
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      250,
+      256
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      256,
+      280
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "personal"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "a lost answer survives the follow-up pass",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      90
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 62,
+     "end": 70,
+     "category": "personal"
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "personal"
+   ],
+   "tripReviews": [
+    "CLS-13"
+   ]
+  },
+  {
+   "name": "after a chain home, a too-early trip into the first pickup keeps its review",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 250,
+     "delivery": 280
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      80
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      15000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      80,
+      260
+     ],
+     "at": [
+      15000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      260,
+      275
+     ],
+     "from": [
+      15000,
+      0
+     ],
+     "to": [
+      19000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      275,
+      300
+     ],
+     "at": [
+      19000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "unknown",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-09"
+   ]
+  }
+ ]
+}

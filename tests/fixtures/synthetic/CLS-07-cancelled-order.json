@@ -1,0 +1,361 @@
+{
+ "rule": "CLS-07",
+ "cases": [
+  {
+   "name": "events 25 min after the end: review",
+   "note": "CLS-07 is only reachable outside sessions (CLS-04 comes first), so these cases pass no sessions",
+   "sessionsFrom": "none",
+   "orders": [
+    {
+     "pickup": -10,
+     "delivery": 5
+    },
+    {
+     "pickup": 45,
+     "delivery": 70
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      22
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      26
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      4500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      80
+     ],
+     "at": [
+      4500,
+      0
+     ]
+    }
+   ],
+   "venues": [
+    {
+     "store": "Cafe",
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "cancelled_order",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-07"
+   ]
+  },
+  {
+   "name": "events within 15 min on both sides: no review",
+   "note": "CLS-07 is only reachable outside sessions (CLS-04 comes first), so these cases pass no sessions",
+   "sessionsFrom": "none",
+   "orders": [
+    {
+     "pickup": -10,
+     "delivery": 5
+    },
+    {
+     "pickup": 30,
+     "delivery": 70
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      22
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      26
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      4500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      80
+     ],
+     "at": [
+      4500,
+      0
+     ]
+    }
+   ],
+   "venues": [
+    {
+     "store": "Cafe",
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "cancelled_order",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "a gas answer there: not cancelled_order",
+   "note": "CLS-07 is only reachable outside sessions (CLS-04 comes first), so these cases pass no sessions",
+   "sessionsFrom": "none",
+   "orders": [
+    {
+     "pickup": -10,
+     "delivery": 5
+    },
+    {
+     "pickup": 30,
+     "delivery": 70
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      22
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      26
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      4500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      80
+     ],
+     "at": [
+      4500,
+      0
+     ]
+    }
+   ],
+   "venues": [
+    {
+     "store": "Cafe",
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "unknown",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-09"
+   ],
+   "gas": [
+    {
+     "start": 20,
+     "end": 22,
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

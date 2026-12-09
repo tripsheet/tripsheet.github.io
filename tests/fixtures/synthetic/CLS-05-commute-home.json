@@ -1,0 +1,454 @@
+{
+ "rule": "CLS-05",
+ "cases": [
+  {
+   "name": "last delivery gas home",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      30
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      36
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      36,
+      48
+     ],
+     "from": [
+      9000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      48,
+      76
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "commute_from_dash"
+   ],
+   "gas": [
+    {
+     "start": 30,
+     "end": 36,
+     "at": [
+      9000,
+      0
+     ]
+    }
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "trip home starts 180 min after the delivery",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      30
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      200
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      200,
+      212
+     ],
+     "from": [
+      9000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      212,
+      240
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "commute_from_dash"
+   ]
+  },
+  {
+   "name": "trip home starts 181 min after the delivery",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      30
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      201
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      201,
+      213
+     ],
+     "from": [
+      9000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      213,
+      241
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "unknown",
+    "personal"
+   ],
+   "tripReviews": [
+    "CLS-09"
+   ]
+  },
+  {
+   "name": "a walk into home ends no chain home",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      9300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      30
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    },
+    {
+     "walk": [
+      40,
+      46
+     ],
+     "from": [
+      9000,
+      0
+     ],
+     "to": [
+      9300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      46,
+      70
+     ],
+     "at": [
+      9300,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "unknown",
+    null
+   ],
+   "tripReviews": [
+    "CLS-09"
+   ]
+  }
+ ]
+}

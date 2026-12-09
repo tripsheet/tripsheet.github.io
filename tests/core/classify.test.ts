@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import { classify, flexBlocks, type ClassifyInput } from '../../src/core/classify';
+import { buildSessions, sessionContext } from '../../src/core/sessions';
+import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
+
+interface Case extends DayScenario { name: string }
+const files = import.meta.glob('../fixtures/synthetic/{CLS,FLX,CAN,REV}-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases: Case[] }>;
+const fixture = (file: string, name: string): Case => files[`../fixtures/synthetic/${file}.json`]!.cases.find((c) => c.name.startsWith(name))!;
+
+const CLASSIFY_RULES = /^(CLS|FLX|CAN|REV)-/;
+/** The pipeline of design 0015: build, flexBlocks, buildSessions, classify. */
+function pipeline(c: DayScenario) {
+  const input = expandDay(c);
+  const tl = buildTimeline(input);
+  expect(checkTimeline(tl.items)).toEqual([]);
+  const blocks = flexBlocks(tl.items, (c.flex ?? []).map(([start, end]) => ({ start: at(start), end: at(end) })));
+  const sessions = c.sessionsFrom === 'none' ? [] : c.sessionsFrom === 'ses01' ? buildSessions(input.orders, [], [], []) : buildSessions(input.orders, tl.items, input.places, blocks);
+  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, points: { facts: input.facts, periods: input.periods } };
+  const items = classify(ci);
+  expect(checkTimeline(items)).toEqual([]);
+  return { items, input: ci, built: tl.items };
+}
+const trips = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip');
+const classifyReviews = (it: Item) => it.reviews.map((r) => r.rule).filter((r) => CLASSIFY_RULES.test(r));
+const tripReviewRules = (items: readonly Item[]) => trips(items).flatMap(classifyReviews).sort();
+const stopReviewRules = (items: readonly Item[]) => items.filter((i) => i.kind === 'stop').flatMap(classifyReviews).sort();
+const cats = (items: readonly Item[]) => trips(items).map((t) => (t.category ? t.category.value : null));
+const run = (file: string, name: string) => pipeline(fixture(file, name)).items;
+const drive = (items: readonly Item[], k: number): Trip => trips(items).filter((t) => t.mode === 'drive')[k]!;
+
+describe('fixtures: categories and review rules', () => {
+  for (const [path, f] of Object.entries(files)) {
+    for (const c of f.cases) {
+      it(`${path.split('/').pop()}: ${c.name}`, () => {
+        const { items } = pipeline(c);
+        if (c.categories) expect(cats(items)).toEqual(c.categories);
+        if (c.tripReviews) expect(tripReviewRules(items)).toEqual(c.tripReviews);
+        if (c.stopReviews) expect(stopReviewRules(items)).toEqual(c.stopReviews);
+      });
+    }
+  }
+});
+
+describe('CLS-01: commute chain', () => {
+  it('evidence names the rule; confidence 0.9; no review', () => {
+    const t = drive(run('CLS-01-commute-chain', 'home errand'), 0);
+    expect(t.category).toMatchObject({ value: 'commute_to_dash', confidence: 0.9 });
+    expect(t.category!.evidence[0]!.rule).toBe('CLS-01');
+  });
+  it('Q1 (answered 2026-12-09): the session whose first pickup the chain reaches, even when SES-03 would pick the previous one', () => {
+    const { items, input } = pipeline(fixture('CLS-01-commute-chain', 'previous session nearer'));
+    const t = drive(items, 2);
+    expect(sessionContext(input.sessions, t.start)!.session).toBe(0); // the previous session is nearer
+    expect(t.category).toMatchObject({ value: 'commute_to_dash', confidence: 0.9 });
+    expect(t.reviews).toEqual([]);
+  });
+});
+
+describe('CLS-05: a gas stop must not make a commute deductible', () => {
+  it('last delivery, gas, home: no refuel; both commute_from_dash (D-33)', () => {
+    const items = run('CLS-05-commute-home', 'last delivery gas home');
+    expect(cats(items)).not.toContain('refuel');
+    expect(drive(items, 1).category!.evidence[0]!.rule).toBe('CLS-05');
+  });
+});
+
+describe('CLS-11 and the invariants', () => {
+  it('a walk gets no category; every other trip of a drive gets one', () => {
+    const { items } = pipeline(fixture('CLS-05-commute-home', 'a walk into home'));
+    const t = trips(items);
+    expect(t.map((x) => [x.mode, x.category === null])).toEqual([['drive', false], ['drive', false], ['walk', true]]);
+  });
+  it('classify does not mutate its input and changes no times', () => {
+    const { input, items } = pipeline(fixture('CLS-09-unknown', 'event 2 h away'));
+    const before = JSON.stringify(input.items);
+    classify(input);
+    expect(JSON.stringify(input.items)).toBe(before);
+    expect(items.map((i) => [i.kind, i.start, i.end])).toEqual(input.items.map((i) => [i.kind, i.start, i.end]));
+  });
+});
+
+describe('CLS-13: an answer must win', () => {
+  it('confidence 1, no classification review, the computed category kept in the evidence', () => {
+    const t = drive(run('CLS-13-answer', 'an answer on a CLS-09'), 0);
+    expect(t.category).toMatchObject({ value: 'personal', confidence: 1 });
+    expect(t.reviews.map((r) => r.rule)).toEqual([]);
+    expect(t.category!.evidence.map((e) => e.rule)).toEqual(['CLS-13', 'CLS-09']);
+    expect(t.category!.evidence[0]!.note).toContain('computed unknown');
+  });
+  it('Q3 (answered 2026-12-09): an orphaned answer sends the drive it overlaps to review, showing the old answer', () => {
+    const t = drive(run('CLS-13-answer', 'an answer matching no trip'), 0);
+    const r = t.reviews.find((x) => x.rule === 'CLS-13')!;
+    expect(r.question).toContain('personal');
+    expect(t.category!.value).toBe('unknown');
+  });
+});
+
+describe('REV-01: a category under 0.65 carries a review item', () => {
+  it('holds on every fixture', () => {
+    for (const f of Object.values(files)) {
+      for (const c of f.cases) {
+        for (const t of trips(pipeline(c).items)) if (t.category && t.category.confidence < 0.65) expect(t.reviews.length, `${c.name}`).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
+describe('CLS-14: refuel evidence', () => {
+  it('names the rule and the gas answer; the trip out of a D-23 pair is between_gigs', () => {
+    const items = run('FLX-03-d23-pairs', 'D gas answered F');
+    expect(drive(items, 1).category!.evidence[0]!.rule).toBe('CLS-14');
+    expect(drive(items, 2).category).toMatchObject({ value: 'between_gigs', confidence: 0.9 });
+  });
+});
+
+describe('CLS-10, CAN-04 and CLS-13 follow-ups', () => {
+  it('a confident CLS-08 trip after a chain home keeps its 0.8 (REV-04)', () => {
+    const t = drive(run('CLS-10-follow-up', 'a confident CLS-08'), 2);
+    expect(t.category).toMatchObject({ value: 'personal', confidence: 0.8 });
+    expect(t.category!.evidence[0]!.rule).toBe('CLS-08');
+  });
+  it('a lost answer survives CLS-10: the item is on the trip and the answer is named', () => {
+    const t = drive(run('CLS-10-follow-up', 'a lost answer'), 2);
+    expect(t.category!.confidence).toBe(0.5);
+    expect(t.reviews.map((r) => r.rule)).toEqual(['CLS-13']);
+  });
+  it('an answer overlapping no drive trip puts the item on the stop it overlaps', () => {
+    const items = run('CLS-13-answer', 'an answer overlapping no drive');
+    const stop = items.find((i) => i.kind === 'stop' && i.reviews.some((r) => r.rule === 'CLS-13'))!;
+    expect(stop.reviews.find((r) => r.rule === 'CLS-13')!.question).toContain('personal');
+  });
+  it('CAN-04 reads the dashcam fixes of a run trip', () => {
+    const t = drive(run('CAN-04-detour', 'a dashcam run'), 0);
+    expect(t.parts.some((p) => p.source === 'dashcam')).toBe(true);
+    expect(t.reviews.map((r) => r.rule)).toContain('CAN-04');
+  });
+  it('CLS-01: a trip into the first pickup that starts over 180 min early is never to_pickup', () => {
+    for (const [file, name] of [['CLS-01-commute-chain', 'a long wait'], ['CLS-01-commute-chain', 'a 185 min drive'], ['CLS-01-commute-chain', 'from the last delivery']] as const) {
+      const t = drive(run(file, name), name === 'from the last delivery' ? 1 : 0);
+      expect(t.category).toMatchObject({ value: 'unknown', confidence: 0.5 });
+      expect(t.category!.evidence[0]!.rule).toBe('CLS-09');
+    }
+  });
+});
+
+describe('FLX-01: flexBlocks', () => {
+  const { built } = pipeline(fixture('FLX-02-suggest', 'station and 3'));
+  const stops = built.filter((i): i is Stop => i.kind === 'stop');
+  const station = stops[1]!; // 16..30
+  it('overlapping marks are one block from the first to the last stop inside', () => {
+    const b = flexBlocks(built, [{ start: at(16), end: at(33) }, { start: at(31), end: at(41) }]);
+    expect(b.length).toBe(1);
+    expect(b[0]).toMatchObject({ first: 2, last: 4, start: station.start, end: stops[2]!.end });
+    expect(b[0]!.evidence[0]!.rule).toBe('FLX-01');
+  });
+  it('marks that only touch stay two blocks', () => {
+    expect(flexBlocks(built, [{ start: at(16), end: at(30) }, { start: at(30), end: at(50) }]).length).toBe(2);
+  });
+  it('a stop is inside when at least half its time is; a mark with no stop makes no block', () => {
+    expect(flexBlocks(built, [{ start: at(16), end: at(22) }]).length).toBe(0); // 6 of 14 min
+    expect(flexBlocks(built, [{ start: at(16), end: at(23) }]).length).toBe(1); // 7 of 14 min
+    expect(flexBlocks(built, [{ start: at(11), end: at(14) }]).length).toBe(0); // inside a trip
+  });
+});
+
+describe('seeded days: every drive trip is categorized, nothing else', () => {
+  const rng = (seed: number) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  it('200 days: categories, null for the rest, times kept, SEG-01 holds, REV-01 holds', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = rng(seed);
+      const pick = (n: number) => Math.floor(r() * n);
+      const sc: DayScenario = { google: [], orders: [], places: [{ kind: 'home', id: 'home', at: [0, 0] }, { kind: 'place', id: 'station', at: [2000, 0], tag: 'flex_station' }] };
+      let t = 0, x = 0;
+      for (let k = 0, n = 3 + pick(6); k < n; k++) {
+        const len = 4 + pick(40);
+        if (k % 2 === 0) { sc.google!.push({ visit: [t, t + len], at: [x, 0] }); t += len; }
+        else { const d = (pick(3) - 1) * (500 + pick(4000)); const m = 4 + pick(30); sc.google!.push(pick(5) === 0 ? { walk: [t, t + m], from: [x, 0], to: [x + 300, 0] } : { drive: [t, t + m], from: [x, 0], to: [x + d, 0] }); x += d; t += m; }
+      }
+      for (let k = 0, n = pick(4); k < n; k++) { const p = pick(t) + r(); sc.orders!.push({ pickup: p, delivery: p + pick(30) + r() }); }
+      if (pick(3) === 0) sc.flex = [[pick(t), pick(t) + pick(60)]];
+      if (sc.flex && sc.flex[0]![1] < sc.flex[0]![0]) sc.flex = [[sc.flex[0]![1], sc.flex[0]![0]]];
+      const { items, built } = pipeline(sc);
+      items.forEach((it, i) => {
+        expect([it.kind, it.start, it.end], `seed ${seed}`).toEqual([built[i]!.kind, built[i]!.start, built[i]!.end]);
+        if (it.kind === 'trip') {
+          expect(it.category === null, `seed ${seed} item ${i}`).toBe(it.mode !== 'drive');
+          if (it.category && it.category.confidence < 0.65) expect(it.reviews.length, `seed ${seed}`).toBeGreaterThan(0);
+        }
+      });
+    }
+  });
+});

@@ -1,0 +1,80 @@
+{
+ "rule": "CLS-03",
+ "cases": [
+  {
+   "name": "store to customer through a short stop",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      26
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "delivery"
+   ],
+   "tripReviews": [],
+   "stopReviews": []
+  }
+ ]
+}

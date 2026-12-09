@@ -3,8 +3,9 @@
 
 export const CATEGORIES = [
   'to_pickup', 'delivery', 'between_orders', 'commute_to_dash', 'commute_from_dash', 'personal',
-  'cancelled_order', 'unknown', 'flex', 'commute_to_flex', 'commute_from_flex', 'between_gigs',
+  'cancelled_order', 'unknown', 'flex', 'commute_to_flex', 'commute_from_flex', 'between_gigs', 'refuel',
 ] as const;
+export type Category = (typeof CATEGORIES)[number];
 export const STOP_KINDS = ['home', 'venue', 'customer', 'venue+customer', 'place', 'stop'] as const;
 export const TRIP_KINDS = ['drive', 'walk', 'cycle', 'taxi', 'other'] as const;
 export type Status = 'ok' | 'unsure' | 'unchecked';

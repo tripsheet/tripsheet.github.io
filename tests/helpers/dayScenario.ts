@@ -4,7 +4,9 @@
 import type { ClockPeriod, Fix } from '../../src/core/dashcam';
 import type { Order } from '../../src/core/doordash';
 import type { LatLng } from '../../src/core/geo';
-import type { BuildInput, DriveAnswer, HaltAnswer, KnownPlace } from '../../src/core/segment';
+import type { CategoryAnswer } from '../../src/core/classify';
+import type { GasYes } from '../../src/core/places';
+import type { BuildInput, DriveAnswer, HaltAnswer, KnownPlace, LabelKind } from '../../src/core/segment';
 import type { PathPoint, TimelineFacts } from '../../src/core/timeline';
 
 export const T0 = Date.UTC(2026, 0, 5, 12, 0, 0);
@@ -32,7 +34,7 @@ export interface DayScenario {
   google?: GoogleBlock[];
   orders?: { pickup: number; delivery: number; store?: string }[];
   sessions?: [number, number][];
-  places?: { kind: KnownPlace['kind']; id: string; at: XY; reach?: number }[];
+  places?: { kind: KnownPlace['kind']; id: string; at: XY; reach?: number; tag?: LabelKind }[];
   /** SES-04: Flex blocks as [start, end] minutes (for buildSessions; the builder does not read them). */
   flex?: [number, number][];
   /** VEN-07: venues placed by hand. */
@@ -46,6 +48,14 @@ export interface DayScenario {
   /** Further dashcam periods (their `car` blocks only), for overlap cases. */
   more?: DayScenario[];
   expect?: string; reviews?: string[];
+  /** CLS-14: stops the user answered "gas station" (LOC-04 d), as minutes and a position. */
+  gas?: { start: number; end: number; at: XY }[];
+  /** CLS-13: the user's category answers, as minutes. */
+  answers?: { start: number; end: number; category: CategoryAnswer['category'] }[];
+  /** Which sessions classify gets: SES-01 to SES-04 (default), `ses01` (orders alone) or none. */
+  sessionsFrom?: 'full' | 'ses01' | 'none';
+  /** Classification expectations: one category (or null) per trip in order; the review rules raised by classify (sorted). */
+  categories?: (string | null)[]; tripReviews?: string[]; stopReviews?: string[];
 }
 
 const KINDS: [keyof GoogleBlock, string | null][] = [
@@ -55,7 +65,7 @@ const KINDS: [keyof GoogleBlock, string | null][] = [
 interface CarLeg { t0: number; t1: number; p0: XY; p1: XY }
 
 /** Builds the inputs of buildTimeline from a scenario. */
-export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: number) => XY | null } {
+export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: number) => XY | null; gas: GasYes[]; categoryAnswers: CategoryAnswer[] } {
   // The car: fixes once a second; a leg per block, positions by minute.
   const legs: CarLeg[] = [];
   const fixes: Fix[] = [];
@@ -135,7 +145,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     id: `o${i}`, store: o.store ?? `Store ${i}`, pickup: at(o.pickup), delivery: at(o.delivery), origins: [],
   }));
   const places: KnownPlace[] = (sc.places ?? []).map((p) => ({
-    kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150,
+    kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150, ...(p.tag ? { tag: p.tag } : {}),
   }));
   return {
     periods, facts: { visits, activities, points, droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
@@ -146,6 +156,8 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     },
     venues: (sc.venues ?? []).map((v) => ({ store: v.store, position: plane(...v.at) })),
     carPos,
+    gas: (sc.gas ?? []).map((g) => ({ start: at(g.start), end: at(g.end), position: plane(...g.at), placeId: null })),
+    categoryAnswers: (sc.answers ?? []).map((a) => ({ start: at(a.start), end: at(a.end), category: a.category })),
   };
 }
 
