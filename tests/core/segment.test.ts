@@ -229,10 +229,15 @@ describe('rule details', () => {
     expect(s[0]!.position.value).toEqual(s[1]!.position.value);
   });
 
-  it('SEG-11 c: the traffic halt review carries a question and key', () => {
-    const s = stops(run('SEG-11-traffic-halt', '6 min halt')).find((x) => x.reviews.length > 0)!;
-    expect(s.reviews[0]).toMatchObject({ rule: 'SEG-11', question: 'Traffic or a real stop?' });
-    expect(s.confidence).toBe(0.5);
+  it('SEG-11 c: a halt under N is one trip with evidence and 0.9; at N it is a stop with no review', () => {
+    const under = run('SEG-11-traffic-halt', '4 min halt under N');
+    expect(trips(under).length).toBe(1);
+    expect(trips(under)[0]!.confidence).toBe(0.9);
+    const notes = trips(under)[0]!.evidence.map((e) => e.note).join('; ');
+    expect(notes).toContain('halt of 4 min');
+    const at = run('SEG-11-traffic-halt', '5 min halt at N');
+    expect(trips(at).length).toBe(2);
+    expect(reviewsOf(at)).toEqual([]);
   });
 
   it('SEG-12 a: a straddling drive awaits, and each answer sets its mode', () => {
