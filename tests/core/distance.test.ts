@@ -8,6 +8,7 @@ import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayS
 interface Case extends DayScenario { name: string; expect: string; reviews: string[] }
 const files = import.meta.glob('../fixtures/synthetic/DIST-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases?: Case[] }>;
 // DIST-10-dashcam.json and DIST-10-timeline-path.json belong to the importer tests (track.test.ts): no `cases`.
+import * as seg from '../fixtures/synthetic/SEG-05-short-movement.json';
 const all = Object.entries(files).filter(([, f]) => f.cases).flatMap(([path, f]) => f.cases!.map((c) => ({ file: path.split('/').pop()!.replace('.json', ''), ...c })));
 const fixture = (file: string, name: string): Case => all.find((c) => c.file === file && c.name.startsWith(name))!;
 const run = (file: string, name: string) => buildTimeline(expandDay(fixture(file, name)));
@@ -123,11 +124,11 @@ describe('DIST-05: a split trip is measured per part', () => {
 });
 
 describe('DIST-06: route unknown, the straight line, one review item', () => {
-  it('a SEG-03 gap: the straight line, only the SEG-03 item, which names it in the trip evidence', () => {
+  it('a SEG-03 gap: the straight line, only the SEG-03 item', () => {
     const t = drive('DIST-06-straight-line', 'a SEG-03 gap');
     expectDistance(t, 2000, 'line', 0.5);
     expect(rules(t)).toEqual(['SEG-03']);
-    expect(t.evidence.find((e) => e.rule === 'DIST-06')!.note).toContain('straight line');
+    expect(t.distance!.evidence.find((e) => e.rule === 'DIST-06')!.note).toContain('straight line');
   });
   it('SEG-06 lost movement: the straight line, only the SEG-06 item', () => {
     const t = drive('DIST-06-straight-line', 'SEG-06');
@@ -138,6 +139,25 @@ describe('DIST-06: route unknown, the straight line, one review item', () => {
     const t = drive('DIST-06-straight-line', 'SEG-13 d');
     expectDistance(t, 2000, 'line', 0.5);
     expect(rules(t)).toEqual(['DIST-06']);
+  });
+  it('a Google drive then lost movement (D-37 Q1 joins them): both parts count, one review item', () => {
+    const ts = trips(run('DIST-06-straight-line', 'a Google drive then lost').items);
+    expect(ts).toHaveLength(1);
+    expectDistance(ts[0]!, 4500, 'points', 0.5);
+    expect(rules(ts[0]!)).toEqual(['SEG-06']);
+  });
+  it('lost movement then a Google drive: both parts count, one review item', () => {
+    const ts = trips(run('DIST-06-straight-line', 'lost movement then').items);
+    expect(ts).toHaveLength(1);
+    expectDistance(ts[0]!, 4500, 'points', 0.5);
+    expect(rules(ts[0]!)).toEqual(['SEG-06']);
+  });
+  it('every route-unknown trip carries exactly one review item, and DIST-08 adds none', () => {
+    for (const c of all.filter((x) => x.file === 'DIST-06-straight-line' || x.file === 'SEG-13-moved-150')) {
+      for (const t of trips(buildTimeline(expandDay(c)).items)) if (t.route === 'DIST-06') expect(t.reviews, c.name).toHaveLength(1);
+    }
+    const slow = trips(run('DIST-06-straight-line', 'SEG-13 d').items)[0]!;
+    expect(rules(slow)).toEqual(['DIST-06']);
   });
   it('a route-unknown trip that lost its SEG-03 item to a split gets a DIST-06 item (exactly one each)', () => {
     const tl = buildTimeline(expandDay({ ...fixture('DIST-06-straight-line', 'a SEG-03 gap'), orders: [{ pickup: 5, delivery: 35 }] }));
@@ -231,6 +251,13 @@ describe('DIST-10: the count of dropped outliers in the trip evidence', () => {
 });
 
 describe('SEG-05 carry in the distance', () => {
+  it('a built timeline: an absorbed 400 m drive is carried into the next drive\'s distance', () => {
+    const c = (seg as unknown as { cases: Case[] }).cases.find((x) => x.name === 'drive carried')!;
+    const t = trips(buildTimeline(expandDay(c)).items)[0]!;
+    expect(t.carryInMeters).toBeGreaterThan(400);
+    expect(t.distance!.evidence.map((e) => e.rule)).toContain('SEG-05');
+    expect(t.distance!.value).toBeGreaterThan(3000 + 400);
+  });
   it('meters carried into a drive are added, with SEG-05 evidence', () => {
     const tl = run('DIST-01-google-distance', 'a Google drive');
     const items = tl.items;

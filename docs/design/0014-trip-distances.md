@@ -214,6 +214,14 @@ Then, for every case:
 
 Review keys are the trip's `{ start, end }`.
 
+Mixed trips (found in review): D-37 Q1 can join a Google drive and a SEG-06 lost movement into one
+trip, so case 2 splits in two. A route-unknown trip with no activity is the straight line; one that
+also holds activities (`route === 'DIST-06'`, or a SEG-06 item, since the merge keeps `route` only when
+the lost part comes first) is measured piece by piece: each activity by DIST-01/02 (DIST-05 share when
+split), each uncovered stretch through the Timeline points joined to its neighbouring ends or the straight
+line, floored at the line between the stops; source `points`, confidence 0.5, one review item. DIST-08
+adds no item to a route-unknown trip.
+
 Cost: per trip, binary searches plus the points and fixes inside it; a split parent's points
 are walked once per piece. O(items · log n + points + fixes). Fine for a year.
 

@@ -97,6 +97,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   const durMs = t.end - t.start;
   const wholeIn = (a: { start: number; end: number }, s: number, e: number) => a.start >= s - EDGE_MS && a.end <= e + EDGE_MS;
   let d: Distance;
+  let routeUnknown = false;
 
   const hasDash = t.parts.some((p) => p.source === 'dashcam');
   const overlapsDash = ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
@@ -128,13 +129,21 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     const reviewed = gaps > GAPS_REVIEW_MS;
     if (reviewed) reviews.push({ rule: 'DIST-07', question: `The dashcam is missing for ${Math.round(gaps / MINUTE_MS)} min of this trip; its distance there comes from Timeline points. Is it right?`, key });
     d = { value: Math.max(sum, line), source: gaps === 0 ? 'track' : 'track_gaps', confidence: gaps === 0 ? TRACK_CONFIDENCE : reviewed ? REVIEW_CONFIDENCE : GAPS_CONFIDENCE, evidence };
-  } else if (t.route === 'DIST-06') {
-    // DIST-06: the straight line until the shared client exists; always one review item, never two.
-    const note = `route unknown; the straight line between the stops, ${m0(line)}`;
-    d = { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] };
-    const made = t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06');
-    if (made) t.evidence.push(ev('DIST-06', note)); // that item's question already doubts the trip; the evidence names the line
-    else if (!t.reviews.some((r) => r.rule === 'DIST-06')) reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is the straight line, ${m0(line)}. Is it right?`, key });
+  } else if (t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06'))) {
+    // (D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it.)
+    // DIST-06: route unknown. A trip with no Google activity is the straight line; a trip that also holds
+    // activities (D-37 Q1 joined a drive to lost movement or a SEG-13 d piece) is measured piece by piece.
+    routeUnknown = true;
+    const note = t.activities.length === 0
+      ? `route unknown; the straight line between the stops, ${m0(line)}`
+      : '';
+    d = t.activities.length === 0
+      ? { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] }
+      : mixed(t, A, B, line, ctx);
+    // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
+    if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06')) {
+      reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${m0(d.value)} (straight lines where there are no Timeline points). Is it right?`, key });
+    }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
     d = { value: Math.max(padded, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${inside.length} Timeline points between the stops, ${m0(padded)}; straight line ${m0(line)}`)] };
@@ -153,7 +162,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${m0(t.carryInMeters)} of an absorbed drive added`)); }
   // DIST-08: under 2 mph the distance is probably understated.
   const covered = d.source === 'track';
-  if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && (DIST08_ON_COVERED_TRIPS || !covered)) {
+  if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && (DIST08_ON_COVERED_TRIPS || !covered) && !routeUnknown) {
+    // DIST-08 never adds a second item to a route-unknown trip (DIST-06).
     const q1 = covered ? ' This trip is covered by the dashcam; whether this review applies to such trips awaits Kirill\'s decision (issue #72).' : '';
     reviews.push({ rule: 'DIST-08', question: `This drive averages under 2 mph; its distance is probably understated.${q1}`, key });
     d.evidence.push(ev('DIST-08', `${m0(d.value)} in ${min1(durMs)}, under 2 mph`));
@@ -203,4 +213,36 @@ function fromActivities(
     }
   }
   return { value, source, confidence, evidence };
+}
+
+/**
+ * DIST-06: a drive that joins Google activities with time no activity covers (lost movement, a SEG-13 d piece).
+ * Each activity is measured by DIST-01/02 over its own time (DIST-05 share when split); each uncovered stretch
+ * by the Timeline points joined to its neighbouring ends, or the straight line; never under the line between the stops.
+ */
+function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Distance {
+  const points = ctx.facts.points;
+  const acts = t.activities.map((i) => ctx.facts.activities[i]!).filter((a) => a.end > t.start && a.start < t.end).sort((x, y) => x.start - y.start);
+  let cursorT = t.start, cursorP: LatLng = A;
+  let sum = 0, stretches = 0, stretchMeters = 0;
+  const stretch = (to: number, toP: LatLng) => {
+    if (to <= cursorT) return;
+    const m = pathMeters([cursorP, ...pointsIn(points, cursorT, to), toP]);
+    sum += m; stretchMeters += m; stretches++;
+  };
+  for (const a of acts) {
+    const s = Math.max(a.start, t.start), e = Math.min(a.end, t.end);
+    if (e <= s || e <= cursorT) continue;
+    stretch(s, a.start >= t.start ? a.from : A);
+    const { meters } = activityMeters(a, points);
+    const whole = { start: a.start, end: a.end, from: a.from, to: a.to };
+    const f = s === a.start && e === a.end ? 1 : pathFraction({ ...t, start: s, end: e }, whole, points);
+    sum += meters === null ? pathMeters([a.from, ...pointsIn(points, a.start, a.end), a.to]) * f : meters * f;
+    cursorT = Math.max(cursorT, e); cursorP = a.end <= t.end ? a.to : B;
+  }
+  stretch(t.end, B);
+  return {
+    value: Math.max(sum, line), source: 'points', confidence: REVIEW_CONFIDENCE,
+    evidence: [ev('DIST-06', `route partly unknown: ${acts.length} Google activities, ${stretches} stretches without one measured through Timeline points or straight lines (${m0(stretchMeters)}); total ${m0(sum)}, straight line ${m0(line)}`)],
+  };
 }

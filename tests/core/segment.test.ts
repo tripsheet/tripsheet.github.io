@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
+import { activityMeters } from '../../src/core/track';
 import { buildTimeline, checkTimeline, findRuns, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
@@ -33,8 +34,14 @@ function assertValid(sc: DayScenario, label: string): void {
   }
   // DIST-01 to DIST-08: a drive has a finite distance, no other trip has one, and a measured path is never under
   // the straight line between its stops (design 0014).
+  // DIST-05: the pieces of one Google activity never sum to more than its total (carried meters aside).
+  const share = new Map<number, number>();
   tl.items.forEach((it, i) => {
     if (it.kind !== 'trip') return;
+    if (it.mode === 'drive' && it.distance!.source === 'activity' && it.activities.length === 1) {
+      const k = it.activities[0]!;
+      share.set(k, (share.get(k) ?? 0) + it.distance!.value - it.carryInMeters);
+    }
     if (it.mode !== 'drive') { expect(it.distance, label).toBeNull(); return; }
     const d = it.distance!;
     expect(Number.isFinite(d.value), label).toBe(true);
@@ -44,6 +51,10 @@ function assertValid(sc: DayScenario, label: string): void {
       expect(d.value, label).toBeGreaterThanOrEqual(line - 1e-6);
     }
   });
+  for (const [k, sum] of share) {
+    const total = activityMeters(input.facts.activities[k]!, input.facts.points).meters!;
+    expect(sum, `${label}: activity ${k}`).toBeLessThanOrEqual(total + 1e-6);
+  }
 }
 
 describe('fixtures (SEG-01 invariant on every scenario)', () => {
