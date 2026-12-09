@@ -3,6 +3,7 @@
  "cases": [
   {
    "name": "events 25 min after the end: review",
+   "note": "CLS-07 is only reachable outside sessions (CLS-04 comes first), so these cases pass no sessions",
    "sessionsFrom": "none",
    "orders": [
     {
@@ -118,6 +119,7 @@
   },
   {
    "name": "events within 15 min on both sides: no review",
+   "note": "CLS-07 is only reachable outside sessions (CLS-04 comes first), so these cases pass no sessions",
    "sessionsFrom": "none",
    "orders": [
     {
@@ -231,6 +233,7 @@
   },
   {
    "name": "a gas answer there: not cancelled_order",
+   "note": "CLS-07 is only reachable outside sessions (CLS-04 comes first), so these cases pass no sessions",
    "sessionsFrom": "none",
    "orders": [
     {

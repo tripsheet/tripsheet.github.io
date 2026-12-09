@@ -519,10 +519,11 @@
    "categories": [
     "delivery",
     "unknown",
-    "to_pickup",
+    "unknown",
     "delivery"
    ],
    "tripReviews": [
+    "CLS-09",
     "CLS-09"
    ]
   }

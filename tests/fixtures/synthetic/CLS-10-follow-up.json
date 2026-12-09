@@ -336,6 +336,233 @@
     "delivery"
    ],
    "tripReviews": []
+  },
+  {
+   "name": "a confident CLS-08 trip after a chain home keeps REV-04",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      250
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      250,
+      256
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      256,
+      280
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "personal"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "a lost answer survives the follow-up pass",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      25
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      35,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      66,
+      90
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 62,
+     "end": 70,
+     "category": "personal"
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "personal"
+   ],
+   "tripReviews": [
+    "CLS-13"
+   ]
   }
  ]
 }

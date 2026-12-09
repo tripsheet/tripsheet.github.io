@@ -114,6 +114,36 @@ describe('CLS-14: refuel evidence', () => {
   });
 });
 
+describe('CLS-10, CAN-04 and CLS-13 follow-ups', () => {
+  it('a confident CLS-08 trip after a chain home keeps its 0.8 (REV-04)', () => {
+    const t = drive(run('CLS-10-follow-up', 'a confident CLS-08'), 2);
+    expect(t.category).toMatchObject({ value: 'personal', confidence: 0.8 });
+    expect(t.category!.evidence[0]!.rule).toBe('CLS-08');
+  });
+  it('a lost answer survives CLS-10: the item is on the trip and the answer is named', () => {
+    const t = drive(run('CLS-10-follow-up', 'a lost answer'), 2);
+    expect(t.category!.confidence).toBe(0.5);
+    expect(t.reviews.map((r) => r.rule)).toEqual(['CLS-13']);
+  });
+  it('an answer overlapping no drive trip puts the item on the stop it overlaps', () => {
+    const items = run('CLS-13-answer', 'an answer overlapping no drive');
+    const stop = items.find((i) => i.kind === 'stop' && i.reviews.some((r) => r.rule === 'CLS-13'))!;
+    expect(stop.reviews.find((r) => r.rule === 'CLS-13')!.question).toContain('personal');
+  });
+  it('CAN-04 reads the dashcam fixes of a run trip', () => {
+    const t = drive(run('CAN-04-detour', 'a dashcam run'), 0);
+    expect(t.parts.some((p) => p.source === 'dashcam')).toBe(true);
+    expect(t.reviews.map((r) => r.rule)).toContain('CAN-04');
+  });
+  it('CLS-01: a trip into the first pickup that starts over 180 min early is never to_pickup', () => {
+    for (const [file, name] of [['CLS-01-commute-chain', 'a long wait'], ['CLS-01-commute-chain', 'a 185 min drive'], ['CLS-01-commute-chain', 'from the last delivery']] as const) {
+      const t = drive(run(file, name), name === 'from the last delivery' ? 1 : 0);
+      expect(t.category).toMatchObject({ value: 'unknown', confidence: 0.5 });
+      expect(t.category!.evidence[0]!.rule).toBe('CLS-09');
+    }
+  });
+});
+
 describe('FLX-01: flexBlocks', () => {
   const { built } = pipeline(fixture('FLX-02-suggest', 'station and 3'));
   const stops = built.filter((i): i is Stop => i.kind === 'stop');
@@ -123,6 +153,9 @@ describe('FLX-01: flexBlocks', () => {
     expect(b.length).toBe(1);
     expect(b[0]).toMatchObject({ first: 2, last: 4, start: station.start, end: stops[2]!.end });
     expect(b[0]!.evidence[0]!.rule).toBe('FLX-01');
+  });
+  it('marks that only touch stay two blocks', () => {
+    expect(flexBlocks(built, [{ start: at(16), end: at(30) }, { start: at(30), end: at(50) }]).length).toBe(2);
   });
   it('a stop is inside when at least half its time is; a mark with no stop makes no block', () => {
     expect(flexBlocks(built, [{ start: at(16), end: at(22) }]).length).toBe(0); // 6 of 14 min

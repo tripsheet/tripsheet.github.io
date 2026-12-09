@@ -711,6 +711,51 @@
     "flex"
    ],
    "tripReviews": []
+  },
+  {
+   "name": "a dashcam run: the farthest fix finds the venue",
+   "orders": [
+    {
+     "pickup": 100,
+     "delivery": 110
+    }
+   ],
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 5,
+     "north": 3000
+    },
+    {
+     "drive": 1,
+     "east": 500
+    },
+    {
+     "drive": 5,
+     "north": -3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "venues": [
+    {
+     "store": "Venue One",
+     "at": [
+      500,
+      3000
+     ]
+    }
+   ],
+   "categories": [
+    "unknown"
+   ],
+   "tripReviews": [
+    "CAN-04",
+    "CLS-09"
+   ]
   }
  ]
 }
