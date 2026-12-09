@@ -21,6 +21,8 @@ const MOVING_MPS = 2;
 const WAYPOINT_GAP_MS = 5 * MINUTE_MS;
 /** EVT-06: two events of one kind closer than this at different stops ask. */
 const CLOSE_EVENTS_MS = 3 * MINUTE_MS;
+/** EVT-02: pickups of one store this close to the first event of a split stop share it (issue #134). */
+const SHARE_STOP_MS = 2 * MINUTE_MS;
 const REVIEW_CONFIDENCE = 0.5;
 const FIX_CONFIDENCE = 0.95;
 const INTERPOLATED_CONFIDENCE = 0.7;
@@ -56,6 +58,22 @@ function groupByTime(evs: readonly OrderEvent[]): { time: number; events: OrderE
   for (const e of evs) {
     const g = groups[groups.length - 1];
     if (g && g.time === e.time) g.events.push(e); else groups.push({ time: e.time, events: [e] });
+  }
+  return groups;
+}
+
+/**
+ * EVT-02 (issue #134): the events at one instant share a split stop; a later instant within 2 min of the stop's first
+ * event joins it when every event of both is a pickup of one named store (a double order tapped seconds apart).
+ */
+function groupClose(evs: readonly OrderEvent[], storeOf: ReadonlyMap<string, string>): { time: number; events: OrderEvent[] }[] {
+  const groups: { time: number; events: OrderEvent[] }[] = [];
+  const store = (e: OrderEvent): string => (e.kind === 'pickup' ? storeOf.get(e.order) ?? '' : '');
+  for (const g of groupByTime(evs)) {
+    const prev = groups[groups.length - 1];
+    const one = store(g.events[0]!);
+    if (prev && g.time - prev.time <= SHARE_STOP_MS && one !== '' && [...prev.events, ...g.events].every((e) => store(e) === one)) prev.events.push(...g.events);
+    else groups.push({ time: g.time, events: [...g.events] });
   }
   return groups;
 }
@@ -253,11 +271,14 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     }
     if (rest.length === 0) { sink.push(t2); return false; }
 
-    // EVT-02: a zero-length stop at each remaining instant.
+    // EVT-02: a zero-length stop at each remaining instant; close pickups of one store share it (issue #134).
     const wps = pointsIn(ctx.facts.points, trip.start, trip.end);
-    const stops = groupByTime(rest).map((g) => {
+    const stops = groupClose(rest, ctx.storeOf).map((g) => {
       const stop = evt02Stop(trip, g.time, wps, before, after);
-      for (const e of g.events) attach(stop, e, 'EVT-02', stop.confidence, stop.evidence[0]!.note);
+      for (const e of g.events) {
+        const a = attach(stop, e, 'EVT-02', stop.confidence, stop.evidence[0]!.note);
+        if (e.time !== g.time) a.evidence.push(ev('EVT-02', `a pickup of the same store ${Math.round((e.time - g.time) / 1000)} s after the stop's first event: one stop`));
+      }
       return stop;
     });
     let local: WItem[] = [t2];

@@ -465,6 +465,448 @@
      0
     ]
    ]
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 40,
+     "store": "Taco"
+    },
+    {
+     "pickup": 20.3333,
+     "delivery": 41,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [],
+   "name": "two pickups of one store 20 s apart inside a drive share one stop (issue #134)"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 40,
+     "store": "Taco"
+    },
+    {
+     "pickup": 20.3333,
+     "delivery": 41,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "EVT-06"
+   ],
+   "name": "two pickups of different stores 20 s apart inside a drive stay two stops"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 17,
+     "delivery": 40,
+     "store": "Taco"
+    },
+    {
+     "pickup": 20,
+     "delivery": 41,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [],
+   "name": "two pickups of one store 3 min apart inside a drive stay two stops"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 40,
+     "store": "Taco"
+    },
+    {
+     "pickup": 21.5,
+     "delivery": 41,
+     "store": "Taco"
+    },
+    {
+     "pickup": 22.5,
+     "delivery": 42,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "EVT-06"
+   ],
+   "name": "three pickups of one store at 0, 90 and 150 s: the third is past 2 min of the first, two stops"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 40,
+     "store": "Taco"
+    },
+    {
+     "pickup": 22,
+     "delivery": 41,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [],
+   "name": "two pickups of one store exactly 2 min apart share one stop"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 40,
+     "store": ""
+    },
+    {
+     "pickup": 20.3333,
+     "delivery": 41,
+     "store": ""
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "EVT-06"
+   ],
+   "name": "two pickups with no store name 20 s apart stay two stops"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 6,
+     "delivery": 20.3333
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "EVT-06"
+   ],
+   "name": "two deliveries 20 s apart inside a drive stay two stops (EVT-06 asks)"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 40,
+     "store": "Taco"
+    },
+    {
+     "pickup": 20.3333,
+     "delivery": 41,
+     "store": "Taco"
+    },
+    {
+     "pickup": 5,
+     "delivery": 20.3333,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "EVT-06"
+   ],
+   "name": "a pickup, then a pickup of the same store and a delivery at one instant 20 s later: two stops, the later instant together"
   }
  ]
 }
