@@ -293,7 +293,7 @@ describe('rule details', () => {
     // DIST-07: the move is measured from its fixes, not lost.
     expect(t[0]!.distance).toMatchObject({ source: 'track' });
     expect(t[0]!.distance!.value).toBeCloseTo(200, 0);
-    expect(trips(build(fixture('SEG-11-order-stops', 'two hops with a pause between two pickups: one drive')).items)[0]!.distance!.value).toBeCloseTo(300, 0);
+    expect(build(fixture('SEG-11-order-stops', 'a long visit between two hops is not swallowed by a drive')).runs.filter((r) => r.orderStops)).toEqual([]);
   });
 
   it('SEG-11 b: a walk in a halt sits between two stops of one halt at one position', () => {

@@ -3,31 +3,306 @@
  "cases": [
   {
    "name": "two pickups 200 m apart: stop, drive, stop",
-   "car": [{ "stand": 6 }, { "drive": 1.5, "east": 200 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
-   "orders": [{ "pickup": 3, "delivery": 25 }, { "pickup": 10, "delivery": 26 }],
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "drive": 1.5,
+     "east": 200
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 3,
+     "delivery": 25
+    },
+    {
+     "pickup": 10,
+     "delivery": 26
+    }
+   ],
    "expect": "S T S T S",
    "reviews": []
   },
   {
    "name": "pickup tapped 30 s after pulling away still counts",
-   "car": [{ "stand": 6 }, { "drive": 1.5, "east": 200 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
-   "orders": [{ "pickup": 6.5, "delivery": 25 }, { "pickup": 10, "delivery": 26 }],
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "drive": 1.5,
+     "east": 200
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 6.5,
+     "delivery": 25
+    },
+    {
+     "pickup": 10,
+     "delivery": 26
+    }
+   ],
    "expect": "S T S T S",
    "reviews": []
   },
   {
-   "name": "two hops with a pause between two pickups: one drive",
-   "car": [{ "stand": 6 }, { "drive": 1, "east": 150 }, { "stand": 4 }, { "drive": 1, "east": 150 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
-   "orders": [{ "pickup": 3, "delivery": 30 }, { "pickup": 14, "delivery": 31 }],
-   "expect": "S T S T S",
+   "name": "two hops with an event-less pause between two pickups: each pair on its own, one stop",
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "drive": 1,
+     "east": 150
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 1,
+     "east": 150
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 3,
+     "delivery": 30
+    },
+    {
+     "pickup": 14,
+     "delivery": 31
+    }
+   ],
+   "expect": "S T S",
    "reviews": []
   },
   {
    "name": "only one standstill holds an event: the hop stays in the stop",
-   "car": [{ "stand": 6 }, { "drive": 1.5, "east": 200 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
-   "orders": [{ "pickup": 3, "delivery": 25 }],
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "drive": 1.5,
+     "east": 200
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 3,
+     "delivery": 25
+    }
+   ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "pickup 30 s into the hop after a short halt: the halt is no traffic",
+   "car": [
+    {
+     "drive": 3,
+     "east": 5000
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 1.5,
+     "east": 200
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 7.5,
+     "delivery": 26
+    },
+    {
+     "pickup": 11,
+     "delivery": 27
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "a long visit between two hops is not swallowed by a drive",
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "drive": 1,
+     "east": 150
+    },
+    {
+     "stand": 30
+    },
+    {
+     "drive": 1,
+     "east": 150
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      7,
+      37
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 3,
+     "delivery": 55
+    },
+    {
+     "pickup": 40,
+     "delivery": 56
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a 15 m jiggle between two pickups is GPS noise",
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "drive": 0.1,
+     "east": 15
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 3,
+     "delivery": 24
+    },
+    {
+     "pickup": 9,
+     "delivery": 25
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a pickup before a silence does not count for the standstill after it",
+   "car": [
+    {
+     "stand": 6
+    },
+    {
+     "off": 10,
+     "east": 3000
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 1.5,
+     "east": 200
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 6
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 3,
+     "delivery": 40
+    },
+    {
+     "pickup": 24,
+     "delivery": 41
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06"
+   ]
   }
  ]
 }

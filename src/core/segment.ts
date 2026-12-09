@@ -250,47 +250,37 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
       else { close(group); group = { first: i - 1, last: i }; }
     }
     if (group !== null) close(group);
-    runs.push(...orderStopRuns(fx, pi, groups, eventTimes));
+    if (eventTimes.length > 0) runs.push(...orderStopRuns(fx, pi, groups, eventTimes));
   });
   return runs.sort((a, b) => a.start - b.start);
 }
 
 /**
- * SEG-11 (D-42, issue #114): inside a halt, the moving steps between two standstills that each hold an order event are a
- * run, however short: two pickups at neighboring restaurants are two stops with a drive between. A standstill is the
- * time between two groups of moving steps (or a period end); it holds the events in its time, and an event inside a
- * group within 60 s of a standstill goes to the nearer one (EVT-03's edge, as SEG-05's test), so no event counts twice.
- * Hops between two such standstills with no run among them become one run, the standstills between them without an
- * event included (the car paused on the way). Under 20 m of track and of straight line it is GPS noise (SEG-04 a).
+ * SEG-11 (D-42, issue #114): a hop (moving steps under 500 m) between two standstills that each hold an order event is a
+ * run, however short: two pickups at neighboring restaurants are two stops with a drive between. The standstill on each
+ * side reaches from the hop to the next group of moving steps, the period end or a silence (a fix gap over 60 s), so an
+ * event across a silence never counts. An event inside the hop within 60 s of an end goes to the nearer side (EVT-03's
+ * edge, as SEG-05's test, the earlier side on a tie). Each pair is tested on its own: a hop next to a standstill with no
+ * event stays in the halt. A hop with a silence inside, or under 20 m of track and of straight line (GPS noise at one
+ * place, SEG-04 a), is no such run.
  */
 function orderStopRuns(fx: readonly TimedPoint[], period: number, groups: readonly { first: number; last: number; run: Run | null }[], eventTimes: readonly number[]): Run[] {
-  if (groups.length === 0 || eventTimes.length === 0) return [];
-  const startOf = (k: number) => (k === 0 ? fx[0]!.time : fx[groups[k - 1]!.last]!.time); // standstill k is before group k
-  const endOf = (k: number) => (k === groups.length ? fx[fx.length - 1]!.time : fx[groups[k]!.first]!.time);
-  const holds = new Array<boolean>(groups.length + 1).fill(false);
-  for (const t of eventTimes.slice(lowerBoundBy(eventTimes, fx[0]!.time, (x) => x))) {
-    if (t > fx[fx.length - 1]!.time) break;
-    const k = lowerBoundBy(groups, t, (g) => fx[g.first]!.time); // the first group starting at or after t
-    if (t <= endOf(k) && t >= startOf(k)) { holds[k] = true; continue; }
-    // t lies inside group k - 1: the nearer standstill within 60 s, the earlier one on a tie.
-    const g = groups[k - 1]!, dS = t - fx[g.first]!.time, dE = fx[g.last]!.time - t;
-    if (dS <= EVENT_EDGE_MS && dS <= dE) holds[k - 1] = true;
-    else if (dE <= EVENT_EDGE_MS) holds[k] = true;
-  }
   const out: Run[] = [];
-  let from: number | null = null; // the last standstill with an event, when only hops follow it
-  for (let k = 0; k <= groups.length; k++) {
-    if (holds[k] && from !== null && k > from) {
-      const first = groups[from]!.first, last = groups[k - 1]!.last;
-      const start = fx[first]!.time, end = fx[last]!.time;
-      const meters = trackMeters(fx, start, end);
-      if (meters >= NOISE_METERS || haversineMeters(fx[first]!, fx[last]!) >= NOISE_METERS) {
-        out.push({ start, end, period, first, last, meters, edge: false, orderStops: true });
-      }
-    }
-    if (holds[k]) from = k;
-    if (k < groups.length && groups[k]!.run !== null) from = null;
-  }
+  const anyIn = (s: number, e: number) => { const t = eventTimes[lowerBoundBy(eventTimes, s, (x) => x)]; return t !== undefined && t <= e; };
+  groups.forEach((g, k) => {
+    if (g.run !== null) return;
+    for (let i = g.first; i < g.last; i++) if (fx[i + 1]!.time - fx[i]!.time > GAP_MS) return;
+    const lo = k === 0 ? 0 : groups[k - 1]!.last, hi = k === groups.length - 1 ? fx.length - 1 : groups[k + 1]!.first;
+    let i = g.first; while (i > lo && fx[i]!.time - fx[i - 1]!.time <= GAP_MS) i--;
+    let j = g.last; while (j < hi && fx[j + 1]!.time - fx[j]!.time <= GAP_MS) j++;
+    const start = fx[g.first]!.time, end = fx[g.last]!.time, mid = (start + end) / 2;
+    const left = anyIn(fx[i]!.time, start) || anyIn(start, Math.min(start + EVENT_EDGE_MS, mid));
+    const right = anyIn(end, fx[j]!.time) || anyIn(Math.max(end - EVENT_EDGE_MS, mid + 1e-3), end);
+    if (!left || !right) return;
+    const meters = trackMeters(fx, start, end);
+    if (meters < NOISE_METERS && haversineMeters(fx[g.first]!, fx[g.last]!) < NOISE_METERS) return;
+    out.push({ start, end, period, first: g.first, last: g.last, meters, edge: false, orderStops: true });
+  });
   return out;
 }
 
@@ -520,7 +510,9 @@ export function buildTimeline(input: BuildInput): Timeline {
       // SEG-11 c: a halt between two runs that overlaps no visit, no event and no silence.
       const onlyHalt = sils.length === 0 && h.prev !== null && h.next !== null && hs === h.start && he === h.end;
       const visitOver = facts.visits.some((v) => v.start < he && v.end > hs);
-      const eventIn = eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)] !== undefined && eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)]! <= he;
+      // D-42: an event the run's 60 s edge gave to this halt (orderStopRuns) counts as in it, so the halt is no traffic.
+      const es = hs - (h.prev?.orderStops ? EVENT_EDGE_MS : 0), ee = he + (h.next?.orderStops ? EVENT_EDGE_MS : 0);
+      const eventIn = eventTimes[lowerBoundBy(eventTimes, es, (x) => x)] !== undefined && eventTimes[lowerBoundBy(eventTimes, es, (x) => x)]! <= ee;
       const traffic = onlyHalt && !visitOver && !eventIn;
       const arrival = h.prev ? fx[h.prev.last]! : null;
       const haltPos: LatLng = arrival ?? fx[standingFix(fx, Math.max(h.ia, idxAtOrAfter(hs)), Math.max(h.ib, Math.max(h.ia, idxAtOrAfter(hs))))]!;
