@@ -27,8 +27,10 @@
      ]
     }
    ],
-   "expect": "S",
-   "reviews": []
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
   },
   {
    "name": "tunnel",

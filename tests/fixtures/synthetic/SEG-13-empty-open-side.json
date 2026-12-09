@@ -1,0 +1,41 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "closed then open",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 10,
+     "east": 2000
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "open then closed",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "off": 10,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

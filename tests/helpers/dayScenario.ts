@@ -36,6 +36,8 @@ export interface DayScenario {
   points?: [number, number, number][];
   drives?: { start: number; end: number; answer: DriveAnswer['answer'] }[];
   halts?: { start: number; end: number; at: XY; answer: HaltAnswer['answer'] }[];
+  /** Further dashcam periods (their `car` blocks only), for overlap cases. */
+  more?: DayScenario[];
   expect?: string; reviews?: string[];
 }
 
@@ -83,6 +85,8 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     fixes, droppedFixes: [], votes: 0, top: null, runnerUp: null, winningBinMs: 0, dayOffsets: [],
     status: 'settled', reasons: [], proposalMs: null, confidence: 0.9,
   }];
+
+  for (const m of sc.more ?? []) periods.push(...expandDay({ car: m.car, carStart: m.carStart, carAt: m.carAt }).periods);
 
   // Google.
   const visits: TimelineFacts['visits'] = [];

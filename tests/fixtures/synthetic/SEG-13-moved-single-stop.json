@@ -1,0 +1,67 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "visit near the right side, 2 km",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      12,
+      38
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "visit over the whole 400 m silence",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 10,
+     "east": 400
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      10,
+      20
+     ],
+     "at": [
+      400,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  }
+ ]
+}

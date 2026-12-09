@@ -1,0 +1,27 @@
+{
+ "rule": "SEG-12",
+ "cases": [
+  {
+   "name": "two settled periods overlap",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "more": [
+    {
+     "carStart": 10,
+     "car": [
+      {
+       "stand": 20
+      }
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SRC-06"
+   ]
+  }
+ ]
+}

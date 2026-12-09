@@ -346,11 +346,16 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     activities: c.idx >= 0 ? [c.idx] : [], route: c.lost ? 'DIST-06' : null, awaiting: c.awaiting ? 'SEG-12' : null, carryInMeters: 0,
     confidence: c.lost || c.awaiting ? REVIEW_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
-    reviews: [], from: actAtC(c, start), to: actAtC(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
+    reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
   });
   for (const p of pieces) {
     const c = p.c;
-    if (c.kind === 'visit') { seq.push(mkStop({ start: p.start, end: p.end, pos: c.pos, source: 'timeline_visit', visit: c.idx, synthetic: false, why: 'the Google visit' })); continue; }
+    if (c.kind === 'visit') {
+      const before = seq[seq.length - 1];
+      if (before?.kind === 'trip' && p.start > before.end) seq.push(stopFor(before.end, before.to, 'the end of the activity'));
+      seq.push(mkStop({ start: p.start, end: p.end, pos: c.pos, source: 'timeline_visit', visit: c.idx, synthetic: false, why: 'the Google visit' }));
+      continue;
+    }
     const trip = tripOf(c, p.start, p.end);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
     if (c.awaiting) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: c.start, end: c.end } });
@@ -370,17 +375,14 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     } else if (!last) {
       if (spec.left === 'data') seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
     } else if (last.kind === 'stop' && p.start > last.end) {
-      last.end = p.start; // a hole between a visit and the next trip belongs to the stop
+      // SEG-02: an activity that does not touch the visit before it gets a zero-length stop at its start point;
+      // the sweep merges it (SEG-04 b) or joins it with a reviewed gap trip (SEG-03).
+      seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
     }
     seq.push(trip);
   }
   const tail = seq[seq.length - 1];
   if (tail?.kind === 'trip' && spec.right === 'data') seq.push(stopFor(tail.end, tail.to, 'the end of the activity'));
-  // A hole between a trip and the next visit belongs to the stop.
-  for (let i = 1; i < seq.length; i++) {
-    const a = seq[i - 1]!, b = seq[i]!;
-    if (a.kind === 'trip' && b.kind === 'stop' && b.start > a.end) b.start = a.end;
-  }
 
   // The sweep: merges, absorption, gap trips.
   const out: WItem[] = [];
@@ -389,28 +391,32 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     else joinStops(ctx, out, it);
   }
 
-  // SEG-08, then SEG-07 (v1: 6.1 before 6.4), each through splitTrip.
+  // SEG-08, then SEG-07 on every drive piece (v1: 6.1 before 6.4), each through splitTrip.
+  const dwell = (list: Item[], at: number): Item[] | null => {
+    const t = list[at] as WItem;
+    return t.kind === 'trip' && t.mode === 'drive' && !t.lost ? splitDwell(ctx, list, at, t) : null;
+  };
   let items: Item[] = out;
-  for (let i = 0; i < items.length; i++) {
+  for (let i = 0; i < items.length; ) {
     const t = items[i] as WItem;
-    if (t.kind !== 'trip' || t.mode !== 'drive' || t.lost || t.activities.length !== 1) continue;
-    const split = splitLoop(ctx, items, i, t) ?? splitDwell(ctx, items, i, t);
-    if (split) { items = split; i += 2; }
+    if (t.kind !== 'trip' || t.mode !== 'drive' || t.lost) { i++; continue; }
+    const loop = t.activities.length === 1 ? splitLoop(ctx, items, i, t) : null;
+    if (loop) {
+      items = loop;
+      let next = i + 3;
+      const second = dwell(items, i + 2);
+      if (second) { items = second; next += 2; }
+      const first = dwell(items, i);
+      if (first) { items = first; next += 2; }
+      i = next;
+      continue;
+    }
+    const split = splitDwell(ctx, items, i, t);
+    if (split) { items = split; i += 3; } else i++;
   }
   const result = items as WItem[];
-
-  // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.
-  result.forEach((t, i) => {
-    const stop = result[i + 1];
-    if (t.kind !== 'trip' || !t.noMode || !stop || stop.kind !== 'stop') return;
-    if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
-    t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
-    t.reviews.push({ rule: 'SEG-09', question: 'Google gave no movement type here. Was this a drive?', key: { start: t.start, end: t.end } });
-  });
   return result;
 }
-
-const actAtC = (c: ActC, t: number): LatLng => actAt(c, t);
 
 /** Parts of a merged trip: contiguous, from `start` to `end`, no overlaps. */
 function tileParts(parts: WTrip['parts']): WTrip['parts'] {

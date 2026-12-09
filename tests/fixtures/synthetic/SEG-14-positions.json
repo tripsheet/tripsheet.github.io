@@ -91,6 +91,42 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "same stay keeps the dashcam position",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "carAt": [
+    200,
+    0
+   ],
+   "car": [
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
   }
  ]
 }

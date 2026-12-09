@@ -51,21 +51,35 @@ describe('SEG-01 invariant on 200 seeded days', () => {
     const pick = (n: number) => Math.floor(r() * n);
     const sc: DayScenario = { car: [], google: [], orders: [], places: [{ kind: 'home', id: 'home', at: [0, 0] }] };
     let t = 0, x = 0;
-    const carStart = r() < 0.7;
-    if (carStart) sc.carStart = 0;
-    let carEnd = 0;
+    if (r() < 0.7) sc.carStart = 0;
+    const hasCar = sc.carStart !== undefined;
     for (let k = 0, n = 2 + pick(5); k < n; k++) {
-      const kind = pick(6);
+      const kind = pick(9);
       const len = 3 + pick(20);
       if (kind === 0 || kind === 1) { sc.car!.push({ stand: len }); sc.google!.push({ visit: [t, t + len], at: [x, 0] }); t += len; }
-      else if (kind === 2) { const d = 1000 + pick(4000); sc.car!.push({ drive: 4 + pick(6), east: d }); const m = (sc.car![sc.car!.length - 1] as { drive: number }).drive; sc.google!.push({ drive: [t, t + m], from: [x, 0], to: [x + d, 0] }); x += d; t += m; }
+      else if (kind === 2) { const d = 1000 + pick(4000); const m = 4 + pick(6); sc.car!.push({ drive: m, east: d }); sc.google!.push({ drive: [t, t + m], from: [x, 0], to: [x + d, 0] }); x += d; t += m; }
       else if (kind === 3) { const d = pick(2) ? 40 : 600; sc.car!.push({ off: len, east: d }); x += d; t += len; }
       else if (kind === 4) { sc.car!.push({ stand: len }); sc.google!.push({ walk: [t + 1, t + 1 + Math.min(len - 2, 6)], from: [x, 0], to: [x + 300, 0] }); t += len; }
-      else { sc.car!.push({ stand: len }); sc.orders!.push({ pickup: t + 1, delivery: t + len - 1 }); t += len; }
-      carEnd = t;
+      else if (kind === 5) { sc.car!.push({ stand: len }); sc.orders!.push({ pickup: t + 1, delivery: t + len - 1 }); t += len; }
+      else if (kind === 6) {
+        // A Google drive spanning a silence between two runs.
+        const d = 2000 + pick(2000), gap = 5 + pick(10), move = pick(2) ? 100 : 1500;
+        sc.car!.push({ drive: 4, east: d }, { off: gap, east: move }, { drive: 4, east: d });
+        sc.google!.push({ drive: [t, t + 8 + gap], from: [x, 0], to: [x + 2 * d + move, 0] });
+        x += 2 * d + move; t += 8 + gap;
+      } else if (kind === 7) {
+        // A Google drive straddling the start of the next dashcam time.
+        const d = 1500 + pick(3000), lead = 1 + pick(8);
+        sc.google!.push({ drive: [t, t + lead + 4], from: [x - d, 0], to: [x, 0] });
+        t += lead; sc.car!.push({ stand: 4 + pick(10) }); t += 4;
+      } else {
+        // A visit with a hole before the next activity.
+        const hole = pick(2) ? 2 : 40;
+        sc.google!.push({ visit: [t, t + len], at: [x, 0] }, { drive: [t + len + hole, t + len + hole + 8], from: [x + 3000, 0], to: [x + 6000, 0] });
+        x += 6000; t += len + hole + 8;
+      }
     }
-    if (!carStart) { sc.car = []; sc.google = sc.google!.map((g) => g); }
-    void carEnd;
+    if (!hasCar) sc.car = [];
     return sc;
   };
   it('checkTimeline, span, confidence and evidence hold', () => {
@@ -291,5 +305,76 @@ describe('checkTimeline (SEG-01)', () => {
     expect(checkTimeline(out)).toEqual([]);
     expect(pattern(out)).toBe('S T S T S');
     expect(() => splitTrip([a, t, b], 1, { ...mid, end: t.end + 1 })).toThrow();
+  });
+});
+
+describe('review fixes (design 0011)', () => {
+  it('SEG-02: an activity that does not touch the visit keeps its miles behind a reviewed gap trip', () => {
+    const after = run('SEG-02-visit-gaps', 'far visit after a drive');
+    expect(trips(after).map((t) => [t.mode, t.route])).toEqual([['drive', null], ['drive', 'DIST-06']]);
+    const before = run('SEG-02-visit-gaps', 'far visit before a drive');
+    expect(trips(before)[0]).toMatchObject({ mode: 'drive', route: 'DIST-06', start: at(10), end: at(70) });
+    expect(run('SEG-02-visit-gaps', 'short hole stays with the visit')[0]!.end).toBe(at(11));
+  });
+
+  it('SEG-13 b: one Google drive over both runs and a quiet silence makes one trip', () => {
+    const items = run('SEG-13-both-edge-drives', 'one drive spans both runs');
+    expect(trips(items).length).toBe(1);
+    expect(trips(items)[0]).toMatchObject({ start: at(0), end: at(20) });
+  });
+
+  it('SEG-12 a: only the overhang on standing counts; a drive reaching a run joins it', () => {
+    const left = trips(run('SEG-12-edge-run', 'left: departure before GPS lock'))[0]!;
+    expect(left).toMatchObject({ awaiting: null, start: at(9), mode: 'drive' });
+    const right = trips(run('SEG-12-edge-run', 'right: arrival after the camera stops'))[0]!;
+    expect(right).toMatchObject({ awaiting: null, end: at(18) });
+    const long = trips(run('SEG-12-edge-run', 'long overhang stays its own trip'));
+    expect(long.map((t) => t.awaiting)).toEqual(['SEG-12', null]);
+    const taxi = trips(run('SEG-12-edge-run', 'long overhang answered taxi'));
+    expect(taxi.map((t) => t.mode)).toEqual(['taxi', 'drive']);
+    expect(taxi[0]!.awaiting).toBeNull();
+  });
+
+  it('SEG-12: a drive over a whole standing range records the skipped range', () => {
+    const t = trips(run('SEG-12-whole-range', 'drive over a whole standing range'))[0]!;
+    expect(t.awaiting).toBe('SEG-12');
+    expect(t.evidence.some((e) => e.note.includes('not built'))).toBe(true);
+  });
+
+  it('SEG-13 d: a moved silence with one Google stop gets a reviewed drive on the far side', () => {
+    const near = run('SEG-13-moved-single-stop', 'visit near the right side, 2 km');
+    expect(trips(near)[0]).toMatchObject({ route: 'DIST-06', start: at(10), end: at(12) });
+    expect(trips(run('SEG-13-joins', 'stop and stop'))[0]!.route).toBe('DIST-06');
+  });
+
+  it('SEG-13 c: an empty silence next to an open side extends that run across it', () => {
+    const a = run('SEG-13-empty-open-side', 'closed then open');
+    expect(trips(a)[0]!.start).toBe(at(10));
+    expect(trips(a)[0]!.parts.map((p) => p.source)).toEqual(['timeline', 'dashcam']);
+    const b = run('SEG-13-empty-open-side', 'open then closed');
+    expect(trips(b)[0]!.end).toBe(at(15));
+  });
+
+  it('SEG-07 after SEG-08, and on a Q1-merged trip', () => {
+    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell'))).toEqual(['SEG-07', 'SEG-08']);
+    const two = run('SEG-07-dwell', 'two drives with a dwell');
+    expect(trips(two)[0]!.activities).toEqual([0, 1]);
+    expect(stops(two)[1]!.end - stops(two)[1]!.start).toBe(25 * 60_000);
+  });
+
+  it('SEG-12: overlapping settled ranges are trimmed and reviewed', () => {
+    const tl = build(fixture('SEG-12-overlapping-ranges', 'two settled periods overlap'));
+    expect(tl.dashcamTime).toEqual([{ start: at(0), end: at(20) }, { start: at(20), end: at(30) }]);
+    expect(tl.items[0]!.end).toBe(at(30));
+  });
+
+  it('SEG-14: the Google stop cut from a visit over the dashcam stop is the same stay', () => {
+    const s = stops(run('SEG-14-positions', 'same stay keeps the dashcam position'))[0]!;
+    expect(s.position.source).toBe('dashcam_fix');
+    expect(s.end).toBe(at(60));
+  });
+
+  it('SEG-09: the no-mode review also fires for a dashcam stop with an order event', () => {
+    expect(trips(run('SEG-09-modes', 'no mode into a dashcam stop with an event'))[0]!.reviews[0]!.rule).toBe('SEG-09');
   });
 });

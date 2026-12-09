@@ -1,0 +1,207 @@
+{
+ "rule": "SEG-12",
+ "cases": [
+  {
+   "name": "left: departure before GPS lock",
+   "carStart": 10,
+   "car": [
+    {
+     "stand": 0.5
+    },
+    {
+     "drive": 6,
+     "east": 6000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -30,
+      9
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      9,
+      16.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16.5,
+      40
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "right: arrival after the camera stops",
+   "carStart": 10,
+   "car": [
+    {
+     "drive": 6,
+     "east": 6000
+    },
+    {
+     "stand": 0.5
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -30,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      18
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      18,
+      40
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "long overhang stays its own trip",
+   "carStart": 10,
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 6,
+     "east": 6000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -30,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      20
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "long overhang answered taxi",
+   "carStart": 10,
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 6,
+     "east": 6000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 20,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -30,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      20
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  }
+ ]
+}
