@@ -29,10 +29,10 @@ const PLACE_CONFIDENCE = 0.8;
 // ---- Types (design 0012, section 4) ----
 /** A place the user labeled; lives in the vault (LOC-03, LOC-05). */
 export interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number }
-export interface Home extends Inferred<LatLng> { source: 'google_home' | 'night_visits' | 'label' }
+export interface Home extends Inferred<LatLng> { id: string; name: string; source: 'google_home' | 'night_visits' | 'label' }
 export type PlaceWarningCode = 'LOC_HOME_UNKNOWN';
 export interface PlaceWarning { code: PlaceWarningCode; text: string }
-export interface HomeResult { home: Home | null; warnings: PlaceWarning[]; reviews: Review[] }
+export interface HomeResult { homes: Home[]; warnings: PlaceWarning[]; reviews: Review[] }
 
 export interface RegularPlace {
   id: string; center: LatLng; radius: 150;
@@ -71,36 +71,41 @@ function localClock(timeZone: string): (ms: number) => { minute: number; date: s
 }
 
 /**
- * LOC-01: home from the first Google HOME visit; else the largest night cluster; else a home label; else
- * null with LOC_HOME_UNKNOWN. Open questions Q1 and Q2 (design 0012, section 8): the doubtful cases go to
- * review with the question as the note, and the rule is applied as written meanwhile.
+ * LOC-01 (D-38): every Google HOME place and every home label is a home, with no question; only when there
+ * is neither, the largest night cluster (not near a "not my home" answer) is a home with one review.
+ * Ids home-1, ...: label homes by label id, Google homes by first visit, then the night home.
  */
-export function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[], timeZone: string): HomeResult {
+export function findHome(
+  visits: readonly Visit[], labels: readonly PlaceLabel[], notHome: readonly LatLng[], timeZone: string,
+): HomeResult {
   const reviews: Review[] = [];
+  const found: Omit<Home, 'id'>[] = [];
   const homeLabels = labels.filter((l) => l.kind === 'home').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  let home: Home | null = null;
-  let firstVisit: Visit | null = null; // the computed home's first visit, keys the Q1 review
-
   const homeVisits = visits.filter((v) => v.semanticType === 'HOME').sort((a, b) => a.start - b.start);
-  if (homeVisits.length > 0) {
-    const first = homeVisits[0]!;
-    firstVisit = first;
-    home = {
-      value: first.position, confidence: HOME_VISIT_CONFIDENCE, source: 'google_home',
-      evidence: [evidence('LOC-01', `first Google HOME visit at ${fmtTime(first.start)} ${fmtPos(first.position)}; ${homeVisits.length} HOME visits`)],
-    };
-    // Q2: Google marks more than one place as home.
-    const groups = clusterWithin(homeVisits.map((v) => v.position), HOME_RADIUS_METERS);
-    for (const g of groups) {
-      if (g.includes(0)) continue;
-      const other = homeVisits[g[0]!]!;
-      reviews.push({
-        rule: 'LOC-01',
-        question: 'Google marks more than one place as home. Is this place also your home, or is your home elsewhere?',
-        key: reviewKey(other, other.position),
-      });
-    }
-  } else {
+
+  // Google homes: HOME visits joined within 150 m, each group at its earliest visit.
+  const googleHomes = clusterWithin(homeVisits.map((v) => v.position), HOME_RADIUS_METERS)
+    .map((g) => g.map((i) => homeVisits[i]!))
+    .map((g) => ({ first: g.reduce((a, b) => (b.start < a.start ? b : a)), count: g.length }))
+    .sort((a, b) => a.first.start - b.first.start);
+
+  // A Google home within 150 m of a home label is that label's home, not a second one.
+  for (const l of homeLabels) {
+    const same = googleHomes.filter((g) => haversineMeters(g.first.position, l.center) <= HOME_RADIUS_METERS);
+    found.push({
+      name: l.name, value: l.center, confidence: HOME_LABEL_CONFIDENCE, source: 'label',
+      evidence: [evidence('LOC-01', `the home label "${l.name}" ${fmtPos(l.center)}${same.length ? `; Google's HOME visit at ${fmtTime(same[0]!.first.start)} is the same home` : ''}`)],
+    });
+  }
+  for (const g of googleHomes) {
+    if (homeLabels.some((l) => haversineMeters(g.first.position, l.center) <= HOME_RADIUS_METERS)) continue;
+    found.push({
+      name: 'Home', value: g.first.position, confidence: HOME_VISIT_CONFIDENCE, source: 'google_home',
+      evidence: [evidence('LOC-01', `Google HOME visit at ${fmtTime(g.first.start)} ${fmtPos(g.first.position)}; ${g.count} HOME visits here`)],
+    });
+  }
+
+  if (found.length === 0) {
     const clock = localClock(timeZone);
     const night = visits.filter((v) => {
       const m = clock(v.start).minute;
@@ -111,64 +116,36 @@ export function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[]
       .filter((g) => g.length >= NIGHT_MIN_VISITS)
       .map((g) => ({
         visits: g,
+        center: mean(g.map((v) => v.position)),
         time: g.reduce((s, v) => s + (v.end - v.start), 0),
         first: Math.min(...g.map((v) => v.start)),
       }))
+      .filter((g) => !notHome.some((n) => haversineMeters(n, g.center) <= HOME_RADIUS_METERS))
       .sort((a, b) => b.visits.length - a.visits.length || b.time - a.time || a.first - b.first);
     const best = groups[0];
     if (best) {
-      const center = mean(best.visits.map((v) => v.position));
       const nights = new Set(best.visits.map((v) => clock(v.start).date)).size;
-      firstVisit = best.visits.reduce((a, b) => (b.start < a.start ? b : a));
-      home = {
-        value: center, confidence: HOME_NIGHT_CONFIDENCE, source: 'night_visits',
-        evidence: [evidence('LOC-01', `no Google HOME visit; largest night cluster: ${best.visits.length} visits on ${nights} nights; runner-up ${groups[1]?.visits.length ?? 0} visits`)],
-      };
-      // Q2: a home found only from night visits.
-      reviews.push({ rule: 'LOC-01', question: 'Is this your home? It was found only from visits at night.', key: reviewKey(firstVisit, center) });
-    }
-  }
-
-  if (home && firstVisit) {
-    // Q1: a home label that disagrees with the computed home.
-    for (const l of homeLabels) {
-      if (haversineMeters(home.value, l.center) <= HOME_RADIUS_METERS) continue;
-      reviews.push({
-        rule: 'LOC-01',
-        question: 'Your home label is more than 150 m from the home found in your Timeline. Which one is your home?',
-        key: reviewKey(firstVisit, l.center),
+      const firstVisit = best.visits.reduce((a, b) => (b.start < a.start ? b : a));
+      found.push({
+        name: 'Home', value: best.center, confidence: HOME_NIGHT_CONFIDENCE, source: 'night_visits',
+        evidence: [evidence('LOC-01', `no Google HOME visit and no home label; largest night cluster: ${best.visits.length} visits on ${nights} nights; runner-up ${groups[1]?.visits.length ?? 0} visits`)],
       });
+      // The only LOC-01 review: a home found only from night visits is asked once.
+      reviews.push({ rule: 'LOC-01', question: 'Is this your home? It was found only from visits at night.', key: reviewKey(firstVisit, best.center) });
     }
   }
 
-  if (!home && homeLabels[0]) {
-    const l = homeLabels[0];
-    // Q2 interim: several home labels far apart; the first by id stands until the user answers.
-    for (const other of homeLabels.slice(1)) {
-      if (haversineMeters(l.center, other.center) <= HOME_RADIUS_METERS) continue;
-      reviews.push({
-        rule: 'LOC-01',
-        question: 'You have more than one home label. Which one is your home?',
-        key: { start: 0, end: 0, position: other.center },
-      });
-    }
-    home = {
-      value: l.center, confidence: HOME_LABEL_CONFIDENCE, source: 'label',
-      evidence: [evidence('LOC-01', `no HOME visit and no night cluster; the home label "${l.name}" ${fmtPos(l.center)}`)],
-    };
-  }
-
-  const warnings: PlaceWarning[] = home ? [] : [{
+  const homes = found.map((h, i): Home => ({ ...h, id: `home-${i + 1}` }));
+  const warnings: PlaceWarning[] = homes.length > 0 ? [] : [{
     code: 'LOC_HOME_UNKNOWN',
     text: 'Home was not found. Mark your home so commutes can be told from business trips.',
   }];
-  return { home, warnings, reviews };
+  return { homes, warnings, reviews };
 }
 
-/** BuildInput.places: home, then every label that is not a home label, by id (LOC-03: labels apply at their own center). */
-export function knownPlaces(home: Home | null, labels: readonly PlaceLabel[]): KnownPlace[] {
-  const places: KnownPlace[] = [];
-  if (home) places.push({ kind: 'home', id: 'home', label: 'Home', center: home.value, reach: HOME_RADIUS_METERS });
+/** BuildInput.places: every home with its own id, then every label that is not a home label, by id (LOC-03: labels apply at their own center). */
+export function knownPlaces(homes: readonly Home[], labels: readonly PlaceLabel[]): KnownPlace[] {
+  const places: KnownPlace[] = homes.map((h) => ({ kind: 'home', id: h.id, label: h.name, center: h.value, reach: HOME_RADIUS_METERS }));
   for (const l of labels.filter((x) => x.kind !== 'home').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     // LOC-05: a flex_station label is a place like any other, told apart by its tag.
     places.push({ kind: 'place', id: `label:${l.id}`, label: l.name, center: l.center, reach: l.radius, tag: l.kind });
@@ -177,9 +154,9 @@ export function knownPlaces(home: Home | null, labels: readonly PlaceLabel[]): K
 }
 
 /** LOC-02 regular places and their LOC-03 label links. */
-export function findRegularPlaces(stops: readonly Stop[], home: Home | null, labels: readonly PlaceLabel[]): RegularPlace[] {
+export function findRegularPlaces(stops: readonly Stop[], homes: readonly Home[], labels: readonly PlaceLabel[]): RegularPlace[] {
   const long = stops
-    .filter((s) => s.end - s.start > LONG_STOP_MS && !(home && haversineMeters(home.value, s.position.value) <= HOME_RADIUS_METERS))
+    .filter((s) => s.end - s.start > LONG_STOP_MS && !homes.some((h) => haversineMeters(h.value, s.position.value) <= HOME_RADIUS_METERS))
     .sort((a, b) => a.start - b.start);
   const places = clusterWithin(long.map((s) => s.position.value), PLACE_RADIUS_METERS)
     .filter((g) => g.length >= PLACE_MIN_STOPS)
@@ -188,7 +165,7 @@ export function findRegularPlaces(stops: readonly Stop[], home: Home | null, lab
       const center = mean(members.map((s) => s.position.value));
       return { members, center, spread: farthest(center, members.map((s) => s.position.value)) };
     })
-    .filter((c) => !(home && haversineMeters(home.value, c.center) <= HOME_RADIUS_METERS))
+    .filter((c) => !homes.some((h) => haversineMeters(h.value, c.center) <= HOME_RADIUS_METERS))
     .sort((a, b) => b.members.length - a.members.length || a.members[0]!.start - b.members[0]!.start)
     .map((c, i): RegularPlace => ({
       id: `place-${i + 1}`, center: c.center, radius: PLACE_RADIUS_METERS,

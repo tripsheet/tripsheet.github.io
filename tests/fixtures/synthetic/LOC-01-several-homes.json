@@ -1,0 +1,11 @@
+{
+  "rule": "LOC-01",
+  "visits": [
+    { "at": [0, 0], "type": "HOME", "from": "2026-01-08T07:30:00Z", "to": "2026-01-08T09:00:00Z" }
+  ],
+  "cases": [
+    { "name": "label 400 m away: two homes, label first", "labels": [["h", [400, 0]]], "expectHomes": [[400, 0, "label", 1], [0, 0, "google_home", 0.9]] },
+    { "name": "label 100 m away: one home at the label's center", "labels": [["h", [100, 0]]], "expectHomes": [[100, 0, "label", 1]] },
+    { "name": "two home labels 3 km apart: two homes, the Google home is the first label's", "labels": [["b", [3000, 0]], ["a", [0, 0]]], "expectHomes": [[0, 0, "label", 1], [3000, 0, "label", 1]] }
+  ]
+}
