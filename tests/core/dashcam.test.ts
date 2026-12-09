@@ -208,6 +208,20 @@ describe('mergeDashcam: clock resets (SRC-06 c, e)', () => {
     expect(split).toHaveLength(3);
     expect(split[1]).toMatchObject({ status: 'review', votes: 20 });
   });
+
+  it('needs a clear top bin in that day: votes spread over many bins give no reset (issue #78)', () => {
+    const three = (votes: { offsetSec: number; count: number }[]): Scenario => ({ segments: [
+      { utc: '2026-03-02T14:00:00Z', seconds: 3600, offsetSec: 28800 },
+      { utc: '2026-03-03T14:00:00Z', seconds: 3600, offsetSec: 28800, timeline: { votes } },
+      { utc: '2026-03-04T14:00:00Z', seconds: 3600, offsetSec: 28800 },
+    ] });
+    // Only other passes vote on the middle day, five bins apart: one settled period, the day interpolated.
+    const spread = run(three([10800, 14400, 18000, 21600, 25200].map((offsetSec) => ({ offsetSec, count: 5 }))));
+    expect(only(spread.facts)).toMatchObject({ status: 'settled', winningBinMs: 8 * H });
+    // Boundary: 20 against 4 is clear (a reset), 20 against 5 is not.
+    expect(run(three([{ offsetSec: 10800, count: 20 }, { offsetSec: 18000, count: 4 }])).facts.periods).toHaveLength(3);
+    expect(run(three([{ offsetSec: 10800, count: 20 }, { offsetSec: 18000, count: 5 }])).facts.periods).toHaveLength(1);
+  });
 });
 
 describe('mergeDashcam: drift (SRC-06 d)', () => {

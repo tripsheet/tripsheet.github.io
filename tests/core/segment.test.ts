@@ -553,6 +553,13 @@ describe('second review fixes (design 0011)', () => {
     expect(trips(run('SEG-14-positions', 'far visit is not the same stay')).length).toBe(2);
   });
 
+  it('SEG-03: the camera ending 300 m from home keeps a zero-length other gap trip in review (issue #80, D-46)', () => {
+    const items = run('SEG-14-positions', 'camera ends 300 m from home: the seam keeps a reviewed gap trip');
+    const t = trips(items)[0]!;
+    expect([t.mode, t.end - t.start, t.reviews.map((r) => r.rule)]).toEqual(['other', 0, ['SEG-03']]);
+    expect(stops(items)[1]!.type.value).toBe('home');
+  });
+
   it('SEG-02: a hole under 60 s between an activity and a visit counts as touching', () => {
     const items = run('SEG-02-visit-gaps', '12 s hole is touching');
     expect(items[2]!.start).toBe(items[1]!.end);
@@ -563,6 +570,12 @@ describe('second review fixes (design 0011)', () => {
     const tl = build(fixture('SEG-12-overlapping-ranges', 'a run straddles the trim point'));
     expect(tl.items.length).toBe(3);
     expect(trips(tl.items)[0]!.end).toBeGreaterThan(at(15));
+  });
+
+  it('SEG-11: a run clipped under 500 m at the trim point stays in the halt (issue #80)', () => {
+    const items = run('SEG-12-overlapping-ranges', 'a run clipped under 500 m at the trim point');
+    expect(trips(items).map((t) => [t.start, t.end])).toEqual([[at(2), at(8)]]);
+    expect(stops(items)[1]!.start).toBe(at(8));
   });
 });
 

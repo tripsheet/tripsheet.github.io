@@ -87,7 +87,8 @@ Known quirks:
   distance must ignore near-zero speeds (DIST-07).
 - **Retention.** The camera starts a new file at about 63 MB (roughly six weeks of driving) and seems to
   keep only the two newest. Older data is lost unless the user copies the files off at least once a
-  month (SRC-08). Consecutive files continue each other without a gap or overlap.
+  month (SRC-08). Consecutive files continue each other without overlap, with a short gap
+  (119 s between the two sample files).
 - The file is large (tens of MB): parse it as a stream in the worker.
 
 Target shape after import: fixes `{ time (UTC), lat, lng, origin }` with `origin` = file plus line

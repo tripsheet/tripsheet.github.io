@@ -1,6 +1,6 @@
 # 0019 — Showing clear evidence against a user answer
 
-Issue #64. Decision D-46. Decisions read: D-12, D-15, D-19, D-26,
+Issue #64. Decision D-47. Decisions read: D-12, D-15, D-19, D-26,
 D-27, D-35, D-41. Builds on designs 0011 (timeline builder) and 0015 (classification).
 Rules: REV-07 (new); Conventions (user answers), CLS-13, SEG-12, VEH-03, DIST-09, REV-05,
 REV-06 (one clause each). Kirill answered every question on 2026-12-09, option (a) each
@@ -11,7 +11,7 @@ REV-06 (one clause each). Kirill answered every question on 2026-12-09, option (
 Today a user answer replaces the computed value and recomputation never changes it
 (RULES.md Conventions, CLS-13). Kirill finds this too absolute: he may answer what he
 believes without being sure. When the sources clearly say the answer is wrong, he wants the
-app to show him that evidence. The direction he gave (D-46):
+app to show him that evidence. The direction he gave (D-47):
 
 - The app never silently overrides an answer: the tax log must not change behind his back.
 - When the sources clearly contradict an answer, a review item shows the answer, the
@@ -61,7 +61,7 @@ Exact statements in docs/spec/RULES.md. In short:
   checked by REV-07 (c) (Q2).
 - **VEH-03** (changed): a "no car" answer over a camera run is checked by REV-07 (c) (Q2).
 - **REV-05** (changed): an item about an answer shows the answer; keeping it is an answer.
-- **DIST-09** (behaviour unchanged): one sentence names it as the exception to D-46 (1) (Q4).
+- **DIST-09** (behaviour unchanged): one sentence names it as the exception to D-47 (1) (Q4).
 - **REV-06** (changed): REV-07 items are never approved in bulk (Q5).
 
 ### Inventory: every answer kept in the vault
@@ -77,7 +77,7 @@ Exact statements in docs/spec/RULES.md. In short:
 | Manual venue (VEN-07) | no new check | VEN-04 already asks about a pickup far from it. |
 | Flex marks and confirmed suggestions (FLX-01, FLX-02) | no new check | CLS-12 already asks about DoorDash events inside a block. |
 | Timeline file choice (SRC-07), dashcam clock (SRC-06) | no | Asked only when the data could not decide; no later fact is clearly stronger. |
-| Accepted routed distance (DIST-09) | no | The camera's distance replaces it with no item and the answer is deleted (D-19, DIST-09): the stated exception to D-46 (1), Q4. |
+| Accepted routed distance (DIST-09) | no | The camera's distance replaces it with no item and the answer is deleted (D-19, DIST-09): the stated exception to D-47 (1), Q4. |
 
 ## 4. Data
 
@@ -203,7 +203,7 @@ Synthetic fixtures in tests/fixtures/synthetic/, each with the SEG-01 invariant 
    asks again. Rejected: (b) never ask again until the answer changes.
 4. *Answered by Kirill 2026-12-09: option (a).* An accepted routed distance gives way to the
    camera's distance with no item, and the answer is deleted (D-19, DIST-09). This is the one
-   stated exception to D-46 (1). Rejected: (b) an item showing both distances.
+   stated exception to D-47 (1). Rejected: (b) an item showing both distances.
 5. *Answered by Kirill 2026-12-09: option (a).* REV-07 items are never approved in bulk; each
    is opened on its own. Rejected: (b) bulk approve like other items.
 

@@ -172,15 +172,19 @@ about 60 steps per fix with quickselect (0.04 billion for a full file), not 3 60
    takes every point within ±12 h of `epoch × 1000`. Each match is one vote,
    `diff = point time − epoch × 1000`, binned to `round(diff / 15 min)`.
 
-4. Periods. A qualifying day has at least 20 votes. The stream is split in two passes.
+4. Periods. A qualifying day has at least 20 votes and a clear top bin: at least 5 times its
+   best bin not adjacent to it (the factor of the win test, step 5). A day with no Timeline of
+   its own still collects votes from other passes of the same roads within 12 h; they spread
+   over many bins, and without this test their top bin is chance and starts false periods
+   (measured, section 9). The stream is split in two passes.
    - Without votes. A new period starts at every backward `epoch` step between
      consecutive fixes: copies are already deduplicated, so a clock that goes back was
      reset. It also starts at a file boundary where the later file's first fix is not
      within 10 min after the earlier file's last fix, unless both files have a qualifying
      day (then the vote pass below can see a reset there). These are the resets votes
      cannot see: a side with no Timeline, or a jump of over 12 h, out of the vote window.
-     10 min: consecutive files continue each other with about a second between them
-     (SOURCES.md), 10 min still allows a short power cycle, and a jump under 10 min is
+     10 min: consecutive files continue each other with a short gap (two minutes in the
+     sample; SOURCES.md), 10 min still allows a short power cycle, and a jump under 10 min is
      less than one 15 min bin, which the vote test would call drift anyway.
    - With votes, inside each piece. Each qualifying day's top bin; walking these days in
      stream order, a top bin more than one bin away from the previous such day's is a
@@ -270,9 +274,10 @@ cover; sorted, each once. Information only, no review.
 - A reset at a file boundary where the newer side has no Timeline: split by the boundary
   rule; that side goes to review with the older side's offset proposed.
 - Any backward clock step, even one second, starts a period; a tiny one without votes goes
-  to review. Not seen in the sample; count it on golden data.
+  to review. None in the sample (section 9).
 - Not caught: a forward clock jump inside one file where one side has no qualifying day.
-  Without votes it looks like an ordinary pause. Count suspicious long pauses on golden data.
+  Without votes it looks like an ordinary pause. None in the sample, and catching it by
+  pause length would send dozens of ordinary stretches to review (section 9).
 - No Timeline overlap at all: no votes, `review`, proposal from the nearest usable period.
 - A period with 100 votes spread over days with under 20 each: one anchor from all votes.
 - Another pass of the same road within 12 h votes for a wrong bin: these votes spread over
@@ -320,7 +325,9 @@ the same path, with given clock offsets. All in tests/fixtures/synthetic/, inven
 - `DIST-10-dashcam.json`: a fix 2 km off the line: in `droppedFixes` with its origin; its
   vote, if any, discarded.
 - Win boundary (inline votes): top 100 vs runner-up 20 wins; vs 21 does not; 99 vs 0 does
-  not. Day with 19 votes gives no reset.
+  not. Day with 19 votes gives no reset. A day with 20 votes against 5 in a bin not
+  adjacent to its top gives no reset; against 4 it does; votes spread evenly over five bins
+  give none.
 - `SRC-08-retention.json`: newest usable fix 31 days before `nowMs`: remind; 30 days: not;
   a later fix in a review period changes nothing. A drive
   on a day in a gap between two files is listed; a drive before the first fix is not.
@@ -335,3 +342,34 @@ None for Kirill. SRC-06 and SRC-08 fix the behavior. This note settles reading d
 the window of (b), the recording stream across files, days in stream order, the split
 point and the splits votes cannot make (backward steps, gapped file boundaries), fine-offset
 anchors, and that confirming a proposal keeps the computed drift.
+
+## 9. Measured on the sample (issue #78)
+
+Kirill's two consecutive files (private fixtures repository, about 1.4 million fixes, 86 UTC
+days of `epoch`) against his Timeline export. Counts only.
+
+- Before the clear-top-bin test of step 4: three periods. 71 days had at least 20 votes; 70 of
+  them had a top bin at least 5.1 times their best non-adjacent bin, all at +8 h. One day had
+  28 votes with a four-way tie of 4 votes at +9 h and later bins: Timeline has no point in
+  that day's span, so all its votes came from other passes. Its top bin counted as a reset on
+  both sides, and the day (7 350 fixes, 11 h) went to review. With the test: one period, +8 h,
+  settled, 3 422 votes, top bin 2 140 against 81, 64 fine offsets, no review.
+- Point 1, forward jumps inside a file: none. Of the forward pauses within one file (386 over
+  10 min, 202 over 1 h, 133 over 6 h, 13 over 12 h), every one with at least 20 votes on both
+  sides whose top bins differ by more than one bin touches a no-Timeline stretch like the day
+  above; elsewhere the bin stays. `epoch` minus the video clock shifts by more than 60 s at one
+  pause only, by under 3 min (the video clock; the fine offsets around it stay within ±10 s).
+  Sending a stretch with no qualifying day after a pause over a set limit to review would have
+  sent 63 stretches (over 6 h) or 130 (over 1 h) to review for no jump. Kept as is.
+- Point 2, backward `epoch` steps: none in either file (after the glitch filter: 46 and 12
+  glitches), and no repeated `epoch`. Kept as is.
+- Point 3, days cut at the file boundary: one boundary, 119 s between the files. Its UTC day
+  is split 15 / 25 votes (12 / 18 within 15 min of the bin), so the first half gets no fine
+  offset. Fine offsets of the halves and of the whole day differ by at most 8 s (0, -8 and
+  -3 s from +8 h), within the day-to-day spread of the neighboring days (-10 to +8 s). Kept as
+  is: per-file days throughout.
+- Margin: the lowest clear day scored 5.1 against the factor 5. A real reset day that also
+  collects other passes' votes and scores just under 5 is skipped: if it is the only voting
+  day after the reset, its fixes keep the old offset and stay settled. Watch the lowest
+  score on new dashcam data; if a real day falls below 5, send a day with at least 20 votes
+  that fails the test only narrowly to review instead of skipping it.

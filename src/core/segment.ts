@@ -62,6 +62,8 @@ export type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
 export interface KnownPlace {
   kind: 'home' | 'place' | 'venue'; id: string; label: string;
   center: LatLng; reach: number;
+  /** LOC-01 (issue #85): a home's validity window, epoch ms, ends included; absent means open. Test with placeHolds. */
+  from?: number; until?: number;
   /** Which label made a 'place' (LOC-05, CAN-03, FLX-02; design 0012). */
   tag?: LabelKind;
 }
@@ -409,12 +411,16 @@ export function buildTimeline(input: BuildInput): Timeline {
   for (const D of ranges) {
     const fx = periods[D.period]!.fixes;
     // A run that straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
+    // SEG-11 (issue #80): a clipped run is checked again against the run minimum; a shorter piece stays in the halt.
+    // Ranges are trimmed only at their start, so a clipped run no longer starts after a silence (not an edge run).
     const myRuns = runs.filter((r) => r.period === D.period && r.last > D.first && r.first < D.last).flatMap((r) => {
       const first = Math.max(r.first, D.first), last = Math.min(r.last, D.last);
       if (last <= first) return [];
       const start = fx[first]!.time, end = fx[last]!.time;
-      const meters = first === r.first && last === r.last ? r.meters : trackMeters(fx, start, end);
-      return [{ ...r, first, last, start, end, meters, extStart: start, extEnd: end }];
+      if (first === r.first && last === r.last) return [{ ...r, extStart: start, extEnd: end }];
+      const meters = trackMeters(fx, start, end);
+      if (meters < RUN_MIN_METERS) return [];
+      return [{ ...r, first, last, start, end, meters, edge: false, orderStops: false, extStart: start, extEnd: end }];
     });
     // SEG-12 a, SEG-13 b at the edges of dashcam time: a Google drive that straddles an edge.
     let lo2 = D.start, hi2 = D.end;
@@ -877,7 +883,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       obs.push({ store: storeOf.get(e.order) ?? '', order: e.order, attach: e.rule, stop: { start: s.start, end: s.end }, position: s.position.value, source: s.position.source, visitHome });
     }
   }
-  const registry = buildRegistry(obs, manual, ctx.places.filter((p) => p.kind === 'home').map((p) => p.center)); // VEN-01: any home
+  const registry = buildRegistry(obs, manual, ctx.places.filter((p) => p.kind === 'home')); // VEN-01: any home, during the stop (LOC-01)
   // VEN-03 with EVT-02: an interpolated stop whose pickups name exactly one store with a learned center moves to it.
   for (const s of stops) {
     if (s.position.source !== 'interpolated') continue;

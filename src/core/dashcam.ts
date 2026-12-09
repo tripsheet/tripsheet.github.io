@@ -369,9 +369,17 @@ export function mergeDashcam(
 
   // SRC-06 c: period starts without votes: a backward epoch step (copies are deduplicated, so the clock was reset),
   // and a file boundary with a gap of over 10 min unless both files have a qualifying day (then votes can see it).
+  // A qualifying day has at least 20 votes and a clear top bin: at least 5 times its best non-adjacent bin. A day
+  // with no Timeline of its own gets only votes from other passes, spread over many bins (issue #78).
+  const dayTop = (rec: DayRec): number | null => {
+    if (rec.total < MIN_DAY_VOTES) return null;
+    const top = bestBin(rec.bins, () => false)!;
+    const runner = bestBin(rec.bins, (b) => Math.abs(b - top.bin) <= 1);
+    return top.votes >= WIN_FACTOR * (runner?.votes ?? 0) ? top.bin : null;
+  };
   const fileDays = countDays(dayIds(new Set()));
   const qualifies = new Set<number>();
-  for (const rec of fileDays.values()) if (rec.total >= MIN_DAY_VOTES) qualifies.add(fileOf[rec.firstVoter]!);
+  for (const rec of fileDays.values()) if (dayTop(rec) !== null) qualifies.add(fileOf[rec.firstVoter]!);
   const cuts = new Set<number>();
   for (let i = 1; i < n; i++) {
     const step = stream[i]!.epoch - stream[i - 1]!.epoch;
@@ -381,16 +389,16 @@ export function mergeDashcam(
   const pieceOf = new Int32Array(n);
   for (let i = 1; i < n; i++) pieceOf[i] = pieceOf[i - 1]! + (cuts.has(i) ? 1 : 0);
 
-  // SRC-06 c: resets by votes inside each piece. Days with at least 20 votes, in stream order; a top bin more than
-  // one bin away from the previous such day's is a reset, split at the longest forward pause between the days.
+  // SRC-06 c: resets by votes inside each piece. Qualifying days, in stream order; a top bin more than one bin away
+  // from the previous such day's is a reset, split at the longest forward pause between the days.
   const dayOf = dayIds(cuts);
   const dayCounts = countDays(dayOf);
   const starts = [0, ...[...cuts].sort((a, b) => a - b)];
   let before: { top: number; lastVoter: number; piece: number } | null = null;
   for (const day of [...dayCounts.keys()].sort((a, b) => a - b)) {
     const rec = dayCounts.get(day)!;
-    if (rec.total < MIN_DAY_VOTES) continue;
-    const top = bestBin(rec.bins, () => false)!.bin;
+    const top = dayTop(rec);
+    if (top === null) continue;
     const piece = pieceOf[rec.firstVoter]!;
     if (before && before.piece === piece && Math.abs(top - before.top) > 1) {
       let bestJ = before.lastVoter, bestStep = -Infinity;

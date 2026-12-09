@@ -63,6 +63,16 @@ describe('CLS-05: a gas stop must not make a commute deductible', () => {
     expect(cats(items)).not.toContain('refuel');
     expect(drive(items, 1).category!.evidence[0]!.rule).toBe('CLS-05');
   });
+  it('a home whose validity window ended before the day is no home: no chain home (LOC-01, issue #85)', () => {
+    const { input } = pipeline(fixture('CLS-05-commute-home', 'last delivery gas home'));
+    const first = input.items[0]!.start;
+    const moved = input.places.map((p) => (p.kind === 'home' ? { ...p, until: first - 1 } : p));
+    const items = classify({ ...input, places: moved });
+    expect(trips(items).some((t) => t.category?.evidence[0]?.rule === 'CLS-05')).toBe(false);
+    const last = input.items[input.items.length - 1]!; // the home stop
+    const kept = input.places.map((p) => (p.kind === 'home' ? { ...p, until: last.start } : p)); // ends included
+    expect(drive(classify({ ...input, places: kept }), 1).category!.evidence[0]!.rule).toBe('CLS-05');
+  });
 });
 
 describe('CLS-11 and the invariants', () => {
