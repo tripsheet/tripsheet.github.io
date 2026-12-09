@@ -1,0 +1,113 @@
+{
+ "rule": "SEG-11",
+ "cases": [
+  {
+   "name": "6 min halt",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-11"
+   ]
+  },
+  {
+   "name": "with a visit",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      5,
+      11
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "answered traffic",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "halts": [
+    {
+     "start": 5,
+     "end": 11,
+     "at": [
+      3000,
+      0
+     ],
+     "answer": "traffic"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "answered stop",
+   "car": [
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 6
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "halts": [
+    {
+     "start": 5,
+     "end": 11,
+     "at": [
+      3000,
+      0
+     ],
+     "answer": "stop"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  }
+ ]
+}

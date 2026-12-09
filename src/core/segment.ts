@@ -390,6 +390,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: s.start, end: s.end, silence: s });
       for (const { a } of driveActs) {
         if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
+        if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const sil = silenceOf(a);
         const answered = answerFor(a);
         if (sil) {

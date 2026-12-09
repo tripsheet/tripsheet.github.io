@@ -1,0 +1,57 @@
+{
+ "rule": "SEG-11",
+ "cases": [
+  {
+   "name": "walk in a halt",
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      10,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      800,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "2 min walk absorbed",
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      10,
+      12
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      150,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  }
+ ]
+}

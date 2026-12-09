@@ -1,0 +1,116 @@
+{
+ "rule": "SEG-12",
+ "cases": [
+  {
+   "name": "14 mi over 40 m",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 22531
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "0.4 mi is nothing",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      640,
+      0
+     ],
+     "meters": 643
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "own car",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 15,
+     "end": 35,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 22531
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

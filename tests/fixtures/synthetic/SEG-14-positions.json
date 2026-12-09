@@ -1,0 +1,96 @@
+{
+ "rule": "SEG-14",
+ "cases": [
+  {
+   "name": "visit within 200 m",
+   "car": [
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      150,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "visit at 300 m",
+   "car": [
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "halt parts share one",
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      10,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      800,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "activity end",
+   "google": [
+    {
+     "drive": [
+      0,
+      10
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

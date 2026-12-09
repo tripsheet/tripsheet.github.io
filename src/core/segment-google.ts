@@ -173,6 +173,8 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
  * session any non-drive movement under 5 min; a non-drive loop at home or one labeled place.
  */
 export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
+  // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
+  if (t.activities.length === 0) return null;
   const straight = haversineMeters(t.from, t.to);
   if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
   const dur = t.end - t.start;
@@ -241,7 +243,7 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        if (last.mode === 'drive') before.carryMeters += last.meters ?? haversineMeters(last.from, last.to);
+        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(last.from, last.to);
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         mergeStops(before, s);
         return;

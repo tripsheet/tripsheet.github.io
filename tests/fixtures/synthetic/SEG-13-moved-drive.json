@@ -1,0 +1,73 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "1.5 mi",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 2500
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ],
+     "meters": 2414
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "0.8 mi",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 1300
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1300,
+      0
+     ],
+     "meters": 1287
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

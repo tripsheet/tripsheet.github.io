@@ -1,0 +1,59 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "nothing from Google",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "only a walk",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      20,
+      25
+     ],
+     "from": [
+      900,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  }
+ ]
+}

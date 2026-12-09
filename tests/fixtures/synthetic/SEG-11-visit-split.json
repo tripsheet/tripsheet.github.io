@@ -1,0 +1,34 @@
+{
+ "rule": "SEG-11",
+ "cases": [
+  {
+   "name": "run inside one visit",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      15
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}
