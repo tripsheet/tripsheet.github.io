@@ -30,83 +30,96 @@ const near = (a: LatLng | undefined, xy: XY | null, meters = 5) => {
 };
 
 describe('findHome (LOC-01)', () => {
-  it('takes the first HOME visit (not INFERRED_HOME), ignores night visits, reviews a second HOME place', () => {
+  it('takes every HOME place (not INFERRED_HOME) at its first visit, ignores night visits, asks nothing', () => {
     const f = fixture('LOC-01-home-visit');
-    const r = findHome(f.visits.map(visitOf), [], 'America/New_York');
-    expect(r.home).toMatchObject({ source: 'google_home', confidence: 0.9 });
-    near(r.home!.value, f.expectHome);
-    expect(r.home!.evidence[0]!.rule).toBe('LOC-01');
+    const r = findHome(f.visits.map(visitOf), [], [], 'America/New_York');
+    expect(r.homes.map((h) => [h.id, h.source, h.confidence, h.name])).toEqual([
+      ['home-1', 'google_home', 0.9, 'Home'], ['home-2', 'google_home', 0.9, 'Home'],
+    ]);
+    f.expectHomes.forEach((xy: XY, i: number) => near(r.homes[i]!.value, xy));
+    expect(r.homes[0]!.evidence[0]!.rule).toBe('LOC-01');
     expect(r.warnings).toEqual([]);
-    expect(r.reviews).toHaveLength(f.expectReviewsAt.length);
-    near(r.reviews[0]!.key.position, f.expectReviewsAt[0]);
-    expect(r.reviews[0]!.rule).toBe('LOC-01');
+    expect(r.reviews).toEqual([]);
   });
 
   for (const c of fixture('LOC-01-night-cluster').cases) {
     it(`night cluster: ${c.name}`, () => {
-      const r = findHome(c.visits.map(visitOf), [], c.tz);
+      const r = findHome(c.visits.map(visitOf), [], [], c.tz);
       if (c.expectHome === null) {
-        expect(r.home).toBeNull();
+        expect(r.homes).toEqual([]);
         expect(r.warnings.map((w) => w.code)).toEqual(['LOC_HOME_UNKNOWN']);
         return;
       }
-      expect(r.home).toMatchObject({ source: 'night_visits', confidence: 0.7 });
-      near(r.home!.value, c.expectHome);
+      expect(r.homes).toHaveLength(1);
+      expect(r.homes[0]).toMatchObject({ source: 'night_visits', confidence: 0.7 });
+      near(r.homes[0]!.value, c.expectHome);
       expect(r.reviews.map((x) => x.question)).toEqual([expect.stringContaining('Is this your home?')]);
     });
   }
 
-  it('critical failure path: nothing found gives null and the warning; a home label fills in at 1.0', () => {
+  const nightVisits = fixture('LOC-01-night-cluster').cases[3].visits.map(visitOf); // clusters at [0,0] and [4000,0]
+  it('a "not my home" answer skips that cluster: the runner-up is the home, none left gives the warning', () => {
+    const one = findHome(nightVisits, [], [plane(4000, 0)], 'UTC');
+    near(one.homes[0]!.value, [0, 0]);
+    expect(one.reviews).toHaveLength(1);
+    const none = findHome(nightVisits, [], [plane(4000, 0), plane(60, 0)], 'UTC');
+    expect(none.homes).toEqual([]);
+    expect(none.reviews).toEqual([]);
+    expect(none.warnings.map((w) => w.code)).toEqual(['LOC_HOME_UNKNOWN']);
+  });
+
+  it('any home label means no night home and no review', () => {
+    const r = findHome(nightVisits, [labelOf('h', 'home', [9000, 0])], [], 'UTC');
+    expect(r.homes.map((h) => h.source)).toEqual(['label']);
+    expect(r.reviews).toEqual([]);
+  });
+
+  it('critical failure path: nothing found gives no homes and the warning; a home label fills in at 1.0', () => {
     const f = fixture('LOC-01-home-unknown');
-    const one = findHome(f.visits.map(visitOf), [], 'UTC'); // a single night visit is no cluster
-    expect(one.home).toBeNull();
+    const one = findHome(f.visits.map(visitOf), [], [], 'UTC'); // a single night visit is no cluster
+    expect(one.homes).toEqual([]);
     expect(one.warnings).toHaveLength(1);
     expect(one.warnings[0]!.text).toContain('Home was not found');
     const l = f.homeLabel;
-    const labeled = findHome(f.visits.map(visitOf), [labelOf(l.id, l.kind, l.at, l.radius)], 'UTC');
-    expect(labeled.home).toMatchObject({ source: 'label', confidence: 1 });
-    near(labeled.home!.value, l.at);
+    const labeled = findHome(f.visits.map(visitOf), [labelOf(l.id, l.kind, l.at, l.radius)], [], 'UTC');
+    expect(labeled.homes).toHaveLength(1);
+    expect(labeled.homes[0]).toMatchObject({ source: 'label', confidence: 1, name: `label ${l.id}` });
+    near(labeled.homes[0]!.value, l.at);
     expect(labeled.warnings).toEqual([]);
   });
 
-  it('several home labels far apart and no computed home: the first by id stands, the others go to review', () => {
-    const r = findHome([], [labelOf('b', 'home', [3000, 0]), labelOf('a', 'home', [0, 0]), labelOf('c', 'home', [50, 0])], 'UTC');
-    near(r.home!.value, [0, 0]);
-    expect(r.reviews).toHaveLength(1);
-    expect(r.reviews[0]).toMatchObject({ rule: 'LOC-01' });
-    near(r.reviews[0]!.key.position, [3000, 0]);
-  });
-
-  it('Q1 interim: a home label over 150 m from the computed home goes to review, home stays the visit', () => {
-    const f = fixture('LOC-01-label-differs');
-    for (const c of f.cases) {
-      const r = findHome(f.visits.map(visitOf), [labelOf('h', 'home', c.label)], 'UTC');
-      expect(r.home!.source, c.name).toBe('google_home');
-      expect(r.reviews, c.name).toHaveLength(c.expectReviews);
-      if (c.expectReviews) expect(r.reviews[0]!.question).toContain('home label');
-    }
-  });
+  for (const c of fixture('LOC-01-several-homes').cases) {
+    it(`several homes: ${c.name}`, () => {
+      const labels = c.labels.map(([id, at]: [string, XY]) => labelOf(id, 'home', at));
+      const r = findHome(fixture('LOC-01-several-homes').visits.map(visitOf), labels, [], 'UTC');
+      expect(r.homes.map((h) => [h.source, h.confidence])).toEqual(c.expectHomes.map((e: any[]) => [e[2], e[3]]));
+      c.expectHomes.forEach((e: any[], i: number) => near(r.homes[i]!.value, [e[0], e[1]]));
+      expect(r.homes.map((h) => h.id)).toEqual(c.expectHomes.map((_: unknown, i: number) => `home-${i + 1}`));
+      expect(r.reviews, c.name).toEqual([]);
+    });
+  }
 });
 
 describe('knownPlaces (LOC-03, LOC-05)', () => {
-  it('maps label kinds to tag, applies each label at its own center, leaves home labels to home', () => {
-    const home = findHome([], [labelOf('h', 'home', [0, 0])], 'UTC').home;
-    const places = knownPlaces(home, [labelOf('b', 'flex_station', [500, 0], 80), labelOf('h', 'home', [0, 0]), labelOf('a', 'work', [900, 0])]);
-    expect(places.map((p) => [p.kind, p.id, p.tag])).toEqual([
-      ['home', 'home', undefined], ['place', 'label:a', 'work'], ['place', 'label:b', 'flex_station'],
+  it('gives each home its own id, maps label kinds to tag, applies each label at its own center, leaves home labels to home', () => {
+    const homes = findHome([], [labelOf('h', 'home', [0, 0]), labelOf('g', 'home', [3000, 0])], [], 'UTC').homes;
+    const places = knownPlaces(homes, [labelOf('b', 'flex_station', [500, 0], 80), labelOf('h', 'home', [0, 0]), labelOf('a', 'work', [900, 0])]);
+    expect(places.map((p) => [p.kind, p.id, p.label, p.tag])).toEqual([
+      ['home', 'home-1', 'label g', undefined], ['home', 'home-2', 'label h', undefined],
+      ['place', 'label:a', 'label a', 'work'], ['place', 'label:b', 'label b', 'flex_station'],
     ]);
-    expect(places[2]).toMatchObject({ reach: 80, label: 'label b' });
-    expect(knownPlaces(null, [])).toEqual([]);
+    expect(places[3]).toMatchObject({ reach: 80, label: 'label b' });
+    expect(knownPlaces([], [])).toEqual([]);
   });
 });
 
 describe('findRegularPlaces (LOC-02)', () => {
   const f = fixture('LOC-02-regular-place');
-  const home = findHome([], [labelOf('h', 'home', f.home)], 'UTC').home;
+  const homes = findHome([], [labelOf('h', 'home', f.home), ...(f.home2 ? [labelOf('g', 'home', f.home2)] : [])], [], 'UTC').homes;
   for (const c of f.cases) {
     it(c.name, () => {
       const stops = c.stops.map(([x, y, min]: number[], i: number) => stopOf(x!, y!, min!, i));
-      const places = findRegularPlaces(stops, home, []);
+      const places = findRegularPlaces(stops, homes, []);
       expect(places).toHaveLength(c.expectPlaces);
       for (const p of places) {
         expect(p.radius).toBe(150);
@@ -117,7 +130,7 @@ describe('findRegularPlaces (LOC-02)', () => {
   }
   it('works without a known home', () => {
     const stops = [0, 1, 2].map((i) => stopOf(3000 + i * 10, 0, 130, i));
-    expect(findRegularPlaces(stops, null, [])).toHaveLength(1);
+    expect(findRegularPlaces(stops, [], [])).toHaveLength(1);
   });
 });
 
@@ -127,11 +140,11 @@ describe('labels reattach to regular places (LOC-03)', () => {
     it(c.name, () => {
       const stops = f.stops.map(([x, y, min]: number[], i: number) => stopOf(x!, y!, min!, i));
       const labels = c.labels.map((l: { id: string; kind: LabelKind; at: XY }) => labelOf(l.id, l.kind, l.at));
-      const [place] = findRegularPlaces(stops, null, labels);
+      const [place] = findRegularPlaces(stops, [], labels);
       expect(place!.label).toBe(c.expectLinks[0]);
       if (place!.label) expect(place!.evidence.map((e) => e.rule)).toContain('LOC-03');
       // A label always applies, linked or not.
-      expect(knownPlaces(null, labels).map((p) => p.id).sort()).toEqual(labels.map((l: PlaceLabel) => `label:${l.id}`).sort());
+      expect(knownPlaces([], labels).map((p) => p.id).sort()).toEqual(labels.map((l: PlaceLabel) => `label:${l.id}`).sort());
     });
   }
 });

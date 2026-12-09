@@ -155,6 +155,31 @@
         ]
       ],
       "expectPlaces": 1
+    },
+    {
+      "name": "stops within 150 m of the second home are left out too",
+      "stops": [
+        [
+          10,
+          4000,
+          200
+        ],
+        [
+          10,
+          4020,
+          200
+        ],
+        [
+          0,
+          4010,
+          200
+        ]
+      ],
+      "expectPlaces": 0
     }
+  ],
+  "home2": [
+    0,
+    4000
   ]
 }

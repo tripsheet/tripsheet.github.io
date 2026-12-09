@@ -3,13 +3,14 @@
 Issue #70. Rules: LOC-01, LOC-02, LOC-03, LOC-04 (a), LOC-05, VEN-01 to VEN-05, VEN-07
 (implemented); clarifying sentences in LOC-01 to LOC-05, VEN-01, VEN-03, VEN-04, VEN-07, EVT-02.
 Out of scope: map lookups (VEN-06 map venues, LOC-04 c), which need the shared client (phase 4);
-LOC-04 (b) suggestions and (d) answers; LOC-06. Two questions for Kirill (section 8).
+LOC-04 (b) suggestions and (d) answers; LOC-06. Kirill's answers to section 8 (D-38, 2026-12-09)
+changed home to several homes; this note is updated to match.
 
 ## 1. Context
 
 The timeline builder (design 0011) reads `places: KnownPlace[]` and leaves it empty until this
 issue. Event attachment (#71) needs learned store centers for stops made by splitting a trip
-(EVT-02, SEG-14 d). This issue computes home, regular places, labeled places, learned gas
+(EVT-02, SEG-14 d). This issue computes the homes, regular places, labeled places, learned gas
 stations and the venue registry, as pure functions of plain inputs.
 
 What v1 did. v1 could not be re-read in this session (no access to the repository); references
@@ -30,7 +31,7 @@ come from docs/spec/V1_TRACE.md:91-97 and :127-131, as in designs 0007, 0008 and
 
 ## 2. Goal and non-goals
 
-Goal: two pure modules. `places.ts` finds home (LOC-01), regular places (LOC-02), attaches the
+Goal: two pure modules. `places.ts` finds the homes (LOC-01), regular places (LOC-02), attaches the
 user's labels (LOC-03, LOC-05) and learns gas stations (LOC-04 a). `venues.ts` builds the venue
 registry from pickup observations and manual venues (VEN-01 to VEN-05, VEN-07). Every result
 carries confidence and evidence; doubtful cases come back as review items keyed to source facts.
@@ -39,21 +40,21 @@ Not here: storage (labels, manual venues and gas station answers come in as plai
 the vault, phase 3); event attachment (#71 provides the observations); suggestions (LOC-04 b,
 FLX-02); candidate venue lists (VEN-06); UI.
 
-Money impact: home decides commute versus business (CLS-01, CLS-05); a wrong home moves many
-miles. That is why doubtful homes go to review (section 8). Venue centers only move zero-length
+Money impact: homes decide commute versus business (CLS-01, CLS-05); a wrong home moves many
+miles. That is why a home found only from night visits goes to review (D-38). Venue centers only move zero-length
 stops made by splitting a Google trip; the trip's total distance does not change (DIST-05).
 
 ## 3. Rules
 
 Exact statements in docs/spec/RULES.md; this note adds "design 0012" readings:
 
-- LOC-01: "first" is the earliest start among visits whose `semanticType` is exactly `HOME`
-  (not `INFERRED_HOME`). The night window is the visit's start in the user's time zone, from
-  23:00 inclusive to 07:00 exclusive. Clusters: section 5, `clusterWithin`. Tie between
-  night clusters of equal size: more total visit time, then the earliest first visit.
-  *Open* Q1 and Q2 (section 8); meanwhile those cases go to review.
-- LOC-02: "longer than 2 h" is strictly longer. Stops within home's 150 m are left out before
-  clustering; then a cluster whose center is within 150 m of home is dropped, as written.
+- LOC-01 (D-38): several homes. Each 150 m group of `HOME` visits (exactly `HOME`, not
+  `INFERRED_HOME`) is a home at its earliest visit; each home label is a home. The night window
+  is the visit's start in the user's time zone, from 23:00 inclusive to 07:00 exclusive.
+  Clusters: section 5, `clusterWithin`. Tie between night clusters of equal size: more total
+  visit time, then the earliest first visit. A night home is used until answered (section 5).
+- LOC-02: "longer than 2 h" is strictly longer. Stops within 150 m of any home are left out
+  before clustering; then a cluster whose center is within 150 m of a home is dropped.
 - LOC-03: a label always applies at its own stored center and radius, whether or not it
   reattaches. Reattachment only links the label to a computed regular place (so the place shows
   the label and is not offered again). Pairs are taken nearest first; one label per place and
@@ -64,8 +65,8 @@ Exact statements in docs/spec/RULES.md; this note adds "design 0012" readings:
 - VEN-01: the circle is recomputed from all observations on every build (no incremental state).
   Order: drop VEN-03 outliers first, then fold the rest in time order (stop start, then order
   ID); an observation whose fold would make the radius exceed 5 km is skipped and reviewed. A
-  pickup with an empty store name (SRC-03) is no observation. "The stop is home" means its
-  position lies within LOC-01's 150 m, whatever SEG-10 typed it (a store is not at home).
+  pickup with an empty store name (SRC-03) is no observation. "At a home" means its position
+  lies within 150 m of any home, whatever SEG-10 typed it (a store is not at home).
 - VEN-03: one pass, each observation against the original others. If the test flags half or
   more of the observations, none are dropped (T6.59: it must never delete the real ones); the
   5 km cap then decides. A learned center is offered to EVT-02 / SEG-14 (d) only for a store
@@ -93,12 +94,18 @@ function clusterWithin(points: readonly LatLng[], meters: number): number[][];
 // src/core/places.ts (new)
 type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
 interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number }  // vault
-interface Home extends Inferred<LatLng> { source: 'google_home' | 'night_visits' | 'label' }
+interface Home extends Inferred<LatLng> {
+  id: string;                   // 'home-1', …: label homes by label id, Google homes by first visit, night home
+  name: string;                 // the home label's name, else 'Home'
+  source: 'google_home' | 'night_visits' | 'label';
+}
 type PlaceWarningCode = 'LOC_HOME_UNKNOWN';
 interface PlaceWarning { code: PlaceWarningCode; text: string }
-interface HomeResult { home: Home | null; warnings: PlaceWarning[]; reviews: Review[] }
-function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[], timeZone: string): HomeResult;
-function knownPlaces(home: Home | null, labels: readonly PlaceLabel[]): KnownPlace[];  // -> BuildInput.places
+interface HomeResult { homes: Home[]; warnings: PlaceWarning[]; reviews: Review[] }  // reviews: the night home only
+function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[],
+                  notHome: readonly LatLng[],          // vault: "not my home" answers (D-38)
+                  timeZone: string): HomeResult;
+function knownPlaces(homes: readonly Home[], labels: readonly PlaceLabel[]): KnownPlace[];  // -> BuildInput.places
 
 interface RegularPlace {
   id: string; center: LatLng; radius: 150;
@@ -106,7 +113,7 @@ interface RegularPlace {
   label: string | null; labelMeters: number | null;   // LOC-03 link: label id, distance
   confidence: number; evidence: Evidence[];
 }
-function findRegularPlaces(stops: readonly Stop[], home: Home | null,
+function findRegularPlaces(stops: readonly Stop[], homes: readonly Home[],
                            labels: readonly PlaceLabel[]): RegularPlace[];      // LOC-02, LOC-03
 
 interface GasYes { start: number; end: number; position: LatLng; placeId: string | null }  // vault, LOC-04 d
@@ -137,12 +144,13 @@ interface Registry {
   skipped: { order: string; reason: string }[];      // not observations, with the rule that said so
 }
 function buildRegistry(obs: readonly PickupObservation[], manual: readonly ManualVenue[],
-                       home: LatLng | null): Registry;
+                       homes: readonly LatLng[]): Registry;    // the homes' centers
 function learnedCenter(reg: Registry, store: string): Inferred<LatLng> | null;  // EVT-02, SEG-14 d
 function storeMatchMeters(v: Venue): number;          // max(radius, 200) + 150 (Conventions)
 ```
 
-Where things live. Vault (phase 3): `PlaceLabel`, `ManualVenue`, gas station answers; later
+Where things live. Vault (phase 3): `PlaceLabel`, "not my home" answers, `ManualVenue`, gas
+station answers, the OUT-12 office home's position; later
 also the pickup observations of orders no longer in the raw sources (ARCHITECTURE lists the
 registry in the vault). The caller then passes fresh observations plus kept ones for orders
 absent from the current orders; until phase 3 it passes fresh ones only. Working DB: home,
@@ -157,11 +165,11 @@ key, like design 0011.
 
 ### Pipeline order
 
-1. `findHome(facts.visits, labels, timeZone)`; `knownPlaces(home, labels)` gives `places`.
+1. `findHome(facts.visits, labels, notHome, timeZone)`; `knownPlaces(homes, labels)` gives `places`.
 2. `buildTimeline(...)` (design 0011).
 3. #71 attaches events by EVT-01, builds `PickupObservation`s from real stops, calls
    `buildRegistry`, then splits trips (EVT-02, EVT-07) using `learnedCenter`.
-4. `findRegularPlaces(stops, home, labels)`; `learnStations(gasYes)`.
+4. `findRegularPlaces(stops, homes, labels)`; `learnStations(gasYes)`.
 
 No step feeds an earlier one, so there is no fixpoint and no repair pass. Split stops (step 3)
 are never observations (VEN-02), so the registry does not depend on them.
@@ -174,33 +182,45 @@ latitude; for each point compare only the following points whose latitude differ
 partition does not depend on input order; output order is fixed by index. Cost
 O(n log n + n·k), k the neighbors in the latitude band. Real data: a few thousand points.
 
-### LOC-01 home
+### LOC-01 homes
 
-1. HOME visits: visits with `semanticType === 'HOME'`, by start. If any: home = the first
-   one's position, radius 150, 0.9, evidence LOC-01 (visit time, count). Cluster all HOME
-   visits at 150 m; more than one group means Google marks several places as home: review
-   (Q2), keyed to the first visit of each other group.
-2. Else night visits: local start via `Intl.DateTimeFormat('en-US', { timeZone, hourCycle:
-   'h23', hour, minute })` (as dashcam.ts SRC-08 does; pure given the time zone). Keep
-   minutes-of-day >= 1380 or < 420. Cluster at 150 m; groups of 2 or more; the largest by count,
-   then total visit time, then earliest first visit. Home = mean of its positions, 0.7,
-   evidence LOC-01 (count, nights, runner-up's count). Review "Is this your home?" (Q2).
-3. Else a label of kind `home` (the first by id if several): home = its center, radius 150,
-   confidence 1.
-4. Else `null` and warning `LOC_HOME_UNKNOWN`: "Home was not found. Mark your home so commutes
-   can be told from business trips."
+1. Google homes: visits with `semanticType === 'HOME'`, `clusterWithin` 150 m. Each group is a
+   home at its earliest visit's position, 0.9, evidence LOC-01 (first visit time, count).
+2. Label homes: each label of kind `home` is a home at its center, confidence 1. A Google home
+   within 150 m of a label home is dropped; the label home's evidence names it.
+3. Only if steps 1 and 2 found nothing: night visits. Local start via `Intl.DateTimeFormat('en-US',
+   { timeZone, hourCycle: 'h23', hour, minute })` (as dashcam.ts SRC-08 does; pure given the
+   time zone). Keep minutes-of-day >= 1380 or < 420. Cluster at 150 m; groups of 2 or more;
+   drop groups whose mean lies within 150 m of a `notHome` position; the largest by count, then
+   total visit time, then earliest first visit. Home = mean, 0.7, evidence LOC-01 (count,
+   nights, runner-up's count). Review "Is this your home?", keyed to its first visit and mean.
+4. Nothing: `homes: []` and warning `LOC_HOME_UNKNOWN`: "Home was not found. Mark your home so
+   commutes can be told from business trips."
 
-Q1 interim: when steps 1 or 2 found home and a home label lies more than 150 m from it, review
-LOC-01 with the Q1 question, keyed to the label's center and the computed home's first visit.
+Ids `home-1`, … in the order label homes (by label id), Google homes (by first visit), night
+home. No other LOC-01 reviews: several Google homes, several labels, or a label away from a
+Google home are simply several homes (D-38).
 
-`knownPlaces`: home as `{ kind: 'home', id: 'home', reach: 150 }`; then each label not of kind
-`home` as `{ kind: 'place', id: 'label:<id>', label: name, reach: radius, tag: kind }`, by id.
+Until the night question is answered the night home is used like any home. Being a home only
+removes deductible miles (business becomes commute or personal; D-34 makes a drive to the first
+pickup a commute from anywhere), so trips touching it are not reviewed one by one. Yes stores a
+home label (step 2 then applies); no stores a `notHome` position (the next cluster, if any, is
+asked next time). OUT-12: picking the night home as the office home also answers yes.
+
+`knownPlaces`: each home as `{ kind: 'home', id: home.id, label: home.name, reach: 150 }`, in id
+order; then each label not of kind `home` as `{ kind: 'place', id: 'label:<id>', label: name,
+reach: radius, tag: kind }`, by id. Callers that need "at a home" test every `kind: 'home'`
+place (sessions.ts and segment-events.ts already do; segment.ts passes all home centers to
+`buildRegistry`). SEG-04 (c) and SEG-05 "the same home" compare place ids, as for labels.
+
+OUT-12 (reports, not this issue): the office home is the home nearest the stored position within
+150 m; none means the year counts as no, with a warning.
 
 ### LOC-02 regular places and LOC-03 labels
 
-1. Long stops: `end - start > 2 h`, position farther than 150 m from home.
+1. Long stops: `end - start > 2 h`, position farther than 150 m from every home.
 2. `clusterWithin(positions, 150)`; keep groups of 3 or more; center = mean; drop a group whose
-   center is within 150 m of home. Sort by stop count, then first stop; ids `place-1`, ….
+   center is within 150 m of a home. Sort by stop count, then first stop; ids `place-1`, ….
 3. Labels (all kinds but `home`): every (label, place) pair with centers within 350 m, nearest
    first (ties by label id, then place id); link when both are still free. Evidence LOC-03 with
    the distance. Unlinked labels still apply through `knownPlaces`.
@@ -218,7 +238,7 @@ Per store, all deterministic:
 
 1. Filter (VEN-01, VEN-02, VEN-05), each skip recorded with its reason: empty store; `attach`
    not `EVT-01`; `source` not one of `dashcam_arrival`, `dashcam_fix`, `timeline_visit`
-   (SEG-14 a to c); position within 150 m of home; `visitHome`. Several pickups of one store
+   (SEG-14 a to c); position within 150 m of any home; `visitHome`. Several pickups of one store
    in one stop (same `stop`) count once (the lowest order id stands for them).
 2. Manual store (VEN-07): center = manual position, radius 0, `folded` empty. Each pickup of the store at a real stop (any attachment but EVT-07, SEG-14 a to c; not only observations) farther than
    350 m (store match distance) gets review VEN-04: "A different branch of <store>? This
@@ -270,7 +290,9 @@ New:
   stays 150 m around the mean; the evidence records the spread.
 - A pickup at a stop inside a home cluster during a short stay (SEG-10 types it a venue stop)
   is still no observation: a store is not at home.
-- Moving home during the year is out of scope (one home per build, as v1); Q2 makes it visible.
+- Moving during the year: both places are homes for the whole build (D-38). A later trip to
+  the old address after the move counts as a trip home; rare, and can only remove deductible miles.
+- A HOME group and a home label 100 m apart: one home, at the label's center.
 
 ## 7. Test plan
 
@@ -280,21 +302,23 @@ on a local plane (as dayScenario.ts) with local times, converted in the test.
 
 | Fixture | Asserts |
 | --- | --- |
-| `LOC-01-home-visit` | main path: first HOME visit wins, 0.9; night visits elsewhere ignored; second HOME place: review |
-| `LOC-01-night-cluster` | no HOME visit: largest night cluster, 0.7, review "Is this your home?"; 07:00 not night, 23:00 night; New York winter/summer case |
-| `LOC-01-home-unknown` | one night visit, no label: `null`, `LOC_HOME_UNKNOWN`; with a home label: from the label, 1.0 |
-| `LOC-01-label-differs` | HOME visit and a home label 400 m away: home from the visit, review Q1; at 100 m: none |
-| `LOC-02-regular-place` | 3 stops of 2 h 1 min: one place; exactly 2 h: none; 2 stops: none; cluster near home dropped |
+| `LOC-01-home-visit` | main path: a home at the first HOME visit, 0.9; night visits elsewhere ignored; a second HOME place 2 km away: a second home, 0.9, no review |
+| `LOC-01-night-cluster` | no HOME visit: largest night cluster, 0.7, review "Is this your home?"; 07:00 not night, 23:00 night; New York winter/summer case; a `notHome` answer at it: the runner-up is the home (none left: `[]` and the warning); any home label: no night home, no review |
+| `LOC-01-home-unknown` | one night visit, no label: `[]`, `LOC_HOME_UNKNOWN`; with a home label: from the label, 1.0 |
+| `LOC-01-several-homes` (renamed from `LOC-01-label-differs`) | HOME visit and a home label 400 m away: two homes (label 1.0, visit 0.9), no review; at 100 m: one home at the label's center; two home labels 3 km apart: two homes, no review |
+| `LOC-02-regular-place` | 3 stops of 2 h 1 min: one place; exactly 2 h: none; 2 stops: none; clusters near either of two homes dropped |
 | `LOC-03-reattach` | label 300 m from the new center: linked; 360 m: unlinked but still a known place; two labels, one place: nearer wins |
 | `LOC-04-stations` | answers 100 m apart chain into one station; radius at least 120; match by `placeId`, by position at radius + 150 |
-| `VEN-01-circle` | mean and radius; skipped: home, `HOME` visit, EVT-07, `interpolated`, duplicate in one stop, empty store |
+| `VEN-01-circle` | mean and radius; skipped: at either of two homes, `HOME` visit, EVT-07, `interpolated`, duplicate in one stop, empty store |
 | `VEN-01-cap` | critical failure path: second observation 12 km away not folded, review VEN-01, venue unchanged (the radius is measured from the mean, so two points must be more than 10 km apart to exceed 5 km) |
 | `VEN-03-outlier` | 4 observations, one 3 km away dropped; `learnedCenter` only from 3 folded; half flagged (-4.5 km, 0, +4.5 km on a line: both ends flagged): none dropped, radius 4.5 km, all fold; the same at 6 km: none dropped, the cap decides (third capped, one review, no learned center) |
 | `VEN-04-manual-branch` | manual center wins; real stop at 500 m: review; at 300 m: none; an EVT-03 pickup at 500 m: review |
 | `VEN-05-store-names` | two branch names stay two venues |
 
 Inline: `clusterWithin` gives the same partition for shuffled input; `knownPlaces` maps label
-kinds to `tag` (LOC-05 `flex_station`).
+kinds to `tag` (LOC-05 `flex_station`) and gives one `kind: 'home'` place per home with its id
+and name. Timeline tests: two stops at two different homes 500 m apart do not merge by SEG-04
+(c); a SES-02 visit to the second home ends the session.
 
 Golden: no comparison job yet, so no impact now. When it runs, home type and venue centers
 change stop types and split positions of drafts; differences are expected only where a review
@@ -302,18 +326,16 @@ item explains them.
 
 ## 8. Open questions
 
-Asked in issue #70 (`needs-decision`). Until answered, each case goes to review with the
-question as the note; the code that applies home stays the rule as written.
+None. Q1 and Q2 of issue #70 were answered on 2026-12-09 (D-38): every Google home and every
+home label is a home, with no question (Q1 is moot); only a home found from night visits is asked
+about; the home office names one home (OUT-12).
 
-Q1. A home label and the computed home disagree. LOC-01 puts the user's home label last (after
-the HOME visit and the night cluster), but the Conventions say user answers always win. Options:
-(a) keep LOC-01's order: the label is used only when Google gives nothing; (b) the label wins
-whenever it exists. Recommendation: (b). The user knows where he lives; and it makes Q2's
-answers work (an answer "no, home is elsewhere" is a home label). Affects LOC-01, SEG-10,
-CLS-01, CLS-05, SES-02.
+## 9. Known limits
 
-Q2. A doubtful home: found only from night visits, or Google marks more than one place as
-home (for example after a move). Options: (a) use it silently as LOC-01 says; (b) one review
-item "Is this your home?" showing the place(s); the answer becomes a home label. Recommendation:
-(b): home decides commute versus business for every trip, and one question is cheap. Affects
-LOC-01, REV-02.
+- A Google `HOME` group whose earliest visit lies 150 to 300 m from a home label stays a second home whose
+  circle overlaps the label's; stops at that house can then carry different home ids, so SEG-04 (c) does not
+  merge them across a long stay. The effect is an extra reviewed gap trip, never extra miles. Revisit on
+  golden data.
+- A home is a home for the whole build, without dates: after a move the old address still counts as home
+  (issue #85).
+

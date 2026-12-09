@@ -1,6 +1,6 @@
 {
   "rule": "VEN-01",
-  "home": [0, 0],
+  "homes": [[0, 0], [3000, 0]],
   "obs": [
     { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
     { "store": "Taco", "order": "o2", "at": [1100, 0], "from": 60 },
@@ -9,6 +9,7 @@
     { "store": "Taco", "order": "o5", "at": [1000, 100], "from": 180, "attach": "EVT-07" },
     { "store": "Taco", "order": "o6", "at": [50, 0], "from": 240 },
     { "store": "Taco", "order": "o7", "at": [1000, 100], "from": 300, "visitHome": true },
+    { "store": "Taco", "order": "o9", "at": [3050, 0], "from": 420 },
     { "store": "", "order": "o8", "at": [1000, 0], "from": 360 }
   ]
 }
