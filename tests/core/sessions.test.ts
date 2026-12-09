@@ -66,6 +66,12 @@ describe('SES-02: a visit home', () => {
     expect(s[0]!.evidence.map((e) => e.rule)).toEqual(['SES-02', 'SES-01']);
   });
 
+  it('a visit to the second of two homes ends the session too (D-38)', () => {
+    const c = fixture('SES-02-home', '30 min at home');
+    const places = [{ kind: 'home' as const, id: 'home-1', at: [9000, 0] as [number, number] }, ...c.places!.map((p) => ({ ...p, id: 'home-2' }))];
+    expect(sessionsOf({ ...c, places }).map((x) => x.endedBy)).toEqual(['home', 'last']);
+  });
+
   it('a home stop of any length breaks, even a zero-length one', () => {
     const c = fixture('SES-02-home', '30 min at home');
     const input = expandDay(c);

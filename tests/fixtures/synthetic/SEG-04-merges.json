@@ -227,6 +227,53 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "two homes 500 m apart: 20 h stays do not merge (D-38)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home-1",
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "kind": "home",
+     "id": "home-2",
+     "at": [
+      500,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      1260,
+      1300
+     ],
+     "at": [
+      500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }
