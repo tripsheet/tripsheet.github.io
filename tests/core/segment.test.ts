@@ -564,6 +564,12 @@ describe('second review fixes (design 0011)', () => {
     expect(tl.items.length).toBe(3);
     expect(trips(tl.items)[0]!.end).toBeGreaterThan(at(15));
   });
+
+  it('SEG-11: a run clipped under 500 m at the trim point stays in the halt (issue #80)', () => {
+    const items = run('SEG-12-overlapping-ranges', 'a run clipped under 500 m at the trim point');
+    expect(trips(items).map((t) => [t.start, t.end])).toEqual([[at(2), at(8)]]);
+    expect(stops(items)[1]!.start).toBe(at(8));
+  });
 });
 
 describe('GPS acquiring at silence edges (SEG-11, SEG-13, SEG-14, DIST-06, DIST-07; design 0017, D-43)', () => {
