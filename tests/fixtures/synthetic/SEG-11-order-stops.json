@@ -1,0 +1,33 @@
+{
+ "rule": "SEG-11",
+ "cases": [
+  {
+   "name": "two pickups 200 m apart: stop, drive, stop",
+   "car": [{ "stand": 6 }, { "drive": 1.5, "east": 200 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
+   "orders": [{ "pickup": 3, "delivery": 25 }, { "pickup": 10, "delivery": 26 }],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "pickup tapped 30 s after pulling away still counts",
+   "car": [{ "stand": 6 }, { "drive": 1.5, "east": 200 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
+   "orders": [{ "pickup": 6.5, "delivery": 25 }, { "pickup": 10, "delivery": 26 }],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "two hops with a pause between two pickups: one drive",
+   "car": [{ "stand": 6 }, { "drive": 1, "east": 150 }, { "stand": 4 }, { "drive": 1, "east": 150 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
+   "orders": [{ "pickup": 3, "delivery": 30 }, { "pickup": 14, "delivery": 31 }],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "only one standstill holds an event: the hop stays in the stop",
+   "car": [{ "stand": 6 }, { "drive": 1.5, "east": 200 }, { "stand": 6 }, { "drive": 8, "east": 5000 }, { "stand": 6 }],
+   "orders": [{ "pickup": 3, "delivery": 25 }],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

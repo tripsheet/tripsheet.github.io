@@ -6,7 +6,7 @@ import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import { attachEvents } from './segment-events';
-import { absorbs, buildGoogleRange, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
+import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, trackMeters, type TimedPoint } from './track';
 import { buildRegistry, learnedCenter, type ManualVenue, type PickupObservation, type Registry } from './venues';
@@ -21,6 +21,8 @@ const STEP_MAX_MS = 5 * SECOND_MS;
 const MOVING_MPS = 2;
 /** SEG-11: a run covers at least this much track (DIST-07 b); it has no minimum duration (issue #95). */
 const RUN_MIN_METERS = 500;
+/** SEG-11 (D-42), as SEG-04 a: moving steps under this in both track and straight line are GPS noise at one place. */
+const NOISE_METERS = 20;
 /** SEG-11: the pause that ends a run, and the shorter one at a Timeline stop or order event. */
 const PAUSE_MS = 3 * MINUTE_MS;
 const PAUSE_AT_STOP_MS = 1 * MINUTE_MS;
@@ -70,6 +72,8 @@ export interface Run {
   start: number; end: number; period: number; first: number; last: number; meters: number;
   /** SEG-11 (D-43): the silence-edge clause moved the start to the first fix after a silence, or kept the run under 500 m. */
   edge: boolean;
+  /** SEG-11 (D-42): moving steps under 500 m kept because the standstills on both sides each hold an order event. */
+  orderStops: boolean;
 }
 export interface Silence {
   start: number; end: number;
@@ -209,6 +213,8 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
     const fx = period.fixes;
     // Moving steps as [first fix, last fix] index pairs, grouped while the pause is short enough.
     let group: { first: number; last: number } | null = null;
+    // Every group in time order: runs, and hops (null) that stay in the halt unless D-42 keeps them.
+    const groups: { first: number; last: number; run: Run | null }[] = [];
     const close = (g: { first: number; last: number }) => {
       // SEG-11 (D-43): after a silence, or at the period's first fix, the run starts at the first fix when its first
       // moving step comes less than 60 s later: the camera got its fix with the car already moving or about to move.
@@ -227,7 +233,11 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
       const edgeRun = leads && silenceBefore && haversineMeters(fx[j - 1]!, fx[j]!) > MOVED_METERS && haversineMeters(fx[j]!, fx[g.last]!) > MOVED_METERS
         && haversineMeters(fx[j - 1]!, fx[g.last]!) > MOVED_METERS;
       // edge only after a silence (not at a period's first fix, where nothing came before).
-      if (meters >= RUN_MIN_METERS || edgeRun) runs.push({ start, end, period: pi, first, last: g.last, meters, edge: silenceBefore && ((leads && first < g.first) || meters < RUN_MIN_METERS) });
+      const run = meters >= RUN_MIN_METERS || edgeRun
+        ? { start, end, period: pi, first, last: g.last, meters, edge: silenceBefore && ((leads && first < g.first) || meters < RUN_MIN_METERS), orderStops: false }
+        : null;
+      if (run) runs.push(run);
+      groups.push({ first: run ? first : g.first, last: g.last, run });
     };
     for (let i = 1; i < fx.length; i++) {
       const a = fx[i - 1]!, b = fx[i]!;
@@ -240,8 +250,48 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
       else { close(group); group = { first: i - 1, last: i }; }
     }
     if (group !== null) close(group);
+    runs.push(...orderStopRuns(fx, pi, groups, eventTimes));
   });
   return runs.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * SEG-11 (D-42, issue #114): inside a halt, the moving steps between two standstills that each hold an order event are a
+ * run, however short: two pickups at neighboring restaurants are two stops with a drive between. A standstill is the
+ * time between two groups of moving steps (or a period end); it holds the events in its time, and an event inside a
+ * group within 60 s of a standstill goes to the nearer one (EVT-03's edge, as SEG-05's test), so no event counts twice.
+ * Hops between two such standstills with no run among them become one run, the standstills between them without an
+ * event included (the car paused on the way). Under 20 m of track and of straight line it is GPS noise (SEG-04 a).
+ */
+function orderStopRuns(fx: readonly TimedPoint[], period: number, groups: readonly { first: number; last: number; run: Run | null }[], eventTimes: readonly number[]): Run[] {
+  if (groups.length === 0 || eventTimes.length === 0) return [];
+  const startOf = (k: number) => (k === 0 ? fx[0]!.time : fx[groups[k - 1]!.last]!.time); // standstill k is before group k
+  const endOf = (k: number) => (k === groups.length ? fx[fx.length - 1]!.time : fx[groups[k]!.first]!.time);
+  const holds = new Array<boolean>(groups.length + 1).fill(false);
+  for (const t of eventTimes.slice(lowerBoundBy(eventTimes, fx[0]!.time, (x) => x))) {
+    if (t > fx[fx.length - 1]!.time) break;
+    const k = lowerBoundBy(groups, t, (g) => fx[g.first]!.time); // the first group starting at or after t
+    if (t <= endOf(k) && t >= startOf(k)) { holds[k] = true; continue; }
+    // t lies inside group k - 1: the nearer standstill within 60 s, the earlier one on a tie.
+    const g = groups[k - 1]!, dS = t - fx[g.first]!.time, dE = fx[g.last]!.time - t;
+    if (dS <= EVENT_EDGE_MS && dS <= dE) holds[k - 1] = true;
+    else if (dE <= EVENT_EDGE_MS) holds[k] = true;
+  }
+  const out: Run[] = [];
+  let from: number | null = null; // the last standstill with an event, when only hops follow it
+  for (let k = 0; k <= groups.length; k++) {
+    if (holds[k] && from !== null && k > from) {
+      const first = groups[from]!.first, last = groups[k - 1]!.last;
+      const start = fx[first]!.time, end = fx[last]!.time;
+      const meters = trackMeters(fx, start, end);
+      if (meters >= NOISE_METERS || haversineMeters(fx[first]!, fx[last]!) >= NOISE_METERS) {
+        out.push({ start, end, period, first, last, meters, edge: false, orderStops: true });
+      }
+    }
+    if (holds[k]) from = k;
+    if (k < groups.length && groups[k]!.run !== null) from = null;
+  }
+  return out;
 }
 
 /**
@@ -453,6 +503,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         trip.evidence.push(evidence('SEG-11', 'starts at the first fix after the dashcam silence (GPS acquiring)'));
         if (r.meters < RUN_MIN_METERS) trip.evidence.push(evidence('SEG-11', `kept though under ${RUN_MIN_METERS} m: the car moved ${meters0(haversineMeters(fx[r.first - 1] ?? fx[r.first]!, fx[r.first]!))} across the silence`));
       }
+      if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
       // SEG-11 a, D-35 (3): Google activities over the run belong to its trip.
