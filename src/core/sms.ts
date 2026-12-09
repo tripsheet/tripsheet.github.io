@@ -96,16 +96,18 @@ export function readSmsFile(text: string, fileId: string): SmsParse {
   const kept: Message[] = [];
   const texts: DoorDashText[] = [];
   messages.forEach((m, i) => {
-    if (m.type !== 1) { counts.sent++; return; }
+    // Only other senders' messages are left out of the stored copy (D-45 (4)); sent messages in DoorDash's
+    // conversation stay stored but are never read.
     if (m.adress !== sender) { counts.otherSender++; return; }
     const index = kept.length;
     kept.push(m);
+    if (m.type !== 1) { counts.sent++; return; }
     const t = templates[i];
     if (!t) { counts.unused++; return; }
     texts.push({ kind: t.kind, time: m.time, store: t.store, others: t.others, origin: { fileId, index } });
   });
   // Stored raw source (D-12): the file as imported when nothing is left out, else only DoorDash's messages.
-  const dropped = counts.otherSender + counts.sent;
+  const dropped = counts.otherSender;
   const stored = dropped === 0 ? text : JSON.stringify({ listSms: kept, size: 0 });
   return { ok: true, file: { fileId, texts, counts, stored: { text: stored, dropped } } };
 }

@@ -23,7 +23,7 @@ describe('SRC-09-sms-file', () => {
       ['offer', 'Pizza Place', 1, 1],
       ['cancel', 'Taco Spot', 0, 2],
       ['cancel', 'Noodle Bar', 0, 3],
-      ['removed', null, 0, 4],
+      ['removed', null, 0, 5],
     ]);
     expect(f.counts).toEqual({ otherSender: 1, sent: 1, unused: 2 });
     const dump = JSON.stringify(f.texts);
@@ -31,13 +31,13 @@ describe('SRC-09-sms-file', () => {
     expect(Object.keys(f.texts[2]!).sort()).toEqual(['kind', 'origin', 'others', 'store', 'time']);
   });
 
-  it('stores a copy without the other sender and the sent message, and says how many were dropped', () => {
+  it('stores a copy without the other sender, keeps the sent message of the DoorDash conversation, and says how many were dropped', () => {
     const f = read(mixed);
-    expect(f.stored.dropped).toBe(2);
+    expect(f.stored.dropped).toBe(1);
     const copy = JSON.parse(f.stored.text) as { listSms: { adress: string; type: number }[] };
-    expect(copy.listSms).toHaveLength(7);
+    expect(copy.listSms).toHaveLength(8);
     expect(new Set(copy.listSms.map((m) => m.adress))).toEqual(new Set(['+15550000000']));
-    expect(copy.listSms.every((m) => m.type === 1)).toBe(true);
+    expect(copy.listSms.filter((m) => m.type === 2)).toHaveLength(1);
     expect(JSON.stringify(copy)).not.toContain('123456');
   });
 
