@@ -170,6 +170,12 @@ describe('rule details', () => {
     expect(none.carryMeters).toBeGreaterThan(400);
   });
 
+  it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
+    const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
+    expect(t[0]!.distance!.value).toBeGreaterThan(290);
+    expect(t.map((x) => x.carryInMeters)).toEqual([0, 0]);
+  });
+
   it('SEG-06: a lost-movement drive uses DIST-06 and a review', () => {
     expect(trips(run('SEG-06-lost-movement', 'points far apart'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
   });

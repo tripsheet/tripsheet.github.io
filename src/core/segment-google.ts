@@ -196,11 +196,15 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
 
 /**
  * SEG-05 (D-42): does stop `s`, at the `side` of trip `t`, hold an order event? One attached to it, one in its time
- * range (EVT-01, ends included), or one inside the trip that EVT-03 would move onto it (within 60 s of that end and
- * nearer to it), so the answer is the same before and after the events are attached.
+ * range (EVT-01, ends included), or one EVT-03 would move onto it: within 60 s outside its far side, or inside `t`
+ * within 60 s of that end and nearer to it. So the answer is the same before and after the events are attached. On a
+ * zero-length trip an event on the shared instant is the earlier stop's (EVT-01).
  */
 function holdsEvent(ctx: GoogleCtx, s: WStop, t: WTrip, side: 'start' | 'end'): boolean {
-  if (s.events.length > 0 || eventsIn(ctx.events, s.start, s.end).length > 0) return true;
+  if (s.events.length > 0) return true;
+  if (side === 'start') {
+    if (eventsIn(ctx.events, s.start - EVENT_EDGE_MS, s.end).length > 0) return true;
+  } else if (eventsIn(ctx.events, t.start === t.end ? s.start + 1 : s.start, s.end + EVENT_EDGE_MS).length > 0) return true;
   return eventsIn(ctx.events, t.start, t.end).some((e) => {
     const dS = e.time - t.start, dE = t.end - e.time;
     return side === 'start' ? dS <= EVENT_EDGE_MS && dS <= dE : dE <= EVENT_EDGE_MS && dE < dS;
@@ -220,7 +224,12 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   const straight = haversineMeters(a.position.value, b.position.value);
   if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
   // SEG-05: a drive between two stops that each hold an order event stays a trip, whatever its length (D-42, issue #98).
-  if (t.mode === 'drive' && holdsEvent(ctx, a, t, 'start') && holdsEvent(ctx, b, t, 'end')) return null;
+  if (t.mode === 'drive') {
+    const hA = holdsEvent(ctx, a, t, 'start'), hB = holdsEvent(ctx, b, t, 'end');
+    if (hA && hB) return null;
+    // An event in the middle makes EVT-02 split the drive later; a piece with an event at both ends is then kept.
+    if ((hA || hB) && eventsIn(ctx.events, t.start, t.end).some((e) => e.time - t.start > EVENT_EDGE_MS && t.end - e.time > EVENT_EDGE_MS)) return null;
+  }
   const dur = t.end - t.start;
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   if (t.mode !== 'drive') {

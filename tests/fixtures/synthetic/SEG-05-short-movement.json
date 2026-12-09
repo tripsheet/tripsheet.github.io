@@ -273,6 +273,410 @@
    ],
    "expect": "S T S T S",
    "reviews": []
+  },
+  {
+   "name": "D-42: the first pickup 30 s before its stop, in the drive into it",
+   "google": [
+    {
+     "visit": [
+      0,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      10
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      10,
+      20
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      22,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 9.5,
+     "delivery": 55,
+     "store": "Taco"
+    },
+    {
+     "pickup": 30,
+     "delivery": 56,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "D-42: the second pickup 30 s after its stop, in the drive out of it",
+   "google": [
+    {
+     "visit": [
+      0,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      10
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      10,
+      20
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      22,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 15,
+     "delivery": 55,
+     "store": "Taco"
+    },
+    {
+     "pickup": 40.5,
+     "delivery": 56,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "D-42: the first pickup 30 s into the short drive (EVT-03 edge)",
+   "google": [
+    {
+     "visit": [
+      0,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      10
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      10,
+      20
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      22,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20.5,
+     "delivery": 55,
+     "store": "Taco"
+    },
+    {
+     "pickup": 30,
+     "delivery": 56,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "D-42: the second pickup in the middle of a 4 min drive: split, the piece from the first stop kept",
+   "google": [
+    {
+     "visit": [
+      0,
+      5
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      10
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      10,
+      20
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      24
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      24,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 15,
+     "delivery": 55,
+     "store": "Taco"
+    },
+    {
+     "pickup": 22,
+     "delivery": 56,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
   }
  ]
 }
