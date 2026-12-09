@@ -15,6 +15,8 @@ const LOST_MIN_METERS = 1609.344;
 /** SEG-03 */
 const GAP_POINT_METERS = 200;
 const GAP_MOVE_MS = 60_000;
+/** SEG-02: a hole between an activity and a visit under this long counts as touching (SEG-03's boundary tolerance). */
+const HOLE_MS = 60_000;
 const GAP_DRIVE_METERS = 800;
 /** SEG-04 */
 const MERGE_DRIVE_METERS = 20;
@@ -352,7 +354,11 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const c = p.c;
     if (c.kind === 'visit') {
       const before = seq[seq.length - 1];
-      if (before?.kind === 'trip' && p.start > before.end) seq.push(stopFor(before.end, before.to, 'the end of the activity'));
+      if (before?.kind === 'trip' && p.start > before.end) {
+        // SEG-03's 60 s tolerance: a smaller hole counts as touching, and the visit starts when the trip ends.
+        if (p.start - before.end >= HOLE_MS) seq.push(stopFor(before.end, before.to, 'the end of the activity'));
+        else p.start = before.end;
+      }
       seq.push(mkStop({ start: p.start, end: p.end, pos: c.pos, source: 'timeline_visit', visit: c.idx, synthetic: false, why: 'the Google visit' }));
       continue;
     }
@@ -374,6 +380,8 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
       if (p.start > last.end) seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
     } else if (!last) {
       if (spec.left === 'data') seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
+    } else if (last.kind === 'stop' && p.start > last.end && p.start - last.end < HOLE_MS) {
+      last.end = p.start; // a hole under 60 s counts as touching
     } else if (last.kind === 'stop' && p.start > last.end) {
       // SEG-02: an activity that does not touch the visit before it gets a zero-length stop at its start point;
       // the sweep merges it (SEG-04 b) or joins it with a reviewed gap trip (SEG-03).

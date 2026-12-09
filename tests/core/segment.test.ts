@@ -378,3 +378,23 @@ describe('review fixes (design 0011)', () => {
     expect(trips(run('SEG-09-modes', 'no mode into a dashcam stop with an event'))[0]!.reviews[0]!.rule).toBe('SEG-09');
   });
 });
+
+describe('second review fixes (design 0011)', () => {
+  it('SEG-14: a visit 5 km from the dashcam stop is not the same stay; the miles keep a reviewed gap trip', () => {
+    const t = trips(run('SEG-14-positions', 'far visit is not the same stay'));
+    expect(t.some((x) => x.route === 'DIST-06' && x.mode === 'drive')).toBe(true);
+    expect(trips(run('SEG-14-positions', 'far visit is not the same stay')).length).toBe(2);
+  });
+
+  it('SEG-02: a hole under 60 s between an activity and a visit counts as touching', () => {
+    const items = run('SEG-02-visit-gaps', '12 s hole is touching');
+    expect(items[2]!.start).toBe(items[1]!.end);
+    expect(trips(items).length).toBe(1);
+  });
+
+  it('SEG-12: a run straddling the trim point is clipped, not dropped', () => {
+    const tl = build(fixture('SEG-12-overlapping-ranges', 'a run straddles the trim point'));
+    expect(tl.items.length).toBe(3);
+    expect(trips(tl.items)[0]!.end).toBeGreaterThan(at(15));
+  });
+});

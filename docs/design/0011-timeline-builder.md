@@ -310,6 +310,10 @@ Additions after review (issue #69):
   visit that overlaps the dashcam stop is the same stay (the dashcam position stays). A drive over a whole standing
   range keeps its awaiting trip and records the skipped range as evidence.
 
+- Same stay at a seam only when the visit is within 150 m of the dashcam stop; a farther one gets SEG-04 b or the
+  reviewed SEG-03 gap trip. A hole under 60 s between an activity and a visit counts as touching. A run that
+  straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
+
 ## 6. Edge cases
 
 From v1 tests (V1_TRACE), Google ranges:

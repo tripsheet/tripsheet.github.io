@@ -281,7 +281,14 @@ export function buildTimeline(input: BuildInput): Timeline {
 
   for (const D of ranges) {
     const fx = periods[D.period]!.fixes;
-    const myRuns = runs.filter((r) => r.period === D.period && r.first >= D.first && r.last <= D.last).map((r) => ({ ...r, extStart: r.start, extEnd: r.end }));
+    // A run that straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
+    const myRuns = runs.filter((r) => r.period === D.period && r.last > D.first && r.first < D.last).flatMap((r) => {
+      const first = Math.max(r.first, D.first), last = Math.min(r.last, D.last);
+      if (last <= first) return [];
+      const start = fx[first]!.time, end = fx[last]!.time;
+      const meters = first === r.first && last === r.last ? r.meters : trackMeters(fx, start, end);
+      return [{ ...r, first, last, start, end, meters, extStart: start, extEnd: end }];
+    });
     // SEG-12 a, SEG-13 b at the edges of dashcam time: a Google drive that straddles an edge.
     let lo2 = D.start, hi2 = D.end;
     const leftOpen = myRuns.length > 0 && myRuns[0]!.start <= D.start;
@@ -640,7 +647,7 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
     // SEG-13 c in a stretch; elsewhere a Google stop cut from a visit that overlaps the dashcam stop is the same
     // stay (SEG-14: the dashcam position stays); otherwise SEG-04 and SEG-03.
     const visitOf = (x: WStop) => (x.visit !== null && !x.synthetic ? ctx.facts.visits[x.visit] : undefined);
-    const sameStay = (g: WStop, d: WStop) => { const v = visitOf(g); return g.src === 'google' && d.src === 'dash' && v !== undefined && v.start < d.end && v.end > d.start; };
+    const sameStay = (g: WStop, d: WStop) => { const v = visitOf(g); return g.src === 'google' && d.src === 'dash' && v !== undefined && v.start < d.end && v.end > d.start && haversineMeters(g.position.value, d.position.value) <= MOVED_METERS; };
     if (block.kind === 'silence' || block.kind === 'answered' || sameStay(n, l) || sameStay(l, n)) mergeStops(l, n);
     else joinStops(ctx, out, n);
     return;

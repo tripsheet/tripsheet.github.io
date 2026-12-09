@@ -22,6 +22,39 @@
    "reviews": [
     "SRC-06"
    ]
+  },
+  {
+   "name": "a run straddles the trim point",
+   "car": [
+    {
+     "stand": 2
+    },
+    {
+     "drive": 8,
+     "east": 4000
+    }
+   ],
+   "more": [
+    {
+     "carStart": 5,
+     "car": [
+      {
+       "stand": 2
+      },
+      {
+       "drive": 10,
+       "east": 4000
+      },
+      {
+       "stand": 5
+      }
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SRC-06"
+   ]
   }
  ]
 }

@@ -127,6 +127,47 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "12 s hole is touching",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      10
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ]
+    },
+    {
+     "visit": [
+      10.2,
+      60
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
   }
  ]
 }
