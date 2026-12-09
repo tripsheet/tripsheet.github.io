@@ -71,6 +71,62 @@
    "reviews": []
   },
   {
+   "name": "5 min 150 m: merged (issue #100)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      150,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "5 min 151 m: two places (issue #100)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      151,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
    "name": "5 min 300 m: two places keep the drive between them (issue #100)",
    "google": [
     {

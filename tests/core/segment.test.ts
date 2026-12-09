@@ -152,6 +152,8 @@ describe('rule details', () => {
     expect(trips(run('SEG-03-gap-no-points', '2 km: drive'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(trips(run('SEG-03-gap-no-points', '600 m after 15 min: drive (issue #100)'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(trips(run('SEG-03-gap-no-points', '100 m after 15 min: other'))[0]!.mode).toBe('other');
+    expect(trips(run('SEG-03-gap-no-points', '150 m after 15 min: other'))[0]!.mode).toBe('other');
+    expect(trips(run('SEG-03-gap-no-points', '151 m after 15 min: drive'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(trips(run('SEG-03-gap-no-points', 'home exception'))[0]!.mode).toBe('other');
   });
 
@@ -164,7 +166,7 @@ describe('rule details', () => {
   });
 
   it('SEG-04 b (issue #100): stops at two places are never merged; the drive between them keeps its miles', () => {
-    for (const name of ['5 min 300 m: two places keep the drive between them (issue #100)', 'a short visit 400 m before the store, then a pickup there: the drive is kept (issue #100)']) {
+    for (const name of ['5 min 300 m: two places keep the drive between them (issue #100)', 'venue and customer kept', 'a short visit 400 m before the store, then a pickup there: the drive is kept (issue #100)']) {
       const t = trips(run('SEG-04-merges', name));
       expect(t, name).toHaveLength(1);
       expect(t[0], name).toMatchObject({ mode: 'drive', route: 'DIST-06' });

@@ -17,11 +17,12 @@ const GAP_POINT_METERS = 200;
 const GAP_MOVE_MS = 60_000;
 /** SEG-02: a hole between an activity and a visit under this long counts as touching (SEG-03's boundary tolerance). */
 const HOLE_MS = 60_000;
-/** SEG-04 b: farther apart than this, two stops are two places (position noise; SEG-13 a's 150 m, issue #100). */
+/**
+ * SEG-04 b, SEG-03 (D-43, issue #100): farther apart than this, two stops are two places (position noise; SEG-13 a's
+ * 150 m): they never merge, and the gap trip between them is a drive, so the miles between them are kept.
+ */
 const SAME_PLACE_METERS = 150;
-/** SEG-03: a gap trip between two places is a drive, so the miles between them are kept (issue #100). */
-const GAP_DRIVE_METERS = SAME_PLACE_METERS;
-/** SEG-04 */
+/** SEG-04 (MERGE_STOP_METERS: c only, the same home or labeled place) */
 const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
 const MERGE_STOP_METERS = 800;
@@ -271,7 +272,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   // Exception, as in v1: home at one end and anything but a customer stop at the other.
   const homeException = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-  const far = haversineMeters(from, to) > GAP_DRIVE_METERS;
+  const far = haversineMeters(from, to) > SAME_PLACE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
   return {
     kind: 'trip', start, end, mode, src: 'google', parts: [{ source: 'timeline', start, end }], activities: [],
