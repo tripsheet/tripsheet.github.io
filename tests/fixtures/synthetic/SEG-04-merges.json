@@ -261,6 +261,128 @@
    "reviews": []
   },
   {
+   "name": "a pickup 30 s after the first visit ends, another at a venue 300 m away: kept (D-43)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 10.5,
+     "delivery": 60
+    },
+    {
+     "pickup": 20,
+     "delivery": 70
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a noisy fix inside a stay: merged (D-43)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     2,
+     0,
+     0
+    ],
+    [
+     5,
+     290,
+     0
+    ],
+    [
+     7,
+     0,
+     0
+    ]
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "one fix at each stay: merged (D-43)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     30,
+     300,
+     0
+    ]
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
    "name": "home 20 h",
    "places": [
     {
