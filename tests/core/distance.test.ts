@@ -67,6 +67,12 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(t.confidence).toBeLessThanOrEqual(0.5);
     expect(t.reviews[0]!.question).toContain('2 waypoints in 10.0 min');
   });
+  it('D-40: a dense loop back to the start (straight line 0) takes the path with no review', () => {
+    const t = drive('DIST-02-round-trip-bug', 'a dense loop');
+    expect(t.distance!.value).toBeGreaterThan(2900);
+    expect(t.distance!.confidence).toBe(0.7);
+    expect(t.reviews).toEqual([]);
+  });
   it('1 waypoint is not enough: Google\'s 50 m stays, and DIST-08 reviews it', () => {
     const t = drive('DIST-02-round-trip-bug', '1 waypoint');
     expectDistance(t, 50, 'activity', 0.5);
@@ -88,6 +94,12 @@ describe('DIST-03: the straight-line floor', () => {
     const t = drive('DIST-03-straight-line-floor', 'no waypoints');
     expectDistance(t, 300, 'activity', 0.5);
     expect(t.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-03');
+  });
+  it('D-40 keeps the ratio test for DIST-03: a dense path over 1.8 x the line still goes to DIST-04 review', () => {
+    const t = drive('DIST-03-straight-line-floor', 'a dense zigzag');
+    expect(t.distance!.source).toBe('points');
+    expect(t.distance!.value).toBeGreaterThan(1800);
+    expect(rules(t)).toEqual(['DIST-04']);
   });
   it('activityMeters plus DIST-03 is googleMeters', () => {
     const leg = { start: 0, end: 600_000, from: plane(0, 0), to: plane(1000, 0), distanceMeters: 300 };
@@ -212,16 +224,24 @@ describe('DIST-08: slow trips', () => {
   it('2.5 mph does not', () => {
     expect(drive('DIST-08-slow-trip', '2.5 mph').reviews).toEqual([]);
   });
-  it('Q1: a dashcam-covered trip slower than 2 mph is reviewed as written, and the note says the case awaits Kirill (issue #72)', () => {
-    // A covered trip that stood still: a built run always moves, so this one is measured directly.
+  // D-40: a slow trip measured by a dense track is real slow movement; a sparse one may be a GPS glitch.
+  const standing = (stepS: number) => {
     const pos = plane(0, 0);
-    const fixes: Fix[] = Array.from({ length: 601 }, (_, s) => ({ ...pos, time: at(0) + s * 1000, epoch: 0, origin: { fileId: 'f', line: s } }));
+    const fixes: Fix[] = Array.from({ length: 600 / stepS + 1 }, (_, i) => ({ ...pos, time: at(0) + i * stepS * 1000, epoch: 0, origin: { fileId: 'f', line: i } }));
     const ctx = ctxOf({ periods: [{ status: 'settled', fixes, droppedFixes: [] }] });
-    const trip = fakeTrip({ start: at(0), end: at(10), parts: [{ source: 'dashcam', start: at(0), end: at(10), period: 0, first: 0, last: 600 }], from: pos, to: pos });
-    const { distance, reviews } = measureTrip(trip, stopAt(pos), stopAt(pos), ctx);
+    const trip = fakeTrip({ start: at(0), end: at(10), parts: [{ source: 'dashcam', start: at(0), end: at(10), period: 0, first: 0, last: fixes.length - 1 }], from: pos, to: pos });
+    return measureTrip(trip, stopAt(pos), stopAt(pos), ctx);
+  };
+  it('D-40: a dashcam trip slower than 2 mph with a fix every second is not reviewed; the evidence says why', () => {
+    const { distance, reviews } = standing(1);
     expect(distance.source).toBe('track');
+    expect(reviews).toEqual([]);
+    expect(distance.confidence).toBe(0.95);
+    expect(distance.evidence.find((e) => e.rule === 'DIST-08')!.note).toContain('dense track');
+  });
+  it('D-40: the same trip with a fix every 30 s is too sparse and goes to review', () => {
+    const { reviews, distance } = standing(30);
     expect(reviews.map((r) => r.rule)).toEqual(['DIST-08']);
-    expect(reviews[0]!.question).toContain('issue #72');
     expect(distance.confidence).toBe(0.5);
   });
 });

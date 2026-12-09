@@ -329,11 +329,11 @@ Critical failure paths: `CLS-14-refuel`'s commute chain (a gas stop must not mak
 deductible) and `CLS-13-answer` (an answer must win).
 
 Golden: no comparison job yet. When it runs, compare categories per trip with Kirill's labels;
-expect differences mainly where Kirill's answers (D-40) change v1's behavior. `CATEGORIES` gains `refuel`.
+expect differences mainly where Kirill's answers (D-41) change v1's behavior. `CATEGORIES` gains `refuel`.
 
 ## 8. Open questions
 
-All four were answered by Kirill on 2026-12-09 and recorded as D-40: Q1 (a), Q2 (b), Q3 (a),
+All four were answered by Kirill on 2026-12-09 and recorded as D-41: Q1 (a), Q2 (b), Q3 (a),
 Q4 (a). The "until answered" behavior below is history; RULES.md states the answered rules.
 
 Q1. CLS-01 against SES-03 (asked in issue #73). After a short visit home or a long gap, the
