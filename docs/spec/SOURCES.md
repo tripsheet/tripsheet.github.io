@@ -93,6 +93,20 @@ Known quirks:
 Target shape after import: fixes `{ time (UTC), lat, lng, origin }` with `origin` = file plus line
 number (SRC-05); speed is computed when needed.
 
+## SMS archive (DoorDash order texts) — *Open*, issue #99
+
+Proposed in design 0018; rules SRC-09, EVT-08, CAN-06. The exporting app and the exact file shape
+are not known yet: Kirill exported his texts as JSON from an Android app (design 0018 lists the
+likely candidates). The importer is written against the shape of his actual file, from a fake
+sample; this section is filled in then. iPhone has no native export.
+
+- The archive holds all of the user's personal messages. Only texts from DoorDash's senders that
+  match a known order template are kept, as time, store and template; everything else is
+  dropped in the browser before storage and never sent anywhere (SRC-09).
+- The text "new order from <store>" is assumed to be sent when an order is assigned, so its
+  receive time is taken as the acceptance time; check this on the first real archive.
+- Never paste a real message or time here; examples are invented.
+
 ## Amazon Flex
 
 There is no export to read. Flex trips come from the user's marks: time ranges marked in bulk as Flex
