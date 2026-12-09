@@ -69,7 +69,8 @@ function denselyTracked(points: readonly TimedPoint[], start: number, end: numbe
 
 /**
  * DIST-05: the share of the parent's trusted total that the piece [t.start, t.end] gets. The `standing` ranges (time
- * SEG-15 gave to the stops under a DIST-01 total, issue #124) carry no distance: they drop out of the whole.
+ * the parent gave to stops under a DIST-01 total: SEG-15, SEG-07, EVT-03; issues #124, #126) carry no distance: they
+ * drop out of the whole.
  */
 function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly TimedPoint[], standing: readonly { start: number; end: number }[] = []): number {
   const inside = pointsIn(points, w.start, w.end);
@@ -205,9 +206,12 @@ function fromActivities(
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${m0(padded)}`));
   } else {
     const total = legs.reduce((sum, { m }) => sum + m.meters!, 0);
-    // DIST-05 (issue #124): Google's own distance (DIST-01) holds none of the standing SEG-15 gave to the stops, so
-    // that time leaves the whole; a DIST-02 path does hold its jitter, so under a DIST-02 activity it stays.
-    const standing = (w.standing ?? []).filter((r) => !legs.some(({ a, m }) => m.dist02 && a.start < r.end && a.end > r.start));
+    // DIST-05 (issues #124, #126): Google's own distance (DIST-01) holds none of the standing the parent gave to its
+    // stops, so that time leaves the whole; a DIST-02 path does hold its jitter, so the part under a DIST-02 activity stays.
+    const d02 = legs.filter(({ m }) => m.dist02).map(({ a }) => a);
+    const standing = (w.standing ?? []).flatMap((r) => d02.reduce<{ start: number; end: number }[]>(
+      (rs, a) => rs.flatMap((x) => [{ start: x.start, end: Math.min(x.end, a.start) }, { start: Math.max(x.start, a.end), end: x.end }].filter((y) => y.end > y.start)),
+      [r]));
     const f = t.whole === undefined ? 1 : pathFraction(t, w, points, standing);
     value = total * f; source = 'activity';
     substituted = legs.some(({ m }) => m.dist02);

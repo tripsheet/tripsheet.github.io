@@ -125,6 +125,23 @@ describe('DIST-05: a split trip is measured per part', () => {
     const ts = trips(run('DIST-05-split-per-part', 'sparse').items);
     ts.forEach((t) => expectDistance(t, 3300, 'activity', 0.8));
   });
+  it('standing that partly overlaps a DIST-02 activity leaves the whole only outside it (issue #126)', () => {
+    // A1 (0-20 min) keeps Google's 2500 m; A2 (20-40 min) is a loop whose 10 m triggers DIST-02, so its path is used.
+    const { facts } = expandDay({
+      google: [{ drive: [0, 20], from: [0, 0], to: [2000, 0], meters: 2500, points: false }, { drive: [20, 40], from: [2000, 0], to: [2000, 0], meters: 10, points: false }],
+      points: [[5, 1000, 0], [10, 2000, 0], [15, 2000, 300], [18, 2000, 0], [25, 2000, 300], [30, 2000, 0], [35, 3000, 0], [38, 2000, 0]],
+    });
+    const ctx = ctxOf({ facts });
+    const measure = (standing: { start: number; end: number }[]) => {
+      const whole = { start: at(0), end: at(40), from: plane(0, 0), to: plane(2000, 0), standing };
+      const trip = { ...fakeTrip({ start: at(30), end: at(40), parts: [{ source: 'timeline', start: at(30), end: at(40) }], from: plane(2000, 0), to: plane(2000, 0) }), activities: [0, 1], whole };
+      return measureTrip(trip, stopAt(plane(2000, 0)), stopAt(plane(2000, 0)), ctx).distance.value;
+    };
+    // 20-30 min lies under A2 and stays in the whole; only 10-20 min leaves it.
+    expect(measure([{ start: at(10), end: at(30) }])).toBeCloseTo(measure([{ start: at(10), end: at(20) }]), 6);
+    expect(measure([{ start: at(10), end: at(30) }])).toBeGreaterThan(measure([]) + 1);
+  });
+
   it('a run trip split by EVT-07: the tracks add up to the unsplit track within one fix step', () => {
     const whole = drive('DIST-05-run-split', 'a run trip, unsplit').distance!;
     const ts = trips(run('DIST-05-run-split', 'the same run split').items);

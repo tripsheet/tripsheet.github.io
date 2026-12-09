@@ -130,6 +130,15 @@ const placeAt = (ctx: GoogleCtx, p: LatLng): string | null => {
 };
 
 // ---- Splitting (SEG-07, SEG-08; EVT-02 and EVT-07 later) ----
+/**
+ * DIST-05 (issues #124, #126): records time the parent drive gave to a stop (SEG-15 edges, a SEG-07 dwell, EVT-03
+ * clips). The record is shared by every piece of the drive, so all of them learn of it; empty ranges are skipped.
+ */
+export function addStanding(whole: NonNullable<WTrip['whole']>, ...ranges: readonly { start: number; end: number }[]): void {
+  const add = ranges.filter((r) => r.end > r.start).map((r) => ({ start: r.start, end: r.end }));
+  if (add.length > 0) whole.standing = [...(whole.standing ?? []), ...add];
+}
+
 const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: number): P | null =>
   Math.min(p.end, e) > Math.max(p.start, s) || (p.start === p.end && p.start >= s && p.start <= e) ? { ...p, start: Math.max(p.start, s), end: Math.min(p.end, e) } : null;
 
@@ -151,9 +160,11 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
   const t = items[trip];
   if (!t || t.kind !== 'trip') throw new Error('splitTrip: not a trip');
   if (stop.start < t.start || stop.end > t.end) throw new Error('splitTrip: the stop is outside the trip');
-  // DIST-05: both pieces share one record of the trip as it was before its first split.
+  // DIST-05: both pieces share one record of the trip as it was before its first split. The stop's own time (a SEG-07
+  // dwell) is standing: it carries no distance under a DIST-01 total (issue #126).
   const w = t as Trip & Partial<WTrip>;
   const whole = w.from && w.to ? w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to } : undefined;
+  if (whole) addStanding(whole, stop);
   const piece = (s: number, e: number, to: 'to' | 'from'): Trip => {
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
     if (to === 'to' && cut.to) cut.to = stop.position.value;
@@ -623,14 +634,12 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   trip.reviews = [...t.reviews];
   // DIST-05: the trip is measured as a part of the drive as built; the time cut off is recorded on that drive, for
   // every piece of it, because it carries no distance under a DIST-01 total (issue #124).
-  const parent = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
-  const cutOff = [start > t.start ? { start: t.start, end: start } : null, end < t.end ? { start: end, end: t.end } : null].filter((r) => r !== null);
-  const whole = { ...parent, standing: [...(parent.standing ?? []), ...cutOff] };
+  const whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  addStanding(whole, { start: t.start, end: start }, { start: end, end: t.end });
   trip.whole = whole;
   const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');
   trip.evidence.push(ev('SEG-15', `the car stood at its stop for ${cut} of the Google drive; that time belongs to the stop`));
-  // Other pieces of the same drive (SEG-07, SEG-08) share its path, so they learn of the cut too.
-  const out = t.whole === undefined ? [...items] : items.map((it) => it.kind === 'trip' && (it as WTrip).whole === t.whole ? { ...it, whole } : it);
+  const out = [...items];
   out[i] = trip;
   if (start > t.start) {
     const s = before as WStop;

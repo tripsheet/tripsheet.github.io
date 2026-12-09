@@ -281,6 +281,15 @@ describe('rule details', () => {
     expect(ts[0]!.distance!.value).toBeCloseTo(6000 * 2460 / 4960, -1);
   });
 
+  it('SEG-07: the dwell\'s jitter carries no share of a trusted Google total; the pieces add up to it (DIST-05, issue #126)', () => {
+    const ts = trips(run('SEG-07-dwell', "jitter in the dwell, with Google's distance trusted (issue #126)"));
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(0), at(10)], [at(40), at(50)]]);
+    expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
+    // 2500 m of path each side of the dwell; the ~384 m of jitter inside it leaves the whole.
+    expect(ts[0]!.distance!.value).toBeCloseTo(3000, 0);
+    expect(ts[1]!.distance!.value).toBeCloseTo(3000, 0);
+  });
+
   it('SEG-15: a trimmed SEG-12 drive keeps its question', () => {
     const t = trips(run('SEG-15-edge-dwell', 'a SEG-12 drive keeps its question when trimmed'))[0]!;
     expect(t.start).toBe(at(30));
