@@ -233,7 +233,7 @@ Same steps everywhere, over facts clipped to the range:
 4. Sweep left to right, keeping the output's last stop open for merging:
    - stop after stop: SEG-04 b or c merges them (earlier arrival kept); else SEG-03 puts a gap
      trip between (raw points first, boundaries moved when 60 s or more; else DIST-06 drive
-     over 150 m (issue #100), else `other`; the home exception).
+     over 800 m, else `other`; the home exception).
    - stop, trip, stop: SEG-04 a or SEG-05 makes them one stop (drive meters carried);
      otherwise both stay.
    - Types for these tests come from `stopType` with events inside the candidate (EVT-01).
@@ -379,8 +379,8 @@ tests/fixtures/synthetic/, each named after its rule:
 | `SEG-02-overlaps` | nested visit; drive 30 s into a visit; drive wins |
 | `SEG-02-back-to-back` | Q1 (D-37): drive, drive: one trip, no stop, no review; walk, drive: zero-length stop, no review |
 | `SEG-03-gap-points` | drive between point times, boundaries moved, review |
-| `SEG-03-gap-no-points` | 2 km: DIST-06 drive; 600 m after 15 min: DIST-06 drive (issue #100); 100 m after 15 min: `other`; home exception |
-| `SEG-04-merges` | (a) 15 m drive; (b) 5 min, 100 m; 300 m kept apart with a drive (issue #100); venue + customer kept; (c) 20 h home, event in gap kept, 25 h kept |
+| `SEG-03-gap-no-points` | 2 km: DIST-06 drive; 600 m after 15 min: `other`; home exception |
+| `SEG-04-merges` | (a) 15 m drive; (b) 5 min, 300 m; venue + customer kept; two places known apart (two pickups 300 m apart, raw points) kept, two pickups 100 m apart and an unclear stop 300 m away merged (D-43); (c) 20 h home, event in gap kept, 25 h kept |
 | `SEG-05-short-movement` | walk absorbed; venue → customer kept; drive carried; no later drive: review |
 | `SEG-05-session-and-loops` | 4 min 700 m cycle: absorbed in a session only; home loop walk absorbed, not with an event |
 | `SEG-06-lost-movement` | drive added with review; inside one visit: none; activity overlaps: none |

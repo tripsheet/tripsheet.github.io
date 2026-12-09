@@ -29,7 +29,7 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | 5.67 | Type stops as customer from linked delivery legs | SEG-10 |
 | 5.68 | Pickup confirmed after arrival → `to_pickup` | CLS-02 (EVT-05 merged into it) |
 | 5.685 | Repair legs that collided onto the same pair of stops | Dropped: impossible under SEG-01 |
-| 5.69 | Repair adjacent stops with no connecting leg | The repair pass is dropped (SEG-01), but its choice lives on: within 150 m merge (SEG-04; v1 merged within 800 m, which lost the drive, D-43), farther or venue + customer gets a gap trip rebuilt from raw points when they exist (SEG-03) |
+| 5.69 | Repair adjacent stops with no connecting leg | The repair pass is dropped (SEG-01), but its choice lives on: within 800 m merge (SEG-04), farther or known to be two places (venue + customer, two venues, raw points; D-43) gets a gap trip rebuilt from raw points when they exist (SEG-03) |
 | 5.695 | Reconcile small gaps between a stop and a leg (T6.30) | Dropped: impossible under SEG-01; the raw-point trip window is SEG-03 |
 | 5.7 | Remove outlier store observations, correct interpolated stops | VEN-03 |
 | 6 | Detect regular places | LOC-02 |
