@@ -11,6 +11,8 @@ import { pathMeters, pointsIn, type TimedPoint } from './track';
 const MINUTE_MS = 60_000;
 /** EVT-07: a pickup this long after leaving the stop before the trip attaches back to it. */
 const LATE_PICKUP_MS = 5 * MINUTE_MS;
+/** EVT-07: the car is still at the stop before when its fix at the event is this close (SEG-13 a's threshold). */
+const STILL_THERE_M = 150;
 /** EVT-07, SEG-14 a: the nearest fix must be this close to the event. */
 const EVENT_FIX_MS = 60_000;
 /** EVT-07: the car is moving at the fix when its step is over this speed (as SEG-11). */
@@ -25,7 +27,11 @@ const INTERPOLATED_CONFIDENCE = 0.7;
 const EVT03_CONFIDENCE = 0.9;
 const EVT07_ATTACH_CONFIDENCE = 0.8;
 
-export interface EventCtx extends GoogleCtx { periods: readonly ClockPeriod[] }
+export interface EventCtx extends GoogleCtx {
+  periods: readonly ClockPeriod[];
+  /** EVT-07: the store of each order, by order id. */
+  storeOf: ReadonlyMap<string, string>;
+}
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
 const fmtRange = (s: { start: number; end: number }): string => `${new Date(s.start).toISOString()} to ${new Date(s.end).toISOString()}`;
@@ -139,11 +145,22 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   function runTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, after: WStop, sink: WItem[]): void {
     let split = false;
     const stops: WStop[] = [];
+    // Issue #113: the stop before is a customer's, not the store, when it holds a delivery and no pickup of the store.
+    const held = [...before.events];
+    const store = (e: OrderEvent): string => ctx.storeOf.get(e.order) ?? '';
+    const customerOnly = (e: OrderEvent): boolean => held.some((h) => h.kind === 'delivery')
+      && !held.some((h) => h.kind === 'pickup' && store(h) !== '' && store(h) === store(e));
+    const stillThere = (t: number): boolean => {
+      const f = nearestFix(trip, t);
+      return f !== null && f.diff <= EVENT_FIX_MS && haversineMeters(f.fix, before.position.value) <= STILL_THERE_M;
+    };
     for (const g of groupByTime(evs)) {
       let rest = g.events;
-      // A pickup tapped soon after leaving a stop that is not home attaches back to it, while the trip is unsplit.
+      // A pickup tapped soon after leaving a stop that is not home attaches back to it, while the trip is unsplit,
+      // unless that stop is a customer's and the car has already left it (a drive-through pickup, issue #113).
       if (!split && !atHome(before)) {
-        const late = rest.filter((e) => e.kind === 'pickup' && e.time - trip.start <= LATE_PICKUP_MS);
+        const late = rest.filter((e) => e.kind === 'pickup' && e.time - trip.start <= LATE_PICKUP_MS
+          && (!customerOnly(e) || stillThere(e.time)));
         for (const e of late) {
           const min = ((e.time - trip.start) / MINUTE_MS).toFixed(1);
           attach(before, e, 'EVT-07', EVT07_ATTACH_CONFIDENCE, `a pickup tapped ${min} min after leaving the stop (${fmtRange(before)})`);
@@ -163,21 +180,11 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
 
   /** EVT-07 split at the car's fix nearest the event; with no fix within 60 s, EVT-02 over the fixes and Timeline points. */
   function runSplit(trip: WTrip, t: number, before: WStop, after: WStop): SplitResult {
-    let best: { fix: TimedPoint; diff: number; moving: boolean } | null = null;
+    const best = nearestFix(trip, t);
     const waypoints: TimedPoint[] = [];
     for (const part of trip.parts) {
-      if (part.source === 'timeline') { waypoints.push(...pointsIn(ctx.facts.points, part.start, part.end)); continue; }
-      const fixes = ctx.periods[part.period]!.fixes;
-      const slice = fixes.slice(part.first, part.last + 1);
-      waypoints.push(...slice);
-      if (slice.length === 0) continue;
-      let k = Math.min(slice.length - 1, lowerBound(slice, t));
-      if (k > 0 && Math.abs(slice[k - 1]!.time - t) <= Math.abs(slice[k]!.time - t)) k--;
-      const diff = Math.abs(slice[k]!.time - t);
-      if (best && best.diff <= diff) continue;
-      const other = slice[k - 1] ?? slice[k + 1];
-      const dt = other ? Math.abs(slice[k]!.time - other.time) / 1000 : 0;
-      best = { fix: slice[k]!, diff, moving: other !== undefined && dt > 0 && haversineMeters(slice[k]!, other) / dt > MOVING_MPS };
+      if (part.source === 'timeline') waypoints.push(...pointsIn(ctx.facts.points, part.start, part.end));
+      else waypoints.push(...ctx.periods[part.period]!.fixes.slice(part.first, part.last + 1));
     }
     if (best && best.diff <= EVENT_FIX_MS) {
       const pos = { lat: best.fix.lat, lng: best.fix.lng };
@@ -189,6 +196,24 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     }
     waypoints.sort((a, b) => a.time - b.time);
     return { stop: evt02Stop(trip, t, waypoints, before, after), rule: 'EVT-02' };
+  }
+
+  /** SEG-14 a: the run's fix nearest `t`, and whether the car was moving there (its step over 2 m/s). */
+  function nearestFix(trip: WTrip, t: number): { fix: TimedPoint; diff: number; moving: boolean } | null {
+    let best: { fix: TimedPoint; diff: number; moving: boolean } | null = null;
+    for (const part of trip.parts) {
+      if (part.source === 'timeline') continue;
+      const slice = ctx.periods[part.period]!.fixes.slice(part.first, part.last + 1);
+      if (slice.length === 0) continue;
+      let k = Math.min(slice.length - 1, lowerBound(slice, t));
+      if (k > 0 && Math.abs(slice[k - 1]!.time - t) <= Math.abs(slice[k]!.time - t)) k--;
+      const diff = Math.abs(slice[k]!.time - t);
+      if (best && best.diff <= diff) continue;
+      const other = slice[k - 1] ?? slice[k + 1];
+      const dt = other ? Math.abs(slice[k]!.time - other.time) / 1000 : 0;
+      best = { fix: slice[k]!, diff, moving: other !== undefined && dt > 0 && haversineMeters(slice[k]!, other) / dt > MOVING_MPS };
+    }
+    return best;
   }
 
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
