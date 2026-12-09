@@ -114,7 +114,7 @@ export interface Timeline {
   items: Item[]; runs: Run[]; silences: Silence[]; dashcamTime: TimeRange[];
   /** VEN-01 to VEN-07, built inside the same call (design 0013). */
   registry: Registry;
-  /** EVT-01: order events outside the data span, on no stop (pending Q1 of design 0013: no review is added here). */
+  /** EVT-01: order events outside the data span, on no stop listed as information with no review (D-39). */
   unattached: OrderEvent[];
 }
 
