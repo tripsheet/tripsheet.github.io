@@ -55,6 +55,43 @@
    "reviews": [
     "SRC-06"
    ]
+  },
+  {
+   "name": "a run clipped under 500 m at the trim point",
+   "car": [
+    {
+     "stand": 2
+    },
+    {
+     "drive": 6,
+     "east": 3000
+    },
+    {
+     "stand": 2
+    }
+   ],
+   "more": [
+    {
+     "carStart": 5,
+     "carAt": [
+      900,
+      0
+     ],
+     "car": [
+      {
+       "drive": 5.25,
+       "east": 2100
+      },
+      {
+       "stand": 5
+      }
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SRC-06"
+   ]
   }
  ]
 }
