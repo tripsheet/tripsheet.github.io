@@ -3,7 +3,6 @@
 import type { ClockPeriod } from './dashcam';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
-import type { LabelKind } from './places';
 import { absorbs, buildGoogleRange, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, trackMeters, type TimedPoint } from './track';
@@ -47,6 +46,8 @@ export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[
 /** key: what an answer is stored against (source facts, never an item index). */
 export interface Review { rule: string; question: string; key: TimeRange & { position?: LatLng } }
 
+/** Kind of a user label (LOC-03, LOC-05; design 0012). */
+export type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
 export interface KnownPlace {
   kind: 'home' | 'place' | 'venue'; id: string; label: string;
   center: LatLng; reach: number;

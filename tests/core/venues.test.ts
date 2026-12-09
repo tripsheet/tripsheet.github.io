@@ -83,7 +83,7 @@ describe('buildRegistry: manual venues (VEN-04, VEN-07)', () => {
       expect(reg.reviews).toHaveLength(c.expectReviews);
       if (c.expectReviews) expect(reg.reviews[0]).toMatchObject({ rule: 'VEN-04' });
       const v = reg.venues[0]!;
-      expect(v).toMatchObject({ source: 'manual', radius: 0, confidence: 1 });
+      expect(v).toMatchObject({ source: 'manual', radius: 0, confidence: 1, folded: [] });
       expect(meters(v.center, f.manual.at)).toBeLessThan(0.01); // observations never move it
       expect(storeMatchMeters(v)).toBe(350);
       expect(learnedCenter(reg, 'Taco')).toMatchObject({ confidence: 1 });

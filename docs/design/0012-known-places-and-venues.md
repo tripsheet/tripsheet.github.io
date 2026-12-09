@@ -220,7 +220,7 @@ Per store, all deterministic:
    not `EVT-01`; `source` not one of `dashcam_arrival`, `dashcam_fix`, `timeline_visit`
    (SEG-14 a to c); position within 150 m of home; `visitHome`. Several pickups of one store
    in one stop (same `stop`) count once (the lowest order id stands for them).
-2. Manual store (VEN-07): center = manual position, radius 0. Each observation farther than
+2. Manual store (VEN-07): center = manual position, radius 0, `folded` empty. Each pickup of the store at a real stop (any attachment but EVT-07, SEG-14 a to c; not only observations) farther than
    350 m (store match distance) gets review VEN-04: "A different branch of <store>? This
    pickup stop is <m> m from where you placed the store." Done for this store.
 3. VEN-03 when 3 or more: for each observation, others' mean and others' radius (farthest of
@@ -289,8 +289,8 @@ on a local plane (as dayScenario.ts) with local times, converted in the test.
 | `LOC-04-stations` | answers 100 m apart chain into one station; radius at least 120; match by `placeId`, by position at radius + 150 |
 | `VEN-01-circle` | mean and radius; skipped: home, `HOME` visit, EVT-07, `interpolated`, duplicate in one stop, empty store |
 | `VEN-01-cap` | critical failure path: second observation 12 km away not folded, review VEN-01, venue unchanged (the radius is measured from the mean, so two points must be more than 10 km apart to exceed 5 km) |
-| `VEN-03-outlier` | 4 observations, one 3 km away dropped; `learnedCenter` only from 3 folded; half flagged (-5 km, 0, +5 km on a line: both ends flagged): none dropped, radius exactly 5 km, the cap does not trigger |
-| `VEN-04-manual-branch` | manual center wins; real stop at 500 m: review; at 300 m: none |
+| `VEN-03-outlier` | 4 observations, one 3 km away dropped; `learnedCenter` only from 3 folded; half flagged (-4.5 km, 0, +4.5 km on a line: both ends flagged): none dropped, radius 4.5 km, all fold; the same at 6 km: none dropped, the cap decides (third capped, one review, no learned center) |
+| `VEN-04-manual-branch` | manual center wins; real stop at 500 m: review; at 300 m: none; an EVT-03 pickup at 500 m: review |
 | `VEN-05-store-names` | two branch names stay two venues |
 
 Inline: `clusterWithin` gives the same partition for shuffled input; `knownPlaces` maps label

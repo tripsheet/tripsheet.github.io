@@ -66,6 +66,8 @@ export function buildRegistry(
   const reviews: Review[] = [];
   const skip = (o: PickupObservation, reason: string): void => { skipped.push({ order: o.order, reason }); };
 
+  // VEN-04: pickups at a real stop (SEG-14 a to c), whatever the attachment except EVT-07.
+  const atRealStop = obs.filter((o) => o.store !== '' && o.attach !== 'EVT-07' && REAL_SOURCES.includes(o.source));
   // VEN-01, VEN-02, VEN-05: which pickups are observations.
   const kept: PickupObservation[] = [];
   for (const o of [...obs].sort((a, b) => byText(a.order, b.order))) {
@@ -86,15 +88,17 @@ export function buildRegistry(
     const pinned = manual.find((m) => m.store === store);
 
     if (pinned) {
-      // VEN-07: the manual position wins, radius 0; VEN-04: a farther pickup stop may be another branch.
+      // VEN-07: the manual position wins, radius 0; none of the observations build a circle.
       const venue: Venue = {
         store, center: pinned.position, radius: 0, source: 'manual',
-        folded: mine.map((o) => o.order), dropped: [], capped: [],
+        folded: [], dropped: [], capped: [],
         confidence: MANUAL_CONFIDENCE,
-        evidence: [evidence('VEN-07', `placed by hand; ${mine.length} observations kept for audit, none move it`)],
+        evidence: [evidence('VEN-07', `placed by hand; ${mine.length} observations kept for audit (${mine.map((o) => o.order).join(', ')}), none move it`)],
       };
+      // VEN-04: any pickup of this store at a real stop (not only those that are observations) farther
+      // than the store match distance may be another branch.
       const limit = storeMatchMeters(venue);
-      for (const o of mine) {
+      for (const o of atRealStop.filter((x) => x.store === store).sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order))) {
         const m = haversineMeters(pinned.position, o.position);
         if (m <= limit) continue;
         reviews.push({
@@ -142,7 +146,6 @@ export function buildRegistry(
         });
       } else folded.push(o);
     }
-    if (folded.length === 0) continue;
     const center = mean(folded.map((o) => o.position));
     const ev = [evidence('VEN-01', `${folded.length} observations folded`)];
     if (dropped.length > 0) ev.push(evidence('VEN-03', `dropped as outliers: ${notes.join('; ')}`));

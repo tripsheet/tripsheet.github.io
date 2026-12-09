@@ -74,14 +74,14 @@
       "expectCenter": false
     },
     {
-      "name": "half or more flagged (-5 km, 0, +5 km on a meridian): none dropped, the radius is exactly 5 km so the cap does not trigger and all three fold",
+      "name": "half or more flagged (-4.5 km, 0, +4.5 km on a meridian): none dropped, radius 4.5 km is under the cap, all three fold",
       "obs": [
         {
           "store": "Taco",
           "order": "o1",
           "at": [
             0,
-            -5000
+            -4500
           ],
           "from": 0
         },
@@ -99,7 +99,7 @@
           "order": "o3",
           "at": [
             0,
-            5000
+            4500
           ],
           "from": 120
         }
@@ -108,6 +108,44 @@
       "expectFolded": 3,
       "expectCenter": true,
       "expectCapped": []
+    },
+    {
+      "name": "half or more flagged (-6 km, 0, +6 km): none dropped, the 5 km cap decides: o3 capped and reviewed",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            0,
+            -6000
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            0,
+            0
+          ],
+          "from": 60
+        },
+        {
+          "store": "Taco",
+          "order": "o3",
+          "at": [
+            0,
+            6000
+          ],
+          "from": 120
+        }
+      ],
+      "expectDropped": [],
+      "expectFolded": 2,
+      "expectCenter": false,
+      "expectCapped": [
+        "o3"
+      ]
     },
     {
       "name": "two places 8 km apart, two pickups each: none dropped, the first place wins, the later two go to review",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
-import { findHome, findRegularPlaces, knownPlaces, learnStations, stationAt, type LabelKind, type PlaceLabel } from '../../src/core/places';
-import type { Stop } from '../../src/core/segment';
+import { findHome, findRegularPlaces, knownPlaces, learnStations, stationAt, type PlaceLabel } from '../../src/core/places';
+import type { LabelKind, Stop } from '../../src/core/segment';
 import type { Visit } from '../../src/core/timeline';
 import { plane } from '../helpers/dayScenario';
 
@@ -69,13 +69,21 @@ describe('findHome (LOC-01)', () => {
     expect(labeled.warnings).toEqual([]);
   });
 
+  it('several home labels far apart and no computed home: the first by id stands, the others go to review', () => {
+    const r = findHome([], [labelOf('b', 'home', [3000, 0]), labelOf('a', 'home', [0, 0]), labelOf('c', 'home', [50, 0])], 'UTC');
+    near(r.home!.value, [0, 0]);
+    expect(r.reviews).toHaveLength(1);
+    expect(r.reviews[0]).toMatchObject({ rule: 'LOC-01' });
+    near(r.reviews[0]!.key.position, [3000, 0]);
+  });
+
   it('Q1 interim: a home label over 150 m from the computed home goes to review, home stays the visit', () => {
     const f = fixture('LOC-01-label-differs');
     for (const c of f.cases) {
       const r = findHome(f.visits.map(visitOf), [labelOf('h', 'home', c.label)], 'UTC');
       expect(r.home!.source, c.name).toBe('google_home');
       expect(r.reviews, c.name).toHaveLength(c.expectReviews);
-      if (c.expectReviews) expect(r.reviews[0]!.question).toContain('Q1');
+      if (c.expectReviews) expect(r.reviews[0]!.question).toContain('home label');
     }
   });
 });

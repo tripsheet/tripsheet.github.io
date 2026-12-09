@@ -1,7 +1,7 @@
 // Known places: home, regular places, labels, learned gas stations (design 0012; rules LOC-01 to LOC-05).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
 import { clusterWithin, haversineMeters, type LatLng } from './geo';
-import type { Evidence, Inferred, KnownPlace, Review, Stop } from './segment';
+import type { Evidence, Inferred, KnownPlace, LabelKind, Review, Stop } from './segment';
 import type { TimeRange, Visit } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----
@@ -27,7 +27,6 @@ const HOME_LABEL_CONFIDENCE = 1;
 const PLACE_CONFIDENCE = 0.8;
 
 // ---- Types (design 0012, section 4) ----
-export type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
 /** A place the user labeled; lives in the vault (LOC-03, LOC-05). */
 export interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number }
 export interface Home extends Inferred<LatLng> { source: 'google_home' | 'night_visits' | 'label' }
@@ -65,7 +64,8 @@ function localClock(timeZone: string): (ms: number) => { minute: number; date: s
     timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   });
   return (ms) => {
-    const part = (type: string): string => format.formatToParts(ms).find((x) => x.type === type)!.value;
+    const parts = format.formatToParts(ms);
+    const part = (type: string): string => parts.find((x) => x.type === type)!.value;
     return { minute: Number(part('hour')) * 60 + Number(part('minute')), date: `${part('year')}-${part('month')}-${part('day')}` };
   };
 }
@@ -96,7 +96,7 @@ export function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[]
       const other = homeVisits[g[0]!]!;
       reviews.push({
         rule: 'LOC-01',
-        question: 'Q2: Google marks more than one place as home. Is this place also your home, or is your home elsewhere?',
+        question: 'Google marks more than one place as home. Is this place also your home, or is your home elsewhere?',
         key: reviewKey(other, other.position),
       });
     }
@@ -125,7 +125,7 @@ export function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[]
         evidence: [evidence('LOC-01', `no Google HOME visit; largest night cluster: ${best.visits.length} visits on ${nights} nights; runner-up ${groups[1]?.visits.length ?? 0} visits`)],
       };
       // Q2: a home found only from night visits.
-      reviews.push({ rule: 'LOC-01', question: 'Is this your home? (Q2: found only from visits at night.)', key: reviewKey(firstVisit, center) });
+      reviews.push({ rule: 'LOC-01', question: 'Is this your home? It was found only from visits at night.', key: reviewKey(firstVisit, center) });
     }
   }
 
@@ -135,7 +135,7 @@ export function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[]
       if (haversineMeters(home.value, l.center) <= HOME_RADIUS_METERS) continue;
       reviews.push({
         rule: 'LOC-01',
-        question: 'Q1: your home label is more than 150 m from the home found in your Timeline. Which one is your home?',
+        question: 'Your home label is more than 150 m from the home found in your Timeline. Which one is your home?',
         key: reviewKey(firstVisit, l.center),
       });
     }
@@ -143,6 +143,15 @@ export function findHome(visits: readonly Visit[], labels: readonly PlaceLabel[]
 
   if (!home && homeLabels[0]) {
     const l = homeLabels[0];
+    // Q2 interim: several home labels far apart; the first by id stands until the user answers.
+    for (const other of homeLabels.slice(1)) {
+      if (haversineMeters(l.center, other.center) <= HOME_RADIUS_METERS) continue;
+      reviews.push({
+        rule: 'LOC-01',
+        question: 'You have more than one home label. Which one is your home?',
+        key: { start: 0, end: 0, position: other.center },
+      });
+    }
     home = {
       value: l.center, confidence: HOME_LABEL_CONFIDENCE, source: 'label',
       evidence: [evidence('LOC-01', `no HOME visit and no night cluster; the home label "${l.name}" ${fmtPos(l.center)}`)],
