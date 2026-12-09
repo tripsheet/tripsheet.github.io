@@ -3,6 +3,7 @@
 import type { ClockPeriod } from './dashcam';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
+import type { LabelKind } from './places';
 import { absorbs, buildGoogleRange, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, trackMeters, type TimedPoint } from './track';
@@ -49,6 +50,8 @@ export interface Review { rule: string; question: string; key: TimeRange & { pos
 export interface KnownPlace {
   kind: 'home' | 'place' | 'venue'; id: string; label: string;
   center: LatLng; reach: number;
+  /** Which label made a 'place' (LOC-05, CAN-03, FLX-02; design 0012). */
+  tag?: LabelKind;
 }
 export interface DriveAnswer extends TimeRange { answer: 'own_car' | 'taxi' | 'other' }
 export interface HaltAnswer extends TimeRange { position: LatLng; answer: 'traffic' | 'stop' }

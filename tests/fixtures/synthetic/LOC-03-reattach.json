@@ -1,0 +1,9 @@
+{
+  "rule": "LOC-03",
+  "stops": [[3000, 0, 130], [3010, 0, 130], [2990, 0, 130]],
+  "cases": [
+    { "name": "label 300 m away links", "labels": [{ "id": "a", "kind": "work", "at": [3300, 0] }], "expectLinks": ["a"] },
+    { "name": "label 360 m away does not link", "labels": [{ "id": "a", "kind": "work", "at": [3360, 0] }], "expectLinks": [null] },
+    { "name": "two labels, one place: the nearer wins", "labels": [{ "id": "a", "kind": "work", "at": [3300, 0] }, { "id": "b", "kind": "other", "at": [3100, 0] }], "expectLinks": ["b"] }
+  ]
+}

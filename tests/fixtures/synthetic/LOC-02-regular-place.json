@@ -1,0 +1,160 @@
+{
+  "rule": "LOC-02",
+  "home": [
+    0,
+    0
+  ],
+  "cases": [
+    {
+      "name": "three stops of 2 h 1 min",
+      "stops": [
+        [
+          3000,
+          0,
+          121
+        ],
+        [
+          3050,
+          0,
+          121
+        ],
+        [
+          3100,
+          0,
+          121
+        ]
+      ],
+      "expectPlaces": 1
+    },
+    {
+      "name": "exactly 2 h is not long",
+      "stops": [
+        [
+          3000,
+          0,
+          120
+        ],
+        [
+          3050,
+          0,
+          120
+        ],
+        [
+          3100,
+          0,
+          120
+        ]
+      ],
+      "expectPlaces": 0
+    },
+    {
+      "name": "two stops are not enough",
+      "stops": [
+        [
+          3000,
+          0,
+          130
+        ],
+        [
+          3050,
+          0,
+          130
+        ]
+      ],
+      "expectPlaces": 0
+    },
+    {
+      "name": "stops within 150 m of home are left out",
+      "stops": [
+        [
+          100,
+          0,
+          200
+        ],
+        [
+          100,
+          20,
+          200
+        ],
+        [
+          90,
+          0,
+          200
+        ]
+      ],
+      "expectPlaces": 0
+    },
+    {
+      "name": "ring of stops 160 m around home: the cluster center is at home, dropped",
+      "stops": [
+        [
+          160,
+          0,
+          200
+        ],
+        [
+          113,
+          113,
+          200
+        ],
+        [
+          0,
+          160,
+          200
+        ],
+        [
+          -113,
+          113,
+          200
+        ],
+        [
+          -160,
+          0,
+          200
+        ],
+        [
+          -113,
+          -113,
+          200
+        ],
+        [
+          0,
+          -160,
+          200
+        ],
+        [
+          113,
+          -113,
+          200
+        ]
+      ],
+      "expectPlaces": 0
+    },
+    {
+      "name": "stops 140 m apart along a street chain into one place",
+      "stops": [
+        [
+          3000,
+          0,
+          130
+        ],
+        [
+          3140,
+          0,
+          130
+        ],
+        [
+          3280,
+          0,
+          130
+        ],
+        [
+          3420,
+          0,
+          130
+        ]
+      ],
+      "expectPlaces": 1
+    }
+  ]
+}
