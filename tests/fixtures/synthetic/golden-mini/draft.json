@@ -1,0 +1,20 @@
+{
+  "format": "tripsheet-golden-draft",
+  "version": 3,
+  "period": "p90",
+  "time_zone": "America/Chicago",
+  "days": [{
+    "day": "2032-03-09",
+    "rows": [
+      { "type": "stop", "id": "s1", "start": "2032-03-09T08:00:00-06:00", "end": "2032-03-09T08:30:00-06:00",
+        "kind": "home", "label": "home", "lat": 10.0, "lng": 20.0, "note": "" },
+      { "type": "trip", "id": "t1", "start": "2032-03-09T08:30:00-06:00", "end": "2032-03-09T08:50:00-06:00",
+        "kind": "drive", "car": "car1", "miles": 5.0, "miles_source": "dashcam", "category": null, "track": [], "note": "" },
+      { "type": "stop", "id": "s2", "start": "2032-03-09T08:50:00-06:00", "end": "2032-03-09T09:10:00-06:00",
+        "kind": "venue", "label": "pickup Store A", "lat": 10.05, "lng": 20.0, "note": "" },
+      { "type": "trip", "id": "t2", "start": "2032-03-09T09:10:00-06:00", "end": "2032-03-09T09:30:00-06:00",
+        "kind": "drive", "car": "car1", "miles": 3.0, "miles_source": "dashcam", "category": null, "track": [], "note": "" }
+    ],
+    "events": []
+  }]
+}
