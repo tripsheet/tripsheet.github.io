@@ -223,7 +223,9 @@ any review item (D-27: such a trip is out of the IRS log until answered), the ne
    plus a sort of the candidates.
 3. Fields, per pair, only on `ok` rows and `checked` fields:
    - `time`: start or end more than 5 min apart;
-   - `kind`: trip kind; `stop_kind`: the end stop's kind, on the stop row's own status. Comparing
+   - `kind`: trip kind; `stop_kind`: the end stop's kind, on the stop row's own status. Golden
+     `place` (Google's work/other visit type) equals an actual `stop`, because v2 types `place` only
+     from a user label (SEG-10) and golden periods give none. Comparing
      the single stop of a golden day that has no trip is deferred: no such day exists, because
      `parseDraft` rejects a day that does not end with a trip (SEG-01);
    - `category`: golden drives with a category. Equal: match. Different and `inReview`:
