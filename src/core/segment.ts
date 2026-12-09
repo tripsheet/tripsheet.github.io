@@ -444,7 +444,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           kind: 'trip', start: hs, end: he, mode: 'drive', src: 'dash',
           parts: [{ source: 'dashcam', start: hs, end: he, period: D.period, first: ia, last: ib }], activities: [], route: null, awaiting: null,
           carryInMeters: 0, distance: null, category: null, confidence: shortHalt ? TRAFFIC_CONFIDENCE : DASH_CONFIDENCE,
-          evidence: [evidence('SEG-11', shortHalt ? `a halt of ${Math.round((he - hs) / MINUTE_MS)} min between two runs, taken as traffic` : 'a short halt between two runs, answered as traffic')],
+          evidence: [evidence('SEG-11', shortHalt ? `a halt of ${Math.floor((he - hs) / MINUTE_MS)} min ${Math.floor(((he - hs) % MINUTE_MS) / 1000)} s between two runs, taken as traffic` : 'a short halt between two runs, answered as traffic')],
           reviews: [], from: haltPos, to: haltPos, noMode: false, lost: false, meters: null,
         }] });
         return;

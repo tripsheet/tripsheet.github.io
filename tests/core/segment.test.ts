@@ -234,9 +234,11 @@ describe('rule details', () => {
     expect(trips(under).length).toBe(1);
     expect(trips(under)[0]!.confidence).toBe(0.9);
     const notes = trips(under)[0]!.evidence.map((e) => e.note).join('; ');
-    expect(notes).toContain('halt of 4 min');
+    expect(notes).toContain('halt of 4 min 0 s');
+    expect(trips(under)[0]!.distance!.value).toBeCloseTo(6000, 0);
     const at = run('SEG-11-traffic-halt', '5 min halt at N');
     expect(trips(at).length).toBe(2);
+    expect(trips(at).reduce((m, t) => m + t.distance!.value, 0)).toBeCloseTo(6000, 0);
     expect(reviewsOf(at)).toEqual([]);
   });
 
