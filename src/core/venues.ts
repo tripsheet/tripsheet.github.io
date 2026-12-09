@@ -60,7 +60,7 @@ export function storeMatchMeters(v: Venue): number {
 }
 
 export function buildRegistry(
-  obs: readonly PickupObservation[], manual: readonly ManualVenue[], home: LatLng | null,
+  obs: readonly PickupObservation[], manual: readonly ManualVenue[], homes: readonly LatLng[],
 ): Registry {
   const skipped: Registry['skipped'] = [];
   const reviews: Review[] = [];
@@ -74,7 +74,7 @@ export function buildRegistry(
     if (o.store === '') skip(o, 'SRC-03: no store name');
     else if (o.attach !== 'EVT-01') skip(o, `VEN-01: attached by ${o.attach}, not by time`);
     else if (!REAL_SOURCES.includes(o.source)) skip(o, `VEN-02: ${o.source} is not the position of a real stop`);
-    else if (home && haversineMeters(home, o.position) <= HOME_RADIUS_METERS) skip(o, 'VEN-01: the stop is home');
+    else if (homes.some((h) => haversineMeters(h, o.position) <= HOME_RADIUS_METERS)) skip(o, 'VEN-01: the stop is at a home');
     else if (o.visitHome) skip(o, 'VEN-01: the stop is a Google HOME visit');
     else if (kept.some((k) => k.store === o.store && k.stop.start === o.stop.start && k.stop.end === o.stop.end)) {
       skip(o, 'VEN-01: the stop already counts once for this store'); // the lowest order id stands

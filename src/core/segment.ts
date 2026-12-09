@@ -302,7 +302,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   facts.visits.forEach((v) => see(v.start, v.end));
   facts.activities.forEach((a) => see(a.start, a.end));
   periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
-  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry([], venues, null), unattached: events };
+  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry([], venues, []), unattached: events };
 
   const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
   const answerFor = (a: { start: number; end: number }) =>
@@ -768,8 +768,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       obs.push({ store: storeOf.get(e.order) ?? '', order: e.order, attach: e.rule, stop: { start: s.start, end: s.end }, position: s.position.value, source: s.position.source, visitHome });
     }
   }
-  const home = ctx.places.find((p) => p.kind === 'home');
-  const registry = buildRegistry(obs, manual, home ? home.center : null);
+  const registry = buildRegistry(obs, manual, ctx.places.filter((p) => p.kind === 'home').map((p) => p.center)); // VEN-01: any home
   // VEN-03 with EVT-02: an interpolated stop whose pickups name exactly one store with a learned center moves to it.
   for (const s of stops) {
     if (s.position.source !== 'interpolated') continue;
