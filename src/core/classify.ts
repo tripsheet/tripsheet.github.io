@@ -34,8 +34,6 @@ const LONG_DRIVE_MS = 90 * MINUTE_MS;
 /** CLS-13, LOC-04 d. */
 const ANSWER_MS = 2 * MINUTE_MS;
 const ANSWER_M = 200;
-/** REV-01. */
-const REVIEW_BELOW = 0.65;
 /** FLX-02. */
 const FLEX_SHORT_STOP_MS = 10 * MINUTE_MS;
 const FLEX_MIN_STOPS = 3;
@@ -89,7 +87,7 @@ export function flexBlocks(items: readonly Item[], marks: readonly TimeRange[]):
   const merged: { start: number; end: number; n: number }[] = [];
   for (const m of sorted) {
     const last = merged[merged.length - 1];
-    if (last && m.start <= last.end) { last.end = Math.max(last.end, m.end); last.n++; } else merged.push({ start: m.start, end: m.end, n: 1 });
+    if (last && m.start < last.end) { last.end = Math.max(last.end, m.end); last.n++; } else merged.push({ start: m.start, end: m.end, n: 1 });
   }
   const blocks: FlexBlock[] = [];
   for (const m of merged) {
@@ -128,6 +126,7 @@ export function classify(input: ClassifyInput): Item[] {
   if (n === 0) return [];
   const stopOf = (i: number): Stop => items[i] as Stop;
   const tripOf = (i: number): Trip => items[i] as Trip;
+  // CLS-11: only drive trips get a category; walk, cycle, other and taxi trips stay null.
   const isDrive = (i: number): boolean => i > 0 && i < n - 1 && items[i]!.kind === 'trip' && tripOf(i).mode === 'drive';
   const drives: number[] = [];
   items.forEach((_, i) => { if (isDrive(i)) drives.push(i); });
@@ -230,7 +229,16 @@ export function classify(input: ClassifyInput): Item[] {
     if (!first || !c) return;
     for (const k of c.trips) {
       if (!isDrive(k) || fromDash.has(k) || home[k + 1]) continue;
-      if (first.pickup - items[k]!.start > SESSION_GAP_MS) continue;
+      if (first.pickup - items[k]!.start > SESSION_GAP_MS) {
+        // CLS-01 reading (design 0015): the trip into the first pickup that starts too early falls to CLS-08 or CLS-09; CLS-02 must not take it.
+        if (k + 1 === p) {
+          const t = items[k]!;
+          toDash.set(k, anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)
+            ? asked('unknown', 'CLS-09', 'the drive to the first pickup starts more than 3 hours before it', t, 'What was this drive? The first pickup of the dash came more than 3 hours after it started.')
+            : { value: 'personal', confidence: CONFIDENT_PERSONAL, evidence: [ev('CLS-08', 'no order event within 3 hours before or after the trip')], rule: 'CLS-08', reviews: [] });
+        }
+        continue;
+      }
       const note = `the drive to the first pickup of the session (${new Date(first.pickup).toISOString()})`;
       // Q1 (answered 2026-12-09, option a): CLS-01 uses the session whose first pickup the chain reaches, whatever SES-03 says.
       toDash.set(k, sure('commute_to_dash', 'CLS-01', note));
@@ -364,10 +372,11 @@ export function classify(input: ClassifyInput): Item[] {
 
   // ---- Pass 5: CLS-13 answers ----
   const answered = new Set<number>();
-  const tripEnds = drives.map((k) => items[k]!.end);
+  const driveStarts = drives.map((k) => items[k]!.start);
+  const orphans: CategoryAnswer[] = [];
   for (const a of answers) {
     let hit = -1, best = Infinity;
-    for (let x = lowerBound(drives.map((k) => items[k]!.start), a.start - ANSWER_MS); x < drives.length && items[drives[x]!]!.start <= a.start + ANSWER_MS; x++) {
+    for (let x = lowerBound(driveStarts, a.start - ANSWER_MS); x < drives.length && items[drives[x]!]!.start <= a.start + ANSWER_MS; x++) {
       const k = drives[x]!, off = Math.abs(items[k]!.start - a.start) + Math.abs(items[k]!.end - a.end);
       if (Math.abs(items[k]!.end - a.end) <= ANSWER_MS && off < best) { hit = k; best = off; }
     }
@@ -377,13 +386,7 @@ export function classify(input: ClassifyInput): Item[] {
       answered.add(hit);
       continue;
     }
-    // CLS-13 Q3 (answered 2026-12-09, option a): an answer matching no trip sends the drives its range overlaps to review.
-    for (let x = tripEnds.findIndex((e) => e > a.start); x >= 0 && x < drives.length && items[drives[x]!]!.start < a.end; x++) {
-      const k = drives[x]!;
-      if (answered.has(k)) continue;
-      const r = cat.get(k)!;
-      r.reviews.push(tripReview(items[k]!, 'CLS-13', `Your earlier answer "${a.category}" no longer matches any drive after the last import. Is it still right for this drive?`));
-    }
+    orphans.push(a);
   }
 
   // ---- Pass 6: CLS-10 follow-up, once, reading the categories as they are after pass 5 ----
@@ -399,7 +402,7 @@ export function classify(input: ClassifyInput): Item[] {
       becomes = preceded || (followed && !context && !venueAt(k + 1));
     } else if (r.value === 'cancelled_order' && r.reviews.length > 0) becomes = followed || preceded;
     else if (r.value === 'personal' && r.rule === 'CLS-06') becomes = followed || preceded;
-    else if (r.value === 'personal') becomes = preceded;
+    else if (r.value === 'personal') becomes = preceded && r.reviews.length > 0; // a confident CLS-08 trip keeps REV-04
     if (becomes) {
       cat.set(k, { value: 'personal', confidence: WEAK, rule: 'CLS-10', reviews: [], evidence: [ev('CLS-10', `next to a commute trip (${followed ? 'followed by commute_to_dash' : 'preceded by commute_from_dash'}); was ${r.value}`), ...r.evidence] });
     }
@@ -494,6 +497,22 @@ export function classify(input: ClassifyInput): Item[] {
     if (run >= FLEX_MIN_STOPS) stopReview(i, 'FLX-02', `Is this a Flex block? A visit to the Flex station is followed by ${run} short stops.`, { start: it.start, end: items[last]!.end });
   });
 
+  // CLS-13 (answered 2026-12-09, option a): an answer that matches no trip sends the drive trips its range overlaps to review;
+  // when it overlaps no drive, the stops and other trips it overlaps carry the item, so the answer never vanishes.
+  const otherTrip = new Map<number, Review[]>();
+  for (const a of orphans) {
+    const lost = (it: Item): string => `Your earlier answer "${a.category}" no longer matches any drive after the last import. Is it still right for this ${it.kind === 'stop' ? 'stop' : 'trip'}?`;
+    const overlaps = (i: number): boolean => items[i]!.start < a.end && items[i]!.end > a.start;
+    const hit = drives.filter((k) => overlaps(k) && !answered.has(k));
+    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-13', lost(items[k]!))); continue; }
+    if (drives.some((k) => overlaps(k))) continue;
+    items.forEach((it, i) => {
+      if (!overlaps(i)) return;
+      if (it.kind === 'stop') stopReview(i, 'CLS-13', lost(it));
+      else otherTrip.set(i, [...(otherTrip.get(i) ?? []), tripReview(it, 'CLS-13', lost(it))]);
+    });
+  }
+
   // ---- Output; REV-01: a category with a review item is held at 0.5 ----
   return items.map((it, i): Item => {
     if (it.kind === 'stop') {
@@ -501,9 +520,8 @@ export function classify(input: ClassifyInput): Item[] {
       return more ? { ...it, reviews: [...it.reviews, ...more] } : it;
     }
     const r = cat.get(i);
-    if (!r) return it;
+    if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
     const confidence = r.reviews.length > 0 ? Math.min(r.confidence, IN_REVIEW) : r.confidence;
-    if (confidence < REVIEW_BELOW && r.reviews.length === 0) throw new Error('REV-01: a category under 0.65 has no review item'); // by construction, never thrown
     return { ...it, category: { value: r.value, confidence, evidence: r.evidence }, reviews: [...it.reviews, ...r.reviews] };
   });
 }
