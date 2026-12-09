@@ -70,6 +70,8 @@
    ],
    "expect": "S T S T S",
    "reviews": [
+    "DIST-04",
+    "DIST-04",
     "SEG-08"
    ]
   },
@@ -131,7 +133,9 @@
     ]
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "DIST-04"
+   ]
   }
  ]
 }

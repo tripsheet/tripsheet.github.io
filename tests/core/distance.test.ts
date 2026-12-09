@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest';
+import type { Fix } from '../../src/core/dashcam';
+import { droppedIn, measureTrip, type DistCtx } from '../../src/core/distance';
+import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
+import { activityMeters, googleMeters } from '../../src/core/track';
+import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
+
+interface Case extends DayScenario { name: string; expect: string; reviews: string[] }
+const files = import.meta.glob('../fixtures/synthetic/DIST-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases?: Case[] }>;
+// DIST-10-dashcam.json and DIST-10-timeline-path.json belong to the importer tests (track.test.ts): no `cases`.
+import * as seg from '../fixtures/synthetic/SEG-05-short-movement.json';
+const all = Object.entries(files).filter(([, f]) => f.cases).flatMap(([path, f]) => f.cases!.map((c) => ({ file: path.split('/').pop()!.replace('.json', ''), ...c })));
+const fixture = (file: string, name: string): Case => all.find((c) => c.file === file && c.name.startsWith(name))!;
+const run = (file: string, name: string) => buildTimeline(expandDay(fixture(file, name)));
+const trips = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip');
+const reviewsOf = (items: readonly Item[]) => items.flatMap((i) => i.reviews.map((r) => r.rule)).sort();
+const drive = (file: string, name: string): Trip => trips(run(file, name).items)[0]!;
+/** The distance of a drive, with its value within 1 m of `meters`. */
+const expectDistance = (t: Trip, meters: number, source: string, confidence: number): void => {
+  expect(t.distance, 'distance').not.toBeNull();
+  expect(Math.abs(t.distance!.value - meters), `value ${t.distance!.value} vs ${meters}`).toBeLessThan(1);
+  expect(t.distance!.source).toBe(source);
+  expect(t.distance!.confidence).toBeCloseTo(confidence, 5);
+  expect(t.distance!.evidence.length).toBeGreaterThan(0);
+};
+const rules = (t: Trip) => t.reviews.map((r) => r.rule);
+
+describe('fixtures: pattern, reviews, SEG-01 and a distance on every drive', () => {
+  for (const c of all) {
+    it(`${c.file}: ${c.name}`, () => {
+      const tl = buildTimeline(expandDay(c));
+      expect(pattern(tl.items)).toBe(c.expect);
+      expect(reviewsOf(tl.items)).toEqual([...c.reviews].sort());
+      expect(checkTimeline(tl.items)).toEqual([]);
+      for (const t of trips(tl.items)) expect(t.distance === null, 'null only for a non-drive').toBe(t.mode !== 'drive');
+    });
+  }
+});
+
+describe('DIST-01: Google distance outside dashcam time', () => {
+  it('a Google drive keeps its meters, confidence 0.8, no review', () => {
+    const t = drive('DIST-01-google-distance', 'a Google drive');
+    expectDistance(t, 3300, 'activity', 0.8);
+    expect(t.reviews).toEqual([]);
+  });
+  it('two drives back to back (D-37 Q1) are one trip: the sum', () => {
+    const t = drive('DIST-01-google-distance', 'two drives');
+    expect(t.activities).toEqual([0, 1]);
+    expectDistance(t, 3300, 'activity', 0.8);
+  });
+});
+
+describe('DIST-02: the round-trip displacement bug', () => {
+  it('50 m over a dense 3 km path: the path, DIST-02 evidence, well supported, no review', () => {
+    const t = drive('DIST-02-round-trip-bug', '50 m over');
+    expect(Math.abs(t.distance!.value - 3000)).toBeLessThan(2);
+    expect(t.distance!.source).toBe('activity');
+    expect(t.distance!.confidence).toBe(0.7);
+    expect(t.distance!.evidence.map((e) => e.rule)).toContain('DIST-02');
+    expect(t.reviews).toEqual([]);
+  });
+  it('2 points over 10 min: the path, but DIST-04 asks and the confidence is 0.5 (critical failure path)', () => {
+    const t = drive('DIST-02-round-trip-bug', '2 points');
+    expect(Math.abs(t.distance!.value - 3000)).toBeLessThan(2);
+    expect(rules(t)).toEqual(['DIST-04']);
+    expect(t.distance!.confidence).toBe(0.5);
+    expect(t.confidence).toBeLessThanOrEqual(0.5);
+    expect(t.reviews[0]!.question).toContain('2 waypoints in 10.0 min');
+  });
+  it('1 waypoint is not enough: Google\'s 50 m stays, and DIST-08 reviews it', () => {
+    const t = drive('DIST-02-round-trip-bug', '1 waypoint');
+    expectDistance(t, 50, 'activity', 0.5);
+    expect(t.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-02');
+    expect(rules(t)).toEqual(['DIST-08']);
+  });
+});
+
+describe('DIST-03: the straight-line floor', () => {
+  it('Google 300 m between stops 1 km apart: the padded waypoint path, DIST-03 evidence', () => {
+    const t = drive('DIST-03-straight-line-floor', 'Google 300 m');
+    expect(Math.abs(t.distance!.value - 1000)).toBeLessThan(2);
+    expect(t.distance!.source).toBe('points');
+    expect(t.distance!.evidence.map((e) => e.rule)).toContain('DIST-03');
+    expect(t.reviews).toEqual([]);
+  });
+  it('a straight line of 90 m is not checked; no waypoints is not checked', () => {
+    expectDistance(drive('DIST-03-straight-line-floor', 'line 90 m'), 85, 'activity', 0.5);
+    const t = drive('DIST-03-straight-line-floor', 'no waypoints');
+    expectDistance(t, 300, 'activity', 0.5);
+    expect(t.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-03');
+  });
+  it('activityMeters plus DIST-03 is googleMeters', () => {
+    const leg = { start: 0, end: 600_000, from: plane(0, 0), to: plane(1000, 0), distanceMeters: 300 };
+    const wp = [0, 1, 2, 3].map((k) => ({ ...plane(k * 300, 0), time: k * 150_000 }));
+    expect(activityMeters(leg, wp)).toEqual({ meters: 300, dist02: false });
+    expect(googleMeters(leg, wp, leg.from, leg.to)).toBeCloseTo(1000, -1);
+  });
+});
+
+describe('DIST-05: a split trip is measured per part', () => {
+  it('a 20 min Google drive split by a delivery: equal shares that sum to the total', () => {
+    const ts = trips(run('DIST-05-split-per-part', 'a 20 min').items);
+    expect(ts).toHaveLength(2);
+    ts.forEach((t) => expectDistance(t, 3300, 'activity', 0.8));
+    expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6600, 0);
+  });
+  it('the faster half gets the larger share', () => {
+    const ts = trips(run('DIST-05-split-per-part', 'fast second half').items);
+    expectDistance(ts[0]!, 2200, 'activity', 0.8);
+    expectDistance(ts[1]!, 4400, 'activity', 0.8);
+  });
+  it('sparse waypoints: the time fraction', () => {
+    const ts = trips(run('DIST-05-split-per-part', 'sparse').items);
+    ts.forEach((t) => expectDistance(t, 3300, 'activity', 0.8));
+  });
+  it('a run trip split by EVT-07: the tracks add up to the unsplit track within one fix step', () => {
+    const whole = drive('DIST-05-run-split', 'a run trip, unsplit').distance!;
+    const ts = trips(run('DIST-05-run-split', 'the same run split').items);
+    expect(ts).toHaveLength(2);
+    expect(ts.every((t) => t.distance!.source === 'track')).toBe(true);
+    expect(Math.abs(ts[0]!.distance!.value + ts[1]!.distance!.value - whole.value)).toBeLessThanOrEqual(5);
+    expect(Math.abs(ts[0]!.distance!.value - 900)).toBeLessThan(10);
+  });
+});
+
+describe('DIST-06: route unknown, the straight line, one review item', () => {
+  it('a SEG-03 gap: the straight line, only the SEG-03 item', () => {
+    const t = drive('DIST-06-straight-line', 'a SEG-03 gap');
+    expectDistance(t, 2000, 'line', 0.5);
+    expect(rules(t)).toEqual(['SEG-03']);
+    expect(t.distance!.evidence.find((e) => e.rule === 'DIST-06')!.note).toContain('straight line');
+  });
+  it('SEG-06 lost movement: the straight line, only the SEG-06 item', () => {
+    const t = drive('DIST-06-straight-line', 'SEG-06');
+    expectDistance(t, 3000, 'line', 0.5);
+    expect(rules(t)).toEqual(['SEG-06']);
+  });
+  it('a SEG-13 d drive: one DIST-06 item, not two', () => {
+    const t = drive('DIST-06-straight-line', 'SEG-13 d');
+    expectDistance(t, 2000, 'line', 0.5);
+    expect(rules(t)).toEqual(['DIST-06']);
+  });
+  it('a Google drive then lost movement (D-37 Q1 joins them): both parts count, one review item', () => {
+    const ts = trips(run('DIST-06-straight-line', 'a Google drive then lost').items);
+    expect(ts).toHaveLength(1);
+    expectDistance(ts[0]!, 4500, 'points', 0.5);
+    expect(rules(ts[0]!)).toEqual(['SEG-06']);
+  });
+  it('lost movement then a Google drive: both parts count, one review item', () => {
+    const ts = trips(run('DIST-06-straight-line', 'lost movement then').items);
+    expect(ts).toHaveLength(1);
+    expectDistance(ts[0]!, 4500, 'points', 0.5);
+    expect(rules(ts[0]!)).toEqual(['SEG-06']);
+  });
+  it('every route-unknown trip carries exactly one review item, and DIST-08 adds none', () => {
+    for (const c of all.filter((x) => x.file === 'DIST-06-straight-line' || x.file === 'SEG-13-moved-150')) {
+      for (const t of trips(buildTimeline(expandDay(c)).items)) if (t.route === 'DIST-06') expect(t.reviews, c.name).toHaveLength(1);
+    }
+    const slow = trips(run('DIST-06-straight-line', 'SEG-13 d').items)[0]!;
+    expect(rules(slow)).toEqual(['DIST-06']);
+  });
+  it('a route-unknown trip that lost its SEG-03 item to a split gets a DIST-06 item (exactly one each)', () => {
+    const tl = buildTimeline(expandDay({ ...fixture('DIST-06-straight-line', 'a SEG-03 gap'), orders: [{ pickup: 5, delivery: 35 }] }));
+    for (const t of trips(tl.items)) expect(t.reviews.filter((r) => ['SEG-03', 'SEG-06', 'DIST-06'].includes(r.rule)).length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('DIST-07: the dashcam distance', () => {
+  it('a covered run of 5 km, Google says 4 km: the track wins, 0.95, no review, Google in the evidence', () => {
+    const t = drive('DIST-07-covered', 'a run of 5 km');
+    expectDistance(t, 5000, 'track', 0.95);
+    expect(t.reviews).toEqual([]);
+    expect(t.distance!.evidence.some((e) => e.rule === 'DIST-07' && e.note.includes('Google') && e.note.includes('reference only'))).toBe(true);
+    // Google's 4 km is itself raised to the straight line between its ends by DIST-03; the reference shows that.
+    expect(t.distance!.evidence.find((e) => e.note.includes('reference only'))!.note).toContain('5000 m');
+  });
+  it('a 2 min camera gap: track_gaps, 0.9, no review', () => {
+    const t = drive('DIST-07-partly-covered', 'a 2 min');
+    expectDistance(t, 6000, 'track_gaps', 0.9);
+    expect(t.reviews).toEqual([]);
+  });
+  it('a 6 min camera gap: DIST-07 review, confidence 0.5 (critical failure path)', () => {
+    const t = drive('DIST-07-partly-covered', 'a 6 min');
+    expectDistance(t, 6100, 'track_gaps', 0.5);
+    expect(rules(t)).toEqual(['DIST-07']);
+    expect(t.reviews[0]!.question).toContain('missing for 6 min');
+    expect(t.confidence).toBeLessThanOrEqual(0.5);
+  });
+  it('a 4 km stretch drive in a moved silence: the points path, 0.8, SEG-13 review; 2 km: none', () => {
+    const big = drive('DIST-07-google-stretch', 'a 4 km');
+    expectDistance(big, 4000, 'points', 0.8);
+    expect(rules(big)).toEqual(['SEG-13']);
+    const small = drive('DIST-07-google-stretch', 'a 2 km');
+    expectDistance(small, 2000, 'points', 0.8);
+    expect(small.reviews).toEqual([]);
+  });
+  it('a whole Google activity between two Google visits keeps Google\'s distance', () => {
+    const ts = trips(run('DIST-07-google-stretch', 'a drive between two').items);
+    expectDistance(ts[1]!, 4300, 'activity', 0.8);
+    expect(ts[1]!.reviews).toEqual([]);
+  });
+});
+
+describe('DIST-08: slow trips', () => {
+  it('600 m in 30 min goes to review with confidence 0.5 (critical failure path)', () => {
+    const t = drive('DIST-08-slow-trip', '600 m');
+    expectDistance(t, 600, 'activity', 0.5);
+    expect(rules(t)).toEqual(['DIST-08']);
+    expect(t.reviews[0]!.question).toContain('under 2 mph');
+    expect(t.confidence).toBeLessThanOrEqual(0.5);
+  });
+  it('2.5 mph does not', () => {
+    expect(drive('DIST-08-slow-trip', '2.5 mph').reviews).toEqual([]);
+  });
+  it('Q1: a dashcam-covered trip slower than 2 mph is reviewed as written, and the note says the case awaits Kirill (issue #72)', () => {
+    // A covered trip that stood still: a built run always moves, so this one is measured directly.
+    const pos = plane(0, 0);
+    const fixes: Fix[] = Array.from({ length: 601 }, (_, s) => ({ ...pos, time: at(0) + s * 1000, epoch: 0, origin: { fileId: 'f', line: s } }));
+    const ctx = ctxOf({ periods: [{ status: 'settled', fixes, droppedFixes: [] }] });
+    const trip = fakeTrip({ start: at(0), end: at(10), parts: [{ source: 'dashcam', start: at(0), end: at(10), period: 0, first: 0, last: 600 }], from: pos, to: pos });
+    const { distance, reviews } = measureTrip(trip, stopAt(pos), stopAt(pos), ctx);
+    expect(distance.source).toBe('track');
+    expect(reviews.map((r) => r.rule)).toEqual(['DIST-08']);
+    expect(reviews[0]!.question).toContain('issue #72');
+    expect(distance.confidence).toBe(0.5);
+  });
+});
+
+describe('DIST-10: the count of dropped outliers in the trip evidence', () => {
+  it('a dropped Timeline point and a dropped fix inside the trip: DIST-10 with the count 2, no review, confidence unchanged', () => {
+    const t = drive('DIST-10-trip-evidence', 'a dropped point and a dropped fix');
+    const e = t.evidence.find((x) => x.rule === 'DIST-10')!;
+    expect(e.note).toContain('2 outlier points');
+    expect(t.reviews).toEqual([]);
+    expect(t.confidence).toBe(0.95);
+    expectDistance(t, 3000, 'track', 0.95);
+  });
+  it('dropped points outside the trip (in a stop): no DIST-10 anywhere', () => {
+    const t = drive('DIST-10-trip-evidence', 'dropped in the stop only');
+    expect(t.evidence.map((e) => e.rule)).not.toContain('DIST-10');
+  });
+  it('droppedIn counts both streams, ends included, and ignores a period whose clock is not settled', () => {
+    const p = (m: number): Fix => ({ ...plane(0, 0), time: at(m), epoch: 0, origin: { fileId: 'f', line: m } });
+    const ctx = ctxOf({
+      periods: [{ status: 'settled', fixes: [], droppedFixes: [p(5), p(6)] }, { status: 'review', fixes: [], droppedFixes: [p(5)] }],
+      dropped: [{ ...plane(0, 0), time: at(5), origin: { fileId: 'g', segment: 0, point: 0 } }],
+    });
+    expect(droppedIn(ctx, at(5), at(6))).toBe(3);
+    expect(droppedIn(ctx, at(5) + 1, at(6) - 1)).toBe(0);
+  });
+});
+
+describe('SEG-05 carry in the distance', () => {
+  it('a built timeline: an absorbed 400 m drive is carried into the next drive\'s distance', () => {
+    const c = (seg as unknown as { cases: Case[] }).cases.find((x) => x.name === 'drive carried')!;
+    const t = trips(buildTimeline(expandDay(c)).items)[0]!;
+    expect(t.carryInMeters).toBeGreaterThan(400);
+    expect(t.distance!.evidence.map((e) => e.rule)).toContain('SEG-05');
+    expect(t.distance!.value).toBeGreaterThan(3000 + 400);
+  });
+  it('meters carried into a drive are added, with SEG-05 evidence', () => {
+    const tl = run('DIST-01-google-distance', 'a Google drive');
+    const items = tl.items;
+    const t = items[1] as Trip;
+    const carried = { ...t, carryInMeters: 500, from: (items[0] as Stop).position.value, to: (items[2] as Stop).position.value, evidence: [...t.evidence] } as unknown as WTrip;
+    const ctx = ctxOf({ facts: expandDay(fixture('DIST-01-google-distance', 'a Google drive')).facts });
+    const { distance } = measureTrip(carried, items[0] as Stop, items[2] as Stop, ctx);
+    expect(distance.value).toBeCloseTo(3800, 0);
+    expect(distance.evidence.some((e) => e.rule === 'SEG-05' && e.note.includes('500 m'))).toBe(true);
+  });
+});
+
+// ---- small builders for the direct calls ----
+function ctxOf(over: { periods?: { status: string; fixes: Fix[]; droppedFixes: Fix[] }[]; dropped?: DistCtx['facts']['droppedPoints']; facts?: DistCtx['facts'] }): DistCtx {
+  return {
+    facts: over.facts ?? { visits: [], activities: [], points: [], droppedPoints: over.dropped ?? [], stretches: [] },
+    periods: (over.periods ?? []) as unknown as DistCtx['periods'], dashcamTime: [], silences: [],
+  };
+}
+function stopAt(p: { lat: number; lng: number }): Stop {
+  return { kind: 'stop', start: 0, end: 0, position: { value: p, confidence: 1, evidence: [], source: 'dashcam_fix' } } as unknown as Stop;
+}
+function fakeTrip(o: Pick<WTrip, 'start' | 'end' | 'parts' | 'from' | 'to'>): WTrip {
+  return { kind: 'trip', mode: 'drive', activities: [], route: null, carryInMeters: 0, evidence: [], reviews: [], ...o } as unknown as WTrip;
+}

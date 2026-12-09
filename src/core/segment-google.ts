@@ -146,6 +146,9 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
     if (to === 'from') cut.carryInMeters = 0;
+    // DIST-05: both pieces remember the trip as it was before its first split.
+    const w = t as Trip & Partial<WTrip>;
+    if (w.from && w.to) cut.whole = w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to };
     return cut;
   };
   return [...items.slice(0, trip), piece(t.start, stop.start, 'to'), stop, piece(stop.end, t.end, 'from'), ...items.slice(trip + 1)];
@@ -240,7 +243,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
   return {
     kind: 'trip', start, end, mode, src: 'google', parts: [{ source: 'timeline', start, end }], activities: [],
-    route: mode === 'drive' && !viaPoints ? 'DIST-06' : null, awaiting: null, carryInMeters: 0, confidence: REVIEW_CONFIDENCE,
+    route: mode === 'drive' && !viaPoints ? 'DIST-06' : null, awaiting: null, carryInMeters: 0, distance: null, confidence: REVIEW_CONFIDENCE,
     evidence: [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(haversineMeters(from, to))} m apart`)],
     reviews: [{ rule: 'SEG-03', question: 'The timeline has a gap here. Was there a drive, a stop or nothing?', key: { start, end } }],
     from, to, noMode: false, lost: false, meters: null,
@@ -365,7 +368,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const stopFor = (t: number, pos: LatLng, why: string) => mkStop({ start: t, end: t, pos, source: 'timeline_activity', visit: null, synthetic: true, why });
   const tripOf = (c: ActC, start: number, end: number): WTrip => ({
     kind: 'trip', start, end, mode: c.mode, src: 'google', parts: [{ source: 'timeline', start, end }],
-    activities: c.idx >= 0 ? [c.idx] : [], route: c.lost ? 'DIST-06' : null, awaiting: c.awaiting ? 'SEG-12' : null, carryInMeters: 0,
+    activities: c.idx >= 0 ? [c.idx] : [], route: c.lost ? 'DIST-06' : null, awaiting: c.awaiting ? 'SEG-12' : null, carryInMeters: 0, distance: null,
     confidence: c.lost || c.awaiting ? REVIEW_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
     reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,

@@ -1,0 +1,55 @@
+{
+ "rule": "DIST-05",
+ "cases": [
+  {
+   "name": "a run trip, unsplit",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 25
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "the same run split by a delivery 3 min into the drive",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 13
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-07"
+   ]
+  }
+ ]
+}

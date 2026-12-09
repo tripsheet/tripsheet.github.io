@@ -181,7 +181,9 @@
     }
    ],
    "expect": "S T S T S T S T S T S T S T S",
-   "reviews": [],
+   "reviews": [
+    "DIST-04"
+   ],
    "name": "3 visits: the mid-drive pickup moves to their mean"
   },
   {

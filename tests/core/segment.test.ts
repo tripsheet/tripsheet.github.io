@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { haversineMeters } from '../../src/core/geo';
+import { activityMeters } from '../../src/core/track';
 import { buildTimeline, checkTimeline, findRuns, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
@@ -29,6 +31,29 @@ function assertValid(sc: DayScenario, label: string): void {
     expect(it.evidence.length, label).toBeGreaterThan(0);
     expect(it.confidence).toBeGreaterThanOrEqual(0);
     expect(it.confidence).toBeLessThanOrEqual(1);
+  }
+  // DIST-01 to DIST-08: a drive has a finite distance, no other trip has one, and a measured path is never under
+  // the straight line between its stops (design 0014).
+  // DIST-05: the pieces of one Google activity never sum to more than its total (carried meters aside).
+  const share = new Map<number, number>();
+  tl.items.forEach((it, i) => {
+    if (it.kind !== 'trip') return;
+    if (it.mode === 'drive' && it.distance!.source === 'activity' && it.activities.length === 1) {
+      const k = it.activities[0]!;
+      share.set(k, (share.get(k) ?? 0) + it.distance!.value - it.carryInMeters);
+    }
+    if (it.mode !== 'drive') { expect(it.distance, label).toBeNull(); return; }
+    const d = it.distance!;
+    expect(Number.isFinite(d.value), label).toBe(true);
+    expect(d.value, label).toBeGreaterThanOrEqual(0);
+    if (d.source === 'track' || d.source === 'track_gaps' || d.source === 'points') {
+      const line = haversineMeters((tl.items[i - 1] as Stop).position.value, (tl.items[i + 1] as Stop).position.value);
+      expect(d.value, label).toBeGreaterThanOrEqual(line - 1e-6);
+    }
+  });
+  for (const [k, sum] of share) {
+    const total = activityMeters(input.facts.activities[k]!, input.facts.points).meters!;
+    expect(sum, `${label}: activity ${k}`).toBeLessThanOrEqual(total + 1e-6);
   }
 }
 
@@ -356,7 +381,8 @@ describe('review fixes (design 0011)', () => {
   });
 
   it('SEG-07 after SEG-08, and on a Q1-merged trip', () => {
-    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell'))).toEqual(['SEG-07', 'SEG-08']);
+    // The SEG rules' own items; the DIST-04 items on the sparse synthetic waypoints are DIST tests' business (design 0014).
+    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell')).filter((r) => !r.startsWith('DIST'))).toEqual(['SEG-07', 'SEG-08']);
     const two = run('SEG-07-dwell', 'two drives with a dwell');
     expect(trips(two)[0]!.activities).toEqual([0, 1]);
     expect(stops(two)[1]!.end - stops(two)[1]!.start).toBe(25 * 60_000);

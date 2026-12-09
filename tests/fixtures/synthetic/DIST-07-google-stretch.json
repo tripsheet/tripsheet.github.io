@@ -1,0 +1,181 @@
+{
+ "rule": "DIST-07",
+ "cases": [
+  {
+   "name": "a 4 km Google drive in a moved silence: points, SEG-13 review",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 4000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      4000,
+      0
+     ],
+     "meters": 4000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-13"
+   ]
+  },
+  {
+   "name": "a 2 km Google drive in a moved silence: points, no review",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ],
+     "meters": 2000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a drive between two Google visits inside the silence: Google distance",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 9000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      11,
+      13
+     ],
+     "at": [
+      500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      13,
+      16
+     ],
+     "from": [
+      500,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ],
+     "meters": 600
+    },
+    {
+     "visit": [
+      16,
+      18
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      18,
+      30
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "meters": 4300
+    },
+    {
+     "visit": [
+      30,
+      32
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      32,
+      36
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ],
+     "meters": 4300
+    },
+    {
+     "visit": [
+      36,
+      38
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-13"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,136 @@
+{
+ "rule": "DIST-03",
+ "cases": [
+  {
+   "name": "Google 300 m, stops 1 km apart, dense waypoints: the padded path",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ],
+     "meters": 300
+    },
+    {
+     "visit": [
+      20,
+      60
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "line 90 m: no check, Google kept",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      90,
+      0
+     ],
+     "meters": 85
+    },
+    {
+     "visit": [
+      30,
+      60
+     ],
+     "at": [
+      90,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-08"
+   ]
+  },
+  {
+   "name": "no waypoints: Google kept",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ],
+     "meters": 300,
+     "points": false
+    },
+    {
+     "visit": [
+      30,
+      60
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-08"
+   ]
+  }
+ ]
+}
