@@ -291,7 +291,7 @@ New:
 - A pickup at a stop inside a home cluster during a short stay (SEG-10 types it a venue stop)
   is still no observation: a store is not at home.
 - Moving during the year: both places are homes for the whole build (D-38). A later trip to
-  the old address after the move counts as a trip home; rare, and never adds deductible miles.
+  the old address after the move counts as a trip home; rare, and can only remove deductible miles.
 - A HOME group and a home label 100 m apart: one home, at the label's center.
 
 ## 7. Test plan
@@ -329,3 +329,13 @@ item explains them.
 None. Q1 and Q2 of issue #70 were answered on 2026-12-09 (D-38): every Google home and every
 home label is a home, with no question (Q1 is moot); only a home found from night visits is asked
 about; the home office names one home (OUT-12).
+
+## 9. Known limits
+
+- A Google `HOME` group whose earliest visit lies 150 to 300 m from a home label stays a second home whose
+  circle overlaps the label's; stops at that house can then carry different home ids, so SEG-04 (c) does not
+  merge them across a long stay. The effect is an extra reviewed gap trip, never extra miles. Revisit on
+  golden data.
+- A home is a home for the whole build, without dates: after a move the old address still counts as home
+  (issue #85).
+
