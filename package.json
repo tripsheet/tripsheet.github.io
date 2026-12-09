@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "golden": "node --disable-warning=ExperimentalWarning scripts/golden.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.21.0",
