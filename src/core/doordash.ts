@@ -22,6 +22,8 @@ export interface Order {
   /** Trimmed STORE_NAME, never parsed (VEN-05). */
   store: string;
   pickup: number; delivery: number;
+  /** SRC-03: ORDER_CREATED_TIME when parsable, else null (EVT-08 reads it). */
+  created: number | null;
   origins: DoorDashOrigin[];
 }
 export interface DoorDashFile { fileId: string; orders: Order[]; warnings: DoorDashWarning[] }
@@ -105,6 +107,7 @@ export function parseDoorDash(fileId: string, text: string): DoorDashParse {
     col[name] = idx;
   }
 
+  const createdCol = header.indexOf('ORDER_CREATED_TIME');
   const orders: Order[] = [];
   const warnings: DoorDashWarning[] = [];
   let notDelivered = 0;
@@ -135,7 +138,9 @@ export function parseDoorDash(fileId: string, text: string): DoorDashParse {
       // SRC-03 does not list an empty store as a reason to skip: keep the order, say so (design 0009).
       warnings.push({ code: 'DD_EMPTY_STORE', text: `Row ${origin.row} has no store name; the order is kept without one.`, origin });
     }
-    orders.push({ id: `${pickup.key}|${delivery.key}|${store}`, store, pickup: pickup.ms, delivery: delivery.ms, origins: [origin] });
+    // SRC-03: the creation time is kept when parsable; missing or unparsable is null, with no warning.
+    const created = createdCol < 0 ? null : (parseStamp(rec[createdCol] ?? '')?.ms ?? null);
+    orders.push({ id: `${pickup.key}|${delivery.key}|${store}`, store, pickup: pickup.ms, delivery: delivery.ms, created, origins: [origin] });
   }
   if (notDelivered > 0) {
     warnings.push({ code: 'DD_NOT_DELIVERED', text: `${notDelivered} row(s) skipped: not Order Delivered.` });
