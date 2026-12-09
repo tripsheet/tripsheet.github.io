@@ -463,3 +463,107 @@ describe('second review fixes (design 0011)', () => {
     expect(trips(tl.items)[0]!.end).toBeGreaterThan(at(15));
   });
 });
+
+describe('GPS acquiring at silence edges (SEG-11, SEG-13, SEG-14, DIST-06, DIST-07; design 0017, D-43)', () => {
+  const F = 'SEG-13-gps-acquiring';
+  const hop = plane(2000, 300);
+  const near = (a: { lat: number; lng: number }, b: { lat: number; lng: number }, m: number) => expect(haversineMeters(a, b)).toBeLessThan(m);
+
+  for (const name of ['home arrival after a silence', 'home arrival in a new file']) {
+    it(`${name}: the stop sits at the hop's last fix, typed home, one trip joined to the track`, () => {
+      const items = run(F, name);
+      expect(pattern(items)).toBe('S T S');
+      const last = stops(items)[1]!;
+      expect(last.type.value).toBe('home');
+      expect(last.position.source).toBe('dashcam_arrival');
+      near(last.position.value, hop, 2);
+      const t = trips(items)[0]!;
+      expect(t.parts.map((p) => p.source)).toEqual(['timeline', 'dashcam']);
+      expect(t.evidence.some((e) => e.rule === 'SEG-11' && e.note.includes('GPS acquiring'))).toBe(true);
+    });
+  }
+
+  it('SEG-11: the 300 m edge run starts at the first fix after the silence and is kept under 500 m', () => {
+    const tl = build(fixture(F, 'home arrival after a silence'));
+    expect(tl.runs).toHaveLength(1);
+    expect(tl.runs[0]).toMatchObject({ start: at(8), end: at(8.5), edge: true });
+  });
+
+  it('SEG-11, SEG-13: a stand under 60 s after the silence is not a stop; the Google drive joins the run (no DIST-06)', () => {
+    const items = run(F, 'pulling away from a stop sign');
+    expect(pattern(items)).toBe('S T S');
+    const t = trips(items)[0]!;
+    expect(t.start).toBe(at(5.5));
+    expect(t.route).toBeNull();
+    expect(t.evidence.map((e) => e.rule)).not.toContain('DIST-06');
+    expect(items.every((i) => i.end > i.start || i.kind === 'stop')).toBe(true);
+  });
+
+  it('D-43 (SEG-13 c, DIST-07 d): no Google drive, the trip starts at the last fix before the silence, joined by a straight line', () => {
+    const items = run(F, 'no Google drive: straight join');
+    const t = trips(items)[0]!;
+    expect(t.start).toBe(at(5));
+    expect(t.parts[0]!.source).toBe('timeline');
+    expect(t.route).toBeNull();
+    expect(t.distance).toMatchObject({ source: 'track_gaps', confidence: 0.9 });
+    expect(t.distance!.value).toBeGreaterThan(5990);
+    expect(t.distance!.value).toBeLessThan(6100);
+  });
+
+  it('D-43: no Google drive but Timeline points, the join follows them', () => {
+    const t = trips(run(F, 'no Google drive: join through points'))[0]!;
+    const via = haversineMeters(plane(0, 0), plane(1000, 800)) + 500 + haversineMeters(plane(1500, 800), plane(2000, 0));
+    expect(t.distance!.source).toBe('track_gaps');
+    expect(t.distance!.value).toBeGreaterThan(4000 + via - 20);
+    expect(t.distance!.value).toBeLessThan(4000 + via + 60);
+  });
+
+  it('SEG-13 b: a visit lagging through an open silence is cut 3 min before the open side; no zero-length trip, no DIST-06', () => {
+    const items = run(F, 'visit lags through the silence');
+    expect(items.some((i) => i.kind === 'trip' && i.end === i.start)).toBe(false);
+    expect(trips(items)[0]!.start).toBe(at(6));
+    expect(trips(items)[0]!.route).toBeNull();
+  });
+
+  it('SEG-13 b, d: with both sides closed the cut visit leaves a DIST-06 trip of 3 min, not zero', () => {
+    const items = run(F, 'closed both sides');
+    const t = trips(items)[0]!;
+    expect(t.route).toBe('DIST-06');
+    expect(t.end - t.start).toBe(3 * 60_000);
+  });
+
+  it('SEG-11 critical path: a short move after a quiet silence is not an edge run and stays in the stop', () => {
+    const tl = build(fixture(F, 'short move after a quiet silence'));
+    expect(tl.runs).toHaveLength(0);
+    expect(pattern(tl.items)).toBe('S');
+  });
+
+  it('SEG-11, SEG-14 b: 120 m after a moved silence is no edge run; the stop sits where the move ends', () => {
+    const tl = build(fixture(F, '120 m after a moved silence'));
+    expect(tl.runs).toHaveLength(0);
+    expect(pattern(tl.items)).toBe('S T S');
+    near(stops(tl.items)[1]!.position.value, plane(2000, 120), 2);
+  });
+
+  it('SEG-11 findRuns: lead start, edge run, no edge run at the first fix of a period', () => {
+    const periods = (sc: DayScenario) => expandDay(sc).periods;
+    const lead = findRuns(periods({ car: [{ stand: 5 }, { off: 3, east: 2000 }, { stand: 0.25 }, { drive: 5, east: 4000 }, { stand: 1 }] }), [], []);
+    expect(lead).toHaveLength(1);
+    expect(lead[0]).toMatchObject({ start: at(8), edge: true });
+    const edge = findRuns(periods({ car: [{ stand: 5 }, { off: 3, east: 2000 }, { drive: 0.5, north: 300 }, { stand: 1 }] }), [], []);
+    expect(edge).toHaveLength(1);
+    expect(edge[0]).toMatchObject({ start: at(8), end: at(8.5), edge: true });
+    // The first fix of a period: no fix before it, so a 300 m move is a hop; a standstill under 60 s still starts at it.
+    expect(findRuns(periods({ car: [{ drive: 0.5, north: 300 }, { stand: 1 }] }), [], [])).toHaveLength(0);
+    const first = findRuns(periods({ car: [{ stand: 0.25 }, { drive: 5, east: 4000 }, { stand: 1 }] }), [], []);
+    expect(first[0]).toMatchObject({ start: at(0), edge: true });
+    // A run that starts moving needs no edge clause.
+    expect(findRuns(periods({ car: [{ stand: 5 }, { drive: 5, east: 4000 }, { stand: 1 }] }), [], [])[0]).toMatchObject({ edge: false });
+  });
+
+  it('DIST-07: a 90 s join at the start is a gap now: track_gaps, 0.9, no review', () => {
+    const t = trips(run('SEG-13-open-late-start', '90 s before the first moving fix'))[0]!;
+    expect(t.distance).toMatchObject({ source: 'track_gaps', confidence: 0.9 });
+    expect(t.reviews).toEqual([]);
+  });
+});

@@ -7,6 +7,10 @@ import { dist02Applies, googleMeters, pointsIn } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
+/** SEG-13 b: the cut of a Google drive from a closed side, and of a Google stop from a side the car left (D-43). */
+const CUT_MS = 3 * MINUTE_MS;
+/** SEG-13 a: farther than this from the dashcam fix at a side of a silence is another place. */
+const MOVED_METERS = 150;
 /** SEG-09: Google's mode for a drive. */
 const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
 /** SEG-06 */
@@ -58,6 +62,8 @@ export interface RangeSpec {
   leftClosed: boolean; rightClosed: boolean;
   /** SEG-12 a: activities (by index) whose drive waits for an answer. */
   awaiting: ReadonlySet<number>;
+  /** SEG-13 b (D-43): the dashcam fix at a side of the range where the car moved or dashcam time is open; a Google stop that reaches it from over 150 m away is cut 3 min short of it. */
+  leftFix?: LatLng; rightFix?: LatLng;
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -347,8 +353,8 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (e <= s) return;
     const drive = a.mode === DRIVE_MODE;
     // SEG-13 b: a drive that reaches at most 3 min into the range from a closed side is cut off.
-    if (drive && spec.leftClosed && a.start < rs && a.end <= rs + 3 * MINUTE_MS) return;
-    if (drive && spec.rightClosed && a.end > re && a.start >= re - 3 * MINUTE_MS) return;
+    if (drive && spec.leftClosed && a.start < rs && a.end <= rs + CUT_MS) return;
+    if (drive && spec.rightClosed && a.end > re && a.start >= re - CUT_MS) return;
     const whole = s === a.start && e === a.end;
     const ans = drive ? answerFor(a) : undefined;
     const mode: WTrip['mode'] = ans ? (ans.answer === 'own_car' ? 'drive' : ans.answer) : modeOf(a.mode);
@@ -361,7 +367,11 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     cands.push(c);
   });
   facts.visits.forEach((v, idx) => {
-    const s = Math.max(v.start, rs), e = Math.min(v.end, re);
+    let s = Math.max(v.start, rs), e = Math.min(v.end, re);
+    // SEG-13 b (D-43): the mirror of the closed-side cut. A Google stop that reaches a side where the dashcam saw the car
+    // elsewhere lags behind the car (the camera was acquiring GPS): it ends 3 min before that side (starts 3 min after it).
+    if (v.end >= re && spec.rightFix && haversineMeters(v.position, spec.rightFix) > MOVED_METERS) e = Math.min(e, re - CUT_MS);
+    if (v.start <= rs && spec.leftFix && haversineMeters(v.position, spec.leftFix) > MOVED_METERS) s = Math.max(s, rs + CUT_MS);
     if (e > s) cands.push({ kind: 'visit', idx, start: s, end: e, pos: v.position, prio: 2 });
   });
   // SEG-06: consecutive points 10 min or more and over 1 mile apart, with no activity over that time and no
