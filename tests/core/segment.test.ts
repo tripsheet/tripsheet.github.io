@@ -180,6 +180,12 @@ describe('rule details', () => {
     expect(trips(run('SEG-06-lost-movement', 'points far apart'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
   });
 
+  it('SEG-06: a lost-movement drive covers only time no visit covers (issue #97)', () => {
+    const items = run('SEG-06-lost-movement', 'the drive starts when the visit ends (issue #97)');
+    expect(stops(items)[0]!.end).toBe(at(60));
+    expect(trips(items)[0]).toMatchObject({ start: at(60), end: at(90), route: 'DIST-06' });
+  });
+
   it('SEG-07: the dwell becomes a stop at the mean position inside the trip', () => {
     const items = run('SEG-07-dwell', 'stationary 30 min');
     expect(stops(items)[1]!.position.value.lat).toBeCloseTo(plane(5000, 0).lat, 4);

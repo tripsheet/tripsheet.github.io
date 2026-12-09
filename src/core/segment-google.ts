@@ -365,16 +365,17 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (e > s) cands.push({ kind: 'visit', idx, start: s, end: e, pos: v.position, prio: 2 });
   });
   // SEG-06: consecutive points 10 min or more and over 1 mile apart, with no activity over that time and no
-  // visit holding both, mean the driver moved.
+  // visit holding both, mean the driver moved. It covers only time no visit covers (issue #97): it ranks below a
+  // visit in the SEG-02 order, and needs no rank against other movement, which it never overlaps.
   for (let i = 1; i < pts.length; i++) {
     const p = pts[i - 1]!, q = pts[i]!;
     if (q.time - p.time < LOST_MIN_MS || haversineMeters(p, q) <= LOST_MIN_METERS) continue;
     if (facts.activities.some((a) => a.start < q.time && a.end > p.time)) continue;
     if (facts.visits.some((v) => v.start <= p.time && v.end >= q.time)) continue;
-    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: 3, awaiting: false });
+    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: 1, awaiting: false });
   }
 
-  // SEG-02: at each instant a drive wins over a visit and a visit over other movement.
+  // SEG-02: at each instant a Google drive wins over a visit and a visit over other movement and lost movement.
   const sorted = [...cands].sort((x, y) => x.start - y.start || y.end - x.end);
   const times = [...new Set(sorted.flatMap((c) => [c.start, c.end]))].sort((x, y) => x - y);
   const pieces: { c: Cand; start: number; end: number }[] = [];
