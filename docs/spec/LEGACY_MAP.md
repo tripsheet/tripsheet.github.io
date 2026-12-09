@@ -196,12 +196,12 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T7.1 | Persistent routing cache, budget, rebuild a trip's route on request | DIST-06, DIST-09 |
 | T7.2 | Explicit stage table in the import function | Not applicable: v1 code structure (no repair stages, SEG-01) |
 | T7.3 | Plaza clustering with DBSCAN | Dropped (D-01) |
-| T7.4 | Threshold report script | Not applicable: v1 tooling; thresholds are judged on golden datasets (D-11) |
+| T7.4 | Threshold report script | Replaced by the golden runner (`npm run golden`) and its threshold procedure: thresholds are judged on golden datasets (D-11; design 0016) |
 | T7.5 | Don't overwrite earlier exports (skipped in v1) | Not applicable: v1 server export |
 | T7.6 | Test-coverage exemption for money logic | Not applicable: project rule (CLAUDE.md, Engineering discipline) |
 | T8.1 | Several vehicles (also in the Concepts table) | VEH-01 to VEH-04, OUT-10 |
 | T8.2 | Odometer readings and reconciliation (also in the Concepts table) | VEH-05 to VEH-09, OUT-03 |
-| T8.3 | Threshold sensitivity analysis script | Not applicable: v1 tooling; thresholds are judged on golden datasets (D-11) |
+| T8.3 | Threshold sensitivity analysis script | Replaced by the threshold procedure of design 0016: each candidate value is run against the golden periods and the differences counted (D-11) |
 
 Count: 150 items of BACKLOG_STATUS.md, all mapped (to a rule, dropped with a reason, or not
 applicable), plus T6.91 to T6.99 from v1's code, tests and CLAUDE.md.
