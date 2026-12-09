@@ -30,3 +30,39 @@ export function parseTimelineLatLng(text: string): LatLng | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   return { lat, lng };
 }
+
+const METERS_PER_DEGREE_LAT = 111_195;
+
+/**
+ * Single-linkage clustering (rules LOC-01, LOC-02, LOC-04 a; design 0012): points within `meters` of each
+ * other belong to one group, transitively. Returns groups of input indexes, each ascending, ordered by
+ * their smallest index, so the result does not depend on input order.
+ */
+export function clusterWithin(points: readonly LatLng[], meters: number): number[][] {
+  const parent = points.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]!]!;
+      i = parent[i]!;
+    }
+    return i;
+  };
+  const byLat = points.map((_, i) => i).sort((a, b) => points[a]!.lat - points[b]!.lat || a - b);
+  const band = meters / METERS_PER_DEGREE_LAT;
+  for (let x = 0; x < byLat.length; x++) {
+    const i = byLat[x]!;
+    for (let y = x + 1; y < byLat.length; y++) {
+      const j = byLat[y]!;
+      if (points[j]!.lat - points[i]!.lat > band) break;
+      if (haversineMeters(points[i]!, points[j]!) <= meters) parent[find(i)] = find(j);
+    }
+  }
+  const groups = new Map<number, number[]>();
+  points.forEach((_, i) => {
+    const root = find(i);
+    const g = groups.get(root);
+    if (g) g.push(i);
+    else groups.set(root, [i]);
+  });
+  return [...groups.values()].sort((a, b) => a[0]! - b[0]!);
+}
