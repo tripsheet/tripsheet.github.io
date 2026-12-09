@@ -247,8 +247,9 @@ Each difference gets one label, first match wins:
 1. `report_only`: miles.
 2. `fix`: a v1 difference where v2 matches the golden on the same rows and field. No note
    needed: the golden is the evidence.
-3. A note lists one of the difference's rows (an extra trip: any golden row it overlaps) and its
-   field (`structure` is `stops` or `trips`): `v2 bug` labels a v2 difference `bug`; `v1 bug`
+3. A note lists one of the difference's rows (an extra trip: the golden trips it overlaps, or, when
+   it overlaps none, the golden stop it lies in) and its field (`structure` is `stops` or `trips`):
+   `v2 bug` labels a v2 difference `bug`; `v1 bug`
    labels a v1 difference `fix`; `agreed change` labels either side `agreed`; `open` does not
    apply.
 4. Otherwise `unexplained`.
