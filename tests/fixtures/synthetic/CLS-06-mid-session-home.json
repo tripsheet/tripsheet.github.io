@@ -1,0 +1,284 @@
+{
+ "rule": "CLS-06",
+ "cases": [
+  {
+   "name": "short home visit between orders",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 65,
+     "delivery": 90
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      34
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      34,
+      50
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      60,
+      70
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      76
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      76,
+      100
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "commute_from_dash",
+    "commute_to_dash",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "sessions from SES-01 alone",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 65,
+     "delivery": 90
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      34
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      34,
+      50
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      60,
+      70
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      76
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      76,
+      100
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "sessionsFrom": "ses01",
+   "categories": [
+    "delivery",
+    "personal",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-06"
+   ]
+  }
+ ]
+}

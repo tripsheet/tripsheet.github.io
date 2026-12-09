@@ -1,0 +1,399 @@
+{
+ "rule": "CAN-03",
+ "cases": [
+  {
+   "name": "at a gas answer",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 70,
+     "delivery": 100
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      30
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2000,
+      150
+     ]
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      2000,
+      150
+     ]
+    },
+    {
+     "drive": [
+      40,
+      44
+     ],
+     "from": [
+      2000,
+      150
+     ],
+     "to": [
+      4000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      44,
+      80
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      80,
+      86
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      86,
+      100
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "venues": [
+    {
+     "store": "Venue One",
+     "at": [
+      2000,
+      0
+     ]
+    },
+    {
+     "store": "Venue Two",
+     "at": [
+      2000,
+      300
+     ]
+    }
+   ],
+   "stopReviews": [],
+   "gas": [
+    {
+     "start": 30,
+     "end": 40,
+     "at": [
+      2000,
+      150
+     ]
+    }
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "at home with an order in hand",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      2000,
+      150
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 60
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      150
+     ]
+    },
+    {
+     "visit": [
+      16,
+      40
+     ],
+     "at": [
+      2000,
+      150
+     ]
+    },
+    {
+     "drive": [
+      40,
+      46
+     ],
+     "from": [
+      2000,
+      150
+     ],
+     "to": [
+      4000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      46,
+      70
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    }
+   ],
+   "stopReviews": [],
+   "categories": [
+    "delivery",
+    "delivery"
+   ]
+  },
+  {
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 400
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      190
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      190,
+      196
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      150
+     ]
+    },
+    {
+     "visit": [
+      196,
+      210
+     ],
+     "at": [
+      2000,
+      150
+     ]
+    },
+    {
+     "drive": [
+      210,
+      216
+     ],
+     "from": [
+      2000,
+      150
+     ],
+     "to": [
+      4000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      216,
+      410
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    }
+   ],
+   "stopReviews": [],
+   "name": "near a work label with no event in 3 h",
+   "categories": [
+    "delivery",
+    "delivery"
+   ],
+   "places": [
+    {
+     "kind": "place",
+     "id": "office",
+     "at": [
+      2000,
+      150
+     ],
+     "tag": "work"
+    }
+   ]
+  },
+  {
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 400
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      190
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      190,
+      196
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      150
+     ]
+    },
+    {
+     "visit": [
+      196,
+      210
+     ],
+     "at": [
+      2000,
+      150
+     ]
+    },
+    {
+     "drive": [
+      210,
+      216
+     ],
+     "from": [
+      2000,
+      150
+     ],
+     "to": [
+      4000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      216,
+      410
+     ],
+     "at": [
+      4000,
+      0
+     ]
+    }
+   ],
+   "stopReviews": [
+    "CAN-02"
+   ],
+   "name": "the same without the label",
+   "categories": [
+    "delivery",
+    "delivery"
+   ]
+  }
+ ]
+}

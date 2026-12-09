@@ -1,0 +1,266 @@
+{
+ "rule": "CLS-03",
+ "cases": [
+  {
+   "name": "detour ratio 3 and 12 km extra",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      3000
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      3000
+     ],
+     "meters": 9000
+    },
+    {
+     "visit": [
+      20,
+      25
+     ],
+     "at": [
+      3000,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      3000,
+      3000
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 9000
+    },
+    {
+     "visit": [
+      35,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-03",
+    "CLS-03"
+   ]
+  },
+  {
+   "name": "ratio 1.5",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      3000
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      3000
+     ],
+     "meters": 4600
+    },
+    {
+     "visit": [
+      20,
+      25
+     ],
+     "at": [
+      3000,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      3000,
+      3000
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 4600
+    },
+    {
+     "visit": [
+      35,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "ratio just under 2.0",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      3000
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      3000
+     ],
+     "meters": 5900
+    },
+    {
+     "visit": [
+      20,
+      25
+     ],
+     "at": [
+      3000,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      3000,
+      3000
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 5900
+    },
+    {
+     "visit": [
+      35,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "delivery"
+   ],
+   "tripReviews": []
+  }
+ ]
+}

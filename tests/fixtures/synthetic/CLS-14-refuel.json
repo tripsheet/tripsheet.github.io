@@ -1,0 +1,530 @@
+{
+ "rule": "CLS-14",
+ "cases": [
+  {
+   "name": "delivery gas pickup",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 40,
+     "delivery": 60
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      28
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      28,
+      34
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      34,
+      38
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      38,
+      50
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      56
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      56,
+      70
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    }
+   ],
+   "gas": [
+    {
+     "start": 28,
+     "end": 34,
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "refuel",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "the same stop with no gas answer",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 40,
+     "delivery": 60
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      28
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      28,
+      34
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      34,
+      38
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      38,
+      50
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      56
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      56,
+      70
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "between_orders",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "home gas first pickup is a commute",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 28,
+     "delivery": 40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      24
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      24,
+      34
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      34,
+      40
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "gas": [
+    {
+     "start": 16,
+     "end": 20,
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "commute_to_dash",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "between two sessions",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 300,
+     "delivery": 330
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      28
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      28,
+      34
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      34,
+      38
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      38,
+      320
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      320,
+      326
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      326,
+      340
+     ],
+     "at": [
+      9000,
+      0
+     ]
+    }
+   ],
+   "gas": [
+    {
+     "start": 28,
+     "end": 34,
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery",
+    "unknown",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-09"
+   ]
+  }
+ ]
+}

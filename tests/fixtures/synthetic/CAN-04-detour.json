@@ -1,0 +1,716 @@
+{
+ "rule": "CAN-04",
+ "cases": [
+  {
+   "name": "a venue near the far waypoint",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 60,
+     "delivery": 80
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      40
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3500,
+      0
+     ],
+     "meters": 6000
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      3500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      54
+     ],
+     "from": [
+      3500,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      54,
+      70
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      76
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      76,
+      90
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     30,
+     2500,
+     2000
+    ]
+   ],
+   "categories": [
+    "delivery",
+    "between_orders",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CAN-04"
+   ],
+   "venues": [
+    {
+     "store": "Venue One",
+     "at": [
+      2500,
+      2000
+     ]
+    }
+   ]
+  },
+  {
+   "name": "no venue and ratio 3: large detour",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 60,
+     "delivery": 80
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      40
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3500,
+      0
+     ],
+     "meters": 6000
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      3500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      54
+     ],
+     "from": [
+      3500,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      54,
+      70
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      76
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      76,
+      90
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     30,
+     2500,
+     2000
+    ]
+   ],
+   "categories": [
+    "delivery",
+    "between_orders",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CAN-04"
+   ]
+  },
+  {
+   "name": "ratio 2.3: evidence only",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 60,
+     "delivery": 80
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      40
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3500,
+      0
+     ],
+     "meters": 4600
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      3500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      54
+     ],
+     "from": [
+      3500,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      54,
+      70
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      76
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      76,
+      90
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     30,
+     2500,
+     2000
+    ]
+   ],
+   "categories": [
+    "delivery",
+    "between_orders",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "the waypoint at home is no candidate",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 20
+    },
+    {
+     "pickup": 60,
+     "delivery": 80
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      24
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      24,
+      40
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3500,
+      0
+     ],
+     "meters": 6000
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      3500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      54
+     ],
+     "from": [
+      3500,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      54,
+      70
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      76
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      76,
+      90
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     30,
+     2500,
+     2000
+    ]
+   ],
+   "categories": [
+    "delivery",
+    "between_orders",
+    "to_pickup",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CAN-04"
+   ],
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      2500,
+      2000
+     ]
+    }
+   ],
+   "venues": [
+    {
+     "store": "Venue One",
+     "at": [
+      2500,
+      2000
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a delivery trip records the ratio only",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 35
+    }
+   ],
+   "points": [
+    [
+     20,
+     1000,
+     2000
+    ]
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ],
+     "meters": 6000
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "a flex trip records the ratio only",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "kind": "place",
+     "id": "station",
+     "at": [
+      3000,
+      0
+     ],
+     "tag": "flex_station"
+    }
+   ],
+   "flex": [
+    [
+     0,
+     40
+    ]
+   ],
+   "points": [
+    [
+     20,
+     1000,
+     2000
+    ]
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "meters": 6000
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "flex"
+   ],
+   "tripReviews": []
+  }
+ ]
+}
