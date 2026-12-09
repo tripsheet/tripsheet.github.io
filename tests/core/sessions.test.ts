@@ -58,6 +58,14 @@ describe('SES-02: a visit home', () => {
     expect(run('SES-02-home', 'an order event during').map((x) => x.endedBy)).toEqual(['last']);
   });
 
+  it('a home break and a gap over 180 min both end it: endedBy home, confidence 1, both evidence', () => {
+    const input = expandDay({ ...fixture('SES-02-home', '30 min at home'), orders: [{ pickup: 12, delivery: 30 }, { pickup: 300, delivery: 320 }] });
+    const tl = buildTimeline(input);
+    const s = buildSessions(input.orders, tl.items, input.places, []);
+    expect(s[0]).toMatchObject({ endedBy: 'home', confidence: 1 });
+    expect(s[0]!.evidence.map((e) => e.rule)).toEqual(['SES-02', 'SES-01']);
+  });
+
   it('a home stop of any length breaks, even a zero-length one', () => {
     const c = fixture('SES-02-home', '30 min at home');
     const input = expandDay(c);
@@ -106,7 +114,7 @@ describe('design 0013 helpers', () => {
     const tl = buildTimeline(input);
     expect(tl.items.length).toBe(1);
     expect((tl.items[0] as Stop).events.filter((e) => e.kind === 'pickup').map((e) => e.time)).toEqual([at(5), at(15)]);
-    const a = { ...(tl.items[0] as Stop), src: 'google' as const, synthetic: false, events: [{ time: 9, kind: 'pickup' as const, order: 'x', rule: 'EVT-01' as const, confidence: 1, evidence: [] }] };
+    const a = { ...(tl.items[0] as Stop), src: 'google' as const, synthetic: false, split: false, events: [{ time: 9, kind: 'pickup' as const, order: 'x', rule: 'EVT-01' as const, confidence: 1, evidence: [] }] };
     const b = { ...a, events: [{ ...a.events[0]!, time: 3, order: 'y' }] };
     mergeStops(a, b);
     expect(a.events.map((e) => e.order)).toEqual(['y', 'x']);

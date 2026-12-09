@@ -53,8 +53,13 @@ export function buildSessions(orders: readonly Order[], items: readonly Item[], 
       const brk = breaks.find((b) => b.at > lastPickup && b.at <= o.pickup);
       const gap = o.pickup - cur.end;
       if (brk || gap > SESSION_GAP_MS) {
-        if (brk) { cur.endedBy = brk.cause; cur.confidence = brk.cause === 'home' ? HOME_CONFIDENCE : 1; cur.evidence = [brk.evidence]; }
-        else { cur.endedBy = 'gap'; cur.evidence = [ev('SES-01', `${Math.round(gap / MINUTE_MS)} min from the latest delivery to the next pickup, over 180`)]; }
+        const gapEv = ev('SES-01', `${Math.round(gap / MINUTE_MS)} min from the latest delivery to the next pickup, over 180`);
+        if (brk) {
+          // A break and a long gap both end it: the break names the cause, and the certainty of the gap wins.
+          const both = gap > SESSION_GAP_MS;
+          cur.endedBy = brk.cause; cur.confidence = brk.cause === 'home' && !both ? HOME_CONFIDENCE : 1;
+          cur.evidence = both ? [brk.evidence, gapEv] : [brk.evidence];
+        } else { cur.endedBy = 'gap'; cur.evidence = [gapEv]; }
         sessions.push(cur);
         cur = null;
       }

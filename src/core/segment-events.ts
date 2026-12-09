@@ -132,7 +132,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     b.e.confidence = Math.min(b.e.confidence, REVIEW_CONFIDENCE);
     b.e.evidence.push(ev('EVT-06', `another ${a.e.kind} ${Math.round((b.e.time - a.e.time) / 1000)} s earlier on a different stop`));
     b.stop.confidence = Math.min(b.stop.confidence, REVIEW_CONFIDENCE);
-    b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${a.e.kind}s less than 3 minutes apart at different stops. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
+    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${a.e.kind}s less than 3 minutes apart at different stops. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
   }
   for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
   return { items: out, unattached };

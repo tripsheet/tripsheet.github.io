@@ -104,7 +104,7 @@ export interface Timeline {
   items: Item[]; runs: Run[]; silences: Silence[]; dashcamTime: TimeRange[];
   /** VEN-01 to VEN-07, built inside the same call (design 0013). */
   registry: Registry;
-  /** EVT-01: order events outside the span of the data, on no stop (Q1 of design 0013: listed, not reviewed). */
+  /** EVT-01: order events outside the data span, on no stop (pending Q1 of design 0013: no review is added here). */
   unattached: OrderEvent[];
 }
 
@@ -124,7 +124,7 @@ export type Src = 'dash' | 'google';
 export interface WStop extends Stop {
   src: Src; synthetic: boolean;
   /** EVT-02, EVT-07: a zero-length stop made by splitting a trip at an order event. */
-  split?: boolean;
+  split: boolean;
 }
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
@@ -499,7 +499,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         const source: PositionSource = startsAfterRun ? 'dashcam_arrival' : 'dashcam_fix';
         const thisHalt = haltId;
         const mkStop = (s: number, e: number): WStop => ({
-          kind: 'stop', start: s, end: e, src: 'dash', synthetic: false,
+          kind: 'stop', start: s, end: e, src: 'dash', synthetic: false, split: false,
           position: { value: pos, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-14', `${source === 'dashcam_arrival' ? 'the last moving fix of the run' : 'the first fix in the stop'} ${fmtPos(pos)}`)], source },
           type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
           visit: null, halt: thisHalt, carryMeters: 0, events: [], confidence: DASH_CONFIDENCE,
@@ -592,7 +592,7 @@ export function buildTimeline(input: BuildInput): Timeline {
 // ---- Stitching (SEG-01, SEG-13 c): one appender, no repair ----
 function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, src: Src): WStop {
   return {
-    kind: 'stop', start: t, end: t, src, synthetic: true,
+    kind: 'stop', start: t, end: t, src, synthetic: true, split: false,
     position: { value: pos, confidence: source === 'dashcam_arrival' || source === 'dashcam_fix' ? DASH_CONFIDENCE : POSITION_GOOGLE_CONFIDENCE, evidence: [evidence('SEG-14', why)], source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
     visit: null, halt: null, carryMeters: 0, events: [], confidence: POSITION_GOOGLE_CONFIDENCE,
@@ -771,6 +771,8 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     if (centers.size !== 1) continue;
     const [[store, c]] = [...centers.entries()] as [[string, NonNullable<ReturnType<typeof learnedCenter>>]];
     s.position = { value: c.value, confidence: c.confidence, evidence: [...c.evidence, evidence('VEN-03', `the learned center of ${store}`)], source: 'interpolated' };
+    // The EVT-02 question keeps its place but names the new position.
+    for (const r of s.reviews) if (r.rule === 'EVT-02') r.key = { ...r.key, position: c.value };
   }
   for (const s of stops) {
     const v = visitOf(s);

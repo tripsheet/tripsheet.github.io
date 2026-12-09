@@ -194,6 +194,42 @@
    ],
    "expect": "S T S T S",
    "reviews": []
+  },
+  {
+   "name": "a reviewed gap trip: 30 s after the start, then a split, keeps its review",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      70,
+      80
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 10.5,
+     "delivery": 40
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "EVT-02",
+    "SEG-03"
+   ]
   }
  ]
 }

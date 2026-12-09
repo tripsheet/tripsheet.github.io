@@ -130,7 +130,7 @@ const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: 
 export function clipTrip<T extends Trip>(t: T, start: number, end: number): T {
   const parts = t.parts.map((p) => clipPart(p, start, end)).filter((p): p is typeof t.parts[number] => p !== null);
   if (parts.length === 0) parts.push({ source: 'timeline', start, end });
-  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => r.key.start >= start && r.key.start <= end) };
+  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
 }
 
 /**
@@ -165,7 +165,7 @@ export function mergeStops(a: WStop, b: WStop): void {
   a.position = keepPos; a.visit = keepVisit; a.halt = keepHalt;
   a.src = dash ? 'dash' : a.src;
   a.synthetic = a.synthetic && b.synthetic;
-  a.split = (a.split ?? false) && (b.split ?? false);
+  a.split = a.split && b.split;
   // EVT-01: events stay in time order.
   a.events = [...a.events, ...b.events].sort((x, y) => x.time - y.time);
   a.carryMeters += b.carryMeters;
@@ -293,7 +293,7 @@ function mkStop(c: { start: number; end: number; pos: LatLng; source: 'timeline_
     kind: 'stop', start: c.start, end: c.end, src: 'google', synthetic: c.synthetic,
     position: { value: c.pos, confidence: POSITION_CONFIDENCE, evidence: [ev('SEG-14', `${c.why} ${fmtPos(c.pos)}`)], source: c.source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: c.visit, halt: null, carryMeters: 0, events: [],
+    visit: c.visit, halt: null, carryMeters: 0, events: [], split: false,
     confidence: c.synthetic ? POSITION_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev('SEG-02', c.synthetic ? 'a zero-length stop at the end of a Google activity' : 'a Google visit')], reviews: [],
   };

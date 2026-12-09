@@ -60,7 +60,7 @@ describe('EVT-01: several orders at one stop', () => {
     expect(stops(tl.items)[0]!.events.map((e) => e.kind)).toEqual(['pickup']);
   });
 
-  it('an event before the data is on no stop and is listed, with no review (Q1 of design 0013)', () => {
+  it('events outside the data go to unattached, pending Q1', () => {
     const tl = run('EVT-01-many-orders', 'an event before the data');
     expect(tl.unattached).toEqual([{ time: at(-5), kind: 'pickup', order: 'o0' }]);
     expect(reviewsOf(tl.items)).toEqual([]);
