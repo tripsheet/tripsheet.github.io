@@ -254,6 +254,25 @@ describe('rule details', () => {
     expect(trips(run('SEG-15-edge-dwell', 'standing 15 min at the start stays in the drive'))[0]!.start).toBe(at(0));
   });
 
+  it('SEG-15: sparse points at home still make a night (the period runs from the trip\'s edge)', () => {
+    expect(trips(run('SEG-15-edge-dwell', 'sparse points at home before the drive'))[0]!.start).toBe(at(785));
+  });
+
+  it('SEG-15: with a trusted Google total the trimmed drive takes its path share (DIST-05)', () => {
+    const t = trips(run('SEG-15-edge-dwell', "night at home with Google's distance trusted"))[0]!;
+    expect(t.start).toBe(at(780));
+    expect(t.distance!.source).toBe('activity');
+    expect(t.distance!.value).toBeGreaterThan(5000);
+    expect(t.distance!.value).toBeLessThan(5500);
+  });
+
+  it('SEG-15: a trimmed SEG-12 drive keeps its question', () => {
+    const t = trips(run('SEG-15-edge-dwell', 'a SEG-12 drive keeps its question when trimmed'))[0]!;
+    expect(t.start).toBe(at(30));
+    expect(t.awaiting).toBe('SEG-12');
+    expect(t.reviews.map((r) => r.rule)).toContain('SEG-12');
+  });
+
   it('SEG-08: the loop is split at a zero-duration stop at the waypoint nearest the place', () => {
     const items = run('SEG-08-loop', 'loop past a known place');
     expect(items[2]).toMatchObject({ kind: 'stop', start: at(10), end: at(10) });

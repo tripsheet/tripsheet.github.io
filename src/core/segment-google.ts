@@ -593,24 +593,33 @@ const still = (a: PathPoint, b: PathPoint): boolean => {
 function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
   const before = items[i - 1], after = items[i + 1];
   const wp = pointsIn(ctx.facts.points, t.start, t.end);
-  if (wp.length < 2) return null;
+  if (wp.length === 0) return null;
   const [from, to] = endStops(items, i, t);
   const near = (p: PathPoint, e: LatLng) => haversineMeters(p, e) <= DWELL_END_METERS;
+  // The stop itself, at the trip's start or end, is the first vertex of the walk: a phone logs few points while
+  // standing, so the period runs from the trip's edge, not from its first waypoint.
+  const anchor = (e: LatLng, time: number): PathPoint => ({ ...wp[0]!, lat: e.lat, lng: e.lng, time });
+  // Two vertices at one instant, both near the stop (a waypoint on the trip's edge), stay put.
+  const stays = (a: PathPoint, b: PathPoint) => a.time === b.time || still(a, b);
   let start = t.start, end = t.end;
-  if (before?.kind === 'stop' && near(wp[0]!, from)) {
+  if (before?.kind === 'stop') {
+    const v = [anchor(from, t.start), ...wp];
     let k = 0;
-    while (k + 1 < wp.length && near(wp[k + 1]!, from) && still(wp[k]!, wp[k + 1]!)) k++;
-    if (wp[k]!.time - wp[0]!.time >= DWELL_MIN_MS) start = wp[k]!.time;
+    while (k + 1 < v.length && near(v[k + 1]!, from) && stays(v[k]!, v[k + 1]!)) k++;
+    if (v[k]!.time - t.start >= DWELL_MIN_MS) start = v[k]!.time;
   }
-  if (after?.kind === 'stop' && near(wp[wp.length - 1]!, to)) {
-    let k = wp.length - 1;
-    while (k > 0 && near(wp[k - 1]!, to) && still(wp[k - 1]!, wp[k]!)) k--;
-    if (wp[wp.length - 1]!.time - wp[k]!.time >= DWELL_MIN_MS) end = wp[k]!.time;
+  if (after?.kind === 'stop') {
+    const v = [...wp, anchor(to, t.end)];
+    let k = v.length - 1;
+    while (k > 0 && near(v[k - 1]!, to) && stays(v[k - 1]!, v[k]!)) k--;
+    if (t.end - v[k]!.time >= DWELL_MIN_MS) end = v[k]!.time;
   }
   // A drive whose points never leave its stops stays as it is (nothing shows when it moved).
   if ((start === t.start && end === t.end) || start >= end) return null;
   const mins = (ms: number) => Math.round(ms / MINUTE_MS);
   const trip = clipTrip(t, start, end);
+  // Reviews stay: their keys are the activity's times, which answers match on (a SEG-12 question must survive).
+  trip.reviews = [...t.reviews];
   // DIST-05: the trip is measured as a part of the drive as built.
   trip.whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
   const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');
