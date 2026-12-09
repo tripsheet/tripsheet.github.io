@@ -100,6 +100,33 @@ describe('findHome (LOC-01)', () => {
   }
 });
 
+describe('findHome: validity windows after a move (LOC-01, issue #85)', () => {
+  const DAY = 24 * HOUR;
+  const v = (x: number, from: string, to: string): Visit => visitOf({ at: [x, 0], type: 'HOME', from, to });
+  const visits = [v(0, '2025-01-10T22:00:00Z', '2025-01-11T07:00:00Z'), v(0, '2025-06-01T22:00:00Z', '2025-06-02T07:00:00Z'),
+    v(5000, '2025-08-01T22:00:00Z', '2025-08-02T07:00:00Z')];
+
+  it('a Google home runs from 30 days before its first HOME visit to 30 days after the end of its last', () => {
+    const r = findHome(visits, [], [], 'UTC');
+    expect(r.homes.map((h) => [h.from, h.until])).toEqual([
+      [Date.parse('2025-01-10T22:00:00Z') - 30 * DAY, Date.parse('2025-06-02T07:00:00Z') + 30 * DAY],
+      [Date.parse('2025-08-01T22:00:00Z') - 30 * DAY, Date.parse('2025-08-02T07:00:00Z') + 30 * DAY],
+    ]);
+    expect(r.homes[0]!.evidence[0]!.note).toContain('30 days');
+    expect(r.reviews).toEqual([]);
+    expect(knownPlaces(r.homes, [])[0]).toMatchObject({ from: r.homes[0]!.from, until: r.homes[0]!.until });
+  });
+
+  it('a home label carries only its own "until"; a Google home it absorbs does not change it', () => {
+    const until = Date.parse('2025-03-01T04:59:59Z');
+    const r = findHome(visits, [{ ...labelOf('h', 'home', [20, 0]), until }, labelOf('g', 'home', [9000, 0])], [], 'UTC');
+    expect(r.homes.map((h) => [h.source, h.from, h.until])).toEqual([
+      ['label', undefined, undefined], ['label', undefined, until], ['google_home', Date.parse('2025-08-01T22:00:00Z') - 30 * DAY, Date.parse('2025-08-02T07:00:00Z') + 30 * DAY],
+    ]);
+    expect(knownPlaces(r.homes, []).map((p) => 'until' in p)).toEqual([false, true, true]);
+  });
+});
+
 describe('knownPlaces (LOC-03, LOC-05)', () => {
   it('gives each home its own id, maps label kinds to tag, applies each label at its own center, leaves home labels to home', () => {
     const homes = findHome([], [labelOf('h', 'home', [0, 0]), labelOf('g', 'home', [3000, 0])], [], 'UTC').homes;
@@ -128,6 +155,16 @@ describe('findRegularPlaces (LOC-02)', () => {
       }
     });
   }
+  it('stops at a home after its "until" are no longer at a home and can form a regular place (issue #85)', () => {
+    const stops = [0, 1, 2].map((i) => stopOf(i * 10, 0, 130, i));
+    const home = findHome([], [labelOf('h', 'home', [0, 0])], [], 'UTC').homes;
+    expect(findRegularPlaces(stops, home, [])).toHaveLength(0);
+    const moved = findHome([], [{ ...labelOf('h', 'home', [0, 0]), until: stops[0]!.start - 1 }], [], 'UTC').homes;
+    expect(findRegularPlaces(stops, moved, [])).toHaveLength(1);
+    const lastDay = findHome([], [{ ...labelOf('h', 'home', [0, 0]), until: stops[2]!.start }], [], 'UTC').homes; // ends included
+    expect(findRegularPlaces(stops, lastDay, [])).toHaveLength(0);
+  });
+
   it('works without a known home', () => {
     const stops = [0, 1, 2].map((i) => stopOf(3000 + i * 10, 0, 130, i));
     expect(findRegularPlaces(stops, [], [])).toHaveLength(1);

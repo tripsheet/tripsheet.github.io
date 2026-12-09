@@ -19,6 +19,17 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
 }
 
 /**
+ * LOC-01 (issue #85): whether a place covers a position during a time range: within its reach, and its
+ * optional validity window [from, until] (a home after a move) overlaps the range. No window: always.
+ */
+export function placeHolds(
+  p: { center: LatLng; reach: number; from?: number | undefined; until?: number | undefined }, position: LatLng, start: number, end: number,
+): boolean {
+  return (p.from === undefined || p.from <= end) && (p.until === undefined || start <= p.until) &&
+    haversineMeters(p.center, position) <= p.reach;
+}
+
+/**
  * Parses Google Timeline's coordinate string, e.g. "12.3456789°, -45.6789012°" (rule SRC-02).
  * Returns null unless the text holds two finite numbers within WGS84 bounds.
  */

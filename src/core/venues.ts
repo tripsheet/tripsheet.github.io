@@ -1,8 +1,7 @@
 // Venue registry from pickup observations and manual venues (design 0012; rules VEN-01 to VEN-05, VEN-07).
 // Pure: no DOM, network, storage, clock or randomness. Recomputed from all observations on every build.
-import { haversineMeters, type LatLng } from './geo';
-import { HOME_RADIUS_METERS } from './places';
-import type { AttachRule, Evidence, Inferred, PositionSource, Review } from './segment';
+import { haversineMeters, placeHolds, type LatLng } from './geo';
+import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource, Review } from './segment';
 import type { TimeRange } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----
@@ -60,7 +59,7 @@ export function storeMatchMeters(v: Venue): number {
 }
 
 export function buildRegistry(
-  obs: readonly PickupObservation[], manual: readonly ManualVenue[], homes: readonly LatLng[],
+  obs: readonly PickupObservation[], manual: readonly ManualVenue[], homes: readonly Pick<KnownPlace, 'center' | 'reach' | 'from' | 'until'>[],
 ): Registry {
   const skipped: Registry['skipped'] = [];
   const reviews: Review[] = [];
@@ -74,7 +73,7 @@ export function buildRegistry(
     if (o.store === '') skip(o, 'SRC-03: no store name');
     else if (o.attach !== 'EVT-01') skip(o, `VEN-01: attached by ${o.attach}, not by time`);
     else if (!REAL_SOURCES.includes(o.source)) skip(o, `VEN-02: ${o.source} is not the position of a real stop`);
-    else if (homes.some((h) => haversineMeters(h, o.position) <= HOME_RADIUS_METERS)) skip(o, 'VEN-01: the stop is at a home');
+    else if (homes.some((h) => placeHolds(h, o.position, o.stop.start, o.stop.end))) skip(o, 'VEN-01: the stop is at a home');
     else if (o.visitHome) skip(o, 'VEN-01: the stop is a Google HOME visit');
     else if (kept.some((k) => k.store === o.store && k.stop.start === o.stop.start && k.stop.end === o.stop.end)) {
       skip(o, 'VEN-01: the stop already counts once for this store'); // the lowest order id stands

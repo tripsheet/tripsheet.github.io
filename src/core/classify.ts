@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; distances meters.
 import type { DistCtx } from './distance';
 import { orderEvents, type Order } from './doordash';
-import { haversineMeters, type LatLng } from './geo';
+import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
@@ -131,7 +131,7 @@ export function anchorFlags(items: readonly Item[], orders: readonly Order[], pl
   blocks.forEach((b, bi) => { for (let i = b.first; i <= b.last; i++) blockOf[i] = bi; });
   items.forEach((it, i) => {
     if (it.kind !== 'stop' || it.offerPoint) return;
-    home[i] = homes.some((h) => haversineMeters(h.center, it.position.value) <= h.reach);
+    home[i] = homes.some((h) => placeHolds(h, it.position.value, it.start, it.end)); // LOC-01: a home during the stop
     const j = lowerBound(times, it.start - EVENT_NEAR_MS);
     hasEv[i] = it.events.length > 0 || (j < times.length && times[j]! <= it.end + EVENT_NEAR_MS);
   });
@@ -179,7 +179,7 @@ export function classify(input: ClassifyInput): Item[] {
   const anyIn = (a: number, b: number): boolean => { const i = lowerBound(times, a); return i < times.length && times[i]! <= b; };
   const ordersById = new Map(orders.map((o) => [o.id, o]));
   const homes = places.filter((p) => p.kind === 'home');
-  const atHome = (p: LatLng): boolean => homes.some((h) => haversineMeters(h.center, p) <= h.reach);
+  const atHome = (p: LatLng, start: number, end: number): boolean => homes.some((h) => placeHolds(h, p, start, end));
   const nearVenue = (p: LatLng): { store: string; meters: number }[] =>
     registry.venues.flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; }).sort((a, b) => a.meters - b.meters);
   const workNear = (p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
@@ -479,7 +479,7 @@ export function classify(input: ClassifyInput): Item[] {
         let far: LatLng | null = null, farM = -1;
         for (const w of wps) { const m = segDist(w, S, E); if (m > farM) { far = w; farM = m; } }
         // CAN-03: no candidate at home, or near a work label with no order event within 3 h of the trip.
-        const excluded = far !== null && (atHome(far) || (workNear(far) && !anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)));
+        const excluded = far !== null && (atHome(far, t.start, t.end) || (workNear(far) && !anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)));
         const cands = far !== null && !excluded ? nearVenue(far) : [];
         if (cands.length > 0) {
           r.evidence.push(ev('CAN-04', `${fact}; a venue near the farthest point: ${cands.map((c) => c.store).join(', ')}`));

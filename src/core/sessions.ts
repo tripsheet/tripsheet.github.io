@@ -1,7 +1,7 @@
 // Dash sessions from orders, home visits and Flex blocks (design 0013; rules SES-01 to SES-04).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
 import type { Order } from './doordash';
-import { haversineMeters } from './geo';
+import { placeHolds } from './geo';
 import type { Evidence, Item, KnownPlace } from './segment';
 import type { TimeRange } from './timeline';
 
@@ -34,7 +34,7 @@ export function buildSessions(orders: readonly Order[], items: readonly Item[], 
   const breaks: Break[] = [];
   for (const it of items) {
     if (it.kind !== 'stop' || it.events.length > 0) continue;
-    if (!homes.some((h) => haversineMeters(h.center, it.position.value) <= h.reach)) continue;
+    if (!homes.some((h) => placeHolds(h, it.position.value, it.start, it.end))) continue; // LOC-01: a home during the stop
     if (orders.some((o) => o.pickup < it.start && it.start < o.delivery)) continue;
     breaks.push({ at: it.start, cause: 'home', evidence: ev('SES-02', `a visit home from ${stamp(it.start)} to ${stamp(it.end)} with no order in hand and no order event`) });
   }
