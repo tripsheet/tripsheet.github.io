@@ -291,3 +291,5 @@ the missing Timeline?". Recommendation: (a): the user cannot answer anything fro
 fix is importing data, and a list keeps the review queue for questions. Until answered, core
 returns them in `Timeline.unattached` with no review; both options read that list, so the code
 stays correct either way. Affects EVT-01, SRC-08, REV-02.
+
+Answered 2026-12-09 (issue #71): (a). Recorded as D-39.
