@@ -132,9 +132,10 @@ Texts (examples invented):
 - **Offer**: "New Order: Go to Pizza Place". A text is an offer, not an acceptance: many offers are
   declined, and not every order gets a text. The store is usually the brand name, sometimes with a
   number or place, without the export's " (...)" suffix.
-- **Stacked offer**: "New Order: Go to Pizza Place and 2 other stores", sent while an order is in
-  hand. The named store is usually the order already in hand, so the new store is unknown; such a
-  text never pairs with an order (EVT-08).
+- **Stacked offer**: "New Order: Go to Pizza Place and 2 other stores". Sent while an order is in
+  hand, the named store is usually that order's, so the new store is unknown and the text never
+  pairs. With no order in hand (EVT-04) it is one offer for several stores and pairs like an
+  unstacked offer (EVT-08 a, issue #136).
 - **Cancel**, several wordings: "Alex, your order from Pizza Place was canceled. You will receive
   proportional pay ...", "Alex, unfortunately your order from Pizza Place was cancelled. You will be
   paid half ...", "... cancelled. Since you weren't assigned for long you won't be paid ...". The

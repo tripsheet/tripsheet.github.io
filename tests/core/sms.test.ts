@@ -94,10 +94,21 @@ describe('EVT-08 pairing', () => {
     expect(pairOffers([order('a', 'Pizza Place', 10, { created: null })], [t]).offers).toHaveLength(1);
   });
 
-  it('EVT-08-stacked-never-pairs: a stacked offer is information only', () => {
-    const r = pairOffers([order('a', 'Pizza Place', 10)], [text(0, 'Pizza Place', { others: 2 })]);
+  it('EVT-08-stacked-in-hand: a stacked offer while an order is in hand is information only', () => {
+    // 'held' is picked up at -5 and delivered at 15, so it is in hand at the text's time.
+    const r = pairOffers([order('held', 'Pizza Place', -5), order('a', 'Pizza Place', 10)], [text(0, 'Pizza Place', { others: 2 })]);
     expect(r.offers).toEqual([]);
     expect(r.info.map((t) => t.others)).toEqual([2]);
+  });
+
+  it('EVT-08-stacked-first-offer: a stacked offer with no order in hand pairs like an unstacked one (#136)', () => {
+    // 'done' was delivered at 0, the text's time: not in hand any more.
+    const r = pairOffers([order('done', 'Taco Spot', -20), order('a', 'Pizza Place', 10)], [text(0, 'Pizza Place', { others: 1 })]);
+    expect(r.offers.map((o) => [o.order, o.confidence])).toEqual([['a', 0.9]]);
+    expect(r.offers[0]!.evidence[0]!.note).toContain('and 1 other store, no order in hand');
+    expect(r.info).toEqual([]);
+    // The same text with an order picked up exactly at its time (in hand, EVT-04) stays information.
+    expect(pairOffers([order('held', 'Taco Spot', 0), order('a', 'Pizza Place', 10)], [text(0, 'Pizza Place', { others: 1 })]).offers).toEqual([]);
   });
 
   it('EVT-08-declined-offer: an earlier text takes the order; the later one is information; cancel and removed are information', () => {

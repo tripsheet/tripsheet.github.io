@@ -140,8 +140,11 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, 
 const beforeSuffix = (s: string): string => s.replace(/\s*\([^()]*\)\s*$/, '');
 
 /**
- * EVT-08 a: unstacked offers, in time order, each take the unpaired order of the same store whose pickup lies 0 to 90 min
- * after the text (earliest pickup first) and which was not created after it. `info`: unpaired, stacked, cancel and removed texts.
+ * EVT-08 a: offers that pair, in time order, each take the unpaired order of the same store whose pickup lies 0 to 90 min
+ * after the text (earliest pickup first) and which was not created after it. An offer pairs when it is unstacked, or when it
+ * is stacked ("and n other stores") and no order is in hand at its time (EVT-04: picked up, not yet delivered), so it names
+ * one of the offer's own stores (D-45 (1), #136). `info`: unpaired offers, stacked offers with an order in hand, cancel and
+ * removed texts.
  */
 export function pairOffers(orders: readonly Order[], texts: readonly DoorDashText[]): { offers: Offer[]; info: DoorDashText[] } {
   const byStore = new Map<string, Order[]>();
@@ -155,7 +158,7 @@ export function pairOffers(orders: readonly Order[], texts: readonly DoorDashTex
   const taken = new Set<string>();
   const offers: Offer[] = [], info: DoorDashText[] = [];
   for (const t of [...texts].sort((a, b) => a.time - b.time)) {
-    if (t.kind !== 'offer' || t.others > 0) { info.push(t); continue; }
+    if (t.kind !== 'offer' || (t.others > 0 && orders.some((o) => o.pickup <= t.time && t.time < o.delivery))) { info.push(t); continue; }
     const list = byStore.get(norm(t.store!)) ?? [];
     let lo = 0, hi = list.length;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid]!.pickup < t.time) lo = mid + 1; else hi = mid; }
@@ -171,7 +174,7 @@ export function pairOffers(orders: readonly Order[], texts: readonly DoorDashTex
     const min = Math.round((hit.pickup - t.time) / MINUTE_MS);
     offers.push({
       order: hit.id, text: t, confidence: PAIR_CONFIDENCE,
-      evidence: [{ rule: 'EVT-08', note: `an unstacked offer text for ${t.store} at ${new Date(t.time).toISOString()}, ${min} min before the pickup` }],
+      evidence: [{ rule: 'EVT-08', note: `${t.others > 0 ? `an offer text for ${t.store} and ${t.others} other store${t.others > 1 ? 's' : ''}, no order in hand,` : `an unstacked offer text for ${t.store}`} at ${new Date(t.time).toISOString()}, ${min} min before the pickup` }],
     });
   }
   return { offers, info: info.sort((a, b) => a.time - b.time) };
