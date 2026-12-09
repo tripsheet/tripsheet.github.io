@@ -234,8 +234,13 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     });
     let local: WItem[] = [t2];
     for (const s of stops) local = splitTrip(local, local.length - 1, s) as WItem[];
-    // SEG-05: each piece is measured on its waypoint path (start, waypoints inside, end), then joins like any short movement.
-    for (const p of local) if (p.kind === 'trip') p.meters = pathMeters([p.from, ...pointsIn(ctx.facts.points, p.start, p.end), p.to]);
+    // SEG-05: each piece is measured on its waypoint path (its start stop, waypoints inside, its end stop; SEG-14),
+    // then joins like any short movement.
+    local.forEach((p, k) => {
+      if (p.kind !== 'trip') return;
+      const s = (k === 0 ? before : local[k - 1]) as WStop, e = (k === local.length - 1 ? after : local[k + 1]) as WStop;
+      p.meters = pathMeters([s.position.value, ...pointsIn(ctx.facts.points, p.start, p.end), e.position.value]);
+    });
     const join = (s: WStop): void => {
       joinStops(ctx, sink, s);
       const top = sink[sink.length - 1]!;

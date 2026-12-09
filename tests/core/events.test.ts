@@ -74,6 +74,14 @@ describe('EVT-01: several orders at one stop', () => {
 });
 
 describe('EVT-02: an event splits a trip', () => {
+  it('SEG-05 tests a split piece between the stops\' positions, not Google\'s activity end (issue #94)', () => {
+    const tl = run('EVT-02-split', 'the last piece home');
+    const s = stops(tl.items);
+    expect(s[1]!.events.map((e) => e.kind)).toEqual(['delivery']);
+    expect(s[2]!.events).toEqual([]);
+    expect(near(s[2]!.position.value, 6000, 0)).toBeLessThan(5);
+    expect(trips(tl.items)[1]!.distance!.value).toBeGreaterThan(2500);
+  });
   it('splits a 20 min Google drive at the delivery: a zero-length stop on the track, no review', () => {
     const tl = run('EVT-02-split', 'a delivery in the middle');
     const s = stops(tl.items)[1]!;

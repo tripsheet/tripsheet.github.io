@@ -177,6 +177,11 @@ describe('rule details', () => {
     expect(stops(items)[1]!.end - stops(items)[1]!.start).toBe(30 * 60_000);
   });
 
+  it('SEG-07: "both end stops" are the stops, not Google\'s activity endpoints (issue #94)', () => {
+    const s = stops(run('SEG-07-dwell', "Google's endpoints both at the dwell (issue #94)"))[1]!;
+    expect(haversineMeters(s.position.value, plane(5000, 0))).toBeLessThan(5);
+  });
+
   it('SEG-08: the loop is split at a zero-duration stop at the waypoint nearest the place', () => {
     const items = run('SEG-08-loop', 'loop past a known place');
     expect(items[2]).toMatchObject({ kind: 'stop', start: at(10), end: at(10) });
