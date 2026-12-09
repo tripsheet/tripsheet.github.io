@@ -9,9 +9,9 @@ import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, 
 // ---- Numbers (starting values, to check on golden data; design 0014, section 4) ----
 const SECOND_MS = 1000;
 const MINUTE_MS = 60_000;
-/** DIST-07 a, d: a gap between two fixes, and at the trip's ends. */
+/** DIST-07 a, d: a gap between two fixes, and at the trip's ends: the time the camera needed to get a fix is a gap like any other (D-43). */
 const FIX_GAP_MS = 60 * SECOND_MS;
-const END_GAP_MS = 3 * MINUTE_MS;
+const END_GAP_MS = 60 * SECOND_MS;
 /** DIST-07 d: gaps adding up to more than this go to review. */
 const GAPS_REVIEW_MS = 5 * MINUTE_MS;
 /** SEG-13 d: a stretch drive over this (2 mi) asks whether the dashcam was off. */
@@ -51,7 +51,7 @@ export function droppedIn(ctx: DistCtx, start: number, end: number): number {
   return n;
 }
 
-/** DIST-07 a, d: the time not covered by fixes (each step over 60 s; the ends when over 3 min). */
+/** DIST-07 a, d: the time not covered by fixes (each step over 60 s; the ends when over 60 s, D-43). */
 function gapMs(fixes: readonly TimedPoint[], start: number, end: number): number {
   if (fixes.length === 0) return end - start;
   let gap = 0;
@@ -62,7 +62,7 @@ function gapMs(fixes: readonly TimedPoint[], start: number, end: number): number
   return gap;
 }
 
-/** DIST-08 (D-40): covered by DIST-07 a (no gap over 60 s, ends within 3 min) and at most DENSE_STEP_MS apart on average. */
+/** DIST-08 (D-40): covered by DIST-07 a (no gap over 60 s, ends within 60 s) and at most DENSE_STEP_MS apart on average. */
 function denselyTracked(points: readonly TimedPoint[], start: number, end: number): boolean {
   return points.length >= 2 && gapMs(points, start, end) === 0 && end - start <= DENSE_STEP_MS * (points.length - 1);
 }
