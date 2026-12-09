@@ -212,7 +212,10 @@ any review item (D-27: such a trip is out of the IRS log until answered), the ne
 
 1. Scope. Actual trips count when at least half their time lies in the golden span. Golden
    trips count for a side when at least half lies in that side's `covers`; others are counted
-   as "outside coverage", not differences.
+   as "outside coverage", not differences. v2 runs on all inputs, so its `covers` is the golden
+   span: a golden trip v2 lacks is a `missed_trip`, never outside coverage. Only v1 has a
+   narrower `covers` (its first arrival to its last departure). A side with no golden trip
+   compared fails its gate: nothing was checked.
 2. Pairing. Sweep both sorted lists to collect overlapping pairs; a pair qualifies when the
    overlap is at least half the shorter trip (a zero-length trip: its instant inside the
    other). Take pairs by largest overlap, ties to the earlier golden then actual start; each
@@ -220,15 +223,20 @@ any review item (D-27: such a trip is out of the IRS log until answered), the ne
    plus a sort of the candidates.
 3. Fields, per pair, only on `ok` rows and `checked` fields:
    - `time`: start or end more than 5 min apart;
-   - `kind`: trip kind; `stop_kind`: the end stop's kind, on the stop row's own status. A day
-     whose golden has no trip compares its one stop with the actual stop of largest overlap;
+   - `kind`: trip kind; `stop_kind`: the end stop's kind, on the stop row's own status. Comparing
+     the single stop of a golden day that has no trip is deferred: no such day exists, because
+     `parseDraft` rejects a day that does not end with a trip (SEG-01);
    - `category`: golden drives with a category. Equal: match. Different and `inReview`:
      counted as "sent to review", not a difference. Different with no review: `confident`
      difference, listed first. Not compared when the kinds differ (`kind` covers it).
    Unsure and unchecked rows are compared for existence only and counted as "unsure".
 4. Miles, `report_only`: per pair, more than max(0.2 mi, 3%) off the golden; per day, the
    `DEDUCTIBLE` miles of actual drive trips starting in the day's span more than 2% off the
-   golden's.
+   golden's. Actual trips in review are left out of that sum: such a trip is out of the IRS log
+   until answered (D-27). A day counts only when all its golden trips are in the side's `covers`.
+5. Notes apply per side: `agreed change` to both sides, `v2 bug` to v2 only, `v1 bug` to v1
+   only, `open` to none. A marker that cannot apply (`[merge next]` on a day's last stop,
+   `[not a stop]` on its first) is a read error.
 
 ### Labels
 

@@ -9,7 +9,6 @@ export const FIELDS = ['structure', 'kind', 'car', 'category', 'miles'] as const
 export type Field = (typeof FIELDS)[number];
 export interface RowRef { day: number; id: string }
 
-
 // ---------- types ----------
 export interface Period {
   id: string; from: string; to: string; timeZone: string;
@@ -38,7 +37,7 @@ export interface Note { id: string; rows: { stem: string; id: string }[]; fields
 
 // ---------- readers ----------
 const ID_RE = /^[st]\d+$/;
-const TIME_FIELDS: Record<string, Field> = { stops: 'structure', trips: 'structure', kind: 'kind', car: 'car', category: 'category', miles: 'miles' };
+const FIELD_NAMES: Record<string, Field> = { stops: 'structure', trips: 'structure', kind: 'kind', car: 'car', category: 'category', miles: 'miles' };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isSha = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v);
 const isPlaceKind = (v: unknown): v is LabelKind => v === 'home' || v === 'work' || v === 'flex_station' || v === 'other';
@@ -99,7 +98,7 @@ export function parseDayTable(text: string): DayTable | { errors: string[] } {
       const m = /^checked:\s*\[(.*)\]\s*$/.exec(lines[i]!);
       if (!m) continue;
       for (const w of m[1]!.split(',').map((x) => x.trim()).filter((x) => x !== '')) {
-        const f = TIME_FIELDS[w];
+        const f = FIELD_NAMES[w];
         if (!f) errors.push('checked names an unknown field'); else if (!checked.includes(f)) checked.push(f);
       }
     }
@@ -137,7 +136,7 @@ export function parseNotes(text: string): { notes: Note[]; errors: string[] } {
       if (m[1]) stem = m[1]; else if (stem) rows.push({ stem, id: m[2]! });
     }
     const fieldText = /Fields?:\s*([^\n]*)/.exec(part)?.[1] ?? '';
-    const fields = [...new Set([...fieldText.matchAll(/\b(stops|trips|kind|car|category|miles)\b/g)].map((m) => TIME_FIELDS[m[1]!]!))];
+    const fields = [...new Set([...fieldText.matchAll(/\b(stops|trips|kind|car|category|miles)\b/g)].map((m) => FIELD_NAMES[m[1]!]!))];
     const st = (/Status:\s*([^\n]*)/.exec(part)?.[1] ?? '').trim().toLowerCase();
     const status = st.startsWith('v1 bug') ? 'v1 bug' : st.startsWith('v2 bug') ? 'v2 bug' : st.startsWith('agreed change') ? 'agreed' : st.startsWith('open') ? 'open' : null;
     if (rows.length === 0 || fields.length === 0 || status === null) { errors.push(`${id}: no parseable row, field or status`); continue; }
@@ -166,6 +165,7 @@ function join(a: Unit, b: Unit): void {
 /** Times, miles and positions from the draft; kind, category and status from the day tables (design 0016, Reading a golden period). */
 export function readGolden(draft: Draft, tables: readonly DayTable[]): Golden | { errors: string[] } {
   const errors: string[] = [];
+  if (draft.days.length === 0) return { errors: ['the draft has no days'] };
   if (tables.length !== draft.days.length) return { errors: ['day tables and draft differ in the number of days'] };
   const days: Golden['days'] = [];
   draft.days.forEach((day, d) => {
@@ -174,6 +174,11 @@ export function readGolden(draft: Draft, tables: readonly DayTable[]): Golden | 
       errors.push(`d${d + 1}: day table and draft differ`); return;
     }
     const checked = new Set<Field>(table.checked);
+    // A marker at a day's edge cannot apply: [merge next] needs a later stop in the day, [not a stop] an earlier trip.
+    table.rows.forEach((t, i) => {
+      if (t.note.includes('[merge next]') && !(i % 2 === 0 && i + 2 < day.rows.length)) errors.push(`d${d + 1}: marker cannot apply`);
+      if (t.note.includes('[not a stop]') && !(i % 2 === 0 && i > 0)) errors.push(`d${d + 1}: marker cannot apply`);
+    });
     // MARKERS: `[merge next]` and `[not a stop]` are applied once, here.
     const units: Unit[] = day.rows.map((r, i) => {
       const t = table.rows[i]!;

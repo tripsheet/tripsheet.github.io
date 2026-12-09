@@ -30,7 +30,7 @@ const real = (r: SideReport) => r.differences.filter((d) => d.label !== 'report_
 // The actual sides are written here: t1 08:30-08:50 to_pickup 5 mi into a venue; t2 09:10-09:30 delivery 3 mi.
 const t1 = (o: Partial<ActualTrip> = {}): ActualTrip => ({ start: m(30), end: m(50), kind: 'drive', category: 'to_pickup', inReview: false, miles: 5, endKind: 'venue', rules: ['CLS-02'], ...o });
 const t2 = (o: Partial<ActualTrip> = {}): ActualTrip => ({ start: m(70), end: m(90), kind: 'drive', category: 'delivery', inReview: false, miles: 3, endKind: null, rules: ['CLS-03'], ...o });
-const side = (trips: ActualTrip[], side: 'v2' | 'v1' = 'v2', covers = { start: m(0), end: m(90) }): Actual => ({ side, covers, trips, stops: [] });
+const side = (trips: ActualTrip[], side: 'v2' | 'v1' = 'v2', covers = { start: m(0), end: m(90) }): Actual => ({ side, covers, trips });
 
 describe('DEDUCTIBLE (OUT-02)', () => {
   it('lists the categories that count without the home office setting', () => {
@@ -104,6 +104,25 @@ describe('compare: labels', () => {
     expect(compare(g, wrong, n('v2 bug')).differences[0]!.label).toBe('bug');
     expect(compare(g, wrong, n('v2 bug')).gate).toBe(false);
     expect(compare({ ...g }, { ...wrong, side: 'v1' }, n('v1 bug')).differences[0]!.label).toBe('fix');
+  });
+
+  it('a note applies only to its own side: with two notes on one row each side reads its own', () => {
+    const g = mini();
+    const both = parseNotes('## K1\n\n- Row: 2032-03-09 t1\n- Field: category\n- Status: v1 bug\n\n## K2\n\n- Row: 2032-03-09 t1\n- Field: category\n- Status: v2 bug\n').notes;
+    const wrong = [t1({ category: 'delivery' }), t2()];
+    const v2 = compare(g, side(wrong), both);
+    expect(real(v2).map((d) => [d.label, d.note])).toEqual([['bug', 'K2']]);
+    const v1 = compare(g, side(wrong, 'v1'), both);
+    expect(real(v1).map((d) => [d.label, d.note])).toEqual([['fix', 'K1']]);
+  });
+
+  it('a v2 side with no trips misses every golden trip, and a gate with nothing compared fails', () => {
+    const r = compare(mini(), side([], 'v2', { start: 0, end: 0 }), []);
+    expect(r.counts).toMatchObject({ missed: 2, compared: 2, outsideCoverage: 0 });
+    expect(r.gate).toBe(false);
+    const none = compare(mini(), side([], 'v1', { start: 0, end: 0 }), []);
+    expect(none.counts).toMatchObject({ compared: 0, outsideCoverage: 2 });
+    expect(none.gate).toBe(false);
   });
 
   it('a v1 difference where v2 matches the golden is a fix, with no note', () => {
@@ -183,6 +202,12 @@ describe('readers', () => {
     expect(split[0]!.category).toBeNull();
   });
 
+  it('a marker that cannot apply (first stop not-a-stop, last stop merge) is an error; no days is an error', () => {
+    expect(readGolden(six(), [must(parseDayTable(table({ s1: '[not a stop]' })))])).toEqual({ errors: ['d1: marker cannot apply'] });
+    expect(readGolden(six(), [must(parseDayTable(table({ s3: '[merge next]' })))])).toEqual({ errors: ['d1: marker cannot apply'] });
+    expect(readGolden({ ...six(), days: [] }, [])).toEqual({ errors: ['the draft has no days'] });
+  });
+
   it('a table whose ids differ from the draft fails loudly', () => {
     const bad = must(parseDayTable(table({}).replace('| t2 |', '| t9 |')));
     expect(readGolden(six(), [bad])).toEqual({ errors: ['d1: day table and draft differ'] });
@@ -203,7 +228,6 @@ describe('fromV1', () => {
 
   it('maps restaurant to venue, cuts a microsecond fraction to ms and converts meters to miles', () => {
     const a = fromV1([leg({})], stops);
-    expect(a.stops.map((s) => s.kind)).toEqual(['home', 'venue']);
     expect(a.trips[0]).toMatchObject({ end: Date.parse('2032-03-09T14:50:00.123Z'), start: Date.parse('2032-03-09T14:30:00.500Z'), kind: 'drive', category: 'to_pickup', endKind: 'venue', inReview: false, miles: 5 });
     expect(a.covers).toEqual({ start: Date.parse('2032-03-09T14:00:00Z'), end: Date.parse('2032-03-09T15:10:00Z') });
   });

@@ -4,6 +4,7 @@
 // Default output is counts only (safe for public CI). --detail prints one line per difference, with day
 // stems, row ids and local times: local use only, never paste it into GitHub.
 // Exit codes: 0 every gate passes, 1 a gate fails, 2 an error.
+// CI must call node directly or `npm run --silent golden`: plain `npm run` echoes the fixtures path.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { runnerImport } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+let tempDir = null; // v1's temporary copy; removed on exit or on a signal
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.once(sig, () => {
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+    process.exit(2);
+  });
+}
 const args = process.argv.slice(2);
 const detail = args.includes('--detail');
 const pIdx = args.indexOf('--period');
@@ -39,6 +47,7 @@ function readPinned(path, expected) {
 /** v1's legs and stops, read through a temporary copy outside both repositories that is deleted afterwards. */
 function readV1(v1) {
   const dir = mkdtempSync(join(tmpdir(), 'tripsheet-golden-'));
+  tempDir = dir;
   try {
     const file = join(dir, 'v1.sqlite');
     writeFileSync(file, readPinned(v1.path, v1.sha256));
@@ -48,7 +57,7 @@ function readV1(v1) {
       const stops = db.prepare('SELECT id, arrival_time, departure_time, type FROM stops').all();
       return { legs: legs.map((r) => ({ ...r })), stops: stops.map((r) => ({ ...r })) };
     } finally { db.close(); }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true }); tempDir = null; }
 }
 
 class Stage extends Error {
@@ -57,12 +66,7 @@ class Stage extends Error {
 const stage = (name, f) => { try { return f(); } catch (e) { throw e instanceof Stage ? e : new Stage(name, e); } };
 const failed = (r) => r && typeof r === 'object' && 'errors' in r;
 
-const cmp = await load('golden-compare.ts');
-const pipe = await load('pipeline.ts');
-const golden = await load('golden.ts');
-const tl = await load('timeline.ts');
-const dd = await load('doordash.ts');
-const dc = await load('dashcam.ts');
+let cmp, pipe, golden, tl, dd, dc;
 
 async function runPeriod(dir) {
   const base = join(fx, 'golden', dir);
@@ -115,22 +119,38 @@ async function runPeriod(dir) {
   return { period: period.id, timeZone: period.timeZone, stems: gold.days.map((d) => d.stem), sides, noteErrors };
 }
 
-const dirs = readdirSync(join(fx, 'golden'), { withFileTypes: true })
-  .filter((e) => e.isDirectory() && /^p\d+$/.test(e.name) && (!only || e.name === only)).map((e) => e.name).sort();
-if (dirs.length === 0) { console.error('no golden period found'); process.exit(2); }
-
-let code = 0;
-for (const dir of dirs) {
-  try {
-    const report = await runPeriod(dir);
-    console.log(cmp.formatReport(report, detail ? 'detail' : 'aggregates'));
-    if (report.sides.some((s) => !s.gate)) code = Math.max(code, 1);
-  } catch (e) {
-    // Aggregates: only the stage, never a parser message, path, date or place. --detail adds the message locally.
-    const name = e instanceof Stage ? e.stage : 'run';
-    console.log(name.includes('/') ? `${name}: failed` : `${dir}: ${name} failed`);
-    if (detail) console.error(String((e instanceof Stage ? e.cause : e)?.message ?? e));
-    code = 2;
+async function main() {
+  cmp = await load('golden-compare.ts');
+  pipe = await load('pipeline.ts');
+  golden = await load('golden.ts');
+  tl = await load('timeline.ts');
+  dd = await load('doordash.ts');
+  dc = await load('dashcam.ts');
+  const dirs = readdirSync(join(fx, 'golden'), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^p\d+$/.test(e.name) && (!only || e.name === only)).map((e) => e.name).sort();
+  if (dirs.length === 0) { console.error('no golden period found'); return 2; }
+  let code = 0;
+  for (const dir of dirs) {
+    try {
+      const report = await runPeriod(dir);
+      console.log(cmp.formatReport(report, detail ? 'detail' : 'aggregates'));
+      if (report.sides.some((s) => !s.gate)) code = Math.max(code, 1);
+    } catch (e) {
+      // Aggregates: only the stage, never a parser message, path, date or place. --detail adds the message locally.
+      const name = e instanceof Stage ? e.stage : 'run';
+      console.log(name.includes('/') ? `${name}: failed` : `${dir}: ${name} failed`);
+      if (detail) console.error(String((e instanceof Stage ? e.cause : e)?.message ?? e));
+      code = 2;
+    }
   }
+  return code;
 }
-process.exit(code);
+
+try {
+  process.exit(await main());
+} catch (e) {
+  // A bad fixtures path or a broken setup: no stack, no path.
+  console.error('golden: setup failed');
+  if (detail) console.error(String(e?.message ?? e));
+  process.exit(2);
+}

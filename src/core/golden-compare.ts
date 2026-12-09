@@ -23,7 +23,7 @@ export interface ActualTrip {
 }
 export interface Actual {
   side: 'v2' | 'v1'; covers: TimeRange;
-  trips: ActualTrip[]; stops: { start: number; end: number; kind: StopKind }[];
+  trips: ActualTrip[];
 }
 
 export type DiffType = 'missed_trip' | 'extra_trip' | 'time' | 'kind' | 'stop_kind' | 'category' | 'trip_miles' | 'day_miles';
@@ -48,7 +48,7 @@ export interface Counts {
 export interface SideReport {
   side: 'v2' | 'v1'; counts: Counts; differences: Difference[]; gate: boolean;
   /** Row and field pairs this side compared and found equal; the other side's `fix` label reads them. */
-  matchedKeys: string[];
+  matchedKeys: ReadonlySet<string>;
 }
 export interface PeriodReport { period: string; timeZone: string; stems: string[]; sides: SideReport[]; noteErrors: number }
 
@@ -61,12 +61,11 @@ export interface V1Stop { id: number | string; arrival_time: string; departure_t
 
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
-/** v2's trips and stops. A trip holding any review item is in review (D-27: out of the IRS log until answered). */
+/** v2's trips. A trip holding any review item is in review (D-27: out of the IRS log until answered). */
 export function fromV2(items: readonly Item[]): Actual {
   const trips: ActualTrip[] = [];
-  const stops: Actual['stops'] = [];
   items.forEach((it, i) => {
-    if (it.kind === 'stop') { stops.push({ start: it.start, end: it.end, kind: it.type.value }); return; }
+    if (it.kind === 'stop') return;
     const next = items[i + 1];
     trips.push({
       start: it.start, end: it.end, kind: it.mode, category: it.category?.value ?? null,
@@ -76,7 +75,7 @@ export function fromV2(items: readonly Item[]): Actual {
     });
   });
   const covers = items.length === 0 ? { start: 0, end: 0 } : { start: items[0]!.start, end: items[items.length - 1]!.end };
-  return { side: 'v2', covers, trips, stops };
+  return { side: 'v2', covers, trips };
 }
 
 const V1_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/;
@@ -111,7 +110,7 @@ export function fromV1(legs: readonly V1Leg[], stops: readonly V1Stop[]): Actual
   const lo = outStops.reduce((m, s) => Math.min(m, s.start), Infinity), hi = outStops.reduce((m, s) => Math.max(m, s.end), -Infinity);
   return {
     side: 'v1', covers: outStops.length === 0 ? { start: 0, end: 0 } : { start: lo, end: hi },
-    trips: trips.sort((a, b) => a.start - b.start), stops: outStops.map(({ id: _id, ...s }) => s).sort((a, b) => a.start - b.start),
+    trips: trips.sort((a, b) => a.start - b.start),
   };
 }
 
@@ -157,12 +156,15 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
   const side = actual.side;
   const counts = emptyCounts();
   const diffs: Difference[] = [];
-  const matchedKeys: string[] = [];
+  const matchedKeys = new Set<string>();
   const stemOf = (r: RowRef) => golden.days[r.day]!.stem;
   const allTrips = golden.days.flatMap((d) => d.trips);
 
   // Scope: golden trips this side covers; actual trips inside the golden span.
-  const g = allTrips.filter((t) => halfIn(t, actual.covers));
+  // v2 runs on all inputs, so it covers the whole golden span: a golden trip it lacks is a missed trip.
+  // v1 covers only its own results; golden trips past them are outside coverage.
+  const covers = side === 'v2' ? golden.span : actual.covers;
+  const g = allTrips.filter((t) => halfIn(t, covers));
   counts.outsideCoverage = allTrips.length - g.length;
   counts.compared = g.length;
   const a = actual.trips.filter((t) => halfIn(t, golden.span)).sort((x, y) => x.start - y.start);
@@ -182,7 +184,7 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
       return;
     }
     const at = a[ai]!;
-    matchedKeys.push(`${key(gt.ref)}|pair`);
+    matchedKeys.add(`${key(gt.ref)}|pair`);
     const times = { golden: [gt.start, gt.end] as [number, number], actual: [at.start, at.end] as [number, number] };
     const before = diffs.length;
     let sent = false;
@@ -190,16 +192,16 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
       if (gt.checked.has('structure')) {
         if (Math.abs(gt.start - at.start) > TIME_TOL_MS || Math.abs(gt.end - at.end) > TIME_TOL_MS) {
           add({ type: 'time', rows: [gt.ref], golden: null, actual: null, times, rules: at.rules, at: gt.start });
-        } else matchedKeys.push(`${key(gt.ref)}|time`);
+        } else matchedKeys.add(`${key(gt.ref)}|time`);
       }
-      const kindsDiffer = gt.kind !== null && gt.kind !== at.kind;
+      const kindsDiffer = gt.checked.has('kind') && gt.kind !== null && gt.kind !== at.kind;
       if (gt.checked.has('kind') && gt.kind !== null) {
         if (kindsDiffer) add({ type: 'kind', rows: [gt.ref], golden: gt.kind, actual: at.kind, times, rules: at.rules, at: gt.start });
-        else matchedKeys.push(`${key(gt.ref)}|kind`);
+        else matchedKeys.add(`${key(gt.ref)}|kind`);
       }
       // Category: golden drives with a category, when the kinds agree (`kind` covers the other case).
       if (gt.checked.has('category') && gt.kind === 'drive' && gt.category !== null && !kindsDiffer) {
-        if (at.category === gt.category) matchedKeys.push(`${key(gt.ref)}|category`);
+        if (at.category === gt.category) matchedKeys.add(`${key(gt.ref)}|category`);
         else if (at.inReview) { counts.sentToReview++; sent = true; }
         else {
           add({ type: 'category', rows: [gt.ref], golden: gt.category, actual: at.category, times, rules: at.rules, confident: true, at: gt.start });
@@ -209,7 +211,7 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
     const es = gt.endStop;
     if (es && es.status === 'ok' && gt.checked.has('kind') && es.kind !== null && at.endKind !== null) {
       if (es.kind !== at.endKind) add({ type: 'stop_kind', rows: [es.ref], golden: es.kind, actual: at.endKind, times, rules: at.rules, at: gt.start });
-      else matchedKeys.push(`${key(es.ref)}|stop_kind`);
+      else matchedKeys.add(`${key(es.ref)}|stop_kind`);
     }
     if (diffs.length === before && !sent && ok) counts.matched++;
     // Miles: report only (design 0002: reference values, the odometer is the check).
@@ -227,7 +229,7 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
 
   // Day miles: deductible miles of actual drives that start in the day, against the golden's (report only).
   golden.days.forEach((day, d) => {
-    if (day.trips.length === 0 || !day.trips.every((t) => halfIn(t, actual.covers))) return;
+    if (day.trips.length === 0 || !day.trips.every((t) => halfIn(t, covers))) return;
     const gm = day.trips.reduce((s, t) => s + (t.category && DEDUCTIBLE.includes(t.category) ? (t.miles ?? 0) : 0), 0);
     const am = a.reduce((s, t) => s + (t.start >= day.span.start && t.start < day.span.end && t.kind === 'drive' && !t.inReview && t.category && DEDUCTIBLE.includes(t.category) ? (t.miles ?? 0) : 0), 0);
     if (Math.abs(am - gm) > DAY_MILES_REL * gm) {
@@ -239,12 +241,12 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
   for (const d of diffs) {
     if (d.type === 'trip_miles' || d.type === 'day_miles') { d.label = 'report_only'; continue; }
     const fk = fixKind[d.type];
-    if (side === 'v1' && reference && fk && d.rows[0] && reference.matchedKeys.includes(`${key(d.rows[0])}|${fk}`)) { d.label = 'fix'; continue; }
-    const n = notes.find((x) => x.status !== 'open' && x.rows.some((r) => d.rows.some((w) => stemOf(w) === r.stem && w.id === r.id)) && x.fields.some((f) => fieldOf[d.type].includes(f)));
+    if (side === 'v1' && reference && fk && d.rows[0] && reference.matchedKeys.has(`${key(d.rows[0])}|${fk}`)) { d.label = 'fix'; continue; }
+    // A note applies to a side: agreed to both, v2 bug to v2, v1 bug to v1; open to none.
+    const n = notes.find((x) => (x.status === 'agreed' || x.status === `${side} bug`) && x.rows.some((r) => d.rows.some((w) => stemOf(w) === r.stem && w.id === r.id)) && x.fields.some((f) => fieldOf[d.type].includes(f)));
     if (!n) continue;
     d.note = n.id;
-    d.label = n.status === 'agreed' ? 'agreed' : n.status === 'v2 bug' ? (side === 'v2' ? 'bug' : 'unexplained') : (side === 'v1' ? 'fix' : 'unexplained');
-    if (d.label === 'unexplained') d.note = null;
+    d.label = n.status === 'agreed' ? 'agreed' : side === 'v2' ? 'bug' : 'fix';
   }
 
   // Confident wrong categories first, then in golden time order.
@@ -261,8 +263,8 @@ export function compare(golden: Golden, actual: Actual, notes: readonly Note[], 
     if (d.label === 'fix') counts.fix++; else if (d.label === 'agreed') counts.agreed++;
     else if (d.label === 'bug') counts.bug++; else if (d.label === 'unexplained') counts.unexplained++;
   }
-  // Gate: no unexplained difference and no bug.
-  return { side, counts, differences: diffs, gate: counts.unexplained === 0 && counts.bug === 0, matchedKeys };
+  // Gate: something was compared, no unexplained difference and no bug.
+  return { side, counts, differences: diffs, gate: counts.compared > 0 && counts.unexplained === 0 && counts.bug === 0, matchedKeys };
 }
 
 // ---------- report ----------
