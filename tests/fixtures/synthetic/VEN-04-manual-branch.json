@@ -1,0 +1,8 @@
+{
+  "rule": "VEN-04",
+  "manual": { "store": "Taco", "at": [0, 0] },
+  "cases": [
+    { "name": "real stop 500 m away: review", "obs": [{ "store": "Taco", "order": "o1", "at": [500, 0], "from": 0 }], "expectReviews": 1 },
+    { "name": "real stop 300 m away: none", "obs": [{ "store": "Taco", "order": "o1", "at": [300, 0], "from": 0 }], "expectReviews": 0 }
+  ]
+}

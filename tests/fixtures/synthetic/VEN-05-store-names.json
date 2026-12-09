@@ -1,0 +1,7 @@
+{
+  "rule": "VEN-05",
+  "obs": [
+    { "store": "Taco Place (Main St)", "order": "o1", "at": [1000, 0], "from": 0 },
+    { "store": "Taco Place (Oak Ave)", "order": "o2", "at": [1000, 4000], "from": 60 }
+  ]
+}
