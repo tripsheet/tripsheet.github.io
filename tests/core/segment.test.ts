@@ -162,6 +162,35 @@ describe('rule details', () => {
     expect(stops(run('SEG-04-merges', "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)"))[0]!.carryMeters).toBe(10);
   });
 
+  it('SEG-04 b (D-44, issue #100): stops known to be two places keep the trip between them; unclear ones merge', () => {
+    for (const name of ['venue and customer kept', 'two pickups at two venues 300 m apart: kept with a drive (D-44, issue #100)']) {
+      const t = trips(run('SEG-04-merges', name));
+      expect(t[0], name).toMatchObject({ mode: 'drive', route: 'DIST-06' });
+      expect(t[0]!.distance!.value, name).toBeCloseTo(300, -1);
+    }
+    const viaPoints = trips(run('SEG-04-merges', 'raw points show the move between stops 300 m apart: kept (D-44, issue #100)'))[0]!;
+    expect(viaPoints).toMatchObject({ mode: 'drive', route: null });
+    expect(viaPoints.distance!.value).toBeCloseTo(300, -1);
+    const touching = run('SEG-04-merges', 'touching visits 300 m apart, points inside each near its own center: kept (D-44, PR #109)');
+    expect(stops(touching).map((x) => [x.start, x.end])).toEqual([[at(0), at(6)], [at(6), at(40)]]);
+    expect(trips(touching)[0]!).toMatchObject({ mode: 'drive' });
+    expect(trips(touching)[0]!.distance!.value).toBeCloseTo(300, -1);
+    expect(stops(touching)[1]!.events).toHaveLength(1);
+    expect(stops(run('SEG-04-merges', 'one fix at each stay: kept, the stays keep their times (D-44)')).map((x) => [x.start, x.end])).toEqual([[at(0), at(10)], [at(15), at(30)]]);
+    expect(run('SEG-04-merges', 'an unclear stop 300 m before a pickup, no points: merged (D-44)')[0]).toMatchObject({ start: at(0), end: at(40) });
+  });
+
+  it('SEG-03 and SEG-04 b read raw points the same way (D-44)', () => {
+    const near = trips(run('SEG-04-merges', 'a noisy fix near the second stop during the first, then the move: a drive by points (D-44)'))[0]!;
+    expect(near).toMatchObject({ mode: 'drive', route: null });
+    expect(near.distance!.value).toBeCloseTo(300, -1);
+    const far = trips(run('SEG-03-gap-points', 'a noisy fix near the far stop during the first, then the move (D-44)'))[0]!;
+    expect(far).toMatchObject({ mode: 'drive', route: null });
+    const inside = run('SEG-03-gap-points', 'the last point at the first stop well inside its stay: the stay keeps its time (D-44)');
+    expect([inside[0]!.start, inside[0]!.end]).toEqual([at(0), at(30)]);
+    expect(trips(inside)[0]).toMatchObject({ mode: 'drive', route: null });
+  });
+
   it('SEG-05: a drive is carried into the next drive; none later means a review naming it', () => {
     const t = trips(run('SEG-05-short-movement', 'drive carried'));
     expect(t[0]!.carryInMeters).toBeGreaterThan(400);
@@ -252,6 +281,19 @@ describe('rule details', () => {
     // Issue #95: no minimum duration; a short drive with 500 m of track is a run, a shorter track is a hop.
     expect(findRuns(expandDay(fixture('SEG-11-runs', '90 s hop of 1 km is a trip')).periods, [], []).length).toBe(1);
     expect(findRuns(expandDay(fixture('SEG-11-runs', '400 m hop is a stop')).periods, [], [])).toEqual([]);
+  });
+
+  it('SEG-11, D-42: a hop between two standstills that each hold an order event is a drive (issue #114)', () => {
+    const tl = build(fixture('SEG-11-order-stops', 'two pickups 200 m apart: stop, drive, stop'));
+    expect(tl.runs[0]).toMatchObject({ start: at(6), end: at(7.5), orderStops: true });
+    const s = stops(tl.items), t = trips(tl.items);
+    expect(s[0]!.events.map((e) => e.order)).toEqual(['o0']);
+    expect(s[1]!.events.map((e) => e.order)).toEqual(['o1']);
+    expect(t[0]!.evidence.some((e) => e.rule === 'SEG-11' && e.note.includes('D-42'))).toBe(true);
+    // DIST-07: the move is measured from its fixes, not lost.
+    expect(t[0]!.distance).toMatchObject({ source: 'track' });
+    expect(t[0]!.distance!.value).toBeCloseTo(200, 0);
+    expect(build(fixture('SEG-11-order-stops', 'a long visit between two hops is not swallowed by a drive')).runs.filter((r) => r.orderStops)).toEqual([]);
   });
 
   it('SEG-11 b: a walk in a halt sits between two stops of one halt at one position', () => {

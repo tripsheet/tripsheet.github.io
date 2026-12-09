@@ -106,6 +106,285 @@
    ]
   },
   {
+   "name": "two pickups at two venues 300 m apart: kept with a drive (D-44, issue #100)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 60
+    },
+    {
+     "pickup": 20,
+     "delivery": 70
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "two pickups 100 m apart: one venue (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      100,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 60
+    },
+    {
+     "pickup": 20,
+     "delivery": 70
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "raw points show the move between stops 300 m apart: kept (D-44, issue #100)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     12,
+     150,
+     0
+    ],
+    [
+     14,
+     300,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "an unclear stop 300 m before a pickup, no points: merged (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      8
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      12,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 60
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "a pickup 30 s after the first visit ends, another at a venue 300 m away: kept (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 10.5,
+     "delivery": 60
+    },
+    {
+     "pickup": 20,
+     "delivery": 70
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a noisy fix inside a stay: merged (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     2,
+     0,
+     0
+    ],
+    [
+     5,
+     290,
+     0
+    ],
+    [
+     7,
+     0,
+     0
+    ]
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "one fix at each stay: kept, the stays keep their times (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     30,
+     300,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
    "name": "home 20 h",
    "places": [
     {
@@ -318,6 +597,168 @@
    "reviews": [
     "SEG-05"
    ]
+  },
+  {
+   "name": "touching visits 300 m apart, points inside each near its own center: kept (D-44, PR #109)",
+   "google": [
+    {
+     "visit": [
+      0,
+      6
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      6,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     1,
+     0,
+     0
+    ],
+    [
+     3,
+     5,
+     0
+    ],
+    [
+     5,
+     0,
+     0
+    ],
+    [
+     8,
+     300,
+     0
+    ],
+    [
+     12,
+     295,
+     0
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 20,
+     "delivery": 60
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a noisy fix near the second stop during the first, then the move: a drive by points (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     2,
+     0,
+     0
+    ],
+    [
+     5,
+     290,
+     0
+    ],
+    [
+     7,
+     0,
+     0
+    ],
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     12,
+     150,
+     0
+    ],
+    [
+     14,
+     300,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "stops 100 m apart, fixes at their far sides: merged (D-44)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      15,
+      30
+     ],
+     "at": [
+      100,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     5,
+     -150,
+     0
+    ],
+    [
+     20,
+     250,
+     0
+    ]
+   ],
+   "expect": "S",
+   "reviews": []
   }
  ]
 }

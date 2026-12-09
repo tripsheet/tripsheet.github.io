@@ -110,6 +110,133 @@
    "reviews": [
     "EVT-07"
    ]
+  },
+  {
+   "name": "drive-through pickup 3.5 min after leaving a customer: split at the window, not on the customer stop (issue #113)",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 3,
+     "east": 1200
+    },
+    {
+     "stand": 0.75
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 25,
+     "store": "Cafe"
+    },
+    {
+     "pickup": 33.5,
+     "delivery": 42,
+     "store": "Burger"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "pickup 24 s after leaving a customer, the car still in the lot: attached back",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 0.5,
+     "east": 100
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 25,
+     "store": "Cafe"
+    },
+    {
+     "pickup": 30.4,
+     "delivery": 42,
+     "store": "Burger"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "stacked pickup of the same store tapped 3 min after leaving a stop that is also a customer's: attached back",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "carStart": 0,
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 21,
+     "store": "Cafe"
+    },
+    {
+     "pickup": 24,
+     "delivery": 45,
+     "store": "Cafe"
+    },
+    {
+     "pickup": 33,
+     "delivery": 46,
+     "store": "Cafe"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
   }
  ]
 }

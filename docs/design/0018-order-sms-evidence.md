@@ -1,6 +1,6 @@
 # 0018 — Order-offer texts as evidence on the drive to the first pickup
 
-Issue #99. Decision D-44. Decisions read: D-12, D-23, D-26, D-34, D-35, D-39, D-41. Builds on
+Issue #99. Decision D-45. Decisions read: D-12, D-23, D-26, D-34, D-35, D-39, D-41. Builds on
 designs 0006 (commute chains), 0013 (events, sessions) and 0015 (classification). Rules:
 SRC-09, EVT-08, CLS-15, CAN-06, OUT-13 (new); Conventions (chain), SRC-03, CLS-10, OUT-02,
 OUT-05, OUT-10, LOC-06 (one clause each). Kirill answered every question on 2026-12-09
@@ -31,7 +31,7 @@ Tax side. Pub. 463 ch. 4 and Rev. Rul. 99-7: a drive from home to the first work
 same metro area is commuting, unless home is the principal place of business. Nothing in them
 says an accepted app order changes that. So the part after the offer gets its own category,
 non-deductible by default, which the user counts with a per-year switch once the tax
-preparer agrees (D-44).
+preparer agrees (D-45).
 
 What v1 did: nothing. v1 never read SMS; its commute rule is Rule 4, `commute_to_dash` within
 180 min of the first pickup, any origin (classifier/rules.py:322-346; tests
@@ -49,7 +49,7 @@ cancelled-order reviews. Without a paired offer, D-34 stays exactly as it is.
 Non-goals:
 - Amazon Flex (no texts), and any chain CLS-01 does not take (CLS-12, CLS-14, FLX-03 decide).
 - Mid-session offers: between orders the drive is already business.
-- Review items from texts. Texts never add a review item, anywhere (D-44 (3)).
+- Review items from texts. Texts never add a review item, anywhere (D-45 (3)).
 - iPhone archives, other messengers, push notifications.
 - Golden data with texts (a follow-up: golden weeks get their file in the private repository).
 

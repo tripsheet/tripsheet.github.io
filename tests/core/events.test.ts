@@ -219,6 +219,23 @@ describe('EVT-07: a dashcam run trip', () => {
     }
   });
 
+  it('a drive-through pickup soon after a customer splits at the car, never onto the customer stop (issue #113)', () => {
+    const tl = late('drive-through pickup');
+    const [, customer, window] = stops(tl.items);
+    expect(customer!.events.map((e) => e.kind)).toEqual(['delivery']);
+    expect(customer!.type.value).toBe('customer');
+    expect(window).toMatchObject({ start: at(33.5), end: at(33.5) });
+    expect(window!.events).toMatchObject([{ kind: 'pickup', order: 'o1', rule: 'EVT-07', confidence: 0.95 }]);
+    expect(near(window!.position.value, 4200, 0)).toBeLessThan(2);
+  });
+
+  it('a customer stop takes the late pickup back when the car is still within 150 m, or the stop holds that store', () => {
+    expect(stops(late('pickup 24 s after leaving a customer').items)[1]!.events.map((e) => [e.kind, e.rule]))
+      .toEqual([['delivery', 'EVT-01'], ['pickup', 'EVT-07']]);
+    const s = stops(late('stacked pickup of the same store').items)[1]!;
+    expect(s.events.map((e) => [e.kind, e.rule])).toEqual([['delivery', 'EVT-01'], ['pickup', 'EVT-01'], ['pickup', 'EVT-07']]);
+  });
+
   it('once an event has split the trip, a later pickup splits too, however soon', () => {
     const c = { ...fixture('EVT-07-late-pickup', 'pickup 6 min'), orders: [{ pickup: 16, delivery: 25 }, { pickup: 16.5, delivery: 26 }] };
     const tl = build(c);

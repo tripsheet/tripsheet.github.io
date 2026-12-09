@@ -27,6 +27,8 @@ const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
 const MERGE_STOP_METERS = 800;
 const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
+/** SEG-04 b (D-44): two stops that each hold an order event are two places when farther apart than this (SEG-13 a's 150 m). */
+const SAME_PLACE_METERS = 150;
 /** EVT-03: an event this close to a trip's start or end moves that boundary (read by SEG-05 too). */
 export const EVENT_EDGE_MS = 60_000;
 /** SEG-05 */
@@ -185,18 +187,34 @@ export function mergeStops(a: WStop, b: WStop): void {
   a.reviews.push(...b.reviews);
 }
 
+/**
+ * SEG-04 b, SEG-03 (D-44): are two consecutive stops known apart by their order events? A venue stop with a customer
+ * stop, or two stops that each hold an order event (SEG-05's test, the gap read as the trip) more than 150 m apart:
+ * two venues, two customers.
+ */
+function knownByEvents(ctx: GoogleCtx, a: WStop, b: WStop, ta: string, tb: string): boolean {
+  if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return true;
+  const gap = { start: a.end, end: Math.max(a.end, b.start) };
+  return haversineMeters(a.position.value, b.position.value) > SAME_PLACE_METERS && holdsEvent(ctx, a, gap, 'start') && holdsEvent(ctx, b, gap, 'end');
+}
+
+/** SEG-04 b (D-44): raw points show the car at two places (SEG-03's scan, `pointsMove`). Never for a dashcam stop: inside dashcam time the camera decides (D-35). */
+const pointsShowMove = (ctx: GoogleCtx, a: WStop, b: WStop): boolean => a.src !== 'dash' && b.src !== 'dash' && pointsMove(ctx, a, b) !== null;
+
 /** SEG-04 b and c: may two consecutive stops with no activity between them be one? Returns the rule or null. */
 function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   const gap = Math.max(0, b.start - a.end);
   const dist = haversineMeters(a.position.value, b.position.value);
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
-  if (gap < MERGE_GAP_MS && dist <= MERGE_STOP_METERS) {
-    const venueWithCustomer = (isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb));
+  if (dist > MERGE_STOP_METERS) return null;
+  // D-44: stops known to be two places never merge, by (b) or (c).
+  if (knownByEvents(ctx, a, b, ta, tb) || pointsShowMove(ctx, a, b)) return null;
+  if (gap < MERGE_GAP_MS) {
     const homeWithOther = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-    if (!venueWithCustomer && !homeWithOther) return 'SEG-04';
+    if (!homeWithOther) return 'SEG-04';
   }
   const pa = placeAt(ctx, a.position.value), pb = placeAt(ctx, b.position.value);
-  if (pa !== null && pa === pb && dist <= MERGE_STOP_METERS && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
+  if (pa !== null && pa === pb && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
   return null;
 }
 
@@ -206,7 +224,7 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
  * within 60 s of that end and nearer to it. So the answer is the same before and after the events are attached. On a
  * zero-length trip an event on the shared instant is the earlier stop's (EVT-01).
  */
-function holdsEvent(ctx: GoogleCtx, s: WStop, t: WTrip, side: 'start' | 'end'): boolean {
+function holdsEvent(ctx: GoogleCtx, s: WStop, t: Pick<WTrip, 'start' | 'end'>, side: 'start' | 'end'): boolean {
   if (s.events.length > 0) return true;
   if (side === 'start') {
     if (eventsIn(ctx.events, s.start - EVENT_EDGE_MS, s.end).length > 0) return true;
@@ -249,20 +267,37 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
 }
 
 // ---- SEG-03: a gap trip between two stops ----
+/**
+ * SEG-03, SEG-04 b (D-44): raw points that show the car at `a`, then at `b`, or null. `p` is the last point near `a`
+ * and not near `b` no later than `b`'s start, before `q`, the first such point near `b` no earlier than `a`'s end.
+ * Near is within 200 m, or half the distance between the stops when that is less, so a fix at one stop's far side
+ * never counts for stops close together. Points inside each stay near its own position count (touching visits, PR
+ * #109); a noisy fix near `b` during `a`'s stay does not.
+ */
+function pointsMove(ctx: GoogleCtx, a: WStop, b: WStop): { p: PathPoint; q: PathPoint } | null {
+  const A = a.position.value, B = b.position.value;
+  const r = Math.min(GAP_POINT_METERS, haversineMeters(A, B) / 2);
+  let p: PathPoint | null = null;
+  for (const pt of pointsIn(ctx.facts.points, a.start, b.end)) {
+    const nearA = haversineMeters(pt, A) <= r, nearB = haversineMeters(pt, B) <= r;
+    if (nearA && !nearB && pt.time <= b.start) p = pt;
+    else if (p && nearB && !nearA && pt.time >= a.end && pt.time > p.time) return { p, q: pt };
+  }
+  return null;
+}
+
 function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const from = a.position.value, to = b.position.value;
-  const pts = pointsIn(ctx.facts.points, a.start, b.end);
-  let p: PathPoint | undefined, q: PathPoint | undefined;
-  let lastNear = -1;
-  for (let i = 0; i < pts.length; i++) {
-    if (haversineMeters(pts[i]!, from) <= GAP_POINT_METERS) lastNear = i;
-    else if (lastNear >= 0 && haversineMeters(pts[i]!, to) <= GAP_POINT_METERS) { p = pts[lastNear]; q = pts[i]; break; }
-  }
+  // D-44: between two places known apart by their order events the move is a drive, whatever the distance.
+  const known = knownByEvents(ctx, a, b, typeOfStop(ctx, a).value, typeOfStop(ctx, b).value);
+  const move = pointsMove(ctx, a, b);
   let start = a.end, end = b.start;
   let viaPoints = false;
-  if (p && q && p.time < q.time) {
-    const s = Math.abs(p.time - a.end) >= GAP_MOVE_MS ? p.time : a.end;
-    const e = Math.abs(q.time - b.start) >= GAP_MOVE_MS ? q.time : b.start;
+  if (move) {
+    const { p, q } = move;
+    // A boundary moves only into the gap: a point inside a stay never shortens it (PR #109, touching visits).
+    const s = p.time - a.end >= GAP_MOVE_MS ? p.time : a.end;
+    const e = b.start - q.time >= GAP_MOVE_MS ? q.time : b.start;
     if (s <= e) {
       viaPoints = true;
       start = s; end = e;
@@ -273,7 +308,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   // Exception, as in v1: home at one end and anything but a customer stop at the other.
   const homeException = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-  const far = haversineMeters(from, to) > GAP_DRIVE_METERS;
+  const far = known || haversineMeters(from, to) > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
   return {
     kind: 'trip', start, end, mode, src: 'google', parts: [{ source: 'timeline', start, end }], activities: [],

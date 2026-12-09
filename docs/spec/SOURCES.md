@@ -95,7 +95,7 @@ number (SRC-05); speed is computed when needed.
 
 ## DoorDash texts (SMS export of DoorDash's conversation)
 
-Design 0018; D-44; rules SRC-09, EVT-08, CAN-06. Documented from the first real file (issue #99).
+Design 0018; D-45; rules SRC-09, EVT-08, CAN-06. Documented from the first real file (issue #99).
 The exporting Android app is not named, so this shape is the contract; another shape is rejected with
 a clear message. The user exports only DoorDash's conversation, and then the file is stored as
 imported (D-12). A file that also holds other senders is stored as a copy with only DoorDash's
