@@ -84,8 +84,13 @@ All in core, pure. Times epoch ms UTC. `KnownPlace` (segment.ts) gains one optio
 interface KnownPlace {
   kind: 'home' | 'place' | 'venue'; id: string; label: string;
   center: LatLng; reach: number;
+  from?: number; until?: number; // issue #85: a home's validity window, ends included; absent = open
   tag?: LabelKind;              // new: which label made a 'place' (CAN-03 work/home, FLX-02 flex)
 }
+
+// src/core/geo.ts (issue #85): the one "at this place" test; every home check goes through it
+function placeHolds(p: { center; reach; from?; until? }, position: LatLng, start: number, end: number): boolean;
+  // within reach, and [from, until] overlaps [start, end]
 
 // src/core/geo.ts (added): one clustering for LOC-01, LOC-02, LOC-04 a
 function clusterWithin(points: readonly LatLng[], meters: number): number[][];
@@ -93,11 +98,13 @@ function clusterWithin(points: readonly LatLng[], meters: number): number[][];
 
 // src/core/places.ts (new)
 type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
-interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number }  // vault
+interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number;
+  until?: number }              // vault; home labels: end of the chosen day, user's time zone (issue #85)
 interface Home extends Inferred<LatLng> {
   id: string;                   // 'home-1', …: label homes by label id, Google homes by first visit, night home
   name: string;                 // the home label's name, else 'Home'
   source: 'google_home' | 'night_visits' | 'label';
+  from?: number; until?: number; // issue #85: validity window, copied into KnownPlace
 }
 type PlaceWarningCode = 'LOC_HOME_UNKNOWN';
 interface PlaceWarning { code: PlaceWarningCode; text: string }
@@ -194,7 +201,14 @@ O(n log n + n·k), k the neighbors in the latitude band. Real data: a few thousa
    drop groups whose mean lies within 150 m of a `notHome` position; the largest by count, then
    total visit time, then earliest first visit. Home = mean, 0.7, evidence LOC-01 (count,
    nights, runner-up's count). Review "Is this your home?", keyed to its first visit and mean.
-4. Nothing: `homes: []` and warning `LOC_HOME_UNKNOWN`: "Home was not found. Mark your home so
+4. Validity windows (issue #85, D-38 (4)). A Google home: `from` = start of its first `HOME`
+   visit minus 30 days, `until` = end of its last plus 30 days (a group that Google marks again
+   after years keeps one window across the gap). A label home: `until` = the label's `until`, no
+   `from`; a Google group it absorbs adds nothing (the user's word wins). The night home: no window.
+   Every caller tests a stop with `placeHolds(home, stop.position, stop.start, stop.end)`;
+   CAN-03 tests the trip's farthest point with the trip's range; LOC-02 drops a cluster near a
+   home only when the home holds at one of its stops; VEN-01 uses the observation's stop range.
+5. Nothing: `homes: []` and warning `LOC_HOME_UNKNOWN`: "Home was not found. Mark your home so
    commutes can be told from business trips."
 
 Ids `home-1`, … in the order label homes (by label id), Google homes (by first visit), night
@@ -336,6 +350,11 @@ about; the home office names one home (OUT-12).
   circle overlaps the label's; stops at that house can then carry different home ids, so SEG-04 (c) does not
   merge them across a long stay. The effect is an extra reviewed gap trip, never extra miles. Revisit on
   golden data.
-- A home is a home for the whole build, without dates: after a move the old address still counts as home
-  (issue #85).
+- Homes have validity windows (issue #85), but nothing checks that every day is covered by one. A
+  Google home whose `HOME` marks stop months before the data ends (Google stopped marking it, not a
+  move) leaves the later days without a home: drives to it are then not commutes, which can add
+  deductible miles. Check on golden data; if it happens, the next step is a warning for days with
+  stops but no valid home.
+- `LOC_HOME_UNKNOWN` is raised only when no home exists at all, not for a stretch outside every
+  window.
 

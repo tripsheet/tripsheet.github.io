@@ -2,7 +2,7 @@
 // Every order event inside the data's span ends up on exactly one stop; trips are split where an event has no stop.
 import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
-import { haversineMeters, type LatLng } from './geo';
+import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
 import { addStanding, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, type GoogleCtx } from './segment-google';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
@@ -99,7 +99,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   if (items.length === 0) return { items, unattached: [...ctx.events] };
   const spanStart = items[0]!.start, spanEnd = items[items.length - 1]!.end;
   const home = ctx.places.filter((p) => p.kind === 'home');
-  const atHome = (s: WStop): boolean => home.some((h) => haversineMeters(h.center, s.position.value) <= h.reach);
+  const atHome = (s: WStop): boolean => home.some((h) => placeHolds(h, s.position.value, s.start, s.end));
 
   // EVT-01: the stop whose range holds the event, ends included; the earlier stop on a shared instant.
   const inside = new Map<number, OrderEvent[]>();

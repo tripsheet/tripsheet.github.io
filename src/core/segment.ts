@@ -62,6 +62,8 @@ export type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
 export interface KnownPlace {
   kind: 'home' | 'place' | 'venue'; id: string; label: string;
   center: LatLng; reach: number;
+  /** LOC-01 (issue #85): a home's validity window, epoch ms, ends included; absent means open. Test with placeHolds. */
+  from?: number; until?: number;
   /** Which label made a 'place' (LOC-05, CAN-03, FLX-02; design 0012). */
   tag?: LabelKind;
 }
@@ -877,7 +879,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       obs.push({ store: storeOf.get(e.order) ?? '', order: e.order, attach: e.rule, stop: { start: s.start, end: s.end }, position: s.position.value, source: s.position.source, visitHome });
     }
   }
-  const registry = buildRegistry(obs, manual, ctx.places.filter((p) => p.kind === 'home').map((p) => p.center)); // VEN-01: any home
+  const registry = buildRegistry(obs, manual, ctx.places.filter((p) => p.kind === 'home')); // VEN-01: any home, during the stop (LOC-01)
   // VEN-03 with EVT-02: an interpolated stop whose pickups name exactly one store with a learned center moves to it.
   for (const s of stops) {
     if (s.position.source !== 'interpolated') continue;

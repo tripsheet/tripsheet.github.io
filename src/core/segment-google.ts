@@ -1,6 +1,6 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
-import { haversineMeters, type LatLng } from './geo';
+import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 import { dist02Applies, googleMeters, pointsIn } from './track';
@@ -95,7 +95,7 @@ export function stopType(
   stop: Pick<Stop, 'start' | 'end'> & { position: { value: LatLng } }, attached: readonly OrderEvent[],
   eventTimes: readonly number[], places: readonly KnownPlace[],
 ): Stop['type'] {
-  const at = (kind: KnownPlace['kind']) => places.find((p) => p.kind === kind && haversineMeters(p.center, stop.position.value) <= p.reach);
+  const at = (kind: KnownPlace['kind']) => places.find((p) => p.kind === kind && placeHolds(p, stop.position.value, stop.start, stop.end));
   const i = lowerBound(eventTimes, stop.start - EVENT_NEAR_MS);
   const near = i < eventTimes.length && eventTimes[i]! <= stop.end + EVENT_NEAR_MS;
   const home = at('home');
@@ -124,8 +124,8 @@ export const typeOfStop = (ctx: GoogleCtx, s: WStop): Stop['type'] => {
 
 const isVenue = (k: string) => k === 'venue' || k === 'venue+customer';
 const isCustomer = (k: string) => k === 'customer' || k === 'venue+customer';
-const placeAt = (ctx: GoogleCtx, p: LatLng): string | null => {
-  const hit = ctx.places.find((k) => (k.kind === 'home' || k.kind === 'place') && haversineMeters(k.center, p) <= k.reach);
+const placeAt = (ctx: GoogleCtx, s: WStop): string | null => {
+  const hit = ctx.places.find((k) => (k.kind === 'home' || k.kind === 'place') && placeHolds(k, s.position.value, s.start, s.end));
   return hit ? hit.id : null;
 };
 
@@ -225,7 +225,7 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
     const homeWithOther = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
     if (!homeWithOther) return 'SEG-04';
   }
-  const pa = placeAt(ctx, a.position.value), pb = placeAt(ctx, b.position.value);
+  const pa = placeAt(ctx, a), pb = placeAt(ctx, b);
   if (pa !== null && pa === pb && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
   return null;
 }
@@ -269,8 +269,8 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   const dur = t.end - t.start;
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   if (t.mode !== 'drive') {
-    const pa = placeAt(ctx, a.position.value);
-    if (pa !== null && pa === placeAt(ctx, b.position.value) && eventsIn(ctx.events, t.start, t.end).length === 0) return 'SEG-05';
+    const pa = placeAt(ctx, a);
+    if (pa !== null && pa === placeAt(ctx, b) && eventsIn(ctx.events, t.start, t.end).length === 0) return 'SEG-05';
   }
   if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return null;
   if (t.mode !== 'drive' && dur < SHORT_MS && ctx.sessions.some((s) => s.start <= t.start && t.end <= s.end)) return 'SEG-05';

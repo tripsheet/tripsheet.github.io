@@ -17,7 +17,7 @@ const meters = (a: LatLng, xy: XY) => haversineMeters(a, plane(...xy));
 
 describe('buildRegistry: the circle (VEN-01, VEN-02)', () => {
   const f = fixture('VEN-01-circle');
-  const reg = buildRegistry(f.obs.map(obsOf), [], (f.homes as XY[]).map((h) => plane(...h)));
+  const reg = buildRegistry(f.obs.map(obsOf), [], (f.homes as XY[]).map((h) => ({ center: plane(...h), reach: 150 })));
 
   it('folds real stops into mean and radius', () => {
     expect(reg.venues).toHaveLength(1);
@@ -41,7 +41,7 @@ describe('buildRegistry: the circle (VEN-01, VEN-02)', () => {
   });
 
   it('is a pure function of its inputs (recomputed, no state)', () => {
-    expect(buildRegistry([...f.obs].reverse().map(obsOf), [], (f.homes as XY[]).map((h) => plane(...h)))).toEqual(reg);
+    expect(buildRegistry([...f.obs].reverse().map(obsOf), [], (f.homes as XY[]).map((h) => ({ center: plane(...h), reach: 150 })))).toEqual(reg);
   });
 });
 

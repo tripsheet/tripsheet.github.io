@@ -1,6 +1,6 @@
 // Known places: home, regular places, labels, learned gas stations (design 0012; rules LOC-01 to LOC-05).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
-import { clusterWithin, haversineMeters, type LatLng } from './geo';
+import { clusterWithin, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Evidence, Inferred, KnownPlace, LabelKind, Review, Stop } from './segment';
 import type { TimeRange, Visit } from './timeline';
 
@@ -21,15 +21,23 @@ const REATTACH_METERS = 350;
 /** LOC-04 a: station radius floor, and the margin added to the radius when matching a position. */
 const STATION_MIN_RADIUS_METERS = 120;
 const STATION_MATCH_MARGIN_METERS = 150;
+/** LOC-01 (issue #85): a Google home is a home from its first HOME visit to its last, this margin added on each side. */
+const HOME_MARGIN_MS = 30 * 24 * HOUR_MS;
 const HOME_VISIT_CONFIDENCE = 0.9;
 const HOME_NIGHT_CONFIDENCE = 0.7;
 const HOME_LABEL_CONFIDENCE = 1;
 const PLACE_CONFIDENCE = 0.8;
 
 // ---- Types (design 0012, section 4) ----
-/** A place the user labeled; lives in the vault (LOC-03, LOC-05). */
-export interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number }
-export interface Home extends Inferred<LatLng> { id: string; name: string; source: 'google_home' | 'night_visits' | 'label' }
+/**
+ * A place the user labeled; lives in the vault (LOC-03, LOC-05). `until` (home labels only, LOC-01): the label is a
+ * home up to this instant, epoch ms; the app sets it to the end of the chosen day in the user's time zone.
+ */
+export interface PlaceLabel { id: string; kind: LabelKind; name: string; center: LatLng; radius: number; until?: number }
+/** `from`/`until`: LOC-01's validity window, epoch ms, ends included; absent means open (issue #85). */
+export interface Home extends Inferred<LatLng> {
+  id: string; name: string; source: 'google_home' | 'night_visits' | 'label'; from?: number; until?: number;
+}
 export type PlaceWarningCode = 'LOC_HOME_UNKNOWN';
 export interface PlaceWarning { code: PlaceWarningCode; text: string }
 export interface HomeResult { homes: Home[]; warnings: PlaceWarning[]; reviews: Review[] }
@@ -86,22 +94,25 @@ export function findHome(
   // Google homes: HOME visits joined within 150 m, each group at its earliest visit.
   const googleHomes = clusterWithin(homeVisits.map((v) => v.position), HOME_RADIUS_METERS)
     .map((g) => g.map((i) => homeVisits[i]!))
-    .map((g) => ({ first: g.reduce((a, b) => (b.start < a.start ? b : a)), count: g.length }))
+    .map((g) => ({ first: g.reduce((a, b) => (b.start < a.start ? b : a)), last: Math.max(...g.map((v) => v.end)), count: g.length }))
     .sort((a, b) => a.first.start - b.first.start);
 
   // A Google home within 150 m of a home label is that label's home, not a second one.
   for (const l of homeLabels) {
     const same = googleHomes.filter((g) => haversineMeters(g.first.position, l.center) <= HOME_RADIUS_METERS);
+    // The label's own "until" is the window; Google's visits never change it (the user's word wins).
     found.push({
       name: l.name, value: l.center, confidence: HOME_LABEL_CONFIDENCE, source: 'label',
-      evidence: [evidence('LOC-01', `the home label "${l.name}" ${fmtPos(l.center)}${same.length ? `; Google's HOME visit at ${fmtTime(same[0]!.first.start)} is the same home` : ''}`)],
+      ...(l.until !== undefined ? { until: l.until } : {}),
+      evidence: [evidence('LOC-01', `the home label "${l.name}" ${fmtPos(l.center)}${l.until !== undefined ? `, a home until ${fmtTime(l.until)}` : ''}${same.length ? `; Google's HOME visit at ${fmtTime(same[0]!.first.start)} is the same home` : ''}`)],
     });
   }
   for (const g of googleHomes) {
     if (homeLabels.some((l) => haversineMeters(g.first.position, l.center) <= HOME_RADIUS_METERS)) continue;
     found.push({
       name: 'Home', value: g.first.position, confidence: HOME_VISIT_CONFIDENCE, source: 'google_home',
-      evidence: [evidence('LOC-01', `Google HOME visit at ${fmtTime(g.first.start)} ${fmtPos(g.first.position)}; ${g.count} HOME visits here`)],
+      from: g.first.start - HOME_MARGIN_MS, until: g.last + HOME_MARGIN_MS,
+      evidence: [evidence('LOC-01', `Google HOME visit at ${fmtTime(g.first.start)} ${fmtPos(g.first.position)}; ${g.count} HOME visits here, the last ending ${fmtTime(g.last)}; a home from 30 days before the first to 30 days after the last`)],
     });
   }
 
@@ -145,7 +156,10 @@ export function findHome(
 
 /** BuildInput.places: every home with its own id, then every label that is not a home label, by id (LOC-03: labels apply at their own center). */
 export function knownPlaces(homes: readonly Home[], labels: readonly PlaceLabel[]): KnownPlace[] {
-  const places: KnownPlace[] = homes.map((h) => ({ kind: 'home', id: h.id, label: h.name, center: h.value, reach: HOME_RADIUS_METERS }));
+  const places: KnownPlace[] = homes.map((h) => ({
+    kind: 'home', id: h.id, label: h.name, center: h.value, reach: HOME_RADIUS_METERS,
+    ...(h.from !== undefined ? { from: h.from } : {}), ...(h.until !== undefined ? { until: h.until } : {}),
+  }));
   for (const l of labels.filter((x) => x.kind !== 'home').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     // LOC-05: a flex_station label is a place like any other, told apart by its tag.
     places.push({ kind: 'place', id: `label:${l.id}`, label: l.name, center: l.center, reach: l.radius, tag: l.kind });
@@ -155,8 +169,10 @@ export function knownPlaces(homes: readonly Home[], labels: readonly PlaceLabel[
 
 /** LOC-02 regular places and their LOC-03 label links. */
 export function findRegularPlaces(stops: readonly Stop[], homes: readonly Home[], labels: readonly PlaceLabel[]): RegularPlace[] {
+  // LOC-01 (issue #85): "at a home" during the stop; after a move the old address can become a regular place.
+  const home = (h: Home) => ({ center: h.value, reach: HOME_RADIUS_METERS, from: h.from, until: h.until });
   const long = stops
-    .filter((s) => s.end - s.start > LONG_STOP_MS && !homes.some((h) => haversineMeters(h.value, s.position.value) <= HOME_RADIUS_METERS))
+    .filter((s) => s.end - s.start > LONG_STOP_MS && !homes.some((h) => placeHolds(home(h), s.position.value, s.start, s.end)))
     .sort((a, b) => a.start - b.start);
   const places = clusterWithin(long.map((s) => s.position.value), PLACE_RADIUS_METERS)
     .filter((g) => g.length >= PLACE_MIN_STOPS)
@@ -165,7 +181,7 @@ export function findRegularPlaces(stops: readonly Stop[], homes: readonly Home[]
       const center = mean(members.map((s) => s.position.value));
       return { members, center, spread: farthest(center, members.map((s) => s.position.value)) };
     })
-    .filter((c) => !homes.some((h) => haversineMeters(h.value, c.center) <= HOME_RADIUS_METERS))
+    .filter((c) => !homes.some((h) => c.members.some((s) => placeHolds(home(h), c.center, s.start, s.end))))
     .sort((a, b) => b.members.length - a.members.length || a.members[0]!.start - b.members[0]!.start)
     .map((c, i): RegularPlace => ({
       id: `place-${i + 1}`, center: c.center, radius: PLACE_RADIUS_METERS,

@@ -72,6 +72,18 @@ describe('SES-02: a visit home', () => {
     expect(sessionsOf({ ...c, places }).map((x) => x.endedBy)).toEqual(['home', 'last']);
   });
 
+  it('a stop at a home outside its validity window is no visit home (LOC-01, issue #85)', () => {
+    const c = fixture('SES-02-home', '30 min at home');
+    const input = expandDay(c);
+    const tl = buildTimeline(input);
+    const home = tl.items.find((i): i is Stop => i.kind === 'stop' && i.type.value === 'home')!;
+    const until = (t: number) => input.places.map((p) => (p.kind === 'home' ? { ...p, until: t } : p));
+    expect(buildSessions(input.orders, tl.items, until(home.start - 1), []).map((x) => x.endedBy)).toEqual(['last']);
+    expect(buildSessions(input.orders, tl.items, until(home.start), []).map((x) => x.endedBy)).toEqual(['home', 'last']);
+    const from = input.places.map((p) => (p.kind === 'home' ? { ...p, from: home.end + 1 } : p));
+    expect(buildSessions(input.orders, tl.items, from, []).map((x) => x.endedBy)).toEqual(['last']);
+  });
+
   it('a home stop of any length breaks, even a zero-length one', () => {
     const c = fixture('SES-02-home', '30 min at home');
     const input = expandDay(c);
