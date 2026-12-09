@@ -643,7 +643,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
   const out = stitch(all, ctx);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
-  const attached = attachEvents(out, { ...ctx, periods });
+  const attached = attachEvents(out, { ...ctx, periods, storeOf: new Map(orders.map((o) => [o.id, o.store])) });
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences });
   return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
 }
