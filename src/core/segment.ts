@@ -409,12 +409,16 @@ export function buildTimeline(input: BuildInput): Timeline {
   for (const D of ranges) {
     const fx = periods[D.period]!.fixes;
     // A run that straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
+    // SEG-11 (issue #80): a clipped run is checked again against the run minimum; a shorter piece stays in the halt.
+    // Ranges are trimmed only at their start, so a clipped run no longer starts after a silence (not an edge run).
     const myRuns = runs.filter((r) => r.period === D.period && r.last > D.first && r.first < D.last).flatMap((r) => {
       const first = Math.max(r.first, D.first), last = Math.min(r.last, D.last);
       if (last <= first) return [];
       const start = fx[first]!.time, end = fx[last]!.time;
-      const meters = first === r.first && last === r.last ? r.meters : trackMeters(fx, start, end);
-      return [{ ...r, first, last, start, end, meters, extStart: start, extEnd: end }];
+      if (first === r.first && last === r.last) return [{ ...r, extStart: start, extEnd: end }];
+      const meters = trackMeters(fx, start, end);
+      if (meters < RUN_MIN_METERS) return [];
+      return [{ ...r, first, last, start, end, meters, edge: false, orderStops: false, extStart: start, extEnd: end }];
     });
     // SEG-12 a, SEG-13 b at the edges of dashcam time: a Google drive that straddles an edge.
     let lo2 = D.start, hi2 = D.end;
