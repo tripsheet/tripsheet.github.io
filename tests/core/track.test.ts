@@ -22,13 +22,42 @@ describe('dropOutliers (DIST-10)', () => {
     expect(dropOutliers([pts[0]!, pts[1]!, spike, pts[3]!, pts[4]!]).dropped).toEqual([spike]);
   });
 
-  it('keeps fast consistent driving, both ends of a stream and two bad points in a row', () => {
+  it('keeps fast consistent driving, both ends of a stream and the good points between two bad ones', () => {
     expect(dropOutliers(track(4, 1, 50)).dropped).toEqual([]);
     const pts = track(4, 60, 600);
     const ends = [east(pts[0]!, 5000), pts[1]!, pts[2]!, east(pts[3]!, 5000)];
     expect(dropOutliers(ends).dropped).toEqual([]);
-    const pair = [pts[0]!, east(pts[1]!, 5000), east(pts[2]!, 5000), pts[3]!];
-    expect(dropOutliers(pair).dropped).toEqual([]);
+    const fixes = track(8, 1, 15);
+    const two = [fixes[0]!, east(fixes[1]!, 3000), fixes[2]!, fixes[3]!, fixes[4]!, east(fixes[5]!, 3000), fixes[6]!, fixes[7]!];
+    expect(dropOutliers(two).dropped).toEqual([two[1], two[5]]); // single outliers only
+  });
+
+  it('drops a burst of consecutive points kilometers off (issue #93)', () => {
+    const pts = track(6, 60, 600);
+    const pair = [pts[0]!, pts[1]!, east(pts[2]!, 5000), east(pts[3]!, 5000), pts[4]!, pts[5]!];
+    expect(dropOutliers(pair).dropped).toEqual([pair[2], pair[3]]);
+    const fixes = track(8, 1, 15);
+    const burst = [fixes[2]!, fixes[3]!, fixes[4]!].map((p) => east(p, 3000));
+    const { kept, dropped } = dropOutliers([fixes[0]!, fixes[1]!, ...burst, fixes[5]!, fixes[6]!, fixes[7]!]);
+    expect(dropped).toEqual(burst);
+    expect(kept).toEqual([fixes[0], fixes[1], fixes[5], fixes[6], fixes[7]]);
+  });
+
+  it('keeps a run that does not come back, or whose jumps are not over 60 m/s', () => {
+    const fixes = track(6, 1, 15);
+    // A jump that stays: the points after the jump are where the car is.
+    const moved = [fixes[0]!, fixes[1]!, ...fixes.slice(2).map((p) => east(p, 3000))];
+    expect(dropOutliers(moved).dropped).toEqual([]);
+    // Two points 1 km off at one point a minute: about 17 m/s, slower than any jump.
+    const pts = track(6, 60, 600);
+    const slow = [pts[0]!, pts[1]!, east(pts[2]!, 1000), east(pts[3]!, 1000), pts[4]!, pts[5]!];
+    expect(dropOutliers(slow).dropped).toEqual([]);
+  });
+
+  it('keeps a run longer than the burst limit', () => {
+    const fixes = track(14, 1, 15);
+    const long = [fixes[0]!, ...fixes.slice(1, 12).map((p) => east(p, 3000)), fixes[12]!, fixes[13]!];
+    expect(dropOutliers(long).dropped).toEqual([]);
   });
 });
 
