@@ -19,8 +19,7 @@ const MINUTE_MS = 60_000;
 /** SEG-11: a moving step joins two fixes at most this far apart in time, at over MOVING_MPS. */
 const STEP_MAX_MS = 5 * SECOND_MS;
 const MOVING_MPS = 2;
-/** SEG-11: a run lasts at least this long and covers at least this much track (DIST-07 b). */
-const RUN_MIN_MS = 2 * MINUTE_MS;
+/** SEG-11: a run covers at least this much track (DIST-07 b); it has no minimum duration (issue #95). */
 const RUN_MIN_METERS = 500;
 /** SEG-11: the pause that ends a run, and the shorter one at a Timeline stop or order event. */
 const PAUSE_MS = 3 * MINUTE_MS;
@@ -207,8 +206,8 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
     const close = (g: { first: number; last: number }) => {
       const start = fx[g.first]!.time, end = fx[g.last]!.time;
       const meters = trackMeters(fx, start, end);
-      // SEG-11: shorter or shorter-track groups are hops and stay in the halt.
-      if (end - start >= RUN_MIN_MS && meters >= RUN_MIN_METERS) runs.push({ start, end, period: pi, first: g.first, last: g.last, meters });
+      // SEG-11: groups with less track are hops and stay in the halt.
+      if (meters >= RUN_MIN_METERS) runs.push({ start, end, period: pi, first: g.first, last: g.last, meters });
     };
     for (let i = 1; i < fx.length; i++) {
       const a = fx[i - 1]!, b = fx[i]!;

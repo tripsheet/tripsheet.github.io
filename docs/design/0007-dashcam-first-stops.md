@@ -160,8 +160,9 @@ a stop at the car's fix, where the evidence is.
 - Two stores far apart under one Google visit: the run between them splits it (#47.2).
 - Walk between two neighboring stores, car parked: one stop with both pickups (EVT-01) when
   SEG-05 absorbs the walk; a longer walk is a walk trip between two stops at the car.
-- Short hop under 2 min or 500 m (not a run) between a store and a customer: one stop; the hop
-  counts as the straight join of the next trip (DIST-07 c).
+- Short hop with under 500 m of track (not a run) between a store and a customer: one stop; the
+  hop counts as the straight join of the next trip (DIST-07 c). A brief drive with 500 m or
+  more of track is a run however short in time (issue #95: the checked golden keeps 1-2 min moves as trips).
 - Parking garage pickup, GPS lost on entry and exit (both sides open). Entry and exit fixes
   within 150 m: the silence stays in the stop, positioned at the entry fix (SEG-14 a). More
   than 150 m (different gates): a Google stretch; the runs end and start at the Google

@@ -286,6 +286,7 @@ record "checked". The counts go to the private period README, the value to RULES
 | Value | Where | Candidates | Judged on |
 | --- | --- | --- | --- |
 | SEG-11 (c) N | segment.ts, new `TRAFFIC_HALT_MS` | 3 (every halt a stop), 4, 5, 6, 8, 10, 15 min | p01 |
+| SEG-11 run minimums | segment.ts `RUN_MIN_METERS` (duration minimum dropped, #95) | duration none, 30, 45, 60, 90, 120 s; track 150 to 500 m | p01 |
 | EVT-07 window | segment-events.ts:15 `LATE_PICKUP_MS` | 2, 3, 5, 8, 10 min | p01 |
 | DIST-10 limit | track.ts:9 `OUTLIER_SPEED_MPS` (implemented, #50) | 20, 25, 30, 40 m/s | p01, p02; trip miles differences, then period drive miles against the golden's |
 | Commute windows | classify.ts, the `SESSION_GAP_MS` uses of CLS-01, CLS-05, FLX-03 only (not SES-01) | 60, 120, 180, 240 min | p01, p02 |
