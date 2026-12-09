@@ -46,9 +46,13 @@ export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[
 /** key: what an answer is stored against (source facts, never an item index). */
 export interface Review { rule: string; question: string; key: TimeRange & { position?: LatLng } }
 
+/** Kind of a user label (LOC-03, LOC-05; design 0012). */
+export type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
 export interface KnownPlace {
   kind: 'home' | 'place' | 'venue'; id: string; label: string;
   center: LatLng; reach: number;
+  /** Which label made a 'place' (LOC-05, CAN-03, FLX-02; design 0012). */
+  tag?: LabelKind;
 }
 export interface DriveAnswer extends TimeRange { answer: 'own_car' | 'taxi' | 'other' }
 export interface HaltAnswer extends TimeRange { position: LatLng; answer: 'traffic' | 'stop' }

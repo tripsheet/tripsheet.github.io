@@ -1,0 +1,7 @@
+{
+  "rule": "VEN-01",
+  "obs": [
+    { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+    { "store": "Taco", "order": "o2", "at": [13000, 0], "from": 60 }
+  ]
+}

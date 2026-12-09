@@ -1,0 +1,199 @@
+{
+  "rule": "VEN-03",
+  "cases": [
+    {
+      "name": "one of four is 3 km away: dropped",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            1000,
+            0
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            1050,
+            0
+          ],
+          "from": 60
+        },
+        {
+          "store": "Taco",
+          "order": "o3",
+          "at": [
+            1000,
+            50
+          ],
+          "from": 120
+        },
+        {
+          "store": "Taco",
+          "order": "o4",
+          "at": [
+            4000,
+            0
+          ],
+          "from": 180
+        }
+      ],
+      "expectDropped": [
+        "o4"
+      ],
+      "expectFolded": 3,
+      "expectCenter": true
+    },
+    {
+      "name": "two observations: no test, no learned center",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            1000,
+            0
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            4000,
+            0
+          ],
+          "from": 60
+        }
+      ],
+      "expectDropped": [],
+      "expectFolded": 2,
+      "expectCenter": false
+    },
+    {
+      "name": "half or more flagged (-4.5 km, 0, +4.5 km on a meridian): none dropped, radius 4.5 km is under the cap, all three fold",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            0,
+            -4500
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            0,
+            0
+          ],
+          "from": 60
+        },
+        {
+          "store": "Taco",
+          "order": "o3",
+          "at": [
+            0,
+            4500
+          ],
+          "from": 120
+        }
+      ],
+      "expectDropped": [],
+      "expectFolded": 3,
+      "expectCenter": true,
+      "expectCapped": []
+    },
+    {
+      "name": "half or more flagged (-6 km, 0, +6 km): none dropped, the 5 km cap decides: o3 capped and reviewed",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            0,
+            -6000
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            0,
+            0
+          ],
+          "from": 60
+        },
+        {
+          "store": "Taco",
+          "order": "o3",
+          "at": [
+            0,
+            6000
+          ],
+          "from": 120
+        }
+      ],
+      "expectDropped": [],
+      "expectFolded": 2,
+      "expectCenter": false,
+      "expectCapped": [
+        "o3"
+      ]
+    },
+    {
+      "name": "two places 8 km apart, two pickups each: none dropped, the first place wins, the later two go to review",
+      "obs": [
+        {
+          "store": "Taco",
+          "order": "o1",
+          "at": [
+            0,
+            0
+          ],
+          "from": 0
+        },
+        {
+          "store": "Taco",
+          "order": "o2",
+          "at": [
+            50,
+            0
+          ],
+          "from": 60
+        },
+        {
+          "store": "Taco",
+          "order": "o3",
+          "at": [
+            8000,
+            0
+          ],
+          "from": 120
+        },
+        {
+          "store": "Taco",
+          "order": "o4",
+          "at": [
+            8050,
+            0
+          ],
+          "from": 180
+        }
+      ],
+      "expectDropped": [],
+      "expectFolded": 2,
+      "expectCenter": false,
+      "expectCapped": [
+        "o3",
+        "o4"
+      ]
+    }
+  ]
+}

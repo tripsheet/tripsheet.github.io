@@ -1,0 +1,7 @@
+{
+  "rule": "LOC-01",
+  "visits": [
+    { "at": [0, 0], "from": "2026-01-05T23:30:00Z", "to": "2026-01-06T06:00:00Z" }
+  ],
+  "homeLabel": { "id": "l1", "kind": "home", "name": "Home", "at": [900, 0], "radius": 100 }
+}
