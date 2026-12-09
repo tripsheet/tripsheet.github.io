@@ -74,6 +74,36 @@
    "car": [{ "stand": 5 }, { "off": 3, "east": 2000 }, { "drive": 0.2, "north": 120 }, { "stand": 10 }],
    "expect": "S T S",
    "reviews": ["DIST-06"]
+  },
+  {
+   "name": "pickup at the parked car after a stand",
+   "car": [{ "stand": 5 }, { "drive": 5, "east": 4000 }],
+   "google": [
+    { "visit": [-10, 5], "at": [0, 0] },
+    { "drive": [5, 9.8], "from": [0, 0], "to": [4000, 200] },
+    { "visit": [9.8, 40], "at": [4000, 200] }
+   ],
+   "orders": [{ "pickup": 11, "delivery": 30 }],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "bad cold fix after a parked silence",
+   "car": [{ "stand": 5 }, { "off": 2, "east": 250 }, { "drive": 0.05, "east": -250 }, { "stand": 30 }],
+   "google": [{ "visit": [-10, 45], "at": [0, 0] }],
+   "expect": "S T S",
+   "reviews": ["DIST-06"]
+  },
+  {
+   "name": "lone Google walk in an open-side silence",
+   "car": [{ "stand": 5 }, { "off": 3, "east": 2000 }, { "drive": 5, "east": 4000 }, { "stand": 5 }],
+   "google": [
+    { "visit": [-10, 5], "at": [0, 0] },
+    { "walk": [5.5, 7], "from": [0, 0], "to": [1000, 0] },
+    { "visit": [13, 40], "at": [6000, 0] }
+   ],
+   "expect": "S T S",
+   "reviews": []
   }
  ]
 }

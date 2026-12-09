@@ -555,10 +555,75 @@ describe('GPS acquiring at silence edges (SEG-11, SEG-13, SEG-14, DIST-06, DIST-
     expect(edge[0]).toMatchObject({ start: at(8), end: at(8.5), edge: true });
     // The first fix of a period: no fix before it, so a 300 m move is a hop; a standstill under 60 s still starts at it.
     expect(findRuns(periods({ car: [{ drive: 0.5, north: 300 }, { stand: 1 }] }), [], [])).toHaveLength(0);
+    // (no silence before it, so it is not an "edge" run: the evidence would name a silence that was not there)
     const first = findRuns(periods({ car: [{ stand: 0.25 }, { drive: 5, east: 4000 }, { stand: 1 }] }), [], []);
-    expect(first[0]).toMatchObject({ start: at(0), edge: true });
+    expect(first[0]).toMatchObject({ start: at(0), edge: false });
     // A run that starts moving needs no edge clause.
     expect(findRuns(periods({ car: [{ stand: 5 }, { drive: 5, east: 4000 }, { stand: 1 }] }), [], [])[0]).toMatchObject({ edge: false });
+  });
+
+  it('SEG-13 b: the stop at a pickup after a stand keeps the stop whole; the 3 min cut is only at the right side', () => {
+    const tl = build(fixture(F, 'pickup at the parked car after a stand'));
+    expect(pattern(tl.items)).toBe('S T S');
+    expect(reviewsOf(tl.items)).toEqual([]);
+    const [s0, s1] = stops(tl.items);
+    expect(s0!.end).toBe(at(5));
+    expect([trips(tl.items)[0]!.start, trips(tl.items)[0]!.end]).toEqual([at(5), at(10)]);
+    expect([s1!.start, s1!.end]).toEqual([at(10), at(40)]);
+    expect(s1!.events).toHaveLength(2);
+    expect(trips(tl.items)).toHaveLength(1);
+  });
+
+  it('SEG-11: a bad cold fix after a parked silence is no edge run (it ends where the car stood): no unreviewed phantom drive', () => {
+    const input = expandDay(fixture(F, 'bad cold fix after a parked silence'));
+    expect(findRuns(input.periods, [], [])).toEqual([]);
+    const tl = build(fixture(F, 'bad cold fix after a parked silence'));
+    // The 250 m across the silence is a SEG-13 a stretch: one reviewed drive with no dashcam miles, not a run's track.
+    expect(tl.runs).toHaveLength(0);
+    const t = trips(tl.items)[0]!;
+    expect(t.route).toBe('DIST-06');
+    expect(t.parts.some((p) => p.source === 'dashcam')).toBe(false);
+    expect(t.distance).toMatchObject({ source: 'line', value: 0 });
+  });
+
+  it('SEG-13 c: a lone Google walk in an open-side silence joins the run trip: track_gaps 0.9, no review', () => {
+    const items = run(F, 'lone Google walk in an open-side silence');
+    expect(pattern(items)).toBe('S T S');
+    const t = trips(items)[0]!;
+    expect(t.mode).toBe('drive');
+    expect(t.distance).toMatchObject({ source: 'track_gaps', confidence: 0.9 });
+    expect(t.distance!.value).toBeGreaterThan(5990);
+    expect(t.distance!.value).toBeLessThan(6010);
+    expect(reviewsOf(items)).toEqual([]);
+  });
+
+  // 2 Hz fixes: the camera at a higher rate must not change where stops sit or how far a lead reaches back.
+  const twoHz = (sc: DayScenario) => {
+    const inp = expandDay(sc);
+    for (const p of inp.periods) {
+      const out: typeof p.fixes = [];
+      p.fixes.forEach((f, i) => {
+        out.push(f);
+        const n = p.fixes[i + 1];
+        if (n && n.time - f.time === 1000) out.push({ ...f, lat: (f.lat + n.lat) / 2, lng: (f.lng + n.lng) / 2, time: f.time + 500, epoch: f.epoch + 0.5 });
+      });
+      p.fixes = out;
+    }
+    return inp;
+  };
+
+  it('SEG-14 b: the standing fix of a short stop piece is not searched in the run after it (2 Hz)', () => {
+    const tl = buildTimeline(twoHz({
+      car: [{ stand: 5 }, { drive: 5, east: 4000 }, { stand: 5 }],
+      google: [{ drive: [-5, 4.5], from: [-1000, 0], to: [0, 0] }, { visit: [4.5, 40], at: [4000, 0] }],
+    }));
+    const piece = stops(tl.items).find((s) => s.start === at(4.5))!;
+    near(piece.position.value, plane(0, 0), 2);
+  });
+
+  it('SEG-11: a 54 s stand after a silence at 2 Hz (108 fixes) still leads into the run', () => {
+    const periods = twoHz({ car: [{ stand: 5 }, { off: 3, east: 2000 }, { stand: 0.9 }, { drive: 5, east: 4000 }, { stand: 1 }] }).periods;
+    expect(findRuns(periods, [], [])[0]).toMatchObject({ start: at(8), edge: true });
   });
 
   it('DIST-07: a 90 s join at the start is a gap now: track_gaps, 0.9, no review', () => {

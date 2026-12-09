@@ -56,13 +56,17 @@ Applied to docs/spec/RULES.md in this change.
   fix: a standstill under 60 s, the shortest pause that ends a run, is not a stop. A group of
   moving steps under 500 m that starts this way after a silence is still a run (an *edge
   run*) when the two fixes around the silence are more than 150 m apart and the edge run's
-  first and last fixes are more than 150 m apart. Only after a silence.
+  first and last fixes are more than 150 m apart, and the edge run ends more than 150 m from
+  the last fix before the silence (a bad first fix and a move back to the parking place is no
+  drive). Only after a silence.
 - **SEG-13**: a side is open when the fix next to the silence is the last fix of a run before
   it or the first fix of a run after it (edge runs and SEG-11's 60 s start included).
-  (b) adds the mirror of the closed-side cut: a Google stop that reaches a side of a silence
-  where the car moved, or an open side of dashcam time, while more than 150 m from that
-  side's fix, ends 3 min before that side (starts 3 min after it); dropped when nothing is
-  left. (c) adds D-43: next to an open side, a stretch with no Google drive gives its time
+  (b) adds the mirror of the closed-side cut, at the right side only (where the camera
+  starts up: the right side of a silence, the start of a dashcam range): a Google stop that
+  reaches that side of a silence where the car moved, or the start of dashcam time, while more
+  than 150 m from that side's fix, ends 3 min before it; dropped when nothing is left. There
+  is no cut at a left side: the car parked there, and a Google stop that continues past the
+  parking place is where the car stands (a pickup at the parked car stays in its stop). (c) adds D-43: next to an open side, a stretch with no Google drive gives its time
   after the last Google stop (or all of it) to the run's trip; that part is a DIST-07 d join
   with the DIST-09 button and no DIST-06 item. (d)'s DIST-06 drive is made only between two
   stops.
@@ -81,8 +85,8 @@ New decision D-43 in docs/DECISIONS.md.
 
 - Core: `Run` gets `edge: boolean`: true when SEG-11's silence-edge clause shaped the run
   (moved its start to the fix after the silence, or kept it under 500 m). Used for evidence.
-- `RangeSpec` (segment-google.ts:55) gets `leftFix?: LatLng; rightFix?: LatLng`: the dashcam
-  fix at a side where SEG-13 b's Google-stop cut applies.
+- `RangeSpec` (segment-google.ts:55) gets `rightFix?: LatLng`: the dashcam
+  fix at the right side, where SEG-13 b's Google-stop cut applies.
 - No new `TripPart`, `DistanceSource`, review rule or vault field. The joined part is the
   existing `{ source: 'timeline' }` part; the button reads `distance.source !== 'track'`.
 
@@ -91,11 +95,12 @@ New decision D-43 in docs/DECISIONS.md.
 All in the existing build, in this order.
 
 1. **findRuns (SEG-11).** After grouping moving steps as today, for each group find the lead
-   fix `j`: walk back from `group.first` while steps are at most 60 s apart (at most 60
-   fixes). If `j` is the period's first fix or the step `j-1 → j` is over 60 s, and
+   fix `j`: walk back from `group.first` while steps are at most 60 s apart and the fix is less than
+   60 s before `group.first` (time-bounded only, so the fix rate does not matter). If `j` is the period's first fix or the step `j-1 → j` is over 60 s, and
    `fx[group.first].time - fx[j].time < 60 s`, the group starts at `j`. It is kept when its
    track is at least 500 m, or when `j > 0`, `haversine(fx[j-1], fx[j]) > 150 m` and
-   `haversine(fx[j], fx[group.last]) > 150 m` (edge run). Set `edge` when either applied.
+   `haversine(fx[j], fx[group.last]) > 150 m` and `haversine(fx[j-1], fx[group.last]) > 150 m`
+   (edge run). Set `edge` only when a silence came before (`j > 0`) and either applied.
    O(n) overall.
 2. **Open sides.** Nothing changes in code: with the run starting at `j`, `open[1]`
    (segment.ts:386) and `leftOpen` (segment.ts:334) now hold.
@@ -104,12 +109,13 @@ All in the existing build, in this order.
    the silence". Confidence stays 0.95.
 4. **SEG-14 b (pushHalt).** One helper replaces `fx[idxAtOrAfter(t)]` in `fixAt` and
    `haltPos` (segment.ts:436, 517): from that index, follow moving steps while each starts
-   less than 60 s after the last one; return the fix where they end.
+   less than 60 s after the last one; return the fix where they end. The walk stops at the
+   stop piece's last fix, never inside the run that follows it.
 5. **Google-stop cut (buildGoogleRange).** When clipping a visit (segment-google.ts:357),
    if it reaches `re` and `rightFix` is set and the visit is more than 150 m from it, end it
-   at `re - 3 min`; the same at `rs` with `leftFix` (start at `rs + 3 min`). Skip it when
-   empty. Callers: pushHalt passes both fixes of a moved silence; the outside ranges pass the
-   fix of a neighboring range side that is open (store it with `effective`).
+   at `re - 3 min`. Skip it when empty. Callers: pushHalt passes the fix after a moved
+   silence; the outside ranges pass the first fix of the dashcam range that follows them
+   (store it with `effective`). No left-side cut exists.
 6. **stitch (SEG-13 c, d).** In the silence branch (segment.ts:623-656), a side is open when
    its neighbor (`prev` in `out`, or `next`) is a trip. Make `mk` only where the drive would
    meet a stop on both ends. With one open side: no stops means `items = []`; one stop whose

@@ -34,8 +34,6 @@ const MOVED_METERS = 150;
 const CUT_MS = 3 * MINUTE_MS;
 /** SEG-11, SEG-14 b (D-43): a standstill shorter than this after a silence is not a stop: the camera was acquiring GPS. */
 const LEAD_MS = 60 * SECOND_MS;
-/** SEG-11: the lead fix is looked for at most this many fixes back. */
-const LEAD_MAX_FIXES = 60;
 /** SEG-12 b: a Google drive of at least this long (0.5 mi) in a silence where the car did not move asks a question. */
 const HALF_MILE_METERS = 804.672;
 /** SEG-11 c answers and SEG-12 answers match a fact within this long. */
@@ -215,7 +213,7 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
       // SEG-11 (D-43): after a silence, or at the period's first fix, the run starts at the first fix when its first
       // moving step comes less than 60 s later: the camera got its fix with the car already moving or about to move.
       let j = g.first;
-      while (j > 0 && g.first - j < LEAD_MAX_FIXES && fx[j]!.time - fx[j - 1]!.time <= GAP_MS) j--;
+      while (j > 0 && fx[g.first]!.time - fx[j]!.time < LEAD_MS && fx[j]!.time - fx[j - 1]!.time <= GAP_MS) j--;
       const silenceBefore = j > 0 && fx[j]!.time - fx[j - 1]!.time > GAP_MS;
       const leads = (j === 0 || silenceBefore) && fx[g.first]!.time - fx[j]!.time < LEAD_MS;
       const first = leads ? j : g.first;
@@ -224,8 +222,12 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
       // SEG-11: groups with less track are hops and stay in the halt, except an edge run: the two fixes around the
       // silence and the run's own ends are each more than 150 m apart, so the car moved across the silence and
       // these fixes are the end of that drive.
-      const edgeRun = leads && silenceBefore && haversineMeters(fx[j - 1]!, fx[j]!) > MOVED_METERS && haversineMeters(fx[j]!, fx[g.last]!) > MOVED_METERS;
-      if (meters >= RUN_MIN_METERS || edgeRun) runs.push({ start, end, period: pi, first, last: g.last, meters, edge: (leads && first < g.first) || meters < RUN_MIN_METERS });
+      // The run must also end more than 150 m from where the car stood before the silence (fix j - 1): a bad first fix
+      // after the silence and a short move back to the parking place is not a drive.
+      const edgeRun = leads && silenceBefore && haversineMeters(fx[j - 1]!, fx[j]!) > MOVED_METERS && haversineMeters(fx[j]!, fx[g.last]!) > MOVED_METERS
+        && haversineMeters(fx[j - 1]!, fx[g.last]!) > MOVED_METERS;
+      // edge only after a silence (not at a period's first fix, where nothing came before).
+      if (meters >= RUN_MIN_METERS || edgeRun) runs.push({ start, end, period: pi, first, last: g.last, meters, edge: silenceBefore && ((leads && first < g.first) || meters < RUN_MIN_METERS) });
     };
     for (let i = 1; i < fx.length; i++) {
       const a = fx[i - 1]!, b = fx[i]!;
@@ -349,7 +351,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const awaiting = new Set<number>();
   let haltCounter = 0;
   const skipped = new Map<number, string>();
-  const effective: (TimeRange & { leftFix?: LatLng; rightFix?: LatLng })[] = []; // the part of dashcam time the dashcam builds; the fix at an open edge
+  const effective: (TimeRange & { startFix?: LatLng })[] = []; // the part of dashcam time the dashcam builds; the fix where an open start is
 
   for (const D of ranges) {
     const fx = periods[D.period]!.fixes;
@@ -385,8 +387,8 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
     }
     if (hi2 < lo2) hi2 = lo2;
-    // SEG-13 b (D-43): the dashcam fix at an edge that is open (a run starts or ends there) for the Google stops outside.
-    if (hi2 > lo2) effective.push({ start: lo2, end: hi2, ...(leftOpen && lo2 === D.start ? { leftFix: fx[D.first]! } : {}), ...(rightOpen && hi2 === D.end ? { rightFix: fx[D.last]! } : {}) });
+    // SEG-13 b (D-43): the dashcam fix where dashcam time starts open (a run starts there: the camera starts up) for the Google stop before it.
+    if (hi2 > lo2) effective.push({ start: lo2, end: hi2, ...(leftOpen && lo2 === D.start ? { startFix: fx[D.first]! } : {}) });
     else {
       // A drive covers the whole range with the car standing: the range is left to the drive, which asks SEG-12 (design 0011).
       for (const idx of touched) skipped.set(idx, `it covers dashcam time ${D.start} to ${D.end}, which the dashcam saw standing and is not built`);
@@ -470,7 +472,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       const eventIn = eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)] !== undefined && eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)]! <= he;
       const traffic = onlyHalt && !visitOver && !eventIn;
       const arrival = h.prev ? fx[h.prev.last]! : null;
-      const haltPos: LatLng = arrival ?? fx[standingFix(fx, Math.max(h.ia, idxAtOrAfter(hs)), D.last)]!;
+      const haltPos: LatLng = arrival ?? fx[standingFix(fx, Math.max(h.ia, idxAtOrAfter(hs)), Math.max(h.ib, Math.max(h.ia, idxAtOrAfter(hs))))]!;
       const ans = traffic ? answers.halts.find((x) => Math.abs(x.start - hs) <= ANSWER_TOLERANCE_MS && Math.abs(x.end - he) <= ANSWER_TOLERANCE_MS && haversineMeters(x.position, haltPos) <= HALT_ANSWER_METERS) : undefined;
       // SEG-11 c: an answer wins; with none, a halt shorter than N is traffic and a longer one a stop, no review.
       const shortHalt = traffic && !ans && he - hs < TRAFFIC_HALT_MS;
@@ -535,8 +537,8 @@ export function buildTimeline(input: BuildInput): Timeline {
           const items = buildGoogleRange({
             start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: s ? !s.open[0] : false, rightClosed: s ? !s.open[1] : false,
             awaiting: new Set<number>(),
-            // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching a side from afar is cut.
-            ...(s ? { leftFix: fx[s.before!.index]!, rightFix: fx[s.after!.index]! } : {}),
+            // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
+            ...(s ? { rightFix: fx[s.after!.index]! } : {}),
           }, ctx);
           for (const it of items) {
             if (it.kind !== 'trip' || it.mode !== 'drive') continue;
@@ -553,7 +555,10 @@ export function buildTimeline(input: BuildInput): Timeline {
         }
         // A stop piece, with Google walks and the like inside it as trips of the same halt (SEG-11 b).
         const startsAfterRun = firstPiece && h.prev !== null && p.start === h.prev.extEnd;
-        const fixAt = startsAfterRun && arrival ? arrival : fx[standingFix(fx, Math.min(D.last, idxAtOrAfter(p.start)), D.last)]!;
+        // SEG-14 b: the standing fix is looked for inside the stop piece only, never in the run after it.
+        const pFrom = Math.min(D.last, idxAtOrAfter(p.start));
+        const pTo = Math.max(pFrom, Math.min(D.last, lowerBoundBy(fx, p.end + 1, (f) => f.time) - 1));
+        const fixAt = startsAfterRun && arrival ? arrival : fx[standingFix(fx, pFrom, pTo)]!;
         const pos: LatLng = { lat: fixAt.lat, lng: fixAt.lng };
         const source: PositionSource = startsAfterRun ? 'dashcam_arrival' : 'dashcam_fix';
         const thisHalt = haltId;
@@ -619,14 +624,13 @@ export function buildTimeline(input: BuildInput): Timeline {
   const outside: Block[] = [];
   let cursor = lo;
   const ahead = [...effective];
-  const rangesOut: { start: number; end: number; left: 'data' | 'seam'; right: 'data' | 'seam'; leftFix?: LatLng; rightFix?: LatLng }[] = [];
-  let cursorFix: LatLng | undefined;
+  const rangesOut: { start: number; end: number; left: 'data' | 'seam'; right: 'data' | 'seam'; rightFix?: LatLng }[] = [];
   ahead.forEach((e, i) => {
-    if (e.start > cursor) rangesOut.push({ start: cursor, end: e.start, left: i === 0 ? 'data' : 'seam', right: 'seam', ...(cursorFix ? { leftFix: cursorFix } : {}), ...(e.leftFix ? { rightFix: e.leftFix } : {}) });
-    cursor = e.end; cursorFix = e.rightFix;
+    if (e.start > cursor) rangesOut.push({ start: cursor, end: e.start, left: i === 0 ? 'data' : 'seam', right: 'seam', ...(e.startFix ? { rightFix: e.startFix } : {}) });
+    cursor = e.end;
   });
   if (ahead.length === 0) rangesOut.push({ start: lo, end: hi, left: 'data', right: 'data' });
-  else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data', ...(cursorFix ? { leftFix: cursorFix } : {}) });
+  else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
   for (const r of rangesOut) {
     const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting }, ctx);
     for (const it of items) {
