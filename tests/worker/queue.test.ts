@@ -41,13 +41,16 @@ function synthetic(): Item[] {
     { category: 'personal', rules: ['CLS-06'] },        // approve: personal
     { category: 'unknown', rules: ['FLX-03'] },         // category buttons, no approve
     { category: 'cancelled_order', rules: ['REV-02'] }, // approve defined by rule, but the computed category is not approvable
-    { rules: ['SEG-09'] },                              // Q1: no answer defined
+    { rules: ['SEG-09'] },                              // D-52: no answer defined
     { rules: ['SEG-12'] },
     { rules: ['SRC-07'], files: [ID_A, ID_B] },
+    { rules: ['CAN-05'] },                              // REV-08: leave as computed
+    { rules: ['FLX-02'] },
+    { category: 'cancelled_order', rules: ['CLS-07'] }, // D-52: Keep: cancelled order, not an approve
   ];
   const items: Item[] = [stop(at(5, 0), at(5, 8), true)];
   rules.forEach((o, i) => items.push(trip(at(5, 8 + i), at(5, 9 + i), o), stop(at(5, 9 + i), at(5, 9 + i))));
-  items.push(trip(at(5, 14), at(5, 16)), stop(at(5, 16), at(6, 8), true), trip(at(6, 8), at(6, 9), { category: 'personal', rules: ['CLS-12'] }), stop(at(6, 9), at(6, 10)));
+  items.push(trip(at(5, 18), at(5, 20)), stop(at(5, 20), at(6, 8), true), trip(at(6, 8), at(6, 9), { category: 'personal', rules: ['CLS-12'] }), stop(at(6, 9), at(6, 10)));
   return items;
 }
 function writeSynthetic(others: unknown[] = []): Item[] {
@@ -68,16 +71,31 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(cls06.approve).toMatchObject({ kind: 'categories', label: 'Keep: personal', value: { category: 'personal', start: at(5, 8), end: at(5, 9) } });
     expect(cls06.offers[0]).toBe(cls06.approve); // "Keep" first
     const cats = cls06.offers.map((o) => (o.value as { category: string }).category);
-    expect(cats).toHaveLength(13); // keep + the twelve; unknown and cancelled_order are not offered (Q2)
+    expect(cats).toHaveLength(14); // keep + the thirteen; only unknown is not offered (D-52)
     expect(cats).not.toContain('unknown');
-    expect(cats).not.toContain('cancelled_order');
+    expect(cats).toContain('cancelled_order');
 
-    expect(by('FLX-03').offers.length).toBe(12);
+    expect(by('FLX-03').offers.length).toBe(13);
     expect(by('FLX-03').approve).toBeNull();
-    expect(by('REV-02').approve).toBeNull(); // computed cancelled_order: not approved (Q2)
-    expect(by('REV-02').offers.length).toBe(12);
+    expect(by('REV-02').approve).toBeNull(); // computed cancelled_order: not approved in bulk
+    expect(by('REV-02').offers.length).toBe(13);
 
-    // Q1: no answer defined, so nothing to tap and nothing to approve.
+    // CLS-07: "Keep: cancelled order" first, one tap at a time, never an approve.
+    expect(by('CLS-07').approve).toBeNull();
+    expect(by('CLS-07').offers[0]).toMatchObject({ label: 'Keep: cancelled order', kind: 'categories', value: { category: 'cancelled_order' } });
+    expect(by('CLS-07').offers).toHaveLength(13);
+
+    // REV-08: "Leave as computed" is the one offer and the approve.
+    const can05 = by('CAN-05');
+    expect(can05.approve).toBe(can05.offers[0]);
+    expect(can05.approve).toMatchObject({ label: 'Leave as computed', kind: 'kept', value: { rule: 'CAN-05', start: at(5, 14), end: at(5, 15) } });
+    expect(can05.offers).toHaveLength(1);
+    // FLX-02: the suggested mark is the approve; "No, not a Flex block" is kept and never approve.
+    const flx = by('FLX-02');
+    expect(flx.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, a Flex block', 'flexMarks'], ['No, not a Flex block', 'kept']]);
+    expect(flx.approve).toBe(flx.offers[0]);
+
+    // D-52: no answer defined, so nothing to tap and nothing to approve.
     expect(by('SEG-09')).toMatchObject({ offers: [], approve: null });
 
     expect(by('SEG-12').offers.map((o) => [o.kind, (o.value as { answer: string }).answer])).toEqual([['drives', 'own_car'], ['drives', 'taxi'], ['drives', 'other']]);
@@ -95,7 +113,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     const approved = q.items.filter((i) => i.approve !== null).map((i) => i.rule);
-    expect(approved).toEqual(['CLS-06', 'CLS-12']);
+    expect(approved).toEqual(['CLS-06', 'CAN-05', 'FLX-02', 'CLS-12']);
     expect(q.items.map((i) => i.rule)).toContain('SEG-09');
   });
 
@@ -104,16 +122,17 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const q = readQueue(vault, work);
     expect(q.items.map((i) => [i.rule, i.day])).toEqual([
       ['CLS-06', '2026-01-05'], ['FLX-03', '2026-01-05'], ['REV-02', '2026-01-05'], ['SEG-09', '2026-01-05'],
-      ['SEG-12', '2026-01-05'], ['SRC-07', '2026-01-05'], ['CLS-12', '2026-01-06'],
+      ['SEG-12', '2026-01-05'], ['SRC-07', '2026-01-05'], ['CAN-05', '2026-01-05'], ['FLX-02', '2026-01-05'], ['CLS-07', '2026-01-05'],
+      ['CLS-12', '2026-01-06'],
     ]);
-    expect(q.weeks).toEqual([{ week: '2026-W02', monday: '2026-01-05', open: 7 }]);
+    expect(q.weeks).toEqual([{ week: '2026-W02', monday: '2026-01-05', open: 10 }]);
     expect(q.weeks.reduce((n, w) => n + w.open, 0)).toBe(q.items.length);
-    expect(readWorkDays(vault, work).weeks[0]!.reviews).toBe(7);
+    expect(readWorkDays(vault, work).weeks[0]!.reviews).toBe(10);
   });
 
-  it('D-27, REV-05: trips with an open item are not clear, and a CLS-13 item lists only the lost answer to undo (Q3)', () => {
+  it('D-27, REV-05: trips with an open item are not clear, and a CLS-13 item offers category answers and the lost answer to undo (CLS-13, D-52)', () => {
     writeSynthetic();
-    expect(readItems(work).filter(clearDrive).map((t) => t.start)).toEqual([at(5, 14)]);
+    expect(readItems(work).filter(clearDrive).map((t) => t.start)).toEqual([at(5, 18)]);
     const m = 60_000;
     putAnswer(vault, 'categories', { start: at(5, 8), end: at(5, 8) + 30 * m, category: 'delivery' }); // lost: matches no drive
     putAnswer(vault, 'categories', { start: at(5, 9) - m, end: at(5, 10) + m, category: 'personal' }); // still matches the next trip
@@ -122,9 +141,8 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const q = readQueue(vault, work);
     const lost = q.items.find((i) => i.rule === 'CLS-13')!;
     expect(lost.undo.map((u) => u.key)).toEqual([`${at(5, 8)}/${at(5, 8) + 30 * m}`]);
-    // Q3 (open): no category answer and no approve on a trip with a lost answer, from any rule.
-    expect(lost).toMatchObject({ offers: [], approve: null });
-    expect(q.items.find((i) => i.rule === 'CLS-06' && i.seq === 1)).toMatchObject({ offers: [], approve: null });
+    expect(lost.offers).toHaveLength(13); // a category answer on this drive replaces the old answer
+    expect(q.items.find((i) => i.rule === 'CLS-06' && i.seq === 1)!.offers.length).toBeGreaterThan(0);
     expect(q.answers.map((a) => a.day)).toEqual([null, '2026-01-05', '2026-01-05']); // newest first; the last is outside the data
   });
 });
@@ -147,7 +165,7 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
 
   it('main path: the answer is stored, the recompute removes the item and the trip counts; undo brings it back', () => {
     const item = cls09();
-    expect(item.offers.length).toBe(12);
+    expect(item.offers.length).toBe(13);
     expect(item.approve).toBeNull();
     const before = readQueue(vault, work);
     const personal = item.offers.find((o) => (o.value as { category: string }).category === 'personal')!;
@@ -204,11 +222,37 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     writeSynthetic();
     const q = readQueue(vault, work);
     const approves = q.items.flatMap((i) => (i.approve ? [i.approve] : []));
-    expect(approves).toHaveLength(2);
+    expect(approves).toHaveLength(4);
     const put = [...approves, approves[0]!].map((a) => ({ kind: a.kind, value: a.value })); // the same trip asked twice
     applyAnswer(vault, work, 7000, newId, { computedAt: q.computedAt, put, remove: [] });
-    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(2);
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(4);
     expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('7000');
+  });
+
+  it('CLS-13 (D-52): a category put deletes every stored category answer it overlaps, in the same transaction; others stay', () => {
+    const o = cls09().offers.find((x) => (x.value as { category: string }).category === 'personal')!;
+    const { start, end } = o.value as { start: number; end: number };
+    putAnswer(vault, 'categories', { start: start - 60_000, end: end + 60_000, category: 'delivery' }); // overlaps: replaced
+    putAnswer(vault, 'categories', { start: end + 3_600_000, end: end + 7_200_000, category: 'delivery' }); // elsewhere: stays
+    putAnswer(vault, 'flexMarks', { start, end }); // another kind: stays
+    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: o.kind, value: o.value }], remove: [] });
+    expect(vault.selectObjects("SELECT json FROM answer WHERE kind = 'categories' ORDER BY seq").map((r) => JSON.parse(r.json as string).category)).toEqual(['delivery', 'personal']);
+    expect(vault.selectValue("SELECT count(*) FROM answer WHERE kind = 'flexMarks'")).toBe(1);
+    // A request never removes its own answers: two overlapping puts both reach the vault only when their keys differ, and the last wins by seq.
+    const bad = { kind: 'categories', value: { start, end, category: 'nonsense' } };
+    expect(() => applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [o, bad], remove: [] })).toThrow(/wrong shape/);
+    expect(vault.selectValue("SELECT count(*) FROM answer WHERE kind = 'categories'")).toBe(2); // nothing deleted by the refused request
+  });
+
+  it('REV-08: a kept answer is stored by the worker with its source-fact key, and a bad one writes nothing', () => {
+    const value = { rule: 'CAN-05', start: 1000, end: 2000 };
+    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: 'kept', value }], remove: [] });
+    expect(vault.selectValue("SELECT key FROM answer WHERE kind = 'kept'")).toBe('CAN-05/1000/2000');
+    expect(readQueue(vault, work).answers).toMatchObject([{ kind: 'kept', value }]);
+    expect(() => applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'kept', value: { ...value, rule: 'CLS-09' } }], remove: [] })).toThrow(/wrong shape/);
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(1);
+    applyAnswer(vault, work, 4000, newId, { computedAt: 2000, put: [], remove: [{ kind: 'kept', key: 'CAN-05/1000/2000' }] });
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(0);
   });
 
   it('LOC-01: a home label gets its id in the worker', () => {
