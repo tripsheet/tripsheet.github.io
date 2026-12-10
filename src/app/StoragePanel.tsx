@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
 import { exportDue } from '../storage/vaultFile';
 import { backup, exportVault, importFile, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
@@ -19,7 +19,8 @@ function save(parts: BlobPart[], type: string, name: string): void {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  // Not at once: iOS Safari drops the download if the URL is gone before it starts.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 const localDate = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -27,8 +28,9 @@ const localDate = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth()
 export function StoragePanel() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [persistence, setPersistence] = useState<Persistence | null>(null);
-  const [running, setRunning] = useState<'recompute' | 'export' | 'import' | null>(null);
+  const [running, setRunning] = useState<'recompute' | 'export' | 'backup' | 'import' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => watchStorage(setState), []);
   const ready = state.kind === 'ready';
@@ -39,7 +41,7 @@ export function StoragePanel() {
   }, [ready]);
 
   // Runs one worker request at a time from the page's side; errors are shown as text.
-  const run = (what: 'recompute' | 'export' | 'import', job: () => Promise<unknown>): void => {
+  const run = (what: 'recompute' | 'export' | 'backup' | 'import', job: () => Promise<unknown>): void => {
     setRunning(what);
     setError(null);
     job().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setRunning(null));
@@ -47,7 +49,7 @@ export function StoragePanel() {
   const recompute = (): void => run('recompute', recomputeFromScratch);
   // STO-05: the vault JSON. STO-07: the full backup. The file name carries the local date.
   const exportJson = (): void => run('export', async () => save(await exportVault(), 'application/json', `tripsheet-vault-${localDate(new Date())}.json`));
-  const exportZip = (): void => run('export', async () => save(await backup(), 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`));
+  const exportZip = (): void => run('backup', async () => save(await backup(), 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`));
   // STO-06, STO-07: the file is untrusted; the worker checks it, the page never parses it.
   const pick = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
@@ -95,12 +97,12 @@ export function StoragePanel() {
               {running === 'export' ? 'Exporting…' : 'Export vault'}
             </button>{' '}
             <button type="button" onClick={exportZip} disabled={running !== null} style={button}>
-              {running === 'export' ? 'Exporting…' : 'Download full backup'}
+              {running === 'backup' ? 'Exporting…' : 'Download full backup'}
             </button>{' '}
-            <label style={{ ...button, display: 'inline-flex', alignItems: 'center', border: '1px solid currentColor' }}>
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={running !== null} style={button}>
               {running === 'import' ? 'Importing…' : 'Import vault or backup'}
-              <input type="file" accept=".json,.zip" onChange={pick} disabled={running !== null} style={{ display: 'none' }} />
-            </label>
+            </button>
+            <input ref={fileInput} type="file" accept=".json,.zip" onChange={pick} hidden />
           </p>
           {error !== null && <p role="alert">{error}</p>}
         </>
