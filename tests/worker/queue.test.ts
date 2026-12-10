@@ -111,16 +111,21 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(readWorkDays(vault, work).weeks[0]!.reviews).toBe(7);
   });
 
-  it('D-27, REV-05: trips with an open item are not clear, and a CLS-13 item lists the old answer to undo (Q3)', () => {
-    const items = writeSynthetic();
+  it('D-27, REV-05: trips with an open item are not clear, and a CLS-13 item lists only the lost answer to undo (Q3)', () => {
+    writeSynthetic();
     expect(readItems(work).filter(clearDrive).map((t) => t.start)).toEqual([at(5, 14)]);
-    putAnswer(vault, 'categories', { start: at(5, 8), end: at(5, 9), category: 'delivery' });
-    putAnswer(vault, 'categories', { start: at(9, 8), end: at(9, 9), category: 'delivery' });
-    work.exec({ sql: 'UPDATE item SET json = ? WHERE seq = 1', bind: [JSON.stringify(trip(at(5, 8), at(5, 9), { category: 'unknown', rules: ['CLS-13'] }))] });
+    const m = 60_000;
+    putAnswer(vault, 'categories', { start: at(5, 8), end: at(5, 8) + 30 * m, category: 'delivery' }); // lost: matches no drive
+    putAnswer(vault, 'categories', { start: at(5, 9) - m, end: at(5, 10) + m, category: 'personal' }); // still matches the next trip
+    putAnswer(vault, 'categories', { start: at(9, 8), end: at(9, 9), category: 'delivery' }); // lost, outside the data
+    work.exec({ sql: 'UPDATE item SET json = ? WHERE seq = 1', bind: [JSON.stringify(trip(at(5, 8), at(5, 9), { category: 'personal', rules: ['CLS-13', 'CLS-06'] }))] });
     const q = readQueue(vault, work);
-    expect(items.length).toBeGreaterThan(0);
-    expect(q.items.find((i) => i.rule === 'CLS-13')!.undo.map((u) => u.key)).toEqual([`${at(5, 8)}/${at(5, 9)}`]);
-    expect(q.answers.map((a) => a.day)).toEqual([null, '2026-01-05']); // newest first; the second is outside the data
+    const lost = q.items.find((i) => i.rule === 'CLS-13')!;
+    expect(lost.undo.map((u) => u.key)).toEqual([`${at(5, 8)}/${at(5, 8) + 30 * m}`]);
+    // Q3 (open): no category answer and no approve on a trip with a lost answer, from any rule.
+    expect(lost).toMatchObject({ offers: [], approve: null });
+    expect(q.items.find((i) => i.rule === 'CLS-06' && i.seq === 1)).toMatchObject({ offers: [], approve: null });
+    expect(q.answers.map((a) => a.day)).toEqual([null, '2026-01-05', '2026-01-05']); // newest first; the last is outside the data
   });
 });
 
@@ -192,6 +197,18 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     bad({ computedAt: 1000, put: [{ kind: 'gas', value: {} }], remove: [] }, /not one this screen/);
     bad({ computedAt: 1000, put: [o, { kind: 'drives', value: 5 }], remove: [] }, /not one this screen/);
     bad({ computedAt: 1000, put: [], remove: [{ kind: 'categories', key: 5 }] }, /can remove/);
+    bad({ computedAt: 1000, put: [{ kind: 'labels', value: { kind: 'home', name: 'x'.repeat(201), center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] }, /wrong shape/);
+  });
+
+  it('REV-06: bulk approve stores every approve in one request and recomputes once', () => {
+    writeSynthetic();
+    const q = readQueue(vault, work);
+    const approves = q.items.flatMap((i) => (i.approve ? [i.approve] : []));
+    expect(approves).toHaveLength(2);
+    const put = [...approves, approves[0]!].map((a) => ({ kind: a.kind, value: a.value })); // the same trip asked twice
+    applyAnswer(vault, work, 7000, newId, { computedAt: q.computedAt, put, remove: [] });
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(2);
+    expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('7000');
   });
 
   it('LOC-01: a home label gets its id in the worker', () => {

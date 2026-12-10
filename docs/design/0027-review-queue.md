@@ -63,7 +63,7 @@ for SRC-07, the suggested range for FLX-02).
 | CLS-07 (classify.ts:389) | Cancelled order? | a category | categories | yes | none (Q2) |
 | CLS-09 (classify.ts:272, :396) | What was this drive? | a category | categories | yes | none |
 | FLX-03 (classify.ts:311, :338) | Between gigs, commute, where? | a category ("without a default") | categories | yes | none |
-| CLS-13, answer lost (classify.ts:554-559) | Old answer still right? | on a drive: a category; everywhere: undo the old answer | categories | yes | none (Q3) |
+| CLS-13, answer lost (classify.ts:554-559) | Old answer still right? | undo the old answer only (Q3 open); while it is open, no category answer is offered on that trip by any rule, since any would settle Q3 by default | categories | yes, delete | none (Q3) |
 | SEG-12 a, b, c (segment-google.ts:481; segment.ts:579, :586) | Own car, taxi, other vehicle? | own car with the camera off / taxi / another vehicle or on foot | drives, start/end | yes | none |
 | SRC-07 (segment.ts:861) | Which file is right? | one button per file in `files` | stretches, start/end + fileId | yes | none |
 | FLX-02 (classify.ts:544) | Is this a Flex block? | confirm (stores a FLX-01 mark) | flexMarks, start/end | yes | the mark |

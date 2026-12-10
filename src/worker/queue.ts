@@ -13,12 +13,14 @@ import { recompute } from './recompute';
 /** The kinds this screen writes (design 0027, section 5). */
 const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome'];
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
-const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
-/** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03, CLS-13 have none. */
+const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03']);
+/** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
 /** Design 0027, Q2 (open): `unknown` and `cancelled_order` are not offered and not approved. */
 const NOT_OFFERED: readonly Category[] = ['unknown', 'cancelled_order'];
 const HOME_RADIUS_METERS = 150; // LOC-01
+/** CLS-13: an answer applies to the drive trip whose start and end each lie within this of the answer's. */
+const ANSWER_TOLERANCE_MS = 2 * 60_000;
 const label = (c: string): string => c.replaceAll('_', ' ');
 
 export interface QueueInput {
@@ -38,6 +40,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   const range = { start: r.key.start, end: r.key.end };
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
+    // Q3 (open): a new category answer on a trip with a lost old answer would settle Q3 by default; only Undo is offered.
+    if (carrier.reviews.some((x) => x.rule === 'CLS-13')) return none;
     const offers: Offer[] = CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c) => ({ label: label(c), kind: 'categories', value: { ...range, category: c } }));
     const computed = carrier.category?.value;
     if (APPROVE_RULES.has(r.rule) && computed !== undefined && !NOT_OFFERED.includes(computed)) {
@@ -82,12 +86,18 @@ export function buildQueue(input: QueueInput): QueueIndex {
     if (!last || t < items[days[0]!.first]!.start || t > items[last.last]!.end) return null;
     return days.filter((d) => items[d.first]!.start <= t).at(-1) ?? null;
   };
+  // CLS-13: the stored category answers that match no drive trip; only these are offered for Undo.
+  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
+  const lost = input.stored.filter((s) => {
+    if (s.kind !== 'categories') return false;
+    const v = s.value as { start: number; end: number };
+    return !drives.some((t) => Math.abs(t.start - v.start) <= ANSWER_TOLERANCE_MS && Math.abs(t.end - v.end) <= ANSWER_TOLERANCE_MS);
+  });
   const queue: QueueItem[] = [];
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq);
-    const stored = input.stored.filter((s) => s.kind === 'categories');
-    const undo = r.rule !== 'CLS-13' ? [] : stored
+    const undo = r.rule !== 'CLS-13' ? [] : lost
       .filter((s) => { const v = s.value as { start: number; end: number }; return v.start < r.key.end && v.end > r.key.start; })
       .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence, ...offersOf(r, carrier, input), undo });
@@ -121,6 +131,9 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
 
 export const MSG_CHANGED = 'The results changed; the list was reloaded.';
 const MAX_CHANGES = 5000;
+/** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
+const MAX_REQUEST_CHARS = 1_000_000;
+const MAX_NAME_CHARS = 200;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
@@ -132,11 +145,13 @@ export function applyAnswer(
   req: { computedAt: unknown; put: unknown; remove: unknown },
 ): StorageStatus {
   if (!Number.isSafeInteger(req.computedAt) || computedAt(work) !== req.computedAt) throw new Error(MSG_CHANGED);
-  if (!Array.isArray(req.put) || !Array.isArray(req.remove) || req.put.length + req.remove.length > MAX_CHANGES) throw new Error('Not a list of answers.');
+  if (!Array.isArray(req.put) || !Array.isArray(req.remove) || req.put.length + req.remove.length > MAX_CHANGES
+    || JSON.stringify([req.put, req.remove]).length > MAX_REQUEST_CHARS) throw new Error('Not a list of answers.');
   const written = (k: unknown): k is AnswerKind => typeof k === 'string' && (WRITTEN as readonly string[]).includes(k);
   const put = req.put.map((p: unknown): { kind: AnswerKind; value: Record<string, unknown> } => {
     if (!isObject(p) || !written(p.kind) || !isObject(p.value)) throw new Error('This answer is not one this screen can store.');
     const value = p.kind === 'labels' ? { ...p.value, id: newId() } : p.value; // LOC-01: the label's id is made here, outside core
+    if (p.kind === 'labels' && String(value.name).length > MAX_NAME_CHARS) throw new Error('This answer has the wrong shape.');
     if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
     return { kind: p.kind, value };
   });
