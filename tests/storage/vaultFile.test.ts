@@ -4,7 +4,7 @@ import { ImportError } from '../../src/storage/importError';
 import {
   VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readExportState, readVaultInputs,
 } from '../../src/storage/vault';
-import { EXPORTED_TABLES, WEEK_MS, exportDue, exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
+import { EXPORTED_TABLES, SHAPES, WEEK_MS, exportDue, exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 
 const NOW = 1_765_400_000_000;
@@ -24,6 +24,8 @@ function fill(db: Database): void {
   putAnswer(db, 'notHome', pt);
   putAnswer(db, 'venues', { store: 'Test Store', position: pt });
   putAnswer(db, 'labels', { id: 'L1', kind: 'home', name: 'Home', center: pt, radius: 50, until: 99 });
+  putAnswer(db, 'kept', { rule: 'SEG-07', start: 13000, end: 14000, position: pt }); // REV-08
+  putAnswer(db, 'kept', { rule: 'CAN-05', start: 13000, end: 14000 });
   db.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
 }
 
@@ -39,6 +41,24 @@ const load = (text: string) => loadVaultFile(s3, enc(text));
 const doImport = (target: Database, text: string, now = NOW, replace = false) => importVaultFile(target, load(text), now, replace);
 const state = (db: Database) => db.selectObjects('SELECT * FROM export_state');
 const dump = (db: Database) => ({ a: db.selectObjects('SELECT * FROM answer'), s: db.selectObjects('SELECT * FROM setting'), e: state(db) });
+
+describe('REV-08 the kept answer shape (STO-06)', () => {
+  const ok = { rule: 'SEG-07', start: 1, end: 2, position: pt };
+  it('accepts a rule of KEPT_RULES with or without a position and keys it by the source facts', () => {
+    expect(SHAPES.kept(ok)).toBe(true);
+    expect(SHAPES.kept({ rule: 'FLX-02', start: 1, end: 1 })).toBe(true);
+    putAnswer(vault, 'kept', { rule: 'SEG-07', start: 1, end: 2, position: pt });
+    putAnswer(vault, 'kept', { rule: 'CAN-05', start: 1, end: 2 });
+    expect(vault.selectObjects('SELECT key FROM answer ORDER BY seq').map((r) => r.key)).toEqual(['SEG-07/1/2/40.7/-74', 'CAN-05/1/2']);
+  });
+  it('refuses a rule outside KEPT_RULES, an extra field, a bad range or a bad position', () => {
+    expect(SHAPES.kept({ ...ok, rule: 'CLS-09' })).toBe(false);
+    expect(SHAPES.kept({ ...ok, extra: 1 })).toBe(false);
+    expect(SHAPES.kept({ ...ok, start: 3 })).toBe(false);
+    expect(SHAPES.kept({ ...ok, position: { lat: 91, lng: 0 } })).toBe(false);
+    expect(SHAPES.kept({ start: 1, end: 2 })).toBe(false);
+  });
+});
 
 describe('vault export and import (STO-05, STO-06)', () => {
   it('STO-05/06 round trip: export, import into an empty vault, export again gives the same string', async () => {

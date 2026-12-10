@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
-import { NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
+import { isKept, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
+import { buildRegistry } from '../../src/core/venues';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import { expand } from '../helpers/dashcamScenario';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
@@ -129,5 +130,53 @@ describe('SRC-06 (c) a Timeline point held by several files votes once', () => {
     // Twice the votes would settle the weak period (20 <= votes < 100 becomes >= 100 when doubled, in the old code).
     expect(once[1]!.status).toBe('review');
     expect(run([timeline('t1'), timeline('t2')])).toEqual(once);
+  });
+});
+
+describe('REV-08: a kept answer closes its review item and nothing else (design 0027)', () => {
+  const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 08:31:00,2026-03-02 08:35:00,2026-03-02 08:40:00,Test Burger (00001),2,1500,Order Delivered\n';
+  const t = parseTimeline('in1', day);
+  const d = parseDoorDash('in2', csv);
+  if (!t.ok || !d.ok) throw new Error('fixture does not parse');
+  const withKept = (kept: PipelineInput['answers']['kept']) => runPipeline({ ...base, timeline: [t.file], doordash: [d.file], answers: { ...NO_ANSWERS, kept } });
+  const plain = withKept([]);
+  const first = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'EVT-02')!;
+  const answer = { rule: 'EVT-02' as const, start: first.key.start, end: first.key.end, position: first.key.position };
+  const rules = (r: ReturnType<typeof withKept>) => r.items.flatMap((i) => i.reviews.map((x) => `${x.rule}@${x.key.start}`)).sort();
+
+  it('removes only that item, adds the evidence line and leaves everything else as it was', () => {
+    const r = withKept([answer]);
+    expect(rules(r)).toEqual(rules(plain).filter((x) => x !== `EVT-02@${first.key.start}`));
+    const carrier = r.items.find((i) => i.evidence.some((e) => e.rule === 'REV-08'))!;
+    expect(carrier.evidence.at(-1)).toEqual({ rule: 'REV-08', note: 'left as computed by your answer (EVT-02)' });
+    const strip = (x: typeof r) => JSON.stringify({ ...x, items: x.items.map((i) => ({ ...i, reviews: [], evidence: [] })) });
+    expect(strip(r)).toBe(strip(plain));
+    expect(checkTimeline(r.items)).toEqual([]);
+  });
+
+  it('a shift over 2 min, over 200 m, another rule or a rule outside KEPT_RULES leaves the item', () => {
+    const open = rules(plain);
+    expect(rules(withKept([{ ...answer, start: answer.start + 121_000 }]))).toEqual(open);
+    expect(rules(withKept([{ ...answer, position: { lat: answer.position!.lat + 0.003, lng: answer.position!.lng } }]))).toEqual(open);
+    expect(rules(withKept([{ ...answer, position: undefined }]))).toEqual(open);
+    expect(rules(withKept([{ ...answer, rule: 'CAN-05' }]))).toEqual(open);
+    const cls09 = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'CLS-09')!;
+    expect(rules(withKept([{ rule: 'CLS-09' as 'EVT-02', start: cls09.key.start, end: cls09.key.end }]))).toEqual(open);
+  });
+});
+
+describe('REV-08: a kept answer closes a VEN-04 item of the venue registry (design 0027)', () => {
+  // The pipeline fixture has no pickup at a real stop, so the registry is built directly, with a store pinned far from its pickup.
+  const T0 = Date.UTC(2026, 0, 5, 12);
+  const pickup = { store: 'Taco', order: 'o1', attach: 'EVT-01' as const, stop: { start: T0, end: T0 + 600_000 }, position: { lat: 40, lng: -90 }, source: 'dashcam_fix' as const, visitHome: false };
+  const reg = buildRegistry([pickup], [{ store: 'Taco', position: { lat: 41, lng: -90 } }], []);
+  const review = reg.reviews.find((r) => r.rule === 'VEN-04')!;
+  const k = { rule: 'VEN-04' as const, start: review.key.start, end: review.key.end, position: review.key.position };
+
+  it('a matching kept answer closes the item; a 2+ min shift leaves it', () => {
+    expect(review).toBeDefined();
+    expect(isKept(review, [k])).toBe(true);
+    expect(isKept(review, [{ ...k, start: k.start + 121_000 }])).toBe(false);
   });
 });

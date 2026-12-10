@@ -4,7 +4,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { CategoryAnswer } from '../core/classify';
 import type { ClockAnswer } from '../core/dashcam';
 import type { LatLng } from '../core/geo';
-import type { PipelineAnswers } from '../core/pipeline';
+import type { KeptAnswer, PipelineAnswers } from '../core/pipeline';
 import type { GasYes, PlaceLabel } from '../core/places';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
@@ -91,10 +91,11 @@ export function deleteRawSources(db: Database, sha256s: readonly string[]): void
 export interface AnswerTypes {
   categories: CategoryAnswer; drives: DriveAnswer; halts: HaltAnswer; stretches: StretchAnswer; gas: GasYes;
   flexMarks: TimeRange; clock: ClockAnswer; notHome: LatLng; venues: ManualVenue; labels: PlaceLabel;
+  kept: KeptAnswer;
 }
 export type AnswerKind = keyof AnswerTypes;
 export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
-  'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels',
+  'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels', 'kept',
 ]);
 
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
@@ -108,6 +109,7 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
       case 'notHome': { const p = a as LatLng; return [p.lat, p.lng]; }
       case 'venues': { const v = a as ManualVenue; return [v.store]; } // VEN-07: one manual position per store, so a moved venue replaces the old one
       case 'labels': return [(a as PlaceLabel).id];
+      case 'kept': { const k = a as KeptAnswer; return [k.rule, k.start, k.end, ...(k.position ? [k.position.lat, k.position.lng] : [])]; } // REV-08
     }
     throw new Error(`unknown answer kind ${String(kind)}`);
   })();
@@ -163,7 +165,7 @@ export function readVaultInputs(db: Database): VaultInputs {
   return {
     answers: {
       clock: of('clock'), stretches: of('stretches'), notHome: of('notHome'), drives: of('drives'),
-      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'),
+      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'), kept: of('kept'),
     },
     labels: of('labels'), flexMarks: of('flexMarks'),
     timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),

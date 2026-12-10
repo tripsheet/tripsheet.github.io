@@ -1,6 +1,7 @@
 // Vault export and import (design 0021; STO-05, STO-06, STO-08). Pure of the browser: takes sqlite-wasm databases.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
+import { KEPT_RULES } from '../core/pipeline';
 import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
@@ -79,6 +80,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   labels: (a) => hasOnly(a, ['id', 'kind', 'name', 'center', 'radius'], ['until'])
     && str(a.id) && oneOf(a.kind, ['home', 'work', 'flex_station', 'other']) && str(a.name) && pos(a.center)
     && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
+  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position']) && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position)), // REV-08
 };
 
 const validTimeZone = (v: unknown): boolean => {

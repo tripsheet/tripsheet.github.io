@@ -11,8 +11,8 @@ import './days.css';
 
 const ALL = '';
 const words = (c: string): string => c.replaceAll('_', ' ');
-/** Design 0027, Q2 (open): these two are not offered as answers. */
-const CATEGORY_CHOICES = CATEGORIES.filter((c) => c !== 'unknown' && c !== 'cancelled_order');
+/** D-52: every category but `unknown` is offered. */
+const CATEGORY_CHOICES = CATEGORIES.filter((c) => c !== 'unknown');
 const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi or ride-share'], ['other', 'another vehicle, or on foot']] as const;
 const when = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(ms);
 
@@ -25,6 +25,7 @@ function describe(a: StoredAnswer, timeZone: string): string {
     case 'drives': return `Gap ${span}: ${DRIVE_CHOICES.find(([k]) => k === v.answer)?.[1] ?? ''}`;
     case 'stretches': return `Which file is right, ${span}: a file you chose`;
     case 'flexMarks': return `Flex block ${span}`;
+    case 'kept': return `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`; // REV-08
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
   }

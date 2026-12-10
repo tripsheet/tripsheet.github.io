@@ -34,7 +34,7 @@ const side = (trips: ActualTrip[], side: 'v2' | 'v1' = 'v2', covers = { start: m
 
 describe('DEDUCTIBLE (OUT-02)', () => {
   it('lists the categories that count without the home office setting', () => {
-    expect([...DEDUCTIBLE].sort()).toEqual(['between_gigs', 'between_orders', 'delivery', 'flex', 'refuel', 'to_pickup']);
+    expect([...DEDUCTIBLE].sort()).toEqual(['between_gigs', 'between_orders', 'cancelled_order', 'delivery', 'flex', 'refuel', 'to_pickup']);
   });
 });
 

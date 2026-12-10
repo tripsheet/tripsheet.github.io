@@ -3,11 +3,11 @@
 import { classify, flexBlocks, type CategoryAnswer, type FlexBlock } from './classify';
 import { mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
-import type { LatLng } from './geo';
+import { haversineMeters, type LatLng } from './geo';
 import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
-import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Timeline } from './segment';
+import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
 import { mergeTimelines, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
@@ -15,16 +15,21 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 6;
+export const PIPELINE_VERSION = 7;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
   clock: readonly ClockAnswer[]; stretches: readonly StretchAnswer[]; notHome: readonly LatLng[];
   drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; venues: readonly ManualVenue[];
-  gas: readonly GasYes[]; categories: readonly CategoryAnswer[];
+  gas: readonly GasYes[]; categories: readonly CategoryAnswer[]; kept: readonly KeptAnswer[];
 }
+/** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"). */
+export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02'] as const;
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng }
+const KEPT_TOLERANCE_MS = 2 * 60_000;
+const KEPT_RADIUS_METERS = 200;
 export const NO_ANSWERS: PipelineAnswers = {
-  clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [],
+  clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [],
 };
 export interface PipelineInput {
   /** Import order, oldest first (SRC-07). */
@@ -45,6 +50,16 @@ export interface PipelineResult {
   /** EVT-08, CAN-06: paired offers, the information texts and their map markers. */
   offers: Offer[]; info: DoorDashText[]; markers: OfferMarker[];
 }
+
+/** REV-08: a `kept` answer matches an item of its rule by start and end within 2 min and position within 200 m. */
+const keptMatches = (k: KeptAnswer, r: Review): boolean =>
+  k.rule === r.rule && Math.abs(k.start - r.key.start) <= KEPT_TOLERANCE_MS && Math.abs(k.end - r.key.end) <= KEPT_TOLERANCE_MS
+  && (k.position === undefined ? r.key.position === undefined
+    : r.key.position !== undefined && haversineMeters(k.position, r.key.position) <= KEPT_RADIUS_METERS);
+
+/** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
+export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
+  (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
 export function runPipeline(input: PipelineInput): PipelineResult {
   const { given, answers } = input;
@@ -82,9 +97,17 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const dist = { facts, periods: dashcam.periods, dashcamTime: rest.dashcamTime, silences: rest.silences };
   const placed = placeOffers({ items: built, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives } });
   // 9. Categories and review items (CLS, FLX, CAN, REV).
-  const items = classify({
+  const classified = classify({
     items: placed.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
     answers: answers.categories, points: { facts, periods: dashcam.periods }, info,
   });
-  return { items, timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts, offers, info, markers: offerMarkers(items, offers, info, dist) };
+  // 10. REV-08: the last step. Closed items leave; their stop or trip keeps its values and says why. Nothing after reads reviews.
+  const items = classified.map((it): Item => {
+    const gone = it.reviews.filter((r) => isKept(r, answers.kept));
+    if (gone.length === 0) return it;
+    return { ...it, reviews: it.reviews.filter((r) => !gone.includes(r)),
+      evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
+  });
+  const registry = { ...rest.registry, reviews: rest.registry.reviews.filter((r) => !isKept(r, answers.kept)) }; // VEN-04
+  return { items, timeline: { ...rest, registry }, home, sessions, blocks: placed.blocks, dashcam, facts, offers, info, markers: offerMarkers(items, offers, info, dist) };
 }
