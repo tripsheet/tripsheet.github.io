@@ -65,7 +65,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | v1 item | What it was | Tripsheet |
 | --- | --- | --- |
 | T0.1, T0.2, T0.3 | v1 housekeeping: fixture rename, ignore the notes folder, split the engine file | Not applicable: v1 repository tooling |
-| T1.1 | Incremental re-import: dedup, import boundaries, growing caches | Not applicable: the working DB is rebuilt from all raw sources (D-12); overlapping files are SRC-07 |
+| T1.1 | Incremental re-import: dedup, import boundaries, growing caches | Not applicable: the working DB is rebuilt from all raw sources (D-12, STO-03); a re-imported file is stored once (STO-01); overlapping files are SRC-07 |
 | T1.1a | Order events deduplicated by type, time and store | SRC-04 |
 | T1.1b | Segments straddling the previous import's end were dropped | Not applicable: no import boundary, full rebuild (D-12); overlaps are SRC-07 |
 | T1.1c | Wider radius for applying a place label; crash checkpoint for imports | LOC-03 (label radius); the checkpoint is not applicable (disposable working DB, D-12) |
@@ -141,7 +141,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.42 | Name stops from nearby stores outside a dash too; cancelled-order flag only during a dash | VEN-06, CAN-01 |
 | T6.43, T6.48 | Open issues of "apply a label to nearby stops" | LOC-03: labels apply on every recomputation, no bulk endpoint |
 | T6.44 | Review context on the map; fix a neighbor in place | Not applicable: v1 review UI |
-| T6.45 | Reprocess sweep and import window disagreed, making duplicate trips | Dropped: no partial reprocessing (D-12) |
+| T6.45 | Reprocess sweep and import window disagreed, making duplicate trips | Dropped: no partial reprocessing (D-12, STO-03) |
 | T6.46 | Import crash safety: duplicates on retry, lost trips | Not applicable: disposable working DB rebuilt from sources (D-12) |
 | T6.47 | Weekly summary bucketed by UTC date | OUT-08 |
 | T6.49 | Manual stop insertion swallowed errors and dropped a trip from the miles | Not applicable: v1 server path; answers trigger recomputation (D-12) |
@@ -149,7 +149,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.51 | Merge stages deleted a trip the user had locked | Dropped: answers are keyed to source facts and survive recomputation (CLS-13) |
 | T6.52 | v1 docs sync | Not applicable: v1 documentation |
 | T6.53 | A short drive absorbed into a stop keeps its distance (carried to the next drive trip) | SEG-05 |
-| T6.54 | Separate database for expensive data | Vault (D-12) |
+| T6.54 | Separate database for expensive data | Vault (D-12), its own file with migrations (STO-04, design 0020) |
 | T6.55 | Crash checkpoint for the visit stage | Not applicable: disposable working DB (D-12) |
 | T6.56 | Crash while writing a store-mismatch note | Not applicable: v1 code bug |
 | T6.57 | A trip between two sessions took its context from the later one | SES-03 |
@@ -166,7 +166,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.69 | Follow-up pass used clock order instead of neighbors in the chain | CLS-10 (SEG-01 makes neighbors unambiguous) |
 | T6.70 | "Insert stop here" from a detour could pick the wrong store | VEN-06, CAN-04 |
 | T6.71 | Home not found on sparse data; the user's home label ignored | LOC-01 |
-| T6.72 | Reprocess was not transactional | Dropped: no partial reprocessing (D-12) |
+| T6.72 | Reprocess was not transactional | Dropped: no partial reprocessing (D-12); the whole working DB is replaced in one transaction (STO-03) |
 | T6.73 | Unknown segment types silently dropped; a missing time crashed the import | SRC-01, SRC-02 |
 | T6.74 | Round-trip fix needs 2+ points; slow-average drives go to review | DIST-02, DIST-08 |
 | T6.75 | Identical same-store pickups at the same instant collide in dedup | SRC-04 (whole order rows, so stacked orders stay two) |
