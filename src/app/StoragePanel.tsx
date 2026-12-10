@@ -45,6 +45,7 @@ export function StoragePanel() {
       {state.kind === 'failed' && <p role="alert">{state.error}</p>}
       {state.kind === 'ready' && (
         <>
+          {state.error !== undefined && <p role="alert">Computing at startup failed: {state.error}</p>}
           <ul>
             <li>Persistent storage: {persistence === null ? 'asking…' : PERSISTENCE_TEXT[persistence]}</li>
             <li>Vault schema version: {state.status.vaultSchema}</li>

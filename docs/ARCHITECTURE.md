@@ -92,6 +92,9 @@ If a single user's history would exceed a policy, the fallback is a provider wit
 - The meta CSP does not bind the same-origin map worker (workers get no policy from a page meta tag, and GitHub Pages
   sends no headers), so `worker-src` is only advisory. The same holds for the storage worker, the only
   place SQLite's WASM is compiled, so `script-src` should need no `'wasm-unsafe-eval'` (design 0020).
+  The storage worker must never do network I/O: all network goes through the shared client on the main
+  thread (a test scans src/worker and src/storage). If SQLite ever moves to the main thread or to a
+  `blob:` worker, `script-src` needs `'wasm-unsafe-eval'` (and `worker-src` needs `blob:`) after a CSP review.
 - Browser storage belongs to the whole origin, not to a path. Tripsheet is the only GitHub Pages site
   of the `tripsheet` organization, so no other site shares its origin `tripsheet.github.io` (D-31). Do
   not publish another Pages site from that organization.

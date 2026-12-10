@@ -1,5 +1,6 @@
 // The storage worker (design 0020): SQLite needs synchronous OPFS handles, which exist only in workers.
 import { openDatabases } from '../storage/opfs';
+import { migrateVault } from '../storage/vault';
 import type { StorageReply, StorageRequest, WorkerEvent } from './protocol';
 import { readStatus, recompute, startStorage } from './recompute';
 
@@ -27,24 +28,34 @@ async function main(): Promise<void> {
   try {
     dbs = await openDatabases();
   } catch (e) {
-    scope.postMessage({ type: 'failed', error: `This browser cannot store Tripsheet's data. Use a current version of Chrome, Edge, Firefox or Safari. (${message(e)})` });
+    scope.postMessage({ type: 'failed', error: `Storage could not be opened: ${message(e)}` });
     return;
   }
   const { vault, work } = dbs;
+  // STO-04: migrate first; a vault that cannot be opened (newer, or a failed step) stops here.
   try {
-    scope.postMessage({ type: 'ready', status: startStorage(vault, work, Date.now()) });
+    migrateVault(vault);
   } catch (e) {
     scope.postMessage({ type: 'failed', error: message(e) });
     return;
   }
+  // STO-03: if only the startup recompute fails, storage still opens, so the panel keeps its Recompute button.
+  try {
+    scope.postMessage({ type: 'ready', status: startStorage(vault, work, Date.now()) });
+  } catch (e) {
+    scope.postMessage({ type: 'ready', status: readStatus(vault, work), error: message(e) });
+  }
   // SQLite calls are synchronous, so requests are handled one at a time.
   scope.onmessage = (ev) => {
-    const { id, type } = ev.data;
     try {
-      scope.postMessage({ id, ok: true, status: type === 'recompute' ? recompute(vault, work, Date.now()) : readStatus(vault, work) });
-    } catch (e) {
-      scope.postMessage({ id, ok: false, error: message(e) });
-    }
+      const { id, type } = ev.data;
+      if (type !== 'recompute') return;
+      try {
+        scope.postMessage({ id, ok: true, status: recompute(vault, work, Date.now()) });
+      } catch (e) {
+        scope.postMessage({ id, ok: false, error: message(e) });
+      }
+    } catch { /* a malformed message is ignored */ }
   };
 }
 

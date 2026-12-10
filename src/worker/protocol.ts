@@ -16,8 +16,9 @@ export interface StorageStatus {
 
 export type WorkerEvent =
   | { type: 'busy' }
-  | { type: 'ready'; status: StorageStatus }
+  /** `error`: the startup recompute failed; storage is open, the previous working DB stays (STO-03). */
+  | { type: 'ready'; status: StorageStatus; error?: string }
   | { type: 'failed'; error: string };
 
-export interface StorageRequest { id: number; type: 'status' | 'recompute' }
+export interface StorageRequest { id: number; type: 'recompute' }
 export type StorageReply = { id: number; ok: true; status: StorageStatus } | { id: number; ok: false; error: string };

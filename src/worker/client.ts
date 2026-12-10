@@ -4,7 +4,7 @@ import type { StorageReply, StorageRequest, StorageStatus, WorkerEvent } from '.
 export type StorageState =
   | { kind: 'starting' }
   | { kind: 'busy' }
-  | { kind: 'ready'; status: StorageStatus }
+  | { kind: 'ready'; status: StorageStatus; error?: string }
   | { kind: 'failed'; error: string };
 
 type Listener = (s: StorageState) => void;
@@ -24,7 +24,7 @@ function start(): void {
     const m = e.data;
     if ('type' in m) {
       if (m.type === 'busy') set({ kind: 'busy' });
-      else if (m.type === 'ready') set({ kind: 'ready', status: m.status });
+      else if (m.type === 'ready') set(m.error === undefined ? { kind: 'ready', status: m.status } : { kind: 'ready', status: m.status, error: m.error });
       else set({ kind: 'failed', error: m.error });
       return;
     }
@@ -34,7 +34,12 @@ function start(): void {
     if (m.ok) { p.resolve(m.status); if (state.kind === 'ready') set({ kind: 'ready', status: m.status }); }
     else p.reject(new Error(m.error));
   };
-  worker.onerror = (e) => set({ kind: 'failed', error: e.message || 'The storage worker stopped.' });
+  worker.onerror = (e) => {
+    const error = e.message || 'The storage worker stopped.';
+    for (const p of pending.values()) p.reject(new Error(error));
+    pending.clear();
+    set({ kind: 'failed', error });
+  };
 }
 
 /** Subscribes to state changes; starts the worker on first use. Returns the unsubscribe function. */
