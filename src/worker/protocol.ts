@@ -59,7 +59,7 @@ export interface WorkDaySummary {
   key: string; date: string; opened: Opened; first: number; last: number;
   stops: number; trips: number; reviews: number; totals: Totals;
 }
-export interface WeekSummary { week: string; monday: string; keys: string[]; totals: Totals }
+export interface WeekSummary { week: string; monday: string; keys: string[]; /** Open review items of its days. */ reviews: number; totals: Totals }
 export interface WorkDayIndex { computedAt: number; timeZone: string; days: WorkDaySummary[]; weeks: WeekSummary[] }
 export interface WorkDayDetail {
   items: Item[];

@@ -3,6 +3,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
+import { clearDrive } from '../core/report';
 import { pointsIn } from '../core/track';
 import type { OrderEvent } from '../core/doordash';
 import type { PipelineResult } from '../core/pipeline';
@@ -42,11 +43,11 @@ export function totals(items: readonly Item[]): Totals {
   for (const it of items) {
     if (it.kind !== 'trip') continue;
     if (it.mode !== 'drive') { t.notCounted++; continue; }
-    if (it.awaiting !== null || it.reviews.length > 0) {
+    if (clearDrive(it)) { // OUT-05: a clear trip counts; D-27: an open item or an awaiting answer keeps a trip out
+      t.byCategory[it.category.value] = (t.byCategory[it.category.value] ?? 0) + it.distance.value;
+    } else if (it.awaiting !== null || it.reviews.length > 0) {
       t.inReview.trips++;
       t.inReview.meters += it.distance?.value ?? 0;
-    } else if (it.category !== null && it.distance !== null) {
-      t.byCategory[it.category.value] = (t.byCategory[it.category.value] ?? 0) + it.distance.value;
     }
   }
   return t;
@@ -135,8 +136,9 @@ export function weeks(days: readonly WorkDaySummary[]): WeekSummary[] {
   for (const d of days) {
     const w = isoWeek(d.date);
     let s = by.get(w.week);
-    if (!s) { s = { week: w.week, monday: w.monday, keys: [], totals: emptyTotals() }; by.set(w.week, s); }
+    if (!s) { s = { week: w.week, monday: w.monday, keys: [], reviews: 0, totals: emptyTotals() }; by.set(w.week, s); }
     s.keys.push(d.key);
+    s.reviews += d.reviews;
     addTotals(s.totals, d.totals);
   }
   return [...by.values()].sort((a, b) => (a.monday < b.monday ? -1 : a.monday > b.monday ? 1 : 0));
