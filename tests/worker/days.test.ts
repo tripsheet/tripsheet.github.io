@@ -114,6 +114,12 @@ describe('OUT-08, OUT-01, OUT-05 totals', () => {
     expect(t.notCounted).toBe(1);
   });
 
+  it('D-27: a trip with an open review item is in no category, however clear its category and distance', () => {
+    const t = totals([stop(0, 1), trip(1, 2, { category: 'delivery', meters: 1000, reviews: 1 }), stop(2, 3)]);
+    expect(t.byCategory).toEqual({});
+    expect(t.inReview).toEqual({ trips: 1, meters: 1000 });
+  });
+
   it('a drive trip without a distance is in no total', () => {
     expect(totals([stop(0, 1), trip(1, 2, { meters: null }), stop(2, 3)])).toEqual({ byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 });
   });
@@ -130,6 +136,7 @@ describe('OUT-08, OUT-01, OUT-05 totals', () => {
     expect(weeks(days).map((x) => [x.week, x.monday, x.keys, x.totals.byCategory.delivery])).toEqual([
       ['2026-W01', '2025-12-29', ['2026-01-04'], 3000], ['2026-W02', '2026-01-05', ['2026-01-05'], 4000],
     ]);
+    expect(weeks(workDays([...items.slice(0, 1), trip(at(4, 8), at(4, 9), { reviews: 2 }), ...items.slice(2)], true, TZ)).map((x) => x.reviews)).toEqual([2, 0]);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readRawSources, readVaultInputs } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readRawSources, readVaultInputs } from '../../src/storage/vault';
 import { memoryDb } from '../helpers/memoryDb';
 
 const tables = (db: Database): string[] =>
@@ -71,5 +71,17 @@ describe('raw sources and answers (STO-01, STO-02)', () => {
     const inputs = readVaultInputs(db);
     expect(inputs.answers.notHome).toEqual([{ lat: 1, lng: 2 }]);
     expect(Object.keys(inputs.answers).sort()).toEqual(['categories', 'clock', 'drives', 'gas', 'halts', 'notHome', 'stretches', 'venues']);
+  });
+});
+
+describe('REV-05 undo', () => {
+  it('deleteAnswer removes the row of that kind and key only, and a missing row is no error', () => {
+    migrateVault(db);
+    putAnswer(db, 'categories', { start: 1, end: 2, category: 'personal' });
+    putAnswer(db, 'categories', { start: 3, end: 4, category: 'delivery' });
+    putAnswer(db, 'drives', { start: 1, end: 2, answer: 'taxi' });
+    deleteAnswer(db, 'categories', '1/2');
+    deleteAnswer(db, 'categories', '9/9');
+    expect(readAnswers(db, ['categories', 'drives']).map((r) => `${r.kind} ${r.key}`)).toEqual(['drives 1/2', 'categories 3/4']);
   });
 });

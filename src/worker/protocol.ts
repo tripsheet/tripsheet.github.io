@@ -2,8 +2,8 @@
 import type { RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
-import type { Item, Review, Stop } from '../core/segment';
-import type { SourceKind } from '../storage/vault';
+import type { Evidence, Item, Review, Stop } from '../core/segment';
+import type { AnswerKind, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { ReplacedSource } from './recompute';
@@ -40,7 +40,10 @@ export type StorageRequest = { id: number } & (
   | { type: 'finishImport' }
   /** Design 0026: the work-day index, and one day by its seq range (the page got `computedAt` from the index). */
   | { type: 'workDays' }
-  | { type: 'workDay'; computedAt: number; first: number; last: number });
+  | { type: 'workDay'; computedAt: number; first: number; last: number }
+  /** Design 0027 (REV-05, REV-06): the open review items, and answers: one vault transaction, then the full recompute. */
+  | { type: 'queue' }
+  | { type: 'answer'; computedAt: number; put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] });
 
 // ---- Day view (design 0026; OUT-11, OUT-08) ----
 export type { TrackPiece };
@@ -59,7 +62,7 @@ export interface WorkDaySummary {
   key: string; date: string; opened: Opened; first: number; last: number;
   stops: number; trips: number; reviews: number; totals: Totals;
 }
-export interface WeekSummary { week: string; monday: string; keys: string[]; totals: Totals }
+export interface WeekSummary { week: string; monday: string; keys: string[]; /** Open review items of its days. */ reviews: number; totals: Totals }
 export interface WorkDayIndex { computedAt: number; timeZone: string; days: WorkDaySummary[]; weeks: WeekSummary[] }
 export interface WorkDayDetail {
   items: Item[];
@@ -73,6 +76,32 @@ export interface WorkDayDetail {
   /** D-39: order events inside the day's span that are on no stop. */
   unattached: OrderEvent[];
   otherReviews: Review[];
+}
+
+// ---- Review queue (design 0027; REV-05, REV-06) ----
+/** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
+export interface Offer { label: string; kind: AnswerKind; value: unknown }
+export interface QueueItem {
+  /** Work day key; null for an item outside every work day. */
+  day: string | null;
+  /** Position in the day's items; null for home and venue items. */
+  seq: number | null;
+  rule: string; question: string; key: Review['key'];
+  /** The item's "Why" lines. */
+  evidence: Evidence[];
+  /** Exactly the answers the item's rule defines (REV-05); empty when it defines none. */
+  offers: Offer[];
+  /** REV-06: the answer equal to what the app computed or suggested; null when none exists. */
+  approve: Offer | null;
+  /** CLS-13 (design 0027, Q3): stored category answers that overlap the item, each of which can be undone. */
+  undo: StoredAnswer[];
+}
+export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null }
+export interface QueueIndex {
+  computedAt: number; timeZone: string; items: QueueItem[];
+  /** The kinds this screen writes, newest first. */
+  answers: StoredAnswer[];
+  weeks: { week: string; monday: string; open: number }[];
 }
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */
@@ -102,5 +131,6 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; days: WorkDayIndex }
   /** `null`: a recompute ran since the index was read. */
   | { id: number; ok: true; status: StorageStatus; day: WorkDayDetail | null }
+  | { id: number; ok: true; status: StorageStatus; queue: QueueIndex }
   /** `status`: the state after a failure that kept a change (STO-07: restored, but recompute failed). */
   | { id: number; ok: false; error: string; status?: StorageStatus };

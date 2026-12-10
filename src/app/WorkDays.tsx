@@ -13,10 +13,15 @@ const OPENED: Record<Opened, string> = {
   calendar: 'Calendar date: no home known',
   start: 'Start of your data',
 };
+/** `#days/<key>` or `#days/<key>/<seq>` (the review queue's "Open day" link selects that row). */
 const keyFromHash = (): string | null => {
-  const m = /^#days\/(.+)$/.exec(window.location.hash);
+  const m = /^#days\/([^/]+)(?:\/\d+)?$/.exec(window.location.hash);
   if (!m) return null;
   try { return decodeURIComponent(m[1]!); } catch { return null; } // a malformed link falls back to the first day
+};
+const seqFromHash = (): number | null => {
+  const m = /^#days\/[^/]+\/(\d+)$/.exec(window.location.hash);
+  return m ? Number(m[1]) : null;
 };
 
 function TotalsText({ t }: { t: Totals }) {
@@ -39,11 +44,11 @@ export function WorkDays() {
   const [detail, setDetail] = useState<{ key: string; first: number; data: WorkDayDetail } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hashKey, setHashKey] = useState(keyFromHash);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(seqFromHash);
 
   useEffect(() => watchStorage(setState), []);
   useEffect(() => {
-    const on = (): void => { setHashKey(keyFromHash()); setSelected(null); };
+    const on = (): void => { setHashKey(keyFromHash()); setSelected(seqFromHash()); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -91,7 +96,7 @@ export function WorkDays() {
           </div>
           {week ? (
             <details className="week">
-              <summary>Week of {dayText(week.monday)}</summary>
+              <summary>Week of {dayText(week.monday)} · {week.reviews} to review</summary>
               <p>Work-day view, not tax figures (tax totals use calendar dates).</p>
               <TotalsText t={week.totals} />
             </details>

@@ -122,6 +122,25 @@ export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: A
   });
 }
 
+/** REV-05: undo. Removing a row that is not there is not an error. */
+export function deleteAnswer(db: Database, kind: AnswerKind, key: string): void {
+  db.exec({ sql: 'DELETE FROM answer WHERE kind = ? AND key = ?', bind: [kind, key] });
+}
+
+export interface StoredRow { kind: AnswerKind; key: string; value: unknown }
+/** REV-05: the stored answers of the given kinds, newest first (the screen's "Your answers"). */
+export function readAnswers(db: Database, kinds: readonly AnswerKind[]): StoredRow[] {
+  return db.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq DESC')
+    .filter((r) => kinds.includes(r.kind as AnswerKind))
+    .map((r) => ({ kind: r.kind as AnswerKind, key: r.key as string, value: JSON.parse(r.json as string) as unknown }));
+}
+
+/** SRC-07: the names and import times of the stored files, by SHA-256; the bytes stay in the database. */
+export function readSourceNames(db: Database): Map<string, { fileName: string; importedAt: number }> {
+  return new Map(db.selectObjects('SELECT sha256, file_name, imported_at FROM raw_source').map((r) =>
+    [r.sha256 as string, { fileName: r.file_name as string, importedAt: r.imported_at as number }]));
+}
+
 export const DEFAULT_TIME_ZONE = 'America/New_York';
 
 export interface VaultInputs {

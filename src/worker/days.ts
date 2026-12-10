@@ -3,6 +3,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
+import { clearDrive } from '../core/report';
 import { pointsIn } from '../core/track';
 import type { OrderEvent } from '../core/doordash';
 import type { PipelineResult } from '../core/pipeline';
@@ -42,11 +43,11 @@ export function totals(items: readonly Item[]): Totals {
   for (const it of items) {
     if (it.kind !== 'trip') continue;
     if (it.mode !== 'drive') { t.notCounted++; continue; }
-    if (it.awaiting !== null || it.reviews.length > 0) {
+    if (clearDrive(it)) { // OUT-05: a clear trip counts; D-27: an open item or an awaiting answer keeps a trip out
+      t.byCategory[it.category.value] = (t.byCategory[it.category.value] ?? 0) + it.distance.value;
+    } else if (it.awaiting !== null || it.reviews.length > 0) {
       t.inReview.trips++;
       t.inReview.meters += it.distance?.value ?? 0;
-    } else if (it.category !== null && it.distance !== null) {
-      t.byCategory[it.category.value] = (t.byCategory[it.category.value] ?? 0) + it.distance.value;
     }
   }
   return t;
@@ -135,8 +136,9 @@ export function weeks(days: readonly WorkDaySummary[]): WeekSummary[] {
   for (const d of days) {
     const w = isoWeek(d.date);
     let s = by.get(w.week);
-    if (!s) { s = { week: w.week, monday: w.monday, keys: [], totals: emptyTotals() }; by.set(w.week, s); }
+    if (!s) { s = { week: w.week, monday: w.monday, keys: [], reviews: 0, totals: emptyTotals() }; by.set(w.week, s); }
     s.keys.push(d.key);
+    s.reviews += d.reviews;
     addTotals(s.totals, d.totals);
   }
   return [...by.values()].sort((a, b) => (a.monday < b.monday ? -1 : a.monday > b.monday ? 1 : 0));
@@ -196,26 +198,29 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
 }
 
 // ---- Requests ----
-const outputOf = <T>(work: Database, name: string): T | undefined => {
+export const outputOf = <T>(work: Database, name: string): T | undefined => {
   const j = work.selectValue('SELECT json FROM output WHERE name = ?', [name]) as string | undefined;
   return j === undefined ? undefined : (JSON.parse(j) as T);
 };
-const computedAt = (work: Database): number | null => {
+export const computedAt = (work: Database): number | null => {
   if (work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'meta'") !== 1) return null;
   const v = work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'") as string | undefined;
   return v === undefined ? null : Number(v);
 };
-const otherReviews = (work: Database): Review[] => [
+export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<HomeResult>(work, 'home')?.reviews ?? []),
   ...(outputOf<{ registry: { reviews: Review[] } }>(work, 'timeline')?.registry.reviews ?? []),
 ];
 
+/** Every stored item in order. */
+export const readItems = (work: Database): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
+
 /** OUT-11, OUT-08: the index of work days and weeks; empty when the working DB was never written. */
-export function readWorkDays(vault: Database, work: Database): WorkDayIndex {
+export function readWorkDays(vault: Database, work: Database, stored?: readonly Item[]): WorkDayIndex {
   const at = computedAt(work);
   const { timeZone } = readVaultInputs(vault);
   if (at === null) return { computedAt: 0, timeZone, days: [], weeks: [] };
-  const items = work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
+  const items = stored ?? readItems(work);
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
   const days = workDays(items, homeKnown, timeZone, otherReviews(work).map((r) => r.key.start));
   return { computedAt: at, timeZone, days, weeks: weeks(days) };
