@@ -58,7 +58,7 @@ const keptMatches = (k: KeptAnswer, r: Review): boolean =>
     : r.key.position !== undefined && haversineMeters(k.position, r.key.position) <= KEPT_RADIUS_METERS);
 
 /** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
-const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
+export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
   (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
 export function runPipeline(input: PipelineInput): PipelineResult {

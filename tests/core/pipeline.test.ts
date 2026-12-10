@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
-import { NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
+import { isKept, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
+import { buildRegistry } from '../../src/core/venues';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import { expand } from '../helpers/dashcamScenario';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
@@ -162,5 +163,20 @@ describe('REV-08: a kept answer closes its review item and nothing else (design 
     expect(rules(withKept([{ ...answer, rule: 'CAN-05' }]))).toEqual(open);
     const cls09 = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'CLS-09')!;
     expect(rules(withKept([{ rule: 'CLS-09' as 'EVT-02', start: cls09.key.start, end: cls09.key.end }]))).toEqual(open);
+  });
+});
+
+describe('REV-08: a kept answer closes a VEN-04 item of the venue registry (design 0027)', () => {
+  // The pipeline fixture has no pickup at a real stop, so the registry is built directly, with a store pinned far from its pickup.
+  const T0 = Date.UTC(2026, 0, 5, 12);
+  const pickup = { store: 'Taco', order: 'o1', attach: 'EVT-01' as const, stop: { start: T0, end: T0 + 600_000 }, position: { lat: 40, lng: -90 }, source: 'dashcam_fix' as const, visitHome: false };
+  const reg = buildRegistry([pickup], [{ store: 'Taco', position: { lat: 41, lng: -90 } }], []);
+  const review = reg.reviews.find((r) => r.rule === 'VEN-04')!;
+  const k = { rule: 'VEN-04' as const, start: review.key.start, end: review.key.end, position: review.key.position };
+
+  it('a matching kept answer closes the item; a 2+ min shift leaves it', () => {
+    expect(review).toBeDefined();
+    expect(isKept(review, [k])).toBe(true);
+    expect(isKept(review, [{ ...k, start: k.start + 121_000 }])).toBe(false);
   });
 });

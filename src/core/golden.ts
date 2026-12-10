@@ -9,8 +9,8 @@ export type Category = (typeof CATEGORIES)[number];
 export const STOP_KINDS = ['home', 'venue', 'customer', 'venue+customer', 'place', 'stop'] as const;
 export const TRIP_KINDS = ['drive', 'walk', 'cycle', 'taxi', 'other'] as const;
 export type TripKind = (typeof TRIP_KINDS)[number];
-/** OUT-02 without the home office setting: the categories that count as deductible miles. */
-export const DEDUCTIBLE: readonly Category[] = ['to_pickup', 'delivery', 'between_orders', 'flex', 'between_gigs', 'refuel'];
+/** OUT-02 without the home office setting: the categories that count as deductible miles (D-52 adds cancelled_order). */
+export const DEDUCTIBLE: readonly Category[] = ['to_pickup', 'delivery', 'between_orders', 'flex', 'between_gigs', 'refuel', 'cancelled_order'];
 export type Status = 'ok' | 'unsure' | 'unchecked';
 
 export type LatLng = [number, number];
