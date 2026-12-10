@@ -1,0 +1,60 @@
+// The working DB (design 0020; STO-03): disposable, rebuilt whole, no migrations.
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import type { PipelineResult } from '../core/pipeline';
+
+/** STO-01: a stored file the current parser rejected, left out of the run. */
+export interface RejectedSource { sha256: string; fileName: string; reason: string }
+
+const WORK_SCHEMA = `
+  CREATE TABLE meta   (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+  CREATE TABLE item   (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL,
+                       start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, json TEXT NOT NULL) STRICT;
+  CREATE TABLE output (name TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;`;
+
+/**
+ * STO-03: drop every table, create the schema, write the result, and the version and time last, all in
+ * one transaction; a throw (or a killed tab) leaves the previous run.
+ */
+export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number): void {
+  const { items, ...outputs } = result;
+  work.transaction(() => {
+    for (const name of work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
+      work.exec(`DROP TABLE "${String(name).replaceAll('"', '""')}"`);
+    }
+    work.exec(WORK_SCHEMA);
+    // SEG-01: rows in timeline order, seq from 0.
+    items.forEach((it, seq) => {
+      work.exec({ sql: 'INSERT INTO item (seq, kind, start_ms, end_ms, json) VALUES (?, ?, ?, ?, ?)', bind: [seq, it.kind, it.start, it.end, JSON.stringify(it)] });
+    });
+    for (const [name, value] of Object.entries({ ...outputs, rejected })) {
+      work.exec({ sql: 'INSERT INTO output (name, json) VALUES (?, ?)', bind: [name, JSON.stringify(value)] });
+    }
+    work.exec({ sql: "INSERT INTO meta (key, value) VALUES ('pipeline_version', ?), ('computed_at', ?)", bind: [String(version), String(now)] });
+  });
+}
+
+export interface WorkStatus { computedVersion: number | null; computedAt: number | null; stops: number; trips: number; rejected: number }
+
+const hasMeta = (work: Database): boolean => work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'meta'") === 1;
+
+/** Only the stored pipeline version, so a working DB of any older shape can be judged stale; null when never written. */
+export function readComputedVersion(work: Database): number | null {
+  if (!hasMeta(work)) return null;
+  const v = work.selectValue("SELECT value FROM meta WHERE key = 'pipeline_version'") as string | undefined;
+  return v === undefined ? null : Number(v);
+}
+
+/** The stored version and time and the counts; null on a working DB that was never written. */
+export function readWorkStatus(work: Database): WorkStatus {
+  if (!hasMeta(work)) return { computedVersion: null, computedAt: null, stops: 0, trips: 0, rejected: 0 };
+  const meta = (k: string): number | null => {
+    const v = work.selectValue('SELECT value FROM meta WHERE key = ?', [k]) as string | undefined;
+    return v === undefined ? null : Number(v);
+  };
+  const count = (kind: string): number => work.selectValue('SELECT count(*) FROM item WHERE kind = ?', [kind]) as number;
+  const rejected = work.selectValue("SELECT json FROM output WHERE name = 'rejected'") as string | undefined;
+  return {
+    computedVersion: meta('pipeline_version'), computedAt: meta('computed_at'),
+    stops: count('stop'), trips: count('trip'), rejected: rejected === undefined ? 0 : (JSON.parse(rejected) as unknown[]).length,
+  };
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { GoldenReview } from './GoldenReview';
+import { StoragePanel } from './StoragePanel';
 
 export function App() {
   // "#golden" keeps the day review screen across reloads.
@@ -23,6 +24,7 @@ export function App() {
           Check a golden draft
         </a>
       </p>
+      <StoragePanel />
     </main>
   );
 }

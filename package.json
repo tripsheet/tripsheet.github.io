@@ -16,6 +16,7 @@
     "golden": "node --disable-warning=ExperimentalWarning scripts/golden.mjs"
   },
   "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "maplibre-gl": "^6.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

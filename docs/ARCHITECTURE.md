@@ -25,8 +25,8 @@ GitHub Pages (static files)
 | Path | What lives there | Rules |
 | --- | --- | --- |
 | src/core | Domain model and processing rules | Pure: no DOM, network, storage, clock, randomness |
-| src/worker | Runs the pipeline off the main thread | Thin glue around src/core |
-| src/storage | SQLite on OPFS: working DB and vault, import/export | Only layer that touches storage |
+| src/worker | The storage worker: holds the single-tab lock, opens SQLite, parses raw sources and runs the pipeline (design 0020) | Thin glue around src/core and src/storage |
+| src/storage | SQLite on OPFS: vault, raw sources, working DB, import/export; `persist()` | Only layer that touches storage |
 | src/services | Shared client for external services | Rate limits, cache in the vault, usage policies |
 | src/ai | Assistant tools and model adapters | Read-only or propose-only tools |
 | src/app | React UI | Untrusted text rendered as text only |
@@ -41,14 +41,19 @@ Folders appear when the first code needs them; do not create empty structure ahe
 | Vault | User labels for places, geocoding and venue lookup cache, venue registry, answers to review questions, Amazon Flex marks, vehicles with in-use periods, odometer readings, settings | Kept; versioned schema with migrations |
 | Working DB | Stops, trips, attached order events, classifications, review queue, report tables | Dropped and rebuilt from raw sources and the vault |
 
-- `PIPELINE_VERSION` is a constant in code. When the stored version differs, the app drops the working
-  DB and recomputes. A "Recompute from scratch" button does the same on demand.
+- Files (design 0020): `/vault.sqlite3` holds the vault and the raw sources (rows with the bytes as
+  imported, STO-01); `/work.sqlite3` holds the working DB. Both live in one `opfs-sahpool` pool and are
+  opened only by the storage worker; the page talks to it through typed messages (src/worker/protocol.ts).
+- `PIPELINE_VERSION` is a constant in src/core/pipeline.ts. When the stored version differs, the app drops the working
+  DB and recomputes. A "Recompute from scratch" button does the same on demand (STO-03).
+- The vault's schema version is SQLite's `user_version`; migrations are append-only (STO-04).
 - User answers are keyed to source facts (an order ID, a time window plus place), not to IDs of computed
-  stops, so they survive recomputation.
+  stops, so they survive recomputation (STO-02).
 - Vault export is one small JSON file; a full backup is a zip of the vault and raw sources. API keys are
   stored separately and never exported.
-- The app asks for persistent storage (`navigator.storage.persist()`), so the browser does not evict the
-  data on its own, and reminds the user to export the vault.
+- The app asks for persistent storage (`navigator.storage.persist()`, on the main thread once storage
+  is open), so the browser does not evict the data on its own, shows whether it was granted, and reminds
+  the user to export the vault.
 
 ## Pipeline
 
@@ -85,7 +90,11 @@ If a single user's history would exceed a policy, the fallback is a provider wit
 - CSP is shipped as a meta tag at build time (GitHub Pages cannot send headers). Hosts are added one by
   one with a reason.
 - The meta CSP does not bind the same-origin map worker (workers get no policy from a page meta tag, and GitHub Pages
-  sends no headers), so `worker-src` is only advisory.
+  sends no headers), so `worker-src` is only advisory. The same holds for the storage worker, the only
+  place SQLite's WASM is compiled, so `script-src` should need no `'wasm-unsafe-eval'` (design 0020).
+  The storage worker must never do network I/O: all network goes through the shared client on the main
+  thread (a test scans src/worker and src/storage). If SQLite ever moves to the main thread or to a
+  `blob:` worker, `script-src` needs `'wasm-unsafe-eval'` (and `worker-src` needs `blob:`) after a CSP review.
 - Browser storage belongs to the whole origin, not to a path. Tripsheet is the only GitHub Pages site
   of the `tripsheet` organization, so no other site shares its origin `tripsheet.github.io` (D-31). Do
   not publish another Pages site from that organization.
@@ -106,6 +115,8 @@ request; if previews become important, add a workflow for them in a separate tas
 
 - Browser data belongs to one browser on one device; moving between phone and laptop goes through
   export and import.
-- `opfs-sahpool` allows one connection at a time, so the app should run in a single tab.
+- `opfs-sahpool` allows one connection at a time, so the app runs in a single tab: the storage worker
+  holds the Web Lock `tripsheet-storage`; a second tab shows a message and opens when the first closes
+  (design 0020). The golden review screen does not use the worker.
 - A full Timeline export can be tens of megabytes. Parse it in the worker; switch to streaming parsing
   if memory becomes a problem on the phone.
