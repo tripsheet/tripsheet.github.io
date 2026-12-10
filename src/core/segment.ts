@@ -853,10 +853,13 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
       t.evidence.push(evidence('SRC-07', 'inside a stretch where the Timeline files disagree and nothing decides which is right'));
     }
-    const at = drives[0] ?? items.find(over) ?? items.find((i) => i.start <= st.end && i.end >= st.start);
-    if (!at) continue;
-    at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
-    at.reviews.push({ rule: 'SRC-07', question: 'Two Timeline files show different stops and trips here. Which file is right?', key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles] });
+    // One question per stretch, on each of its drive trips (one answer settles all); with none, on the first item there.
+    const first = items.find(over) ?? items.find((i) => i.start <= st.end && i.end >= st.start);
+    const on: WItem[] = drives.length > 0 ? drives : first ? [first] : [];
+    for (const at of on) {
+      at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
+      at.reviews.push({ rule: 'SRC-07', question: 'Two Timeline files show different stops and trips here. Which file is right?', key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles] });
+    }
   }
   // SEG-05: an absorbed drive's meters go to the next drive trip anywhere after it; none: the stop is reviewed.
   items.forEach((it, i) => {
