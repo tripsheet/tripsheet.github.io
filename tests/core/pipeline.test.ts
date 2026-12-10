@@ -131,3 +131,36 @@ describe('SRC-06 (c) a Timeline point held by several files votes once', () => {
     expect(run([timeline('t1'), timeline('t2')])).toEqual(once);
   });
 });
+
+describe('REV-08: a kept answer closes its review item and nothing else (design 0027)', () => {
+  const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 08:31:00,2026-03-02 08:35:00,2026-03-02 08:40:00,Test Burger (00001),2,1500,Order Delivered\n';
+  const t = parseTimeline('in1', day);
+  const d = parseDoorDash('in2', csv);
+  if (!t.ok || !d.ok) throw new Error('fixture does not parse');
+  const withKept = (kept: PipelineInput['answers']['kept']) => runPipeline({ ...base, timeline: [t.file], doordash: [d.file], answers: { ...NO_ANSWERS, kept } });
+  const plain = withKept([]);
+  const first = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'EVT-02')!;
+  const answer = { rule: 'EVT-02' as const, start: first.key.start, end: first.key.end, position: first.key.position };
+  const rules = (r: ReturnType<typeof withKept>) => r.items.flatMap((i) => i.reviews.map((x) => `${x.rule}@${x.key.start}`)).sort();
+
+  it('removes only that item, adds the evidence line and leaves everything else as it was', () => {
+    const r = withKept([answer]);
+    expect(rules(r)).toEqual(rules(plain).filter((x) => x !== `EVT-02@${first.key.start}`));
+    const carrier = r.items.find((i) => i.evidence.some((e) => e.rule === 'REV-08'))!;
+    expect(carrier.evidence.at(-1)).toEqual({ rule: 'REV-08', note: 'left as computed by your answer (EVT-02)' });
+    const strip = (x: typeof r) => JSON.stringify({ ...x, items: x.items.map((i) => ({ ...i, reviews: [], evidence: [] })) });
+    expect(strip(r)).toBe(strip(plain));
+    expect(checkTimeline(r.items)).toEqual([]);
+  });
+
+  it('a shift over 2 min, over 200 m, another rule or a rule outside KEPT_RULES leaves the item', () => {
+    const open = rules(plain);
+    expect(rules(withKept([{ ...answer, start: answer.start + 121_000 }]))).toEqual(open);
+    expect(rules(withKept([{ ...answer, position: { lat: answer.position!.lat + 0.003, lng: answer.position!.lng } }]))).toEqual(open);
+    expect(rules(withKept([{ ...answer, position: undefined }]))).toEqual(open);
+    expect(rules(withKept([{ ...answer, rule: 'CAN-05' }]))).toEqual(open);
+    const cls09 = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'CLS-09')!;
+    expect(rules(withKept([{ rule: 'CLS-09' as 'EVT-02', start: cls09.key.start, end: cls09.key.end }]))).toEqual(open);
+  });
+});

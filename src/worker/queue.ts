@@ -2,6 +2,7 @@
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES, type Category } from '../core/golden';
+import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
@@ -11,13 +12,13 @@ import type { Offer, QueueIndex, QueueItem, StorageStatus, StoredAnswer, WorkDay
 import { recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
-const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome'];
+const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept'];
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
-/** Design 0027, Q2 (open): `unknown` and `cancelled_order` are not offered and not approved. */
-const NOT_OFFERED: readonly Category[] = ['unknown', 'cancelled_order'];
+/** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
+const NOT_OFFERED: readonly Category[] = ['unknown'];
 const HOME_RADIUS_METERS = 150; // LOC-01
 /** CLS-13: an answer applies to the drive trip whose start and end each lie within this of the answer's. */
 const ANSWER_TOLERANCE_MS = 2 * 60_000;
@@ -34,21 +35,31 @@ export interface QueueInput {
 const evidenceOf = (it: Item): Evidence[] =>
   it.kind === 'trip' ? [...it.evidence, ...(it.category?.evidence ?? []), ...(it.distance?.evidence ?? [])] : [...it.evidence, ...it.type.evidence, ...it.position.evidence];
 
-/** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Q1 items get none. */
+/** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
   const range = { start: r.key.start, end: r.key.end };
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
-    // Q3 (open): a new category answer on a trip with a lost old answer would settle Q3 by default; only Undo is offered.
-    if (carrier.reviews.some((x) => x.rule === 'CLS-13')) return none;
+    // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
     const offers: Offer[] = CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c) => ({ label: label(c), kind: 'categories', value: { ...range, category: c } }));
     const computed = carrier.category?.value;
-    if (APPROVE_RULES.has(r.rule) && computed !== undefined && !NOT_OFFERED.includes(computed)) {
+    if (r.rule === 'CLS-07') { // D-52: "Keep: cancelled order" is one tap at a time, never an approve
+      return { offers: [{ label: 'Keep: cancelled order', kind: 'categories', value: { ...range, category: 'cancelled_order' } }, ...offers.filter((o) => (o.value as { category: string }).category !== 'cancelled_order')], approve: null };
+    }
+    if (APPROVE_RULES.has(r.rule) && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order') {
       const approve: Offer = { label: `Keep: ${label(computed)}`, kind: 'categories', value: { ...range, category: computed } };
       return { offers: [approve, ...offers], approve };
     }
     return { offers, approve: null };
+  }
+  if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
+    // REV-08: "Leave as computed" closes the item and changes nothing else.
+    const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
+    const kept: Offer = { label: r.rule === 'FLX-02' ? 'No, not a Flex block' : 'Leave as computed', kind: 'kept', value };
+    if (r.rule !== 'FLX-02') return { offers: [kept], approve: kept };
+    const yes: Offer = { label: 'Yes, a Flex block', kind: 'flexMarks', value: range };
+    return { offers: [yes, kept], approve: yes }; // REV-06: the suggested mark
   }
   switch (r.rule) {
     case 'SEG-12':
@@ -62,10 +73,6 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
         const s = input.sources.get(id);
         return { label: s ? `${s.fileName}, imported ${localDate(s.importedAt, input.timeZone)}` : `File ${id.slice(0, 8)}`, kind: 'stretches' as const, value: { ...range, fileId: id } };
       }), approve: null };
-    case 'FLX-02': {
-      const yes: Offer = { label: 'Yes, a Flex block', kind: 'flexMarks', value: range };
-      return { offers: [yes], approve: yes }; // REV-06: the suggested mark
-    }
     case 'LOC-01':
       if (r.key.position === undefined) return none;
       return { offers: [ // the id is assigned by the worker when it stores the label
@@ -73,7 +80,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
         { label: 'No, this is not my home', kind: 'notHome', value: r.key.position },
       ], approve: null };
     default:
-      return none; // Q1 (open): no answer is defined for this rule
+      return none; // D-52: no answer is defined for this rule
   }
 }
 
@@ -138,7 +145,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /**
  * REV-05, REV-06, STO-02, STO-03: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
- * each `remove`, store each `put` in one vault transaction, then run the full recompute. `newId` makes a label's id.
+ * each `remove` and the category answers a new one overlaps, store each `put` in one vault transaction, then run the full recompute. `newId` makes a label's id.
  */
 export function applyAnswer(
   vault: Database, work: Database, now: number, newId: () => string,
@@ -161,6 +168,12 @@ export function applyAnswer(
   });
   vault.transaction(() => {
     for (const r of remove) deleteAnswer(vault, r.kind, r.key);
+    // CLS-13 (D-52): a new category answer replaces every stored one whose range overlaps it; all deletes run before any put.
+    const cats = put.filter((p) => p.kind === 'categories').map((p) => p.value as unknown as { start: number; end: number });
+    for (const s of readAnswers(vault, ['categories'])) {
+      const v = s.value as { start: number; end: number };
+      if (cats.some((p) => v.start < p.end && v.end > p.start)) deleteAnswer(vault, 'categories', s.key);
+    }
     for (const p of put) putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
   });
   try {
