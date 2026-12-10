@@ -176,7 +176,7 @@ saves `tripsheet-backup-YYYY-MM-DD.zip` from `new Blob(parts)`. Marks exported l
    `Intl.DateTimeFormat` accepts). Unknown kind or setting key: the newer-version message
    (a newer app can add them without a migration, design 0020). VEH-06: see below.
 6. One vault transaction: Q1 (a): if the vault has any answer or setting and the request has no `replace`, write
-   nothing and reply `needsConfirm`; else delete answers and settings; insert temp's rows in `seq` order with `json` written as
+   nothing and reply with `confirm`; else delete answers and settings; insert temp's rows in `seq` order with `json` written as
    `JSON.stringify(value)`; `changed = 0, exported_at = now` (this browser now equals a file
    the user holds). Raw sources untouched.
 7. `temp.close()` always. Then `recompute` (STO-03).
@@ -297,7 +297,7 @@ be lost). Answered 2026-12-10: (a).
 
 Recommendation: (a). "Restore" means the data comes back as it was; two merged histories can
 mix answers in a way nobody chose, and save order ("latest wins", STO-02) loses meaning across
-two devices. 
+two devices.
 
 **Q2. Where the export reminder shows** (STO-08). Answered 2026-12-10: (b). When is settled here (changed, and 7 days or
 never exported; Kirill may change the 7).
