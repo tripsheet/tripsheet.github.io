@@ -6,6 +6,7 @@ import { readStatus, recompute, startStorage } from './recompute';
 import { makeBackup } from '../storage/backup';
 import { exportVault } from '../storage/vaultFile';
 import { RecomputeAfterImportError, importFile } from './transfer';
+import { addSource, finishImport } from './import';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
@@ -73,6 +74,17 @@ async function main(): Promise<void> {
           if (!(req.bytes instanceof ArrayBuffer)) throw new Error('This file is not a Tripsheet vault export or backup.');
           const r = await importFile(vault, work, sqlite3, new Uint8Array(req.bytes), now, req.replace === true);
           scope.postMessage('confirm' in r ? { id, ok: true, status: readStatus(vault, work), confirm: r.confirm } : { id, ok: true, status: r.status });
+          break;
+        }
+        case 'addSource': {
+          if (!(req.bytes instanceof ArrayBuffer) || typeof req.fileName !== 'string') throw new Error('This is not a file.');
+          const source = await addSource(vault, req.fileName, new Uint8Array(req.bytes), now);
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), source });
+          break;
+        }
+        case 'finishImport': {
+          const summary = finishImport(vault, work, now);
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), summary });
           break;
         }
       }
