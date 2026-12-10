@@ -1,4 +1,6 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
+import { MSG_TOO_LARGE } from '../storage/importError';
+import { MAX_ZIP_BYTES } from '../storage/zip';
 import type { StorageReply, StorageRequest, StorageStatus, WorkerEvent } from './protocol';
 
 export type StorageState =
@@ -69,7 +71,7 @@ export const exportVault = (): Promise<ArrayBuffer[]> => request({ type: 'export
 export const backup = (): Promise<ArrayBuffer[]> => request({ type: 'backup' }).then((r) => r.parts ?? []);
 /** STO-06, STO-07: the page never parses the file; the worker checks it. */
 export async function importFile(file: File): Promise<StorageStatus> {
-  if (file.size > 0xffffffff) throw new Error('This file is larger than Tripsheet can import.');
+  if (file.size > MAX_ZIP_BYTES) throw new Error(MSG_TOO_LARGE);
   const bytes = await file.arrayBuffer();
   return (await request({ type: 'import', bytes }, [bytes])).status;
 }

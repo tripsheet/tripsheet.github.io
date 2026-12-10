@@ -3,7 +3,9 @@ import { openDatabases } from '../storage/opfs';
 import { migrateVault } from '../storage/vault';
 import type { StorageReply, StorageRequest, WorkerEvent } from './protocol';
 import { readStatus, recompute, startStorage } from './recompute';
-import { RecomputeAfterImportError, backupParts, exportVaultBytes, importFile } from './transfer';
+import { makeBackup } from '../storage/backup';
+import { exportVault } from '../storage/vaultFile';
+import { RecomputeAfterImportError, importFile } from './transfer';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
@@ -57,17 +59,18 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: recompute(vault, work, now) });
           break;
         case 'exportVault': {
-          const bytes = exportVaultBytes(vault, now);
+          const bytes = new TextEncoder().encode(exportVault(vault, now));
           const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts: [buf] }, [buf]);
           break;
         }
         case 'backup': {
-          const parts = backupParts(vault, now).map((p) => (p.byteOffset === 0 && p.byteLength === p.buffer.byteLength ? p.buffer : p.slice().buffer) as ArrayBuffer);
+          const parts = (await makeBackup(vault, now)).map((p) => (p.byteOffset === 0 && p.byteLength === p.buffer.byteLength ? p.buffer : p.slice().buffer) as ArrayBuffer);
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts }, parts);
           break;
         }
         case 'import':
+          if (!(req.bytes instanceof ArrayBuffer)) throw new Error('This file is not a Tripsheet vault export or backup.');
           scope.postMessage({ id, ok: true, status: await importFile(vault, work, sqlite3, new Uint8Array(req.bytes), now) });
           break;
       }
@@ -80,7 +83,7 @@ async function main(): Promise<void> {
   scope.onmessage = (ev) => {
     const req = ev.data;
     if (typeof req !== 'object' || req === null || typeof req.id !== 'number') return; // a malformed message is ignored
-    chain = chain.then(() => handle(req));
+    chain = chain.then(() => handle(req)).catch(() => { /* handle replies to its own errors; nothing may wedge the queue */ });
   };
 }
 
