@@ -25,11 +25,12 @@ export function recompute(vault: Database, work: Database, now: number): Storage
   const dashcam: DashcamFile[] = [];
   const sms: SmsFile[] = [];
   const rejected: RejectedSource[] = [];
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
   // STO-01: import order; the file id is the SHA-256 (SRC-05); a rejected file is left out and listed.
   for (const src of readRawSources(vault)) {
-    const text = decoder.decode(src.bytes);
     const reject = (reason: string): void => { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason }); };
+    let text: string;
+    try { text = decoder.decode(src.bytes); } catch { reject('The file is not valid UTF-8 text.'); continue; }
     switch (src.kind) {
       case 'timeline': { const r = parseTimeline(src.sha256, text); if (r.ok) timeline.push(r.file); else reject(r.warning.text); break; }
       case 'doordash': { const r = parseDoorDash(src.sha256, text); if (r.ok) doordash.push(r.file); else reject(r.warning.text); break; }

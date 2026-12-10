@@ -5,6 +5,7 @@ import { parseDoorDash } from '../../src/core/doordash';
 import { checkTimeline, type Item } from '../../src/core/segment';
 import { parseTimeline } from '../../src/core/timeline';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
+import { writeWork } from '../../src/storage/work';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
@@ -104,6 +105,35 @@ describe('recompute (STO-01 to STO-03)', () => {
       timeline: [t.file], doordash: [d.file], dashcam: [], sms: [],
       given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS,
     });
-    expect(storedItems()).toEqual(JSON.parse(JSON.stringify(direct.items)));
+    expect(storedItems()).toEqual(direct.items);
+  });
+
+  it('STO-03 write fails after the drops: the previous tables, items and computed_at are intact', () => {
+    addFixtures();
+    startStorage(vault, work, 1000);
+    const before = storedItems();
+    const t = parseTimeline(TL, day);
+    if (!t.ok) throw new Error('fixture does not parse');
+    const result = runPipeline({
+      timeline: [t.file], doordash: [], dashcam: [], sms: [],
+      given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS,
+    });
+    // 1.5 cannot go into the STRICT INTEGER start_ms column, so the insert throws after the DROPs.
+    const bad = { ...result, items: result.items.map((i, n) => (n === 1 ? { ...i, start: 1.5 } : i)) };
+    expect(() => writeWork(work, bad, [], PIPELINE_VERSION, 2000)).toThrow();
+    expect(meta('computed_at')).toBe('1000');
+    expect(storedItems()).toEqual(before);
+    expect(work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).toEqual(['item', 'meta', 'output']);
+  });
+
+  it('STO-01 not UTF-8: a file that does not decode is listed with a fixed reason and the rest run', () => {
+    addFixtures();
+    addRawSource(vault, { kind: 'doordash', fileName: 'bin.csv', sha256: sha('d'), importedAt: 3, bytes: Uint8Array.of(0xff, 0xfe, 0x00, 0x80) });
+    const status = startStorage(vault, work, 1000);
+    expect(status.rejected).toBe(1);
+    expect(JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'rejected'") as string)).toEqual([
+      { sha256: sha('d'), fileName: 'bin.csv', reason: 'The file is not valid UTF-8 text.' },
+    ]);
+    expect(status.trips).toBeGreaterThan(0);
   });
 });
