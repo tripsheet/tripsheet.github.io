@@ -7,12 +7,12 @@ import { CENTER_MIN_FOLDED, type Registry } from './venues';
 /** Same place: within D-35's "car moved" distance (150 m, SEG-13 a's threshold). */
 export const SAME_PLACE_METERS = 150;
 
-/** v1's learned stores: the center from `known_stores`, the count from `store_observations` (real stops only). */
-export const V1_STORES_SQL = `SELECT k.store_name AS store, k.center_lat AS lat, k.center_lon AS lng,
+/** v1's stores: the center from `known_stores`, the count from `store_observations`; `locked` is placed by hand. */
+export const V1_STORES_SQL = `SELECT k.store_name AS store, k.center_lat AS lat, k.center_lon AS lng, k.locked AS locked,
   (SELECT COUNT(*) FROM store_observations o WHERE o.store_name = k.store_name) AS observations
   FROM known_stores k`;
 
-export interface V1Store { store: string; lat: number | null; lng: number | null; observations: number }
+export interface V1Store { store: string; lat: number | null; lng: number | null; locked: number | null; observations: number }
 
 export type VenueDiffKind = 'apart' | 'only_v1' | 'only_v2';
 export interface VenueDiff { kind: VenueDiffKind; store: string; meters: number | null; v1: number; v2: number }
@@ -26,12 +26,13 @@ interface Side { center: LatLng; n: number }
 /**
  * Compares the stores whose center each side would use (3 or more observations, VEN-03; for v1 its own
  * `store_observations` rows). Names match exactly (VEN-05; v1 keys `known_stores` by the full name too).
- * Stores with a center on neither side are not reported; manual venues (VEN-07) are not learned and skipped.
+ * Stores with a center on neither side are not reported. Stores placed by hand are not learned and are skipped:
+ * v2's manual venues (VEN-07) and v1's `locked` rows.
  */
 export function compareVenues(v1Rows: readonly V1Store[], registry: Registry): VenueReport {
   const v1 = new Map<string, Side>();
   for (const r of v1Rows) {
-    if (r.lat === null || r.lng === null || !Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
+    if (r.locked === 1 || r.lat === null || r.lng === null || !Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
     v1.set(r.store, { center: { lat: r.lat, lng: r.lng }, n: r.observations });
   }
   const v2 = new Map<string, Side>();

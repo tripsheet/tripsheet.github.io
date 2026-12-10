@@ -55,8 +55,10 @@ function readV1(v1) {
     try {
       const legs = db.prepare('SELECT start_time, end_time, movement_type, classification, needs_review, distance_meters, to_stop_id FROM legs').all();
       const stops = db.prepare('SELECT id, arrival_time, departure_time, type FROM stops').all();
-      const stores = db.prepare(gv.V1_STORES_SQL).all(); // issue #145: v1's learned store centers
-      return { legs: legs.map((r) => ({ ...r })), stops: stops.map((r) => ({ ...r })), stores: stores.map((r) => ({ ...r })) };
+      // Issue #145, report only: a database without v1's store tables gives no stores, never a failed period.
+      let stores = null;
+      try { stores = db.prepare(gv.V1_STORES_SQL).all().map((r) => ({ ...r })); } catch { stores = null; }
+      return { legs: legs.map((r) => ({ ...r })), stops: stops.map((r) => ({ ...r })), stores };
     } finally { db.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); tempDir = null; }
 }
@@ -129,7 +131,8 @@ async function runPeriod(dir) {
   if (period.v1) {
     const v1 = stage('v1', () => readV1(period.v1));
     sides.push(stage('v1', () => cmp.compare(gold, cmp.fromV1(v1.legs, v1.stops), notes, v2)));
-    venues = stage('venues', () => gv.compareVenues(v1.stores, result.timeline.registry)); // report only, no gate
+    // Report only (issue #145): a failure here prints one line and changes neither the gate nor the exit code.
+    try { venues = v1.stores ? gv.compareVenues(v1.stores, result.timeline.registry) : 'failed'; } catch { venues = 'failed'; }
   }
   return { period: period.id, timeZone: period.timeZone, stems: gold.days.map((d) => d.stem), sides, noteErrors, venues };
 }
@@ -151,7 +154,8 @@ async function main() {
     try {
       const report = await runPeriod(dir);
       console.log(cmp.formatReport(report, detail ? 'detail' : 'aggregates'));
-      if (report.venues) console.log(gv.formatVenueReport(report.period, report.venues, detail ? 'detail' : 'aggregates'));
+      if (report.venues === 'failed') console.log(`${report.period}: venues failed`);
+      else if (report.venues) console.log(gv.formatVenueReport(report.period, report.venues, detail ? 'detail' : 'aggregates'));
       if (report.sides.some((s) => !s.gate)) code = Math.max(code, 1);
     } catch (e) {
       // Aggregates: only the stage, never a parser message, path, date or place. --detail adds the message locally.

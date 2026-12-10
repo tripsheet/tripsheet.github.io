@@ -379,13 +379,15 @@ A check of the venue registry (VEN-01 to VEN-04), report only: it never fails th
   the same v2 run (`timeline.registry`). Both sides learn from their whole inputs, not only the period's
   days, so a later raw export gives v2 more stores; that is expected.
 - **Which stores.** Those with a center that a side would use: 3 or more observations (VEN-03; v1's own
-  rows for v1). Names match exactly (VEN-05). Manual venues (VEN-07) are not learned and are skipped.
+  rows for v1). Names match exactly (VEN-05). Stores placed by hand are not learned and are skipped:
+  v2's manual venues (VEN-07) and v1's `locked` rows.
 - **Same place.** Centers within 150 m (D-35's "car moved", SEG-13 a's threshold). Farther is `apart`;
   a center on one side only is `only_v1` or `only_v2`.
 - **Output.** One line of counts per period; `--detail` adds one line per difference with the store name
-  and the observation counts (local use only).
+  and the observation counts (local use only). A v1 database without the store tables, or any error in
+  the check, prints `pNN: venues failed` and leaves the gate and the exit code alone.
 
-First run on p02 (2026-12-10): 200 stores compared, 198 within 150 m. The rest, explained in issue #145:
+The kinds of difference on golden data (counts in the private notes; explained in issue #145):
 `only_v2` comes from v2's longer inputs; `only_v1` from v1 counting the same stop several times (v2
 counts a stop once, VEN-01); the two `apart` stores show VEN-03's leave-one-out missing a group of
-outliers (filed as a bug).
+outliers (bug #161).

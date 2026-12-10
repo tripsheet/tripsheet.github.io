@@ -16,14 +16,14 @@ CREATE TABLE store_observations (id INTEGER PRIMARY KEY, store_name TEXT NOT NUL
   lon REAL NOT NULL, observed_at TEXT NOT NULL);`;
 
 /** v1 rows: name, center, number of observation rows. */
-async function v1Rows(stores: [string, number, number, number][]): Promise<V1Store[]> {
+async function v1Rows(stores: [string, number | null, number | null, number, (1 | 0)?][]): Promise<V1Store[]> {
   const db = await sqlite();
   try {
     db.exec(V1_SCHEMA);
-    for (const [name, lat, lng, n] of stores) {
-      db.exec(`INSERT INTO known_stores (store_name, lat, lon, visit_count, center_lat, center_lon, radius_m)
-        VALUES ('${name}', ${lat}, ${lng}, ${n + 1}, ${lat}, ${lng}, 0)`);
-      for (let i = 0; i < n; i++) db.exec(`INSERT INTO store_observations (store_name, lat, lon, observed_at) VALUES ('${name}', ${lat}, ${lng}, '2032-01-01')`);
+    for (const [name, lat, lng, n, locked = 0] of stores) {
+      db.exec(`INSERT INTO known_stores (store_name, lat, lon, visit_count, locked, center_lat, center_lon, radius_m)
+        VALUES ('${name}', ${lat ?? 'NULL'}, ${lng ?? 'NULL'}, ${n + 1}, ${locked}, ${lat ?? 'NULL'}, ${lng ?? 'NULL'}, 0)`);
+      for (let i = 0; i < n; i++) db.exec(`INSERT INTO store_observations (store_name, lat, lon, observed_at) VALUES ('${name}', 1, 2, '2032-01-01')`);
     }
     return db.prepare(V1_STORES_SQL).all() as V1Store[];
   } finally { db.close(); }
@@ -42,6 +42,8 @@ describe('compareVenues (issue #145)', () => {
       ['Beta Pizza', 10.1, 20, 3],
       ['Gamma Tacos', 10.2, 20, 4], // v2 saw it only twice: no center there
       ['Delta Wok', 10.3, 20, 2], // fewer than 3 in v1 and absent in v2: not reported
+      ['Golf Grill', 10.6, 20, 4, 1], // locked in v1 (placed by hand): skipped, v2's center stands alone
+      ['Hotel Bakery', null, null, 4], // no center in v1: skipped
     ]);
     // The observation count comes from store_observations, not visit_count (which v1 also raises without one).
     expect(v1.find((r) => r.store === 'Alpha Diner')?.observations).toBe(5);
@@ -51,10 +53,11 @@ describe('compareVenues (issue #145)', () => {
       venue('Gamma Tacos', 10.2, 20, 2),
       venue('Echo Cafe', 10.4, 20, 3), // new in v2
       venue('Fox Deli', 10.5, 20, 0, 'manual'), // placed by hand: not learned, skipped
+      venue('Golf Grill', 10.7, 20, 3),
     ]));
-    expect(r).toMatchObject({ compared: 2, same: 1, apart: 1, onlyV1: 1, onlyV2: 1 });
+    expect(r).toMatchObject({ compared: 2, same: 1, apart: 1, onlyV1: 1, onlyV2: 2 });
     expect(r.diffs.map((d) => [d.kind, d.store, d.meters])).toEqual([
-      ['apart', 'Beta Pizza', 160], ['only_v2', 'Echo Cafe', null], ['only_v1', 'Gamma Tacos', null],
+      ['apart', 'Beta Pizza', 160], ['only_v2', 'Echo Cafe', null], ['only_v1', 'Gamma Tacos', null], ['only_v2', 'Golf Grill', null],
     ]);
   });
 
