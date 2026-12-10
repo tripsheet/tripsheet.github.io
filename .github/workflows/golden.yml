@@ -1,0 +1,82 @@
+name: Golden
+
+# Golden comparison (design 0016) against the private fixtures repository, as design 0002 section 5
+# ("CI access") describes. Needs the repository secret FIXTURES_TOKEN (design 0002, "Steps for
+# Kirill"); without it (forks, Dependabot) the job skips itself instead of failing.
+# The log holds counts per period id only: never a date, time, place, path or row. Nothing from the
+# private repository is uploaded as an artifact. Details are read in a local session (--detail).
+# Exit code of the runner: 0 every gate passes, 1 a gate fails, 2 an error.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FIXTURES_REPO: kshilimanov-design/tripsheet-fixtures
+
+jobs:
+  golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HAS_TOKEN: ${{ secrets.FIXTURES_TOKEN != '' }}
+    steps:
+      - name: Skip when the fixtures token is not configured
+        if: env.HAS_TOKEN != 'true'
+        run: echo "FIXTURES_TOKEN is not set - skipping the golden comparison."
+
+      # An expired or revoked token is not a missing secret: name it, so the checkout below fails only
+      # for reasons of its own (for example SHA-256 object IDs, D-18). The response is never printed.
+      - name: Check the fixtures token
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FIXTURES_TOKEN }}
+        run: |
+          if ! err=$(gh api "repos/$FIXTURES_REPO" --silent 2>&1); then
+            if grep -q 'HTTP 40[134]' <<<"$err"; then
+              echo "::error::FIXTURES_TOKEN expired or invalid: repeat the token steps in design 0002"
+            else
+              echo "::error::fixtures check failed (GitHub unreachable?)"
+            fi
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Before the private checkout and without install scripts, so no dependency's install code runs
+      # while the fixtures are on disk. The CI workflow's own job runs the scripts.
+      - if: env.HAS_TOKEN == 'true'
+        run: npm ci --ignore-scripts
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          repository: ${{ env.FIXTURES_REPO }}
+          token: ${{ secrets.FIXTURES_TOKEN }}
+          path: .fixtures
+          fetch-depth: 1
+          persist-credentials: false
+
+      # node directly, not `npm run golden`: npm echoes the command line, and with it the fixtures path.
+      - name: Compare with the golden periods
+        if: env.HAS_TOKEN == 'true'
+        run: node --disable-warning=ExperimentalWarning scripts/golden.mjs .fixtures
