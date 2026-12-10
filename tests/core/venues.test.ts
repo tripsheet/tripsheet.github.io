@@ -54,7 +54,7 @@ describe('buildRegistry: places of one store (VEN-01, D-51)', () => {
       expect(reg.reviews).toEqual([]);
       const main = reg.venues[0]!;
       expect(meters(main.center, c.mainAt)).toBeLessThan(10);
-      expect(main.radius).toBeLessThan(300);
+      expect(main.radius).toBeLessThanOrEqual(c.maxRadius);
       // Each place matches locally: no circle reaches the other place.
       for (const v of reg.venues) expect(storeMatchMeters(v)).toBeLessThan(700);
       expect(learnedCenter(reg, 'Taco') !== null).toBe(c.expectCenter);

@@ -180,8 +180,10 @@ export function classify(input: ClassifyInput): Item[] {
   const ordersById = new Map(orders.map((o) => [o.id, o]));
   const homes = places.filter((p) => p.kind === 'home');
   const atHome = (p: LatLng, start: number, end: number): boolean => homes.some((h) => placeHolds(h, p, start, end));
+  // Conventions: each place of a store is its own circle (VEN-01, D-51); a store is listed once, at its nearest place.
   const nearVenue = (p: LatLng): { store: string; meters: number }[] =>
-    registry.venues.flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; }).sort((a, b) => a.meters - b.meters);
+    registry.venues.flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; })
+      .sort((a, b) => a.meters - b.meters).filter((c, i, all) => all.findIndex((x) => x.store === c.store) === i);
   const workNear = (p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
 
   const { home, hasEv, blockOf } = anchorFlags(items, orders, places, blocks);

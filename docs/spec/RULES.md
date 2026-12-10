@@ -22,7 +22,7 @@ v1's starting values; they live in one config module.
   lies within a radius, uses it.
 - Distances are meters inside the app and miles in reports (1 mile = 1609.344 m).
 - Store match distance: a point is at a registry venue when it lies within max(radius, 200 m) + 150 m of
-  the center of one of the store's places (VEN-01; a store can have several, D-51). Every "near a known venue" test uses it (VEN-04, VEN-06, CLS-07, CAN-01,
+  the center of one of the store's places (VEN-01; a store can have several, D-51); a store near a point is named once, at its nearest place. Every "near a known venue" test uses it (VEN-04, VEN-06, CLS-07, CAN-01,
   CAN-04, CAN-05).
 - Every inference records a confidence from 0 to 1 and its evidence: the rule IDs that fired and the
   inputs they used.
