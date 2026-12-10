@@ -1,10 +1,8 @@
 // Map of one golden-draft day (design 0003): builds the features, MapView draws them.
 // Rule 7: the map shows no file text. The only label is the row id, which passed its pattern check.
-import { lazy, Suspense, useMemo } from 'react';
+import { useMemo } from 'react';
 import type { Day } from '../core/golden';
-import type { MapData, Pos } from './MapView';
-
-const MapView = lazy(() => import('./MapView'));
+import MapView, { type MapData, type Pos } from './MapView'; // DayMap itself is lazy-loaded by the golden screen
 
 interface Props { day: Day; selectedId: string | null; onSelect: (id: string) => void }
 
@@ -36,5 +34,5 @@ function build(day: Day, selectedId: string | null): MapData {
 
 export default function DayMap({ day, selectedId, onSelect }: Props) {
   const data = useMemo(() => build(day, selectedId), [day, selectedId]);
-  return <Suspense fallback={<p>Loading map...</p>}><MapView data={data} scope={day.day} onSelect={onSelect} /></Suspense>;
+  return <MapView data={data} scope={day.day} onSelect={onSelect} />;
 }

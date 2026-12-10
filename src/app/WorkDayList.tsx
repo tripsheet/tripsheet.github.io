@@ -1,5 +1,6 @@
 // Rows of one work day: stop, trip, stop, with category, miles, confidence and the rules behind them (design 0026).
 // Text from files (names, stores, notes, questions) is rendered as React text only (CLAUDE.md rule 7).
+import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { WorkDayDetail } from '../worker/protocol';
@@ -53,15 +54,17 @@ function TripRow({ it }: { it: Trip }) {
 }
 
 export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext }: Props) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => { list.current?.querySelector('li.selected')?.scrollIntoView({ block: 'nearest' }); }, [selected]);
   return (
-    <ul className="rows">
+    <ul className="rows" ref={list}>
       {detail.items.map((it, i) => {
         const seq = first + i;
         const isSel = seq === selected;
         const why = evidenceOf(it);
         const rules = [...new Set(why.map((e) => e.rule))];
         return (
-          <li key={seq} className={`row${isSel ? ' selected' : ''}`} ref={isSel ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}>
+          <li key={seq} className={`row${isSel ? ' selected' : ''}`}>
             <button type="button" className="rowbtn" onClick={() => onSelect(seq)}>
               <span className="num">{seq}</span>{' '}
               {it.kind === 'stop' ? <StopRow it={it} detail={detail} timeZone={timeZone} /> : <>{timeText(it.start, timeZone)} – {timeText(it.end, timeZone)} <TripRow it={it} /></>}

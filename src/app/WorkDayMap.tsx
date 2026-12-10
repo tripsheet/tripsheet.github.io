@@ -1,10 +1,8 @@
 // Map of one work day (design 0026; D-19). Builds the features, MapView draws them.
 // Rule 7: the map shows no file text; the only label is our own item number.
-import { lazy, Suspense, useMemo } from 'react';
+import { useMemo } from 'react';
 import type { WorkDayDetail } from '../worker/protocol';
-import type { MapData, Pos } from './MapView';
-
-const MapView = lazy(() => import('./MapView'));
+import MapView, { type MapData, type Pos } from './MapView';
 
 interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void }
 
@@ -32,10 +30,14 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
       lines.push({ type: 'Feature', properties: { id, selected: isSel, dashed: piece.source !== 'dashcam' }, geometry: { type: 'LineString', coordinates: piece.points.map(([lat, lng]) => [lng, lat]) } });
     }
   });
+  if (detail.next) { // the next day's opening stop, greyed, and part of the fit; its label is "next"
+    const { lat, lng } = detail.next.position.value;
+    stops.push({ type: 'Feature', properties: { id: 'next', selected: false, grey: true }, geometry: { type: 'Point', coordinates: [lng, lat] } });
+  }
   return { lines: { type: 'FeatureCollection', features: lines }, stops: { type: 'FeatureCollection', features: stops } };
 }
 
 export default function WorkDayMap({ detail, first, scope, selected, onSelect }: Props) {
   const data = useMemo(() => build(detail, first, selected), [detail, first, selected]);
-  return <Suspense fallback={<p>Loading map...</p>}><MapView data={data} scope={scope} onSelect={(id) => onSelect(Number(id))} /></Suspense>;
+  return <MapView data={data} scope={scope} onSelect={(id) => { if (id !== 'next') onSelect(Number(id)); }} />;
 }

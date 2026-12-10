@@ -35,7 +35,8 @@ const dayMiles = (t: Totals): number => Object.values(t.byCategory).reduce((a, b
 export function WorkDays() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [index, setIndex] = useState<WorkDayIndex | null>(null);
-  const [detail, setDetail] = useState<{ key: string; computedAt: number; data: WorkDayDetail } | null>(null);
+  // The last day that arrived stays on screen (and the map mounted) while the next one loads.
+  const [detail, setDetail] = useState<{ key: string; first: number; data: WorkDayDetail } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hashKey, setHashKey] = useState(keyFromHash);
   const [selected, setSelected] = useState<number | null>(null);
@@ -50,7 +51,7 @@ export function WorkDays() {
   // Reload the index whenever the working DB was computed again.
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   const reload = useCallback((): void => {
-    getWorkDays().then(setIndex, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    getWorkDays().then((i) => { setError(null); setIndex(i); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 
@@ -63,14 +64,13 @@ export function WorkDays() {
     getWorkDay(index.computedAt, day.first, day.last).then((d) => {
       if (stale) return;
       if (d === null) reload(); // a recompute ran in between: the index is old
-      else setDetail({ key: day.key, computedAt: index.computedAt, data: d });
+      else { setError(null); setDetail({ key: day.key, first: day.first, data: d }); }
     }, (e: unknown) => { if (!stale) setError(e instanceof Error ? e.message : String(e)); });
     return () => { stale = true; };
   }, [index, day, reload]);
 
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;
-  const current = detail && day && detail.key === day.key && index && detail.computedAt === index.computedAt ? detail.data : null;
 
   return (
     <div className="golden">
@@ -85,7 +85,7 @@ export function WorkDays() {
           <div className="bar">
             <button type="button" disabled={at === 0} onClick={() => go(days[at - 1]!.key)}>Previous</button>
             <select aria-label="Work day" value={day.key} onChange={(e) => go(e.target.value)}>
-              {days.map((d) => <option key={d.key} value={d.key}>{dayText(d.date)}{d.key !== d.date ? ` (${d.key.slice(10)})` : ''} · {miles(dayMiles(d.totals))} mi · {d.reviews} to review</option>)}
+              {days.map((d) => <option key={d.key} value={d.key}>{dayText(d.date)}{d.key !== d.date ? ` (${d.key.slice(10)})` : ''} · {miles(dayMiles(d.totals))} mi driven (all categories) · {d.reviews} to review</option>)}
             </select>
             <button type="button" disabled={at === days.length - 1} onClick={() => go(days[at + 1]!.key)}>Next</button>
           </div>
@@ -96,26 +96,27 @@ export function WorkDays() {
               <TotalsText t={week.totals} />
             </details>
           ) : null}
-          <p className="dayhead">{OPENED[day.opened]} (OUT-11). {day.stops} stops, {day.trips} trips. This day: {miles(dayMiles(day.totals))} mi in categories.</p>
-          {current ? (
+          <p className="dayhead">{OPENED[day.opened]} (OUT-11). {day.stops} stops, {day.trips} trips. This day: {miles(dayMiles(day.totals))} mi driven (all categories).</p>
+          {detail && detail.key !== day.key ? <p>Loading the day...</p> : null}
+          {detail ? (
             <div className="layout">
               <div className="listcol">
-                <WorkDayList detail={current} first={day.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} onOpenNext={() => { const n = days[at + 1]; if (n) go(n.key); }} />
-                {current.otherReviews.length > 0 ? (
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} onOpenNext={() => { const n = days[at + 1]; if (n) go(n.key); }} />
+                {detail.data.otherReviews.length > 0 ? (
                   <>
                     <h2>Other review items</h2>
-                    <ul>{current.otherReviews.map((r, i) => <li key={i}><strong>{r.rule}</strong> {r.question}</li>)}</ul>
+                    <ul>{detail.data.otherReviews.map((r, i) => <li key={i}><strong>{r.rule}</strong> {r.question}</li>)}</ul>
                   </>
                 ) : null}
-                {current.unattached.length > 0 ? (
+                {detail.data.unattached.length > 0 ? (
                   <>
                     <h2>Orders with no location data</h2>
-                    <ul>{current.unattached.map((e, i) => <li key={i}>{new Date(e.time).toLocaleString('en-GB', { timeZone: index.timeZone })} {e.kind} {current.stores[e.order] ?? ''}</li>)}</ul>
+                    <ul>{detail.data.unattached.map((e, i) => <li key={i}>{new Date(e.time).toLocaleString('en-GB', { timeZone: index.timeZone })} {e.kind} {detail.data.stores[e.order] ?? ''}</li>)}</ul>
                   </>
                 ) : null}
               </div>
               <div className="map">
-                <WorkDayMap detail={current} first={day.first} scope={day.key} selected={selected} onSelect={setSelected} />
+                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={setSelected} />
               </div>
             </div>
           ) : <p>Loading the day...</p>}

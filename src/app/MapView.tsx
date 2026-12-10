@@ -7,7 +7,7 @@ export type Pos = [number, number]; // lng, lat
 interface Feature { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }
 export interface Collection { type: 'FeatureCollection'; features: Feature[] }
 /**
- * Lines carry `id`, `selected`, `dashed`; stop points carry `id`, `selected`, and optionally `home` (darker circle) or
+ * Lines carry `id`, `selected`, `dashed`; stop points carry `id`, `selected`, and optionally `home` (darker circle), `grey` (the next work day's opening stop) or
  * `dot` ('pickup' | 'delivery': a small dot that has no label).
  */
 export interface MapData { lines: Collection; stops: Collection }
@@ -51,7 +51,7 @@ export default function MapView({ data, scope, onSelect }: Props) {
           m.addSource('tracks', { type: 'geojson', data: EMPTY as never });
           m.addSource('stops', { type: 'geojson', data: EMPTY as never });
           const sel = ['case', ['get', 'selected'], '#e65100', '#1565c0'] as never;
-          const dot = ['case', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
+          const dot = ['case', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'grey'], true], '#9e9e9e', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
           m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['!', ['get', 'dashed']], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
           m.addLayer({ id: 'lines-dashed', type: 'line', source: 'tracks', filter: ['get', 'dashed'], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3], 'line-dasharray': [2, 2] } });
           m.addLayer({ id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': ['case', ['has', 'dot'], 4, ['get', 'selected'], 10, 7], 'circle-color': dot, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
