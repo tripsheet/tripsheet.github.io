@@ -69,10 +69,12 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts }, parts);
           break;
         }
-        case 'import':
+        case 'import': {
           if (!(req.bytes instanceof ArrayBuffer)) throw new Error('This file is not a Tripsheet vault export or backup.');
-          scope.postMessage({ id, ok: true, status: await importFile(vault, work, sqlite3, new Uint8Array(req.bytes), now) });
+          const r = await importFile(vault, work, sqlite3, new Uint8Array(req.bytes), now, req.replace === true);
+          scope.postMessage('confirm' in r ? { id, ok: true, status: readStatus(vault, work), confirm: r.confirm } : { id, ok: true, status: r.status });
           break;
+        }
       }
     } catch (e) {
       scope.postMessage(e instanceof RecomputeAfterImportError
