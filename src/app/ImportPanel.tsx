@@ -1,0 +1,76 @@
+import { useRef, useState, type ChangeEvent } from 'react';
+import { importSources, type ImportOutcome } from '../worker/client';
+import type { ImportSummary, SourceResult } from '../worker/protocol';
+
+const KIND_NAME = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'dashcam', sms: 'texts' } as const;
+
+/** STO-10: one line per file; names and messages are rendered as text only (CLAUDE.md rule 7). */
+function fileLines(r: SourceResult): string[] {
+  if (r.outcome === 'refused') return [`${r.fileName}: not imported: ${r.reason}`];
+  const head = `${r.fileName}: ${r.outcome === 'added' ? 'added' : 'already imported'} (${KIND_NAME[r.kind]})`;
+  const more = r.moreWarnings > 0 ? [`and ${r.moreWarnings} more warnings`] : [];
+  return [
+    head, ...r.warnings.map((w) => `Warning: ${w}`), ...more,
+    ...(r.dropped > 0 ? [`${r.dropped} messages from other senders were left out`] : []),
+  ];
+}
+
+const date = (ms: number, timeZone: string): string => new Date(ms).toLocaleDateString('en-US', { timeZone });
+
+/** STO-10, SRC-08, D-39, STO-01, STO-09: the summary lines; every value is ours or a file name or message shown as text. */
+function summaryLines(s: ImportSummary): string[] {
+  const lines = [
+    `Stored files: ${s.stored.timeline} Timeline, ${s.stored.doordash} DoorDash, ${s.stored.dashcam} dashcam, ${s.stored.sms} texts`,
+    `Dates: ${s.range === null ? 'none' : `${s.range.first} to ${s.range.last}`} (time zone ${s.timeZone})`,
+    `Stops: ${s.stops}, trips: ${s.trips}, orders: ${s.orders}`,
+  ];
+  if (s.replaced.length > 0) lines.push(`Replaced by newer files: ${s.replaced.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
+  if (s.rejected.length > 0) lines.push(`Files that could not be read: ${s.rejected.map((r) => `${r.fileName} — ${r.reason}`).join('; ')}`);
+  if (s.outsideData.orders > 0) {
+    lines.push(`${s.outsideData.orders} orders on these days have no location data, so no trip carries their miles: ${s.outsideData.days.join(', ')}`);
+  }
+  if (s.dashcam.daysWithoutDashcam.length > 0) lines.push(`Days with Timeline drives but no dashcam file: ${s.dashcam.daysWithoutDashcam.join(', ')}`);
+  if (s.dashcam.remind && s.dashcam.newestFix !== null) {
+    lines.push(`Your newest dashcam data is from ${date(s.dashcam.newestFix, s.timeZone)}. The camera keeps only its two newest files: copy them to this device at least once a month.`);
+  }
+  return lines;
+}
+
+/** Import files (design 0025): any number of files at once, recognized by content. */
+export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunning: (running: boolean) => void }) {
+  const [progress, setProgress] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const pick = (e: ChangeEvent<HTMLInputElement>): void => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = '';
+    if (files.length === 0) return;
+    onRunning(true);
+    setOutcome(null);
+    importSources(files, setProgress).then(setOutcome).finally(() => { setProgress(null); onRunning(false); });
+  };
+
+  return (
+    <section aria-label="Import files">
+      <h2>Import files</h2>
+      <p>Pick Timeline, DoorDash, dashcam and text-message files, any number at once. Tripsheet recognizes each by its content.</p>
+      <p>
+        {/* No accept filter: .sms and GPSData….txt have no standard type, and Android pickers grey out files that do not match. */}
+        <button type="button" onClick={() => fileInput.current?.click()} disabled={disabled} style={{ minHeight: 44, padding: '0 1rem' }}>
+          {progress ?? 'Import files'}
+        </button>
+        <input ref={fileInput} type="file" multiple onChange={pick} hidden />
+      </p>
+      {outcome !== null && (
+        <>
+          <ul>{outcome.files.flatMap(fileLines).map((l, i) => <li key={i}>{l}</li>)}</ul>
+          {outcome.computeError !== null && (
+            <p role="alert">Your files are stored, but computing failed: {outcome.computeError}. The earlier results are kept.</p>
+          )}
+          {outcome.summary !== null && <ul>{summaryLines(outcome.summary).map((l, i) => <li key={i}>{l}</li>)}</ul>}
+        </>
+      )}
+    </section>
+  );
+}
