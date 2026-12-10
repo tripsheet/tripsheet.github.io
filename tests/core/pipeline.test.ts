@@ -6,6 +6,8 @@ import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline } from '../../src/core/timeline';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+import cfA from '../fixtures/synthetic/SRC-07-conflict-a.json?raw';
+import cfB from '../fixtures/synthetic/SRC-07-conflict-b.json?raw';
 
 const given = { timeZone: 'UTC', labels: [], flexMarks: [] };
 const base: PipelineInput = { timeline: [], doordash: [], dashcam: [], sms: [], given, answers: NO_ANSWERS };
@@ -50,5 +52,57 @@ describe('runPipeline (design 0016)', () => {
     expect(r.sessions).toEqual([]);
     expect(r.blocks).toEqual([]);
     expect(r.dashcam.periods).toEqual([]);
+  });
+
+  describe('a pending SRC-07 stretch (issue #159)', () => {
+    const at = (hm: string) => Date.parse(`2026-03-02T${hm}:00Z`);
+    const files = () => {
+      const a = parseTimeline('a', cfA), b = parseTimeline('b', cfB);
+      if (!a.ok || !b.ok) throw new Error('fixture does not parse');
+      return [a.file, b.file];
+    };
+    const inStretch = (r: ReturnType<typeof runPipeline>) =>
+      r.items.filter((i) => i.kind === 'trip' && i.mode === 'drive' && i.start < at('09:00') && i.end > at('08:20'));
+
+    it('asks which file is right and its drive trips wait for the answer (SRC-07, OUT-01)', () => {
+      const r = runPipeline({ ...base, timeline: files() });
+      expect(checkTimeline(r.items)).toEqual([]);
+      expect(r.facts.stretches.map((s) => s.resolution)).toEqual(['pending']);
+      const drives = inStretch(r);
+      expect(drives.length).toBeGreaterThan(0);
+      for (const t of drives) if (t.kind === 'trip') expect(t).toMatchObject({ awaiting: 'SRC-07', confidence: 0.5 });
+      const asked = r.items.flatMap((i) => i.reviews).filter((v) => v.rule === 'SRC-07');
+      expect(asked).toEqual([expect.objectContaining({ key: { start: at('08:20'), end: at('09:00') }, files: ['b', 'a'] })]);
+    });
+
+    it('two drives in the stretch: each waits and each carries the one question', () => {
+      const visit = (s: string, e: string, lat: string) => ({ startTime: `2026-03-02T${s}:00Z`, endTime: `2026-03-02T${e}:00Z`,
+        visit: { topCandidate: { placeId: 'p', semanticType: 'UNKNOWN', placeLocation: { latLng: `${lat}°, 20.0000°` } } } });
+      const drive = (s: string, e: string, from: string, to: string) => ({ startTime: `2026-03-02T${s}:00Z`, endTime: `2026-03-02T${e}:00Z`,
+        activity: { start: { latLng: `${from}°, 20.0000°` }, end: { latLng: `${to}°, 20.0000°` }, distanceMeters: 11000, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } });
+      const b = parseTimeline('b', JSON.stringify({ semanticSegments: [
+        visit('08:00', '08:20', '10.0000'), drive('08:20', '08:30', '10.0000', '10.1000'), visit('08:30', '08:40', '10.1000'),
+        drive('08:40', '08:50', '10.1000', '10.0000'), visit('08:50', '09:00', '10.0000'),
+      ] }));
+      if (!b.ok) throw new Error('fixture does not parse');
+      const r = runPipeline({ ...base, timeline: [files()[0]!, b.file] });
+      expect(checkTimeline(r.items)).toEqual([]);
+      expect(r.facts.stretches.map((s) => s.resolution)).toEqual(['pending']);
+      const drives = inStretch(r);
+      expect(drives).toHaveLength(2);
+      for (const t of drives) {
+        if (t.kind !== 'trip') continue;
+        expect(t.awaiting).toBe('SRC-07');
+        expect(t.reviews.filter((v) => v.rule === 'SRC-07')).toEqual([expect.objectContaining({ files: ['b', 'a'] })]);
+      }
+    });
+
+    it('an answer settles it: no question, nothing waits', () => {
+      const r = runPipeline({ ...base, timeline: files(), answers: { ...NO_ANSWERS, stretches: [{ start: at('08:20'), end: at('09:00'), fileId: 'b' }] } });
+      expect(r.facts.stretches.map((s) => s.resolution)).toEqual(['answer']);
+      expect(r.items.flatMap((i) => i.reviews).filter((v) => v.rule === 'SRC-07')).toEqual([]);
+      expect(r.items.filter((i) => i.kind === 'trip' && i.awaiting === 'SRC-07')).toEqual([]);
+      expect(inStretch(r).length).toBeGreaterThan(0);
+    });
   });
 });

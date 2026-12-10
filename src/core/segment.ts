@@ -55,7 +55,11 @@ const EVENT_NEAR_MS = 2 * MINUTE_MS;
 export interface Evidence { rule: string; note: string }
 export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[] }
 /** key: what an answer is stored against (source facts, never an item index). */
-export interface Review { rule: string; question: string; key: TimeRange & { position?: LatLng } }
+export interface Review {
+  rule: string; question: string; key: TimeRange & { position?: LatLng };
+  /** SRC-07: the Timeline files (SRC-05 file ids) to choose from, the latest import first. */
+  files?: string[];
+}
 
 /** Kind of a user label (LOC-03, LOC-05; design 0012). */
 export type LabelKind = 'home' | 'work' | 'flex_station' | 'other';
@@ -123,7 +127,8 @@ export interface Trip {
   parts: TripPart[];
   activities: number[];
   route: 'DIST-06' | null;
-  awaiting: 'SEG-12' | null;
+  /** SEG-12 or SRC-07: a drive trip waiting for that answer counts in no total (OUT-01). */
+  awaiting: 'SEG-12' | 'SRC-07' | null;
   carryInMeters: number;
   /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
   offerAt: number | null;
@@ -837,6 +842,24 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     if (!at) continue;
     at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
     at.reviews.push({ rule: 'SRC-06', question: 'Two settled dashcam clock periods overlap in time here. Which clock is right?', key: { start: o.start, end: o.end } });
+  }
+  // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
+  for (const st of ctx.facts.stretches) {
+    if (st.resolution !== 'pending') continue;
+    const over = (i: WItem) => i.start < st.end && i.end > st.start;
+    const drives = items.filter((i): i is WTrip => i.kind === 'trip' && i.mode === 'drive' && over(i));
+    for (const t of drives) {
+      t.awaiting = t.awaiting ?? 'SRC-07';
+      t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
+      t.evidence.push(evidence('SRC-07', 'inside a stretch where the Timeline files disagree and nothing decides which is right'));
+    }
+    // One question per stretch, on each of its drive trips (one answer settles all); with none, on the first item there.
+    const first = items.find(over) ?? items.find((i) => i.start <= st.end && i.end >= st.start);
+    const on: WItem[] = drives.length > 0 ? drives : first ? [first] : [];
+    for (const at of on) {
+      at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
+      at.reviews.push({ rule: 'SRC-07', question: 'Two Timeline files show different stops and trips here. Which file is right?', key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles] });
+    }
   }
   // SEG-05: an absorbed drive's meters go to the next drive trip anywhere after it; none: the stop is reviewed.
   items.forEach((it, i) => {
