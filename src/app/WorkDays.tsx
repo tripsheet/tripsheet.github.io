@@ -15,7 +15,8 @@ const OPENED: Record<Opened, string> = {
 };
 const keyFromHash = (): string | null => {
   const m = /^#days\/(.+)$/.exec(window.location.hash);
-  return m ? decodeURIComponent(m[1]!) : null;
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]!); } catch { return null; } // a malformed link falls back to the first day
 };
 
 function TotalsText({ t }: { t: Totals }) {
