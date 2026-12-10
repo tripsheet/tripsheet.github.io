@@ -101,7 +101,7 @@ export function WorkDays() {
           {detail ? (
             <div className="layout">
               <div className="listcol">
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} onOpenNext={() => { const n = days[at + 1]; if (n) go(n.key); }} />
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {detail.data.otherReviews.length > 0 ? (
                   <>
                     <h2>Other review items</h2>
