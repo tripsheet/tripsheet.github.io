@@ -28,13 +28,15 @@ issue #63): synthetic fixtures moved to phase 2 and the v1 vault import to phase
 
 ## Phase 2 — Core
 
-- [ ] Parsers: Timeline, DoorDash, dashcam
-- [ ] Synthetic fixtures for each rule family, written with each rule's code (from phase 1)
-- [ ] Segmentation into stop → trip → stop with the invariant tested
-- [ ] Event attachment, sessions, classification, distances
-- [ ] Golden comparison against v1 with every difference explained
+- [x] Parsers: Timeline, DoorDash, dashcam
+- [x] Synthetic fixtures for each rule family, written with each rule's code (from phase 1)
+- [x] Segmentation into stop → trip → stop with the invariant tested
+- [x] Event attachment, sessions, classification, distances
+- [x] Golden comparison against v1 with every difference explained
 
-**Gate:** all differences from v1 on golden datasets are explained as fixes or agreed changes.
+**Gate:** all differences from v1 on golden datasets are explained as fixes or agreed changes. Passed
+2026-12-10 (issue #74): `npm run golden` passes on p01 (v2) and p02 (v2 and v1) with no unexplained
+difference; the starting values were checked in design 0016 and RULES.md.
 
 ## Phase 3 — App
 
