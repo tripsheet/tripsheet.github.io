@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { parseDoorDash, mergeDoorDash } from '../../src/core/doordash';
 import { checkTimeline, type Item } from '../../src/core/segment';
 import { MSG_TOO_LARGE } from '../../src/storage/importError';
+import { digestHex } from '../../src/storage/backup';
 import { addRawSource, migrateVault, readRawSources } from '../../src/storage/vault';
 import { exportVault } from '../../src/storage/vaultFile';
 import { addSource, finishImport, sniffKind } from '../../src/worker/import';
+import { RecomputeAfterImportError } from '../../src/worker/transfer';
 import type { SourceResult } from '../../src/worker/protocol';
 import { startStorage } from '../../src/worker/recompute';
 import { expand } from '../helpers/dashcamScenario';
@@ -50,7 +52,10 @@ describe('import action (SRC-10, STO-10)', () => {
     // SRC-09: the stored bytes are the copy, the id is the original's hash.
     const row = readRawSources(vault).find((s) => s.kind === 'sms')!;
     expect(new TextDecoder().decode(row.bytes)).not.toBe(sms);
-    expect(row.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.sha256).toBe(await digestHex(enc(sms))); // SRC-05: of the original bytes
+    const [again] = await act(['d2.sms', sms]);
+    expect(again).toMatchObject({ outcome: 'already', kind: 'sms' });
+    expect(readRawSources(vault).filter((s) => s.kind === 'sms')).toHaveLength(1);
 
     const s = finishImport(vault, work, 5000);
     expect(s.stored).toEqual({ timeline: 1, doordash: 1, dashcam: 1, sms: 1 });
@@ -143,5 +148,39 @@ describe('import action (SRC-10, STO-10)', () => {
     work.exec("DELETE FROM meta WHERE key = 'sources'");
     startStorage(vault, work, 9000);
     expect(meta('computed_at')).toBe('9000');
+  });
+
+  it('STO-10 local dates: an order after local midnight in UTC is still the earlier local day', async () => {
+    vault.exec({ sql: "UPDATE setting SET json = ? WHERE key = 'timeZone'", bind: [JSON.stringify('America/Los_Angeles')] });
+    const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+      + '2026-03-03 02:50:00,2026-03-03 03:10:00,2026-03-03 03:40:00,Test Cafe,1,900,Order Delivered\n'; // 19:10 on 2 March in Los Angeles
+    await act(['o.csv', csv]);
+    expect(finishImport(vault, work, 5000).outsideData.days).toEqual(['2026-03-02']);
+    // The Timeline day moved to 03:00-05:30 UTC on 3 March: 19:00-21:30 on 2 March in Los Angeles.
+    const shifted = day.replace(/2026-03-02T(\d\d)/g, (_m, h: string) => `2026-03-03T${String(Number(h) - 5).padStart(2, '0')}`);
+    await act(['t.json', shifted]);
+    const s = finishImport(vault, work, 6000);
+    expect(s.timeZone).toBe('America/Los_Angeles');
+    expect(s.range).toEqual({ first: '2026-03-02', last: '2026-03-02' });
+  });
+
+  it('SRC-10 warnings: only the first five are returned, the rest are counted', async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => `2026-03-02 10:00:00,,,Shop ${i},1,100,Order Delivered`).join('\n');
+    const csv = `ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n${rows}\n`;
+    const [r] = await act(['w.csv', csv]);
+    if (r!.outcome === 'refused') throw new Error(r!.reason);
+    expect(r!.warnings).toHaveLength(5);
+    expect(r!.moreWarnings).toBe(4); // 8 skipped rows and 'no delivered orders': 9 warnings
+  });
+
+  it('STO-10 failed run: RecomputeAfterImportError, the file stays, computed_at is unchanged', async () => {
+    await act(['o.csv', orders]);
+    finishImport(vault, work, 5000);
+    await act(['day.json', day]);
+    // A label answer that is not a label makes the pipeline throw.
+    vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('labels', 'x', ?)", bind: [JSON.stringify({ id: 'x', kind: 'home' })] });
+    expect(() => finishImport(vault, work, 6000)).toThrow(RecomputeAfterImportError);
+    expect(readRawSources(vault)).toHaveLength(2);
+    expect(meta('computed_at')).toBe('5000');
   });
 });

@@ -84,6 +84,7 @@ interface ImportSummary {
   stops: number; trips: number; orders: number;
   outsideData: { orders: number; days: string[] };    // D-39, EVT-01
   dashcam: RetentionCheck;                            // SRC-08: remind, newestFix, daysWithoutDashcam
+  newestDashcamDay: string | null;                    // local date of dashcam.newestFix
   rejected: RejectedSource[];                         // STO-01: stored files the parser rejects
   replaced: ReplacedSource[];                         // STO-09; [] when no recompute ran
 }
@@ -92,11 +93,12 @@ interface ImportSummary {
 **Code** (all outside src/core):
 
 ```
-src/worker/recompute.ts   parseSource(kind, sha256, bytes) taken out of load(), used by load() and
+src/worker/recompute.ts   parseSource(kind, sha256, text) (decoded text) taken out of load(), used by load() and
                           the import (one parse path, so a file accepted at import is accepted at
                           recompute); writeWork gets `sources`; startStorage also checks them;
                           isStale(vault, work)
 src/storage/work.ts       writeWork(..., sources); readComputedSources(work)
+src/storage/backup.ts     digestHex exported (SHA-256 of the original bytes)
 src/worker/import.ts      sniffKind(text), addSource(vault, name, bytes, now, maxBytes),
                           finishImport(vault, work, now), importSummary(vault, work, now, replaced)
 src/worker/storage.worker.ts  two new cases
@@ -117,7 +119,7 @@ a time while storing.
 
 **Worker, `addSource`** (SRC-10, STO-01, SRC-09):
 
-1. `bytes.length` over `MAX_SOURCE_BYTES` (256 MiB) → refused, `MSG_TOO_LARGE`. The cap keeps the
+1. `bytes.length` over `MAX_SOURCE_BYTES` (128 MiB, in src/storage/importError.ts) → refused, `MSG_TOO_LARGE`. The cap keeps the
    decoded text under the engine's string limit with margin; dashcam files are about 63 MB.
 2. Zip signature (`PK\x03\x04`) → refused with the vault hint (a backup is binary, so this comes
    before decoding).
@@ -141,7 +143,7 @@ a time while storing.
 1. If the vault's sources differ from the working DB's `sources`, run `recomputeAfterImport`
    (STO-09); keep its `replaced`. Otherwise run nothing: the action added no file, and STO-09
    runs only after an import that added files.
-2. If that run throws: reply with the error and the status. The files stay stored; the previous
+2. If that run throws: it is reported as `RecomputeAfterImportError` (error and status). The files stay stored; the previous
    working DB stays (STO-03). Page text: "Your files are stored, but computing failed: <error>.
    The earlier results are kept."
 3. `importSummary` reads the working DB and the vault:
@@ -192,7 +194,7 @@ today (plus STO-09's proof run when it has candidates). The summary parses the `
   original is recognized by the original's SHA-256 (SRC-09).
 - iPhone Timeline (a JSON array), a vault JSON, a backup zip, a photo, an empty file: refused with
   the unknown or vault-hint message.
-- File over 256 MiB: refused on the page before reading, and again in the worker.
+- File over 128 MiB: refused on the page before reading, and again in the worker.
 - Tab closed mid-action: stored files stay; startup recomputes (STO-03).
 - Recompute fails: files stay, error shown, previous results kept; the next start or import retries.
 - Order inside one action: the browser's order, with increasing `imported_at`. It matters only
@@ -237,4 +239,4 @@ Golden impact: none. No core rule changes; `npm run golden` reads no storage.
 None for Kirill. Every visible part is what issue #146, #120 and the decisions already settle:
 the summary items are named in the issue, SRC-08, D-39, STO-01 and STO-09. Choices made within the
 issue: a file the parser refuses is not stored (section 3), files of one action keep the
-browser's order, and the 256 MiB cap is a technical limit, not a product rule.
+browser's order, and the 128 MiB cap is a technical limit, not a product rule.
