@@ -1,4 +1,5 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
+import type { ImportConfirm } from '../storage/vaultFile';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
 import type { StorageReply, StorageRequest, StorageStatus, WorkerEvent } from './protocol';
@@ -15,7 +16,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[] }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm }
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
 
 const set = (s: StorageState): void => { state = s; listeners.forEach((l) => l(s)); };
@@ -35,7 +36,7 @@ function start(): void {
     pending.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve(m.parts ? { status: m.status, parts: m.parts } : { status: m.status });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -69,9 +70,29 @@ export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type
 export const exportVault = (): Promise<ArrayBuffer[]> => request({ type: 'exportVault' }).then((r) => r.parts ?? []);
 /** STO-07: the full backup zip to save. */
 export const backup = (): Promise<ArrayBuffer[]> => request({ type: 'backup' }).then((r) => r.parts ?? []);
-/** STO-06, STO-07: the page never parses the file; the worker checks it. */
-export async function importFile(file: File): Promise<StorageStatus> {
+/** Saves bytes through a Blob URL and a download link. Text only, no HTML. */
+function save(parts: BlobPart[], type: string, name: string): void {
+  const url = URL.createObjectURL(new Blob(parts, { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  // Not at once: iOS Safari drops the download if the URL is gone before it starts.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+const localDate = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** STO-05: export the vault and save it; the one action behind the panel button and the reminder banner (STO-08). */
+export const downloadVault = async (): Promise<void> => save(await exportVault(), 'application/json', `tripsheet-vault-${localDate(new Date())}.json`);
+/** STO-07: the full backup, saved. */
+export const downloadBackup = async (): Promise<void> => save(await backup(), 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`);
+
+/** STO-06, STO-07: the page keeps the File so a confirmed import can be sent again. */
+export type ImportResult = { status: StorageStatus } | { confirm: ImportConfirm };
+/** STO-06, STO-07: the page never parses the file; the worker checks it. Without `replace`, data in the vault is never touched. */
+export async function importBytes(file: File, replace: boolean): Promise<ImportResult> {
   if (file.size > MAX_ZIP_BYTES) throw new Error(MSG_TOO_LARGE);
+  // Read on each call: the transfer empties the buffer, and a confirmed import sends the file again.
   const bytes = await file.arrayBuffer();
-  return (await request({ type: 'import', bytes }, [bytes])).status;
+  const r = await request({ type: 'import', bytes, replace }, [bytes]);
+  return r.confirm ? { confirm: r.confirm } : { status: r.status };
 }

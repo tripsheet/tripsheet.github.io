@@ -1,8 +1,8 @@
 // Full backup and restore (design 0021; STO-07): a store-only zip of the vault export and the raw sources.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import { ImportError, MSG_NOT_EMPTY, damaged } from './importError';
+import { ImportError, damaged } from './importError';
 import { addRawSource, markExported, readRawSources, type SourceKind } from './vault';
-import { loadVaultFile, replaceVault, vaultHoldsData, vaultJson } from './vaultFile';
+import { loadVaultFile, needsConfirm, replaceVault, vaultJson, type ImportConfirm } from './vaultFile';
 import { readZip, writeZip } from './zip';
 
 const SOURCES_FORMAT = 'tripsheet-sources';
@@ -74,14 +74,18 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Pr
   return { sources, temp: loadVaultFile(sqlite3, vaultJson) };
 }
 
-/** STO-07 step 5 (interim, Q1: empty vault only): one vault transaction; the temp database is closed always. */
-export function restoreBackup(vault: Database, checked: CheckedBackup, now: number): void {
+/** STO-07 step 5: one vault transaction; the temp database is closed always. Returns the confirmation when one is needed. */
+export function restoreBackup(vault: Database, checked: CheckedBackup, now: number, replace: boolean): ImportConfirm | null {
   try {
-    vault.transaction(() => {
-      if (vaultHoldsData(vault, true)) throw new ImportError(MSG_NOT_EMPTY);
+    return vault.transaction(() => {
+      const confirm = needsConfirm(vault, checked.temp, checked.sources.map((s) => s.sha256), replace);
+      if (confirm !== null) return confirm;
+      // The restore replaces raw sources too (Q1).
+      vault.exec('DELETE FROM raw_source');
       // STO-01: insert in manifest order with the original import times, so the import order is kept.
       for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes });
       replaceVault(vault, checked.temp, now);
+      return null;
     });
   } finally {
     checked.temp.close();

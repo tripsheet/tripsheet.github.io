@@ -2,7 +2,7 @@ import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ImportError } from '../../src/storage/importError';
 import {
-  VAULT_MIGRATIONS, migrateVault, putAnswer, readExportState, readVaultInputs,
+  VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readExportState, readVaultInputs,
 } from '../../src/storage/vault';
 import { EXPORTED_TABLES, WEEK_MS, exportDue, exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
@@ -36,7 +36,7 @@ beforeEach(async () => {
 });
 const fresh = async (): Promise<Database> => { const d = await memoryDb(); migrateVault(d); return d; };
 const load = (text: string) => loadVaultFile(s3, enc(text));
-const doImport = (target: Database, text: string, now = NOW): void => importVaultFile(target, load(text), now);
+const doImport = (target: Database, text: string, now = NOW, replace = false) => importVaultFile(target, load(text), now, replace);
 const state = (db: Database) => db.selectObjects('SELECT * FROM export_state');
 const dump = (db: Database) => ({ a: db.selectObjects('SELECT * FROM answer'), s: db.selectObjects('SELECT * FROM setting'), e: state(db) });
 
@@ -87,11 +87,29 @@ describe('vault export and import (STO-05, STO-06)', () => {
     expect(dump(vault)).toEqual(before);
   });
 
-  it('STO-06 a vault with data is refused (interim, Q1) and unchanged', async () => {
+  it('STO-06 a vault with data: needsConfirm and unchanged; with replace it equals the file, raw sources stay', async () => {
+    fill(vault);
     const text = exportVault(vault, NOW);
-    putAnswer(vault, 'notHome', pt);
+    const target = await fresh();
+    putAnswer(target, 'notHome', pt);
+    addRawSource(target, { kind: 'timeline', fileName: 'a.json', sha256: 'a'.repeat(64), importedAt: 1, bytes: new Uint8Array([1]) });
+    const before = dump(target);
+    const c = doImport(target, text);
+    expect(c).toMatchObject({ sources: false, file: { answers: vault.selectValue('SELECT count(*) FROM answer') }, here: { answers: 1, rawSources: 1, changedSinceExport: true, exportedAt: null } });
+    expect(dump(target)).toEqual(before);
+
+    expect(doImport(target, text, NOW + 1, true)).toBeNull();
+    expect(readExportState(target)).toEqual({ changed: false, exportedAt: NOW + 1 });
+    expect(target.selectValue('SELECT count(*) FROM raw_source')).toBe(1);
+    expect(exportVault(target, NOW)).toBe(text);
+  });
+
+  it('STO-06 a malformed file with replace changes nothing', async () => {
+    fill(vault);
+    const o = JSON.parse(exportVault(vault, NOW));
+    o.tables.answer[0].key = 'x';
     const before = dump(vault);
-    expect(() => doImport(vault, text)).toThrow(/already holds Tripsheet data/);
+    expect(() => doImport(vault, JSON.stringify(o), NOW, true)).toThrow(/damaged/);
     expect(dump(vault)).toEqual(before);
   });
 

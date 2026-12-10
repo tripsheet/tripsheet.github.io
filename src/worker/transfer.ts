@@ -3,7 +3,7 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { checkBackup, restoreBackup } from '../storage/backup';
 import { ImportError, MSG_TOO_LARGE } from '../storage/importError';
-import { importVaultFile, loadVaultFile } from '../storage/vaultFile';
+import { importVaultFile, loadVaultFile, type ImportConfirm } from '../storage/vaultFile';
 import { MAX_ZIP_BYTES } from '../storage/zip';
 import type { StorageStatus } from './protocol';
 import { readStatus, recompute } from './recompute';
@@ -19,12 +19,17 @@ const isZip = (b: Uint8Array): boolean => b.length >= 4 && b[0] === 0x50 && b[1]
  * STO-06, STO-07: told apart by the first bytes; every check runs before any vault write; then STO-03's recompute.
  * A recompute that fails after the commit keeps the restored vault (RecomputeAfterImportError).
  */
-export async function importFile(vault: Database, work: Database, sqlite3: Sqlite3Static, bytes: Uint8Array, now: number): Promise<StorageStatus> {
+export async function importFile(
+  vault: Database, work: Database, sqlite3: Sqlite3Static, bytes: Uint8Array, now: number, replace = false,
+): Promise<{ status: StorageStatus } | { confirm: ImportConfirm }> {
   if (bytes.length > MAX_ZIP_BYTES) throw new ImportError(MSG_TOO_LARGE);
-  if (isZip(bytes)) restoreBackup(vault, await checkBackup(sqlite3, bytes), now);
-  else importVaultFile(vault, loadVaultFile(sqlite3, bytes), now);
+  // Q1: without `replace`, a vault that holds data is not touched; the confirmation says what would be replaced.
+  const confirm = isZip(bytes)
+    ? restoreBackup(vault, await checkBackup(sqlite3, bytes), now, replace)
+    : importVaultFile(vault, loadVaultFile(sqlite3, bytes), now, replace);
+  if (confirm !== null) return { confirm };
   try {
-    return recompute(vault, work, now);
+    return { status: recompute(vault, work, now) };
   } catch (e) {
     throw new RecomputeAfterImportError(`The file was imported, but recomputing failed: ${e instanceof Error ? e.message : String(e)}`, readStatus(vault, work));
   }

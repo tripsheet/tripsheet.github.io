@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
-import { exportDue } from '../storage/vaultFile';
-import { backup, exportVault, importFile, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
+import { exportDue, type ImportConfirm } from '../storage/vaultFile';
+import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
 
 const PERSISTENCE_TEXT: Record<Persistence, string> = {
   granted: 'granted',
@@ -12,17 +12,20 @@ const PERSISTENCE_TEXT: Record<Persistence, string> = {
 // Persistence is asked once per page load, after storage is open; a blocked tab never asks.
 let asked: Promise<Persistence> | null = null;
 
-/** Saves bytes through a Blob URL and a download link; the URL is revoked at once. Text only, no HTML. */
-function save(parts: BlobPart[], type: string, name: string): void {
-  const url = URL.createObjectURL(new Blob(parts, { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  // Not at once: iOS Safari drops the download if the URL is gone before it starts.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+const when = (t: number): string => new Date(t).toLocaleString();
+
+/** STO-06, STO-07 (Q1): plain text for the confirmation; every number is ours, nothing comes from the file's text. */
+export function confirmText(c: ImportConfirm): string {
+  const part = (h: { rawSources: number; answers: number; settings: number }): string =>
+    `${h.answers} answers, ${h.settings} settings${c.sources ? `, ${h.rawSources} files` : ''}`;
+  const changed = c.here.changedSinceExport
+    ? c.here.exportedAt === null
+      ? 'This browser has changes that were never exported.'
+      : `This browser changed since its last export on ${when(c.here.exportedAt)}.`
+    : 'This browser has no changes since its last export.';
+  const gone = c.sources && c.missingFromBackup > 0 ? ` ${c.missingFromBackup} files here are not in the backup and will be removed.` : '';
+  return `This browser already holds Tripsheet data: ${part(c.here)}. Importing replaces them with the file's: ${part(c.file)}. ${changed}${gone} Replace?`;
 }
-const localDate = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** The storage status (design 0020): text only; every value is rendered as text (D-21). */
 export function StoragePanel() {
@@ -47,14 +50,19 @@ export function StoragePanel() {
     job().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setRunning(null));
   };
   const recompute = (): void => run('recompute', recomputeFromScratch);
-  // STO-05: the vault JSON. STO-07: the full backup. The file name carries the local date.
-  const exportJson = (): void => run('export', async () => save(await exportVault(), 'application/json', `tripsheet-vault-${localDate(new Date())}.json`));
-  const exportZip = (): void => run('backup', async () => save(await backup(), 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`));
-  // STO-06, STO-07: the file is untrusted; the worker checks it, the page never parses it.
+  // STO-05: the vault JSON. STO-07: the full backup.
+  const exportJson = (): void => run('export', downloadVault);
+  const exportZip = (): void => run('backup', downloadBackup);
+  // STO-06, STO-07: the file is untrusted; the worker checks it, the page never parses it. If the vault holds data
+  // the worker answers with what would be replaced; on OK the same bytes go again with `replace`.
   const pick = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (file) run('import', () => importFile(file));
+    if (!file) return;
+    run('import', async () => {
+      const first = await importBytes(file, false);
+      if ('confirm' in first && window.confirm(confirmText(first.confirm))) await importBytes(file, true);
+    });
   };
   const button = { minHeight: 44, padding: '0 1rem' };
 
@@ -85,7 +93,7 @@ export function StoragePanel() {
             </li>
             <li>Last computed: {state.status.computedAt === null ? 'never' : new Date(state.status.computedAt).toLocaleString()}</li>
           </ul>
-          {/* STO-08: the reminder is this line only (design 0021, Q2 open). */}
+          {/* STO-08: this line, and the banner on the home screen (design 0021, Q2). */}
           {exportDue(state.status.changedSinceExport, state.status.exportedAt, Date.now()) && (
             <p role="status">Your answers or settings changed since the last export. Export the vault to keep a copy.</p>
           )}

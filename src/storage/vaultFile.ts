@@ -2,10 +2,10 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
 import {
-  ImportError, MSG_NEWER, MSG_NOT_EMPTY, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
+  ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
 import {
-  ANSWER_KINDS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, type AnswerKind,
+  ANSWER_KINDS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
 } from './vault';
 
 /** STO-05: the allowlist. A table joins it in the migration that creates it, with its three change triggers (STO-08). */
@@ -164,16 +164,41 @@ function checkRows(temp: Database): void {
   });
 }
 
-/** STO-06 (interim, Q1): whether the vault holds any answer or setting, or with `sources` any raw source. */
-export function vaultHoldsData(vault: Database, sources: boolean): boolean {
-  const tables = sources ? ['answer', 'setting', 'raw_source'] : ['answer', 'setting'];
-  return tables.some((t) => vault.selectValue(`SELECT EXISTS (SELECT 1 FROM "${t}")`) === 1);
+/** What a vault or a file holds, for the confirmation (STO-06). */
+export interface Holding { rawSources: number; answers: number; settings: number }
+/** STO-06: sent instead of writing when the import would replace data and the user has not confirmed. */
+export interface ImportConfirm {
+  /** `true` for a backup restore, which also replaces raw sources. */
+  sources: boolean;
+  /** Backup only: local raw sources whose SHA-256 is not in the backup's manifest; the restore removes them. */
+  missingFromBackup: number;
+  file: Holding;
+  here: Holding & { changedSinceExport: boolean; exportedAt: number | null };
+}
+
+const count = (db: Database, table: string): number => db.selectValue(`SELECT count(*) FROM "${table}"`) as number;
+const holding = (db: Database): Holding => ({ rawSources: 0, answers: count(db, 'answer'), settings: count(db, 'setting') });
+
+/**
+ * STO-06, STO-07: inside the write transaction, so it cannot race: null when the import may go on (nothing to
+ * replace, or the user confirmed), otherwise what the file and this browser hold, and nothing is written.
+ * `fileSources` is the backup's source SHA-256 list, null for a vault JSON (which leaves raw sources alone).
+ */
+export function needsConfirm(vault: Database, temp: Database, fileSources: string[] | null, replace: boolean): ImportConfirm | null {
+  const sources = fileSources !== null;
+  const here = { ...holding(vault), rawSources: count(vault, 'raw_source') };
+  const holds = here.answers > 0 || here.settings > 0 || (sources && here.rawSources > 0);
+  if (replace || !holds) return null;
+  const state = readExportState(vault);
+  return { sources, file: { ...holding(temp), rawSources: fileSources?.length ?? 0 },
+    missingFromBackup: fileSources === null ? 0 : (vault.selectValues('SELECT sha256 FROM raw_source') as string[]).filter((h) => !fileSources.includes(h)).length,
+    here: { ...here, changedSinceExport: state.changed, exportedAt: state.exportedAt } };
 }
 
 /**
  * STO-06 step 6: replace the vault's answers and settings with the checked file's, in file order, written as the
  * app writes them, and mark the vault exported (it now equals a file the user holds). The caller runs this inside
- * one vault transaction, and (interim, Q1) has checked that the vault is empty.
+ * one vault transaction, after `needsConfirm`.
  */
 export function replaceVault(vault: Database, temp: Database, now: number): void {
   vault.exec('DELETE FROM answer; DELETE FROM setting');
@@ -186,12 +211,13 @@ export function replaceVault(vault: Database, temp: Database, now: number): void
   markExported(vault, now);
 }
 
-/** STO-06 (interim, Q1): import into an empty vault only. One transaction; the temp database is closed always. */
-export function importVaultFile(vault: Database, temp: Database, now: number): void {
+/** STO-06: one vault transaction; the temp database is closed always. Returns the confirmation when one is needed. */
+export function importVaultFile(vault: Database, temp: Database, now: number, replace: boolean): ImportConfirm | null {
   try {
-    vault.transaction(() => {
-      if (vaultHoldsData(vault, false)) throw new ImportError(MSG_NOT_EMPTY);
-      replaceVault(vault, temp, now);
+    return vault.transaction(() => {
+      const confirm = needsConfirm(vault, temp, null, replace);
+      if (confirm === null) replaceVault(vault, temp, now);
+      return confirm;
     });
   } finally {
     temp.close();

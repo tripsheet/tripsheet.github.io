@@ -175,8 +175,8 @@ saves `tripsheet-backup-YYYY-MM-DD.zip` from `new Blob(parts)`. Marks exported l
    `answerKey(kind, value) === key`. Setting key known (`timeZone`: a string that
    `Intl.DateTimeFormat` accepts). Unknown kind or setting key: the newer-version message
    (a newer app can add them without a migration, design 0020). VEH-06: see below.
-6. One vault transaction: (interim, Q1) refuse if the vault has any answer or setting row;
-   delete answers and settings; insert temp's rows in `seq` order with `json` written as
+6. One vault transaction: Q1 (a): if the vault has any answer or setting and the request has no `replace`, write
+   nothing and reply with `confirm`; else delete answers and settings; insert temp's rows in `seq` order with `json` written as
    `JSON.stringify(value)`; `changed = 0, exported_at = now` (this browser now equals a file
    the user holds). Raw sources untouched.
 7. `temp.close()` always. Then `recompute` (STO-03).
@@ -191,8 +191,8 @@ saves `tripsheet-backup-YYYY-MM-DD.zip` from `new Blob(parts)`. Marks exported l
    `sha256` 64 lowercase hex, unique; `bytesSha256` 64 lowercase hex; `importedAt` an integer >= 0.
 3. `crypto.subtle.digest('SHA-256', bytes)` per source must equal its `bytesSha256`.
 4. `vault.json` through import steps 1 to 5.
-5. One vault transaction: (interim, Q1) refuse if the vault has any raw source, answer or
-   setting; insert raw sources in manifest order with their `importedAt` (STO-01's import order
+5. One vault transaction: Q1 (a): the same check, also over raw sources; else delete raw sources and insert them
+   from the manifest in manifest order with their `importedAt` (STO-01's import order
    is kept); then import step 6.
 6. Recompute. If it throws, the restored vault stays and the error is shown (the file was valid;
    a pipeline failure is not a damaged file), exactly as at startup.
@@ -209,8 +209,9 @@ with a test, so a reading that breaks monotonicity refuses the whole import.
   Nothing was imported." The parenthesis names table, row number and check only.
 - "This backup was compressed by another program. Use the original backup file."
 - "This file is larger than Tripsheet can import." (JSON over 16 MB, any file over 4 GiB)
-- Interim (Q1): "This browser already holds Tripsheet data. Importing over it is not available
-  yet. Nothing was imported."
+- Confirmation (Q1 a, plain text, `window.confirm`): "This browser already holds Tripsheet data:
+  N answers, M settings[, K files]. Importing replaces them with the file's: ... <changes
+  wording> Replace?"
 
 **Reminder (STO-08)**: `exportDue = changed && (exportedAt === null || now - exportedAt >= 7 days)`,
 computed on the page from the status and `Date.now()`. Why 7 days: a week is the review period
@@ -221,7 +222,8 @@ unchanged vault.
 
 - "Vault last exported: never" or the local time, plus ", changed since" when changed.
 - When due: "Your answers or settings changed since the last export. Export the vault to keep a
-  copy." (`role="status"`; more prominent placement is Q2).
+  copy." (`role="status"`), and the same text with an "Export vault" button as a banner at the top of
+  the home screen while due (Q2 b).
 - Buttons "Export vault", "Download full backup", "Import vault or backup"; while running,
   "Exporting…" or "Importing…"; errors as text.
 
@@ -248,8 +250,7 @@ files of 63 MB, SOURCES.md) is a few hundred MB, checked on Kirill's phone.
 - Recompute fails after a restore: vault kept, error shown, Recompute button stays.
 - Export downloaded but the user cancels saving: the vault is marked exported anyway (the worker
   cannot see the save); the reminder returns at the next change.
-- Import into a vault with data: refused until Q1 is answered. Today no screen writes answers
-  (#148 not built), so real vaults are still empty.
+- Import into a vault with data: confirmed, then replaced (Q1 a); never merged.
 
 ## 7. Test plan
 
@@ -265,7 +266,7 @@ tests/storage/vaultFile.test.ts:
 - `STO-06 malformed` (critical failure path): a table of bad files (not JSON, wrong format, extra
   field, extra column, unknown kind, key mismatch, bad `json`, wrong category, duplicate key,
   over 16 MB); each throws its message and the vault's export and `export_state` are unchanged.
-- `STO-06 non-empty vault`: refused (interim).
+- `STO-06 non-empty vault`: needsConfirm and unchanged; with `replace` the vault equals the file.
 - `STO-08`: `putAnswer` sets the mark; export clears it and sets the time; import clears it;
   every allowlisted table has insert, update and delete triggers; `exportDue` at 6 and 7 days,
   never exported, unchanged.
@@ -287,7 +288,7 @@ Golden impact: none. Security review of the PR (D-08: storage and file input).
 ## 8. Open questions
 
 **Q1. Importing into a browser that already has data** (STO-06, STO-07; user-visible: data can
-be lost).
+be lost). Answered 2026-12-10: (a).
 - (a) Replace: after a confirmation that says what will be replaced (counts of answers and
   files, and whether this browser changed since its last export), the file replaces everything.
 - (b) Merge: the file's answers are added; for the same answer the file wins (or this browser
@@ -296,16 +297,14 @@ be lost).
 
 Recommendation: (a). "Restore" means the data comes back as it was; two merged histories can
 mix answers in a way nobody chose, and save order ("latest wins", STO-02) loses meaning across
-two devices. Until answered: import and restore work only into an empty vault (refusal message
-in section 5). This is correct under every option.
+two devices.
 
-**Q2. Where the export reminder shows** (STO-08). When is settled here (changed, and 7 days or
+**Q2. Where the export reminder shows** (STO-08). Answered 2026-12-10: (b). When is settled here (changed, and 7 days or
 never exported; Kirill may change the 7).
 - (a) Only the line in the storage panel.
 - (b) Also a banner at the top of the home screen with an "Export vault" button, until exported.
 - (c) A banner on every screen.
 
-Recommendation: (b): seen without hunting for it, quiet once exported. Until answered: the panel
-line only, which every option includes.
+Recommendation: (b): seen without hunting for it, quiet once exported.
 
 Affected parts: STO-06 and STO-07 (non-empty vault), STO-08 (placement), StoragePanel.tsx.

@@ -78,11 +78,34 @@ describe('full backup and restore (STO-07)', () => {
     expect(target.work.selectValue("SELECT count(*) FROM sqlite_master WHERE type = 'table'")).toBe(0);
   });
 
-  it('STO-07 a restore into a vault that holds sources is refused (interim, Q1) and changes nothing', async () => {
+  it('STO-07 restore into a vault with data: needsConfirm and nothing changes; with replace the vault equals the backup', async () => {
     const zip = join(await makeBackup(vault, NOW));
+    const target = await fresh();
+    const stale = enc('stale');
+    addRawSource(target.vault, { kind: 'dashcam', fileName: 'old.mp4', sha256: await hex(stale), importedAt: 1, bytes: stale });
+    putAnswer(target.vault, 'notHome', { lat: 1, lng: 2 });
+    const dump = (v: Database) => ({ r: readRawSources(v), a: v.selectObjects('SELECT * FROM answer ORDER BY seq'), e: readExportState(v) });
+    const before = dump(target.vault);
+
+    const r = await importFile(target.vault, target.work, s3, zip, NOW + 1);
+    expect(r).toEqual({ confirm: { sources: true, missingFromBackup: 1, file: { rawSources: 2, answers: 1, settings: 1 }, here: { rawSources: 1, answers: 1, settings: 0, changedSinceExport: true, exportedAt: null } } });
+    expect(dump(target.vault)).toEqual(before);
+
+    await importFile(target.vault, target.work, s3, zip, NOW + 1, true);
+    const rows = (v: Database) => readRawSources(v).map(({ id: _id, ...x }) => x);
+    expect(rows(target.vault)).toEqual(rows(vault));
+    expect(target.vault.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')).toEqual(vault.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq'));
+    expect(readExportState(target.vault)).toEqual({ changed: false, exportedAt: NOW + 1 });
+  });
+
+  it('STO-07 a malformed backup with replace changes nothing', async () => {
+    const zip = join(await makeBackup(vault, NOW));
+    const sha = readRawSources(vault)[0]!.sha256;
+    const patched = join(writeZip(readZip(zip).map((e) => (e.name === `sources/${sha}` ? { name: e.name, data: enc('x') } : e))));
     const before = readRawSources(vault).length;
-    await expect(importFile(vault, work, s3, zip, NOW)).rejects.toThrow(/already holds Tripsheet data/);
+    await expect(importFile(vault, work, s3, patched, NOW, true)).rejects.toThrow(/damaged or was changed/);
     expect(readRawSources(vault).length).toBe(before);
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(1);
   });
 
   it('STO-07 a backup with a missing entry is refused and nothing is imported', async () => {
@@ -113,8 +136,8 @@ describe('full backup and restore (STO-07)', () => {
 
   it('STO-06 a vault JSON file imports through the same entry point and recomputes', async () => {
     const target = await fresh();
-    const status = await importFile(target.vault, target.work, s3, enc(exportVault(vault, NOW)), NOW);
-    expect(status.computedAt).toBe(NOW);
+    const r = await importFile(target.vault, target.work, s3, enc(exportVault(vault, NOW)), NOW);
+    expect('status' in r && r.status.computedAt).toBe(NOW);
     expect(target.vault.selectValue('SELECT count(*) FROM answer')).toBe(1);
   });
 });

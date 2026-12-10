@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { confirmText } from '../../src/app/StoragePanel';
+import type { ImportConfirm } from '../../src/storage/vaultFile';
+
+type Here = ImportConfirm['here'];
+const base = (o: { sources?: boolean; missingFromBackup?: number; here?: Partial<Here> } = {}): ImportConfirm => ({
+  sources: o.sources ?? false, missingFromBackup: o.missingFromBackup ?? 0,
+  file: { rawSources: 2, answers: 3, settings: 1 },
+  here: { rawSources: 5, answers: 7, settings: 1, changedSinceExport: false, exportedAt: null, ...o.here },
+});
+
+describe('confirmText (STO-06, STO-07)', () => {
+  it('names the three change states', () => {
+    expect(confirmText(base({ here: { changedSinceExport: true, exportedAt: null } }))).toContain('changes that were never exported.');
+    expect(confirmText(base({ here: { changedSinceExport: true, exportedAt: 1_765_400_000_000 } }))).toContain('changed since its last export on');
+    expect(confirmText(base())).toContain('no changes since its last export.');
+  });
+  it('mentions files only for a backup, and the files that will be removed', () => {
+    expect(confirmText(base())).not.toMatch(/files/);
+    expect(confirmText(base({ sources: true }))).toContain('7 answers, 1 settings, 5 files');
+    expect(confirmText(base({ sources: true }))).not.toContain('will be removed');
+    expect(confirmText(base({ sources: true, missingFromBackup: 3 }))).toContain('3 files here are not in the backup and will be removed.');
+  });
+});

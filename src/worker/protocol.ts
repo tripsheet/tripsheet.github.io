@@ -1,4 +1,5 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
+import type { ImportConfirm } from '../storage/vaultFile';
 
 export interface StorageStatus {
   vaultSchema: number;
@@ -26,9 +27,11 @@ export type WorkerEvent =
 
 export type StorageRequest = { id: number } & (
   | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }
-  | { type: 'import'; bytes: ArrayBuffer }); // bytes transferred
+  | { type: 'import'; bytes: ArrayBuffer; replace: boolean }); // bytes transferred
 export type StorageReply =
   /** `parts`: a file to save, transferred. */
   | { id: number; ok: true; status: StorageStatus; parts?: ArrayBuffer[] }
+  /** An import that would replace data and was not confirmed: nothing was written (STO-06). */
+  | { id: number; ok: true; status: StorageStatus; confirm: ImportConfirm }
   /** `status`: the state after a failure that kept a change (STO-07: restored, but recompute failed). */
   | { id: number; ok: false; error: string; status?: StorageStatus };
