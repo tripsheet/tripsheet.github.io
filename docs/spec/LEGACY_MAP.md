@@ -84,7 +84,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T3.2, T3.3 | Manual stop insertion and mode change classified without session context | Not applicable: an answer triggers a full recomputation with full context (D-12, CLS-13) |
 | T3.4 | Applying a place label must not retype stops that have orders | SEG-10 |
 | T3.5 | Removing a short walk must keep the timeline connected through user-locked stops | Dropped: no removal passes (SEG-01); answers are keyed to source facts (CLS-13) |
-| T3.6, T3.7, T3.8 | API input checks, SQLite foreign keys, one import at a time | Not applicable: v1 Flask/SQLite server |
+| T3.6, T3.7, T3.8 | API input checks, SQLite foreign keys, one import at a time | T3.6, T3.7 not applicable: v1 Flask/SQLite server. T3.8: STO-10 (one import action at a time; the worker runs requests one after another) |
 | T4.1 | CSV export in local time; unclassified drives included and marked | OUT-05, OUT-08 |
 | T4.2 | PDF export over a date range | OUT-01, OUT-05 |
 | T4.3, T4.4 | Timeline pagination; caching store lookups during import | Not applicable: v1 server performance |
@@ -92,7 +92,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T4.6 | Coordinates without the degree sign | SRC-02 |
 | T4.7 | Movement with no mode, ending where an order event happened: review | SEG-09 |
 | T4.8 | Reject rows where delivery is not after pickup | SRC-03 |
-| T4.9 | Google-only import; warn on empty files | SRC-01, SRC-03 (warnings on empty files) |
+| T4.9 | Google-only import; warn on empty files | SRC-01, SRC-03 (warnings on empty files), shown at import by SRC-10 |
 | T4.10 | Timestamps ending in "Z" | SRC-01 |
 | T4.11, T4.11a | Unlock and reprocess one stop or leg; remember the last import paths | Dropped: the working DB is rebuilt from sources and vault answers (D-12) |
 | T4.11b, T4.11b1, T4.11b2, T4.11c | Windowed re-run of the engine, neighborhood rebuild, "unlock and reprocess" button | Dropped: the working DB is rebuilt from sources and vault answers (D-12) |
@@ -221,5 +221,5 @@ applicable), plus T6.91 to T6.99 from v1's code, tests and CLAUDE.md.
 | Odometer CSV import and export (T8.2) | Dropped: the vault export round-trips readings (STO-05, STO-06) |
 | Repairing stops and legs after the fact | The SEG-01 invariant |
 | Geocoding cache, store locations, place labels, persistent DB | Vault (D-12) |
-| Flask API and import progress over SSE | Messages between the worker and the UI |
+| Flask API and import progress over SSE | Messages between the worker and the UI; the import screen's progress per file (STO-10, design 0025) |
 | Streaming JSON parsing (ijson) | Parsing in the worker; streaming only if phone memory requires it |
