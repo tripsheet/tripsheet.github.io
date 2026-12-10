@@ -1,8 +1,9 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
+import type { AnswerKind } from '../storage/vault';
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { ImportSummary, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
+import type { ImportSummary, QueueIndex, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
   | { kind: 'starting' }
@@ -16,7 +17,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex }
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
 
 const set = (s: StorageState): void => { state = s; listeners.forEach((l) => l(s)); };
@@ -36,7 +37,7 @@ function start(): void {
     pending.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -74,6 +75,14 @@ export const getWorkDays = (): Promise<WorkDayIndex> => request({ type: 'workDay
 /** One work day by its seq range; null when a recompute ran since `computedAt`. */
 export const getWorkDay = (computedAt: number, first: number, last: number): Promise<WorkDayDetail | null> =>
   request({ type: 'workDay', computedAt, first, last }).then((r) => r.day ?? null);
+/** REV-05: the open review items, the stored answers and the weekly counts. */
+export const getQueue = (): Promise<QueueIndex> => request({ type: 'queue' }).then((r) => {
+  if (!r.queue) throw new Error('No answer from storage.');
+  return r.queue;
+});
+/** REV-05, REV-06: store and remove answers in one transaction, then the full recompute. Refused when `computedAt` is old. */
+export const sendAnswers = (computedAt: number, put: { kind: AnswerKind; value: unknown }[], remove: { kind: AnswerKind; key: string }[]): Promise<StorageStatus> =>
+  request({ type: 'answer', computedAt, put, remove }).then((r) => r.status);
 /** STO-05: the vault JSON to save. */
 export const exportVault = (): Promise<ArrayBuffer[]> => request({ type: 'exportVault' }).then((r) => r.parts ?? []);
 /** STO-07: the full backup zip to save. */

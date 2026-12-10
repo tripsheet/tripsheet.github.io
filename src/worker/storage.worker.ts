@@ -8,6 +8,7 @@ import { exportVault } from '../storage/vaultFile';
 import { RecomputeAfterImportError, importFile } from './transfer';
 import { addSource, finishImport } from './import';
 import { readWorkDay, readWorkDays } from './days';
+import { applyAnswer, readQueue } from './queue';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
@@ -97,6 +98,12 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), day: readWorkDay(vault, work, req) });
           break;
         }
+        case 'queue':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), queue: readQueue(vault, work) });
+          break;
+        case 'answer':
+          scope.postMessage({ id, ok: true, status: applyAnswer(vault, work, now, () => crypto.randomUUID(), req) });
+          break;
       }
     } catch (e) {
       scope.postMessage(e instanceof RecomputeAfterImportError
