@@ -111,7 +111,7 @@ export async function importSources(files: readonly File[], onProgress: (text: s
       if (file.size > MAX_SOURCE_BYTES) { results.push({ fileName: file.name, outcome: 'refused', reason: MSG_TOO_LARGE }); continue; }
       const bytes = await file.arrayBuffer();
       const r = await request({ type: 'addSource', fileName: file.name, bytes }, [bytes]);
-      if (r.source) results.push(r.source);
+      results.push(r.source ?? { fileName: file.name, outcome: 'refused', reason: 'No answer from storage.' });
     } catch (e) {
       results.push({ fileName: file.name, outcome: 'refused', reason: e instanceof Error ? e.message : String(e) });
     }

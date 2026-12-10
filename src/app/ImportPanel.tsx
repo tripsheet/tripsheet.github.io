@@ -15,8 +15,6 @@ function fileLines(r: SourceResult): string[] {
   ];
 }
 
-const date = (ms: number, timeZone: string): string => new Date(ms).toLocaleDateString('en-US', { timeZone });
-
 /** STO-10, SRC-08, D-39, STO-01, STO-09: the summary lines; every value is ours or a file name or message shown as text. */
 function summaryLines(s: ImportSummary): string[] {
   const lines = [
@@ -30,8 +28,8 @@ function summaryLines(s: ImportSummary): string[] {
     lines.push(`${s.outsideData.orders} orders on these days have no location data, so no trip carries their miles: ${s.outsideData.days.join(', ')}`);
   }
   if (s.dashcam.daysWithoutDashcam.length > 0) lines.push(`Days with Timeline drives but no dashcam file: ${s.dashcam.daysWithoutDashcam.join(', ')}`);
-  if (s.dashcam.remind && s.dashcam.newestFix !== null) {
-    lines.push(`Your newest dashcam data is from ${date(s.dashcam.newestFix, s.timeZone)}. The camera keeps only its two newest files: copy them to this device at least once a month.`);
+  if (s.dashcam.remind && s.newestDashcamDay !== null) {
+    lines.push(`Your newest dashcam data is from ${s.newestDashcamDay}. The camera keeps only its two newest files: copy them to this device at least once a month.`);
   }
   return lines;
 }
@@ -40,6 +38,7 @@ function summaryLines(s: ImportSummary): string[] {
 export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunning: (running: boolean) => void }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const pick = (e: ChangeEvent<HTMLInputElement>): void => {
@@ -48,7 +47,10 @@ export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunn
     if (files.length === 0) return;
     onRunning(true);
     setOutcome(null);
-    importSources(files, setProgress).then(setOutcome).finally(() => { setProgress(null); onRunning(false); });
+    setFailure(null);
+    importSources(files, setProgress).then(setOutcome)
+      .catch((err: unknown) => setFailure(err instanceof Error ? err.message : String(err)))
+      .finally(() => { setProgress(null); onRunning(false); });
   };
 
   return (
@@ -62,6 +64,7 @@ export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunn
         </button>
         <input ref={fileInput} type="file" multiple onChange={pick} hidden />
       </p>
+      {failure !== null && <p role="alert">The import failed: {failure}</p>}
       {outcome !== null && (
         <>
           <ul>{outcome.files.flatMap(fileLines).map((l, i) => <li key={i}>{l}</li>)}</ul>

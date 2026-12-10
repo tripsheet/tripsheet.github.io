@@ -49,6 +49,7 @@ export interface ImportSummary {
   stops: number; trips: number; orders: number;
   outsideData: { orders: number; days: string[] };
   dashcam: RetentionCheck;
+  newestDashcamDay: string | null;                    // local date of dashcam.newestFix
   rejected: RejectedSource[];
   replaced: ReplacedSource[];
 }

@@ -16,6 +16,7 @@ const MAX_WARNINGS = 5;
 const MSG_VAULT = 'This is a Tripsheet vault export or backup. Use "Import vault or backup" in the Storage section. Nothing was stored.';
 const MSG_NOT_UTF8 = 'The file is not valid UTF-8 text. Nothing was stored.';
 const MSG_UNKNOWN = 'Tripsheet does not recognize this file. It reads Google Timeline exports (JSON), DoorDash order exports (CSV), 70mai dashcam GPS files and DoorDash text-message exports (.sms). Nothing was stored.';
+const MSG_UNREADABLE = 'The file could not be read. Nothing was stored.';
 const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline export', doordash: 'DoorDash export', dashcam: 'Dashcam file', sms: 'Text-message export' };
 
 /** SRC-10: by content, never by file name; cheap substring tests only. `vault` is an export of this app. */
@@ -45,13 +46,15 @@ export async function addSource(vault: Database, fileName: string, bytes: Uint8A
   if (kind === 'vault') return refused(fileName, MSG_VAULT);
   if (kind === null) return refused(fileName, MSG_UNKNOWN);
   const sha256 = await digestHex(bytes); // SRC-05: of the original bytes
-  const r = parseSource(kind, sha256, text);
+  let r: ReturnType<typeof parseSource>;
+  try { r = parseSource(kind, sha256, text); } catch { return refused(fileName, MSG_UNREADABLE); } // a thrown error may quote the file
   if (!r.ok) return refused(fileName, `${KIND_NAME[kind]}: ${r.reason} Nothing was stored.`);
   // SRC-09: the copy without other senders when messages were left out.
   const stored = r.storedText === null ? bytes : new TextEncoder().encode(r.storedText);
-  const added = addRawSource(vault, { kind, fileName: fileName === '' ? 'unnamed file' : fileName, sha256, importedAt: now, bytes: stored });
+  const name = fileName === '' ? 'unnamed file' : fileName; // STO-07: the manifest needs a non-empty name
+  const added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: stored });
   return {
-    fileName, outcome: added ? 'added' : 'already', kind,
+    fileName: name, outcome: added ? 'added' : 'already', kind,
     warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS), dropped: r.dropped,
   };
 }
@@ -97,10 +100,12 @@ export function importSummary(vault: Database, work: Database, now: number, repl
   const days = [...new Set(unattached.map((e) => day(e.time)))].sort();
   const facts = readOutput<{ activities: Activity[] }>(work, 'facts');
   const dashcam = readOutput<DashcamFacts>(work, 'dashcam');
+  const retention = dashcam ? checkDashcamRetention(dashcam, facts?.activities ?? [], now, timeZone) : { remind: false, newestFix: null, daysWithoutDashcam: [] };
   return {
     timeZone, stored, range, stops, trips, orders: orders.size,
     outsideData: { orders: new Set(unattached.map((e) => e.order)).size, days },
-    dashcam: dashcam ? checkDashcamRetention(dashcam, facts?.activities ?? [], now, timeZone) : { remind: false, newestFix: null, daysWithoutDashcam: [] },
+    dashcam: retention,
+    newestDashcamDay: retention.newestFix === null ? null : day(retention.newestFix),
     rejected: readOutput<RejectedSource[]>(work, 'rejected') ?? [],
     replaced,
   };
