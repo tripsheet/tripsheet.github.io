@@ -3,6 +3,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
+import { pointsIn } from '../core/track';
 import type { OrderEvent } from '../core/doordash';
 import type { PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
@@ -79,6 +80,9 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
     // OUT-11: cut a stretch over 36 h at its longest inner stop (the earliest on a tie), and again on both halves.
     const sorted = [...opened.keys()].sort((a, b) => a - b);
     const todo: [number, number][] = sorted.slice(1).map((b, k) => [sorted[k]!, b]);
+    // OUT-11 (reading): the stretch after the last opening stop runs to the start of the last stop of the data.
+    const tail = items.length - 1;
+    if (sorted[sorted.length - 1]! < tail) todo.push([sorted[sorted.length - 1]!, tail]);
     while (todo.length > 0) {
       const [a, b] = todo.pop()!;
       if (items[b]!.start - items[a]!.end <= MAX_STRETCH_MS) continue;
@@ -105,7 +109,7 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
     const others = otherReviewStarts.filter((s) => s >= start && (s < end || (next === undefined && s === end))).length;
     return {
       key: n === 0 ? d : `${d}${n < 26 ? String.fromCharCode(97 + n) : `-${n + 1}`}`, date: d, opened: opened.get(first)!,
-      first, last, start, end,
+      first, last,
       stops: slice.filter((x) => x.kind === 'stop').length, trips: slice.filter((x) => x.kind === 'trip').length,
       reviews: slice.reduce((s, x) => s + x.reviews.length, 0) + others,
       totals: totals(slice),
@@ -161,24 +165,24 @@ export function downsample(points: readonly LatLng[], meters: number): [number, 
 export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
   const out = new Map<number, TrackPiece[]>();
   const times = result.facts.points;
-  const lower = (t: number): number => {
-    let lo = 0, hi = times.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid]!.time < t) lo = mid + 1; else hi = mid; }
-    return lo;
-  };
   result.items.forEach((it, seq) => {
     if (it.kind !== 'trip') return;
     const pieces: TrackPiece[] = [];
-    for (const part of it.parts) {
+    const fixesOf = (part: Extract<Item & { kind: 'trip' }, { kind: 'trip' }>['parts'][number]): readonly LatLng[] =>
+      part.source === 'dashcam' ? (result.dashcam.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []) : [];
+    const stopPos = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [s.position.value] : []; };
+    it.parts.forEach((part, k) => {
       if (part.source === 'dashcam') {
-        const fixes = result.dashcam.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? [];
-        pieces.push({ source: 'dashcam', points: downsample(fixes, TRACK_STEP_METERS) });
-      } else {
-        const pts: LatLng[] = [];
-        for (let i = lower(part.start); i < times.length && times[i]!.time <= part.end; i++) pts.push(times[i]!);
-        pieces.push({ source: 'timeline', points: downsample(pts, TRACK_STEP_METERS) });
+        pieces.push({ source: 'dashcam', points: downsample(fixesOf(part), TRACK_STEP_METERS) });
+        return;
       }
-    }
+      // D-35 (4): a Timeline piece runs from where the previous part ended to where the next begins (the dashcam's
+      // last or first fix, or the stop), so a gap with no Google point is still drawn, dashed.
+      const prev = it.parts[k - 1], next = it.parts[k + 1];
+      const before = prev?.source === 'dashcam' ? fixesOf(prev).slice(-1) : prev === undefined ? stopPos(seq - 1) : [];
+      const after = next?.source === 'dashcam' ? fixesOf(next).slice(0, 1) : next === undefined ? stopPos(seq + 1) : [];
+      pieces.push({ source: 'timeline', points: downsample([...before, ...pointsIn(times, part.start, part.end), ...after], TRACK_STEP_METERS) });
+    });
     const usable = pieces.filter((p) => p.points.length >= 2);
     if (usable.length === 0) { // DIST-06 look: a straight line between the two stops
       const a = result.items[seq - 1], b = result.items[seq + 1];
@@ -210,19 +214,19 @@ const otherReviews = (work: Database): Review[] => [
 export function readWorkDays(vault: Database, work: Database): WorkDayIndex {
   const at = computedAt(work);
   const { timeZone } = readVaultInputs(vault);
-  if (at === null) return { computedAt: 0, timeZone, homeKnown: false, days: [], weeks: [] };
+  if (at === null) return { computedAt: 0, timeZone, days: [], weeks: [] };
   const items = work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
   const days = workDays(items, homeKnown, timeZone, otherReviews(work).map((r) => r.key.start));
-  return { computedAt: at, timeZone, homeKnown, days, weeks: weeks(days) };
+  return { computedAt: at, timeZone, days, weeks: weeks(days) };
 }
 
-/** One work day with what the screen needs next to it; null when a recompute ran since the index was read. */
+/** One work day with what the screen needs next to it; null only when a recompute ran since the index was read; an empty range throws. */
 export function readWorkDay(vault: Database, work: Database, req: { computedAt: number; first: number; last: number }): WorkDayDetail | null {
   if (computedAt(work) !== req.computedAt) return null;
   const rows = work.selectValues('SELECT json FROM item WHERE seq BETWEEN ? AND ? ORDER BY seq', [req.first, req.last + 1]).map((j) => JSON.parse(j as string) as Item);
   const items = rows.slice(0, req.last - req.first + 1);
-  if (items.length === 0) return null;
+  if (items.length === 0) throw new Error('No such work day.');
   const after = rows[items.length];
   const next: Stop | null = after?.kind === 'stop' ? after : null;
   const tracks: Record<number, TrackPiece[]> = {};

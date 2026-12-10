@@ -4,7 +4,9 @@ import { mergeDoorDash, parseDoorDash } from '../../src/core/doordash';
 import type { PipelineResult } from '../../src/core/pipeline';
 import type { Item } from '../../src/core/segment';
 import { addRawSource, migrateVault } from '../../src/storage/vault';
+import { PIPELINE_VERSION } from '../../src/core/pipeline';
 import { buildTracks, downsample, readWorkDay, readWorkDays, storeOf, totals, weeks, workDays } from '../../src/worker/days';
+import { writeWork } from '../../src/storage/work';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import dashcamLines from '../fixtures/synthetic/SRC-06-lines.txt?raw';
@@ -56,10 +58,30 @@ describe('OUT-11 work days', () => {
   });
 
   it('a stretch over 36 h without a home stop is cut at its longest inner stop', () => {
-    // 59 h from the end of the first stop to the home stop; B (1 h) is longer than C (10 min).
+    // 59 h from the end of the first stop to the home stop; C (1 h) is longer than B (10 min).
     const items = chain([[at(5, 8), at(5, 9)], [at(6, 9), at(6, 9, 10)], [at(6, 20), at(6, 21)], [at(7, 20), at(8, 8), true]]);
     const days = workDays(items, true, TZ);
     expect(days.map((d) => [d.opened, d.first])).toEqual([['start', 0], ['longest', 4], ['home', 6]]);
+  });
+
+  it('the stretch after the last opening stop is cut too: a 3-day final trip, and a home known but never a 4 h home stop', () => {
+    const tail = chain([[at(5, 8), at(5, 9), true], [at(5, 10), at(5, 11)], [at(8, 12), at(8, 13)]]);
+    expect(workDays(tail, true, TZ).map((d) => [d.opened, d.first])).toEqual([['start', 0], ['longest', 2]]);
+    const noStay = chain([[at(5, 8), at(5, 9)], [at(6, 12), at(6, 13)], [at(7, 0), at(7, 1)]]);
+    expect(workDays(noStay, true, TZ).map((d) => d.opened)).toEqual(['start', 'longest']);
+  });
+
+  it('no home known across a DST change: calendar dates stay local', () => {
+    // US clocks change on 2026-03-08 at 02:00. 23:30 CST on the 7th is 05:30 UTC on the 8th: still the 7th locally.
+    const items = chain([[Date.UTC(2026, 2, 7, 20), Date.UTC(2026, 2, 8, 5, 30)], [Date.UTC(2026, 2, 8, 6, 30), Date.UTC(2026, 2, 8, 8)], [Date.UTC(2026, 2, 9, 15), Date.UTC(2026, 2, 9, 16)]]);
+    expect(workDays(items, false, TZ).map((d) => [d.key, d.opened])).toEqual([['2026-03-07', 'start'], ['2026-03-08', 'calendar'], ['2026-03-09', 'calendar']]);
+  });
+
+  it('a review that starts exactly at a day boundary counts in the new day only', () => {
+    const items = chain([[at(4, 22), at(5, 8), true], [at(5, 9), at(5, 12)], [at(5, 21), at(6, 8), true], [at(6, 9), at(6, 10)]]);
+    const boundary = items[4]!.start; // the second day's opening stop starts here
+    const days = workDays(items, true, TZ, [boundary]);
+    expect(days.map((d) => d.reviews)).toEqual([0, 1]);
   });
 
   it('no home known: calendar days, and a trip over midnight stays on its start date', () => {
@@ -126,7 +148,7 @@ describe('STO-03 tracks', () => {
     ({ items, dashcam: { periods: [{ fixes }] }, facts: { points } }) as unknown as PipelineResult;
   const withParts = (parts: unknown[]): Item => ({ ...trip(1000, 5000), parts }) as unknown as Item;
 
-  it('a dashcam part is solid, a Timeline part is its own piece; no points gives one straight line', () => {
+  it('a dashcam part is solid, a Timeline part is its own piece; a Timeline part with no points is a dashed piece between its two stops', () => {
     const fixes = Array.from({ length: 10 }, (_, i) => ({ lat: 40 + i * 0.0005, lng: -90, time: 1000 + i * 100 }));
     const points = [{ lat: 41, lng: -90, time: 3000 }, { lat: 41.01, lng: -90, time: 4000 }, { lat: 42, lng: -90, time: 9000 }];
     const items = [
@@ -136,8 +158,45 @@ describe('STO-03 tracks', () => {
     const t = buildTracks(result(items, fixes, points));
     expect([...t.keys()]).toEqual([1, 3]);
     expect(t.get(1)!.map((p) => p.source)).toEqual(['dashcam', 'timeline']);
-    expect(t.get(1)![1]!.points).toEqual([[41, -90], [41.01, -90]]);
-    expect(t.get(3)).toEqual([{ source: 'line', points: [[40, -90], [40, -90]] }]);
+    expect(t.get(1)![1]!.points).toEqual([[40.0045, -90], [41, -90], [41.01, -90], [40, -90]]); // last dashcam fix, points, stop after
+    expect(t.get(3)).toEqual([{ source: 'timeline', points: [[40, -90], [40, -90]] }]);
+  });
+});
+
+describe('STO-03 tracks: exact points', () => {
+  const T = (lat: number, time = 0) => ({ lat, lng: -90, time });
+  const result = (items: Item[], fixes: ReturnType<typeof T>[], points: ReturnType<typeof T>[]): PipelineResult =>
+    ({ items, dashcam: { periods: [{ fixes }] }, facts: { points } }) as unknown as PipelineResult;
+  const posStop = (start: number, end: number, lat: number, lng: number): Item => ({ ...stop(start, end), position: { value: { lat, lng }, confidence: 1, evidence: [], source: 'dashcam_fix' } }) as unknown as Item;
+  const tripWith = (parts: unknown[], start: number, end: number): Item => ({ ...trip(start, end), parts }) as unknown as Item;
+
+  it('only the fixes first..last of the part are used, not the extra fixes around it', () => {
+    const fixes = [T(40, 0), T(40.001, 100), T(40.002, 200), T(40.003, 300), T(40.004, 400)];
+    const items = [stop(0, 100), tripWith([{ source: 'dashcam', start: 100, end: 300, period: 0, first: 1, last: 3 }], 100, 300), stop(300, 400)];
+    expect(buildTracks(result(items, fixes, [])).get(1)).toEqual([{ source: 'dashcam', points: [[40.001, -90], [40.002, -90], [40.003, -90]] }]);
+  });
+
+  it('dashcam, an empty gap, dashcam: the gap is a dashed Timeline piece from the last fix to the next first fix', () => {
+    const fixes = [T(40, 0), T(40.001, 100), T(40.01, 500), T(40.011, 600)];
+    const items = [stop(0, 0), tripWith([
+      { source: 'dashcam', start: 0, end: 100, period: 0, first: 0, last: 1 },
+      { source: 'timeline', start: 100, end: 500 },
+      { source: 'dashcam', start: 500, end: 600, period: 0, first: 2, last: 3 },
+    ], 0, 600), stop(600, 700)];
+    const pieces = buildTracks(result(items, fixes, [])).get(1)!;
+    expect(pieces.map((p) => p.source)).toEqual(['dashcam', 'timeline', 'dashcam']);
+    expect(pieces[1]!.points).toEqual([[40.001, -90], [40.01, -90]]);
+  });
+
+  it('a Timeline-only trip runs from the stop before to the stop after, through the points in order', () => {
+    const items = [posStop(0, 10, 40, -90), tripWith([{ source: 'timeline', start: 10, end: 20 }], 10, 20), posStop(20, 30, 40.01, -90)];
+    const out = buildTracks(result(items, [], [T(40.003, 12), T(40.006, 15), T(41, 99)])).get(1)!;
+    expect(out).toEqual([{ source: 'timeline', points: [[40, -90], [40.003, -90], [40.006, -90], [40.01, -90]] }]);
+  });
+
+  it('no points: the straight line goes from the stop before to the stop after, in that order', () => {
+    const items = [posStop(0, 10, 40, -91), tripWith([], 10, 20), posStop(20, 30, 41, -92)];
+    expect(buildTracks(result(items, [], [])).get(1)).toEqual([{ source: 'line', points: [[40, -91], [41, -92]] }]);
   });
 });
 
@@ -209,5 +268,36 @@ describe('day view requests (STO-03, worker glue)', () => {
     startStorage(vault, work, 2000);
     expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('2000');
     expect(work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'track'")).toBe(1);
+  });
+
+  it('readWorkDay names places and stores, and keeps only the unattached events and reviews inside the day', () => {
+    const items = chain([[at(4, 22), at(5, 8), true], [at(5, 9), at(5, 12)], [at(5, 21), at(6, 8), true], [at(6, 9), at(6, 10)]]);
+    const mid = items[2] as unknown as { type: { place: string | null }; events: unknown[] };
+    mid.type.place = 'lab-1';
+    mid.events = [{ time: at(5, 10), kind: 'pickup', order: '1|2|Store X', rule: 'EVT-01', confidence: 1, evidence: [] }];
+    vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('labels', 'lab-1', ?)", bind: [JSON.stringify({ id: 'lab-1', kind: 'other', name: 'Gym', center: { lat: 40, lng: -90 }, radius: 100 })] });
+    const review = (start: number): unknown => ({ rule: 'LOC-01', question: 'q', key: { start, end: start + 1 } });
+    const result = {
+      items,
+      home: { homes: [{ id: 'home-1', name: 'Home A' }], warnings: [], reviews: [review(at(5, 9)), review(at(6, 9))] },
+      timeline: { registry: { reviews: [review(at(5, 10))] }, unattached: [{ time: at(5, 10), kind: 'delivery', order: '3|4|Other' }, { time: at(6, 9), kind: 'delivery', order: '5|6|Later' }] },
+    } as unknown as PipelineResult;
+    writeWork(work, result, [], PIPELINE_VERSION, 5000, [], new Map());
+    const idx = readWorkDays(vault, work);
+    expect(idx.days.map((d) => [d.first, d.last, d.reviews])).toEqual([[0, 3, 2], [4, 6, 1]]);
+    const d = readWorkDay(vault, work, { computedAt: 5000, first: 0, last: 3 })!;
+    expect(d.names).toEqual({ 'home-1': 'Home A', 'lab-1': 'Gym' });
+    expect(d.stores).toEqual({ '1|2|Store X': 'Store X', '3|4|Other': 'Other' });
+    expect(d.unattached.map((e) => e.order)).toEqual(['3|4|Other']);
+    expect(d.otherReviews.map((r) => r.key.start)).toEqual([at(5, 9), at(5, 10)]);
+    expect(d.next?.start).toBe(at(5, 21));
+    expect(d.items).toHaveLength(4);
+  });
+
+  it('an empty seq range throws, and only a stale computedAt gives null', () => {
+    add('timeline', 'day.json', day, 'a');
+    recompute(vault, work, 1000);
+    expect(() => readWorkDay(vault, work, { computedAt: 1000, first: 9999, last: 9999 })).toThrow();
+    expect(readWorkDay(vault, work, { computedAt: 1, first: 9999, last: 9999 })).toBeNull();
   });
 });

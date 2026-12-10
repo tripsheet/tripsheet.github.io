@@ -57,10 +57,10 @@ export interface Totals {
 }
 export interface WorkDaySummary {
   key: string; date: string; opened: Opened; first: number; last: number;
-  start: number; end: number; stops: number; trips: number; reviews: number; totals: Totals;
+  stops: number; trips: number; reviews: number; totals: Totals;
 }
 export interface WeekSummary { week: string; monday: string; keys: string[]; totals: Totals }
-export interface WorkDayIndex { computedAt: number; timeZone: string; homeKnown: boolean; days: WorkDaySummary[]; weeks: WeekSummary[] }
+export interface WorkDayIndex { computedAt: number; timeZone: string; days: WorkDaySummary[]; weeks: WeekSummary[] }
 export interface WorkDayDetail {
   items: Item[];
   /** The next day's opening stop, shown greyed. */

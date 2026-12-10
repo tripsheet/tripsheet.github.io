@@ -35,7 +35,7 @@ tax reports (calendar dates, OUT-08), changes to the golden screen's behavior, a
   work day. A work day runs from its opening stop up to the trip into the next opening stop. The
   36 h is measured from the end of the opening stop to the start of the next one; such a stretch
   is cut at its longest stop strictly inside it (the earliest on a tie), and again until no
-  stretch is longer than 36 h. Two work days with the same date get the keys `2026-01-05`,
+  stretch is longer than 36 h. The stretch after the last opening stop runs from its end to the start of the last stop of the data. Two work days with the same date get the keys `2026-01-05`,
   `2026-01-05b`, `2026-01-05c` (as golden drafts, design 0003). No home known: a stop opens a work
   day when its end falls on a later local date than the previous stop's end; so each trip lands
   on the local date of its start, as OUT-08 dates trips.
