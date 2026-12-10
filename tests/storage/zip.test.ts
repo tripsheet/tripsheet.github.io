@@ -39,4 +39,18 @@ describe('zip (STO-07)', () => {
     expect(() => readZip(bytes.subarray(0, bytes.length - 10))).toThrow(ImportError);
     expect(() => readZip(join(writeZip([{ name: 'a', data: enc('x') }, { name: 'a', data: enc('y') }])))).toThrow(/repeated/);
   });
+
+  it('STO-07 two directory entries pointing at one local header are refused (overlap)', () => {
+    const bytes = join(writeZip([{ name: 'a', data: enc('hello') }, { name: 'b', data: enc('world') }]));
+    const dv = new DataView(bytes.buffer);
+    const cd = bytes.length - 22 - 2 * 47; // names are one byte: each central entry is 47 bytes
+    dv.setUint32(cd + 47 + 42, dv.getUint32(cd + 42, true), true); // the second entry's offset = the first's
+    expect(() => readZip(bytes)).toThrow(/overlapping/);
+  });
+
+  it('STO-07 a local header whose name length differs from the directory is refused', () => {
+    const bytes = join(writeZip([{ name: 'a', data: enc('hello') }]));
+    new DataView(bytes.buffer).setUint16(26, 5, true);
+    expect(() => readZip(bytes)).toThrow(/damaged/);
+  });
 });

@@ -4,7 +4,8 @@ import { ImportError, MSG_COMPRESSED, damaged } from './importError';
 
 export interface ZipEntry { name: string; data: Uint8Array }
 
-const FOUR_GIB = 0xffffffff;
+/** The largest zip32 file, and the largest file Tripsheet reads or writes. */
+export const MAX_ZIP_BYTES = 0xffffffff;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1; // 1980-01-01
 const SIG_LOCAL = 0x04034b50;
 const SIG_CENTRAL = 0x02014b50;
@@ -33,7 +34,7 @@ export function zipSize(entries: readonly { name: string; size: number }[]): num
 
 /** STO-07: headers and data as separate parts, so the data is not copied again. Names are ASCII. */
 export function writeZip(entries: readonly ZipEntry[]): Uint8Array[] {
-  if (zipSize(entries.map((e) => ({ name: e.name, size: e.data.length }))) > FOUR_GIB || entries.length > 0xffff) {
+  if (zipSize(entries.map((e) => ({ name: e.name, size: e.data.length }))) > MAX_ZIP_BYTES || entries.length > 0xffff) {
     throw new ImportError('The backup would be larger than a zip file can hold.');
   }
   const parts: Uint8Array[] = [];
@@ -88,6 +89,7 @@ export function readZip(bytes: Uint8Array): ZipEntry[] {
   const seen = new Set<string>();
   const latin1 = new TextDecoder('latin1');
   let p = cdOffset;
+  let prevEnd = 0;
   for (let n = 0; n < count; n++) {
     if (p + 46 > end || dv.getUint32(p, true) !== SIG_CENTRAL) throw bad('zip: directory entry');
     const flags = dv.getUint16(p + 8, true);
@@ -107,9 +109,12 @@ export function readZip(bytes: Uint8Array): ZipEntry[] {
     if (csize !== usize) throw bad('zip: entry sizes');
     if (seen.has(name)) throw bad('zip: repeated entry');
     seen.add(name);
+    if (local < prevEnd) throw bad('zip: overlapping entries');
     if (local + 30 > cdOffset || dv.getUint32(local, true) !== SIG_LOCAL) throw bad('zip: entry header');
-    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    if (dv.getUint16(local + 6, true) !== 0 || dv.getUint16(local + 8, true) !== 0 || dv.getUint16(local + 26, true) !== nameLen) throw bad('zip: entry header');
+    const start = local + 30 + nameLen + dv.getUint16(local + 28, true);
     if (start + usize > cdOffset) throw bad('zip: entry outside the file');
+    prevEnd = start + usize;
     const data = bytes.subarray(start, start + usize);
     if (crc32(data) !== crc) throw bad('zip: checksum of an entry');
     entries.push({ name, data });
