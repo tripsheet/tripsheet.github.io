@@ -171,10 +171,11 @@ v1 also had a CSV of readings (`vehicle,reading_time,miles,note,excluded`, keyed
 db.py `export_odometer_readings_csv`). Tripsheet does not read it; the vault export already
 round-trips readings.
 
-## Data carried over from v1 (one-time import into the vault)
+## Data from v1 (none carried over)
 
-Kirill's v1 databases hold no manual corrections (no rows with `user_override = 1`), and
-`mileage_persistent.db` (v1 T6.54) is empty. What is worth importing from `mileage.db` is the store
-locations learned from pickups and three labeled places.
-
-The mapping from those v1 tables to vault records is a phase 3 task (D-36).
+Nothing from v1 is imported into the vault (D-50). Kirill's v1 databases hold no manual corrections
+(no rows with `user_override = 1`), and `mileage_persistent.db` (v1 T6.54) is empty. The store
+locations v1 learned from pickups are learned again by v2 from DoorDash and GPS data (VEN-01 to
+VEN-03), and the few labeled places are labeled again in the app. v1's `mileage.db` stays in the
+private fixtures repository, where the golden comparison checks v2's learned store centers against
+v1's (issue #145).

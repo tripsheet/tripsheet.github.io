@@ -15,7 +15,7 @@ const OUTLIER_RADIUS_FACTOR = 2;
 const MATCH_MIN_RADIUS_METERS = 200;
 const MATCH_MARGIN_METERS = 150;
 /** VEN-03: a learned center is offered to EVT-02 only from this many kept observations. */
-const CENTER_MIN_FOLDED = 3;
+export const CENTER_MIN_FOLDED = 3;
 const LEARNED_CONFIDENCE = 0.9;
 const MANUAL_CONFIDENCE = 1;
 /** VEN-02: positions of real stops (SEG-14 a to c). */

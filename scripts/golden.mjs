@@ -55,7 +55,10 @@ function readV1(v1) {
     try {
       const legs = db.prepare('SELECT start_time, end_time, movement_type, classification, needs_review, distance_meters, to_stop_id FROM legs').all();
       const stops = db.prepare('SELECT id, arrival_time, departure_time, type FROM stops').all();
-      return { legs: legs.map((r) => ({ ...r })), stops: stops.map((r) => ({ ...r })) };
+      // Issue #145, report only: a database without v1's store tables gives no stores, never a failed period.
+      let stores = null;
+      try { stores = db.prepare(gv.V1_STORES_SQL).all().map((r) => ({ ...r })); } catch { stores = null; }
+      return { legs: legs.map((r) => ({ ...r })), stops: stops.map((r) => ({ ...r })), stores };
     } finally { db.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); tempDir = null; }
 }
@@ -70,7 +73,7 @@ class Stage extends Error {
 const stage = (name, f) => { try { return f(); } catch (e) { throw e instanceof Stage ? e : new Stage(name, e); } };
 const failed = (r) => r && typeof r === 'object' && 'errors' in r;
 
-let cmp, pipe, golden, tl, dd, dc, sm;
+let cmp, pipe, golden, tl, dd, dc, sm, gv;
 
 async function runPeriod(dir) {
   const base = join(fx, 'golden', dir);
@@ -124,11 +127,14 @@ async function runPeriod(dir) {
   });
   const v2 = cmp.compare(gold, cmp.fromV2(result.items), notes);
   const sides = [v2];
+  let venues = null;
   if (period.v1) {
     const v1 = stage('v1', () => readV1(period.v1));
     sides.push(stage('v1', () => cmp.compare(gold, cmp.fromV1(v1.legs, v1.stops), notes, v2)));
+    // Report only (issue #145): a failure here prints one line and changes neither the gate nor the exit code.
+    try { venues = v1.stores ? gv.compareVenues(v1.stores, result.timeline.registry) : 'failed'; } catch { venues = 'failed'; }
   }
-  return { period: period.id, timeZone: period.timeZone, stems: gold.days.map((d) => d.stem), sides, noteErrors };
+  return { period: period.id, timeZone: period.timeZone, stems: gold.days.map((d) => d.stem), sides, noteErrors, venues };
 }
 
 async function main() {
@@ -139,6 +145,7 @@ async function main() {
   dd = await load('doordash.ts');
   dc = await load('dashcam.ts');
   sm = await load('sms.ts');
+  gv = await load('golden-venues.ts');
   const dirs = readdirSync(join(fx, 'golden'), { withFileTypes: true })
     .filter((e) => e.isDirectory() && /^p\d+$/.test(e.name) && (!only || e.name === only)).map((e) => e.name).sort();
   if (dirs.length === 0) { console.error('no golden period found'); return 2; }
@@ -147,6 +154,8 @@ async function main() {
     try {
       const report = await runPeriod(dir);
       console.log(cmp.formatReport(report, detail ? 'detail' : 'aggregates'));
+      if (report.venues === 'failed') console.log(`${report.period}: venues failed`);
+      else if (report.venues) console.log(gv.formatVenueReport(report.period, report.venues, detail ? 'detail' : 'aggregates'));
       if (report.sides.some((s) => !s.gate)) code = Math.max(code, 1);
     } catch (e) {
       // Aggregates: only the stage, never a parser message, path, date or place. --detail adds the message locally.
