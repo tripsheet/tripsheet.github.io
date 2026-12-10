@@ -1,0 +1,188 @@
+// Vault export and import (design 0021; STO-05, STO-06, STO-08). Pure of the browser: takes sqlite-wasm databases.
+import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
+import { CATEGORIES } from '../core/golden';
+import {
+  ImportError, MSG_NEWER, MSG_NOT_EMPTY, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
+} from './importError';
+import {
+  ANSWER_KINDS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, type AnswerKind,
+} from './vault';
+
+/** STO-05: the allowlist. A table joins it in the migration that creates it, with its three change triggers (STO-08). */
+export const EXPORTED_TABLES: readonly { name: string; orderBy: string; omit: readonly string[] }[] = [
+  { name: 'answer', orderBy: 'seq', omit: ['seq'] },
+  { name: 'setting', orderBy: 'key', omit: [] },
+];
+
+export const MAX_VAULT_JSON_BYTES = 16 * 1024 * 1024;
+export const WEEK_MS = 7 * 24 * 3600 * 1000;
+const FORMAT = 'tripsheet-vault';
+
+const columnsOf = (db: Database, table: string): string[] =>
+  db.selectObjects(`PRAGMA table_info("${table}")`).map((c) => c.name as string);
+
+/** STO-05: the vault as one JSON string, and the vault marked exported (STO-08) in the same transaction. */
+export function exportVault(vault: Database, now: number): string {
+  return vault.transaction(() => {
+    const schema = vault.selectValue('PRAGMA user_version') as number;
+    const tables: Record<string, unknown[]> = {};
+    for (const t of EXPORTED_TABLES) {
+      const cols = columnsOf(vault, t.name).filter((c) => !t.omit.includes(c));
+      tables[t.name] = vault.selectObjects(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM "${t.name}" ORDER BY "${t.orderBy}"`);
+    }
+    markExported(vault, now);
+    return JSON.stringify({ format: FORMAT, schema, exportedAt: now, tables });
+  });
+}
+
+/** STO-08: due when the vault changed and was never exported or was last exported 7 days ago or more. */
+export function exportDue(changed: boolean, exportedAt: number | null, now: number): boolean {
+  return changed && (exportedAt === null || now - exportedAt >= WEEK_MS);
+}
+
+// ---- STO-06: import ----
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const sameKeys = (o: Json, keys: readonly string[]): boolean => {
+  const k = Object.keys(o);
+  return k.length === keys.length && keys.every((x) => Object.hasOwn(o, x));
+};
+const hasOnly = (o: Json, required: readonly string[], optional: readonly string[] = []): boolean =>
+  required.every((x) => Object.hasOwn(o, x)) && Object.keys(o).every((x) => required.includes(x) || optional.includes(x));
+
+const int = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const str = (v: unknown): v is string => typeof v === 'string' && v.length <= 1000;
+const pos = (v: unknown): boolean =>
+  isObject(v) && sameKeys(v, ['lat', 'lng']) && num(v.lat) && v.lat >= -90 && v.lat <= 90 && num(v.lng) && v.lng >= -180 && v.lng <= 180;
+const range = (a: Json): boolean => int(a.start) && int(a.end) && (a.start as number) <= (a.end as number);
+const oneOf = (v: unknown, list: readonly string[]): boolean => typeof v === 'string' && list.includes(v);
+
+/** STO-06: the shape of each answer kind's core type (design 0021, Answer shapes). A new kind adds a line here. */
+const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
+  categories: (a) => sameKeys(a, ['start', 'end', 'category']) && range(a) && oneOf(a.category, CATEGORIES),
+  drives: (a) => sameKeys(a, ['start', 'end', 'answer']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']),
+  halts: (a) => sameKeys(a, ['start', 'end', 'position', 'answer']) && range(a) && pos(a.position) && oneOf(a.answer, ['traffic', 'stop']),
+  stretches: (a) => sameKeys(a, ['start', 'end', 'fileId']) && range(a) && typeof a.fileId === 'string' && /^[0-9a-f]{64}$/.test(a.fileId),
+  gas: (a) => sameKeys(a, ['start', 'end', 'position', 'placeId']) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
+  flexMarks: (a) => sameKeys(a, ['start', 'end']) && range(a),
+  clock: (a) => sameKeys(a, ['epoch', 'lat', 'lng', 'offsetMs']) && num(a.epoch) && num(a.lat) && num(a.lng) && (a.offsetMs === null || int(a.offsetMs)),
+  notHome: (a) => pos(a),
+  venues: (a) => sameKeys(a, ['store', 'position']) && str(a.store) && pos(a.position),
+  labels: (a) => hasOnly(a, ['id', 'kind', 'name', 'center', 'radius'], ['until'])
+    && str(a.id) && oneOf(a.kind, ['home', 'work', 'flex_station', 'other']) && str(a.name) && pos(a.center)
+    && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
+};
+
+const validTimeZone = (v: unknown): boolean => {
+  if (typeof v !== 'string') return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: v }); return true; } catch { return false; }
+};
+const SETTINGS: Record<string, (v: unknown) => boolean> = { timeZone: validTimeZone };
+
+/** STO-06 step 1: the size and UTF-8 checks, then the JSON. */
+function parseVaultJson(bytes: Uint8Array): unknown {
+  if (bytes.length > MAX_VAULT_JSON_BYTES) throw new ImportError(MSG_TOO_LARGE);
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new ImportError(MSG_NOT_VAULT); }
+  try { return JSON.parse(text); } catch { throw new ImportError(MSG_NOT_VAULT); }
+}
+
+/**
+ * STO-06 steps 1 to 5: an untrusted file into an in-memory database at the current schema, fully checked.
+ * Nothing is written to the vault. The caller closes the returned database. Any refusal closes it here.
+ */
+export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array): Database {
+  const file = parseVaultJson(bytes);
+  if (!isObject(file) || file.format !== FORMAT) throw new ImportError(MSG_NOT_VAULT);
+  if (!sameKeys(file, ['format', 'schema', 'exportedAt', 'tables'])) throw new ImportError(damaged('envelope: fields'));
+  const schema = file.schema;
+  if (!int(schema)) throw new ImportError(damaged('envelope: schema'));
+  if (schema > VAULT_MIGRATIONS.length) throw new ImportError(MSG_NEWER);
+  if (schema < 1) throw new ImportError(damaged('envelope: schema'));
+  if (!int(file.exportedAt) || !isObject(file.tables)) throw new ImportError(damaged('envelope: fields'));
+  const tables = file.tables;
+
+  const temp = new sqlite3.oo1.DB(':memory:');
+  try {
+    migrateVault(temp, VAULT_MIGRATIONS.slice(0, schema));
+    const existing = EXPORTED_TABLES.filter((t) => columnsOf(temp, t.name).length > 0);
+    if (!sameKeys(tables, existing.map((t) => t.name))) throw new ImportError(damaged('tables'));
+    for (const t of existing) {
+      const rows = tables[t.name];
+      if (!Array.isArray(rows)) throw new ImportError(damaged(`${t.name}: not a list`));
+      const cols = columnsOf(temp, t.name).filter((c) => !t.omit.includes(c));
+      rows.forEach((row: unknown, i) => {
+        const at = `${t.name} ${i + 1}`;
+        if (!isObject(row) || !sameKeys(row, cols)) throw new ImportError(damaged(`${at}: columns`));
+        const values = cols.map((c) => row[c]);
+        if (!values.every((v) => v === null || typeof v === 'string' || num(v))) throw new ImportError(damaged(`${at}: value type`));
+        try {
+          temp.exec({ sql: `INSERT INTO "${t.name}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, bind: values as (string | number | null)[] });
+        } catch { throw new ImportError(damaged(`${at}: rejected by the table's constraints`)); }
+      });
+    }
+    migrateVault(temp);
+    checkRows(temp);
+    return temp;
+  } catch (e) {
+    temp.close();
+    throw e;
+  }
+}
+
+/** STO-06 step 5: kind, shape, key; setting key and value. */
+function checkRows(temp: Database): void {
+  temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq').forEach((r, i) => {
+    const at = `answer ${i + 1}`;
+    const kind = r.kind as string;
+    // An unknown kind may come from a newer app, which can add kinds without a migration (design 0020).
+    if (!ANSWER_KINDS.has(kind)) throw new ImportError(MSG_NEWER);
+    let value: unknown;
+    try { value = JSON.parse(r.json as string); } catch { throw new ImportError(damaged(`${at}: its text is not JSON`)); }
+    if (!isObject(value) || !SHAPES[kind as AnswerKind](value)) throw new ImportError(damaged(`${at}: its shape is wrong`));
+    if (answerKey(kind as AnswerKind, value as never) !== r.key) throw new ImportError(damaged(`${at}: its key does not match its contents`));
+  });
+  temp.selectObjects('SELECT key, json FROM setting ORDER BY key').forEach((r, i) => {
+    const at = `setting ${i + 1}`;
+    const check = Object.hasOwn(SETTINGS, r.key as string) ? SETTINGS[r.key as string]! : null;
+    if (check === null) throw new ImportError(MSG_NEWER);
+    let value: unknown;
+    try { value = JSON.parse(r.json as string); } catch { throw new ImportError(damaged(`${at}: its text is not JSON`)); }
+    if (!check(value)) throw new ImportError(damaged(`${at}: its value is not valid`));
+  });
+}
+
+/** STO-06 (interim, Q1): whether the vault holds any answer or setting, or with `sources` any raw source. */
+export function vaultHoldsData(vault: Database, sources: boolean): boolean {
+  const tables = sources ? ['answer', 'setting', 'raw_source'] : ['answer', 'setting'];
+  return tables.some((t) => vault.selectValue(`SELECT EXISTS (SELECT 1 FROM "${t}")`) === 1);
+}
+
+/**
+ * STO-06 step 6: replace the vault's answers and settings with the checked file's, in file order, written as the
+ * app writes them, and mark the vault exported (it now equals a file the user holds). The caller runs this inside
+ * one vault transaction, and (interim, Q1) has checked that the vault is empty.
+ */
+export function replaceVault(vault: Database, temp: Database, now: number): void {
+  vault.exec('DELETE FROM answer; DELETE FROM setting');
+  for (const r of temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')) {
+    vault.exec({ sql: 'INSERT INTO answer (kind, key, json) VALUES (?, ?, ?)', bind: [r.kind as string, r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
+  }
+  for (const r of temp.selectObjects('SELECT key, json FROM setting ORDER BY key')) {
+    vault.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?)', bind: [r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
+  }
+  markExported(vault, now);
+}
+
+/** STO-06 (interim, Q1): import into an empty vault only. One transaction; the temp database is closed always. */
+export function importVaultFile(vault: Database, temp: Database, now: number): void {
+  try {
+    vault.transaction(() => {
+      if (vaultHoldsData(vault, false)) throw new ImportError(MSG_NOT_EMPTY);
+      replaceVault(vault, temp, now);
+    });
+  } finally {
+    temp.close();
+  }
+}

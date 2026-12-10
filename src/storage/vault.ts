@@ -29,6 +29,20 @@ export const VAULT_MIGRATIONS: readonly string[] = [
    ) STRICT;
    -- Settings only. API keys never go in this file: the vault is exported and backed up (D-31).
    CREATE TABLE setting (key TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;`,
+  // STO-08: the change mark and the export time, kept by triggers so that no write path can miss a change.
+  // Not exported (STO-05). A table that joins the export allowlist gets its three triggers in its own migration.
+  `CREATE TABLE export_state (
+     id          INTEGER PRIMARY KEY CHECK (id = 1),
+     changed     INTEGER NOT NULL CHECK (changed IN (0, 1)),
+     exported_at INTEGER
+   ) STRICT;
+   INSERT INTO export_state SELECT 1, EXISTS (SELECT 1 FROM answer) OR EXISTS (SELECT 1 FROM setting), NULL;
+   CREATE TRIGGER answer_changed_insert AFTER INSERT ON answer BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER answer_changed_update AFTER UPDATE ON answer BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER answer_changed_delete AFTER DELETE ON answer BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER setting_changed_insert AFTER INSERT ON setting BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER setting_changed_update AFTER UPDATE ON setting BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER setting_changed_delete AFTER DELETE ON setting BEGIN UPDATE export_state SET changed = 1; END;`,
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -72,7 +86,7 @@ export interface AnswerTypes {
   flexMarks: TimeRange; clock: ClockAnswer; notHome: LatLng; venues: ManualVenue; labels: PlaceLabel;
 }
 export type AnswerKind = keyof AnswerTypes;
-const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
+export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels',
 ]);
 
@@ -128,4 +142,18 @@ export function readVaultInputs(db: Database): VaultInputs {
     labels: of('labels'), flexMarks: of('flexMarks'),
     timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),
   };
+}
+
+// ---- STO-08: export state ----
+export interface ExportState { changed: boolean; exportedAt: number | null }
+
+/** STO-08: whether an allowlisted table changed since the last export, and when that was. */
+export function readExportState(db: Database): ExportState {
+  const r = db.selectObject('SELECT changed, exported_at FROM export_state WHERE id = 1');
+  return { changed: r?.changed === 1, exportedAt: (r?.exported_at as number | null | undefined) ?? null };
+}
+
+/** STO-08: an export, backup, import or restore clears the mark and sets the time. */
+export function markExported(db: Database, now: number): void {
+  db.exec({ sql: 'UPDATE export_state SET changed = 0, exported_at = ? WHERE id = 1', bind: [now] });
 }
