@@ -2,7 +2,7 @@
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { ImportSummary, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkerEvent } from './protocol';
+import type { ImportSummary, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
   | { kind: 'starting' }
@@ -16,7 +16,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null }
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
 
 const set = (s: StorageState): void => { state = s; listeners.forEach((l) => l(s)); };
@@ -36,7 +36,7 @@ function start(): void {
     pending.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -66,6 +66,14 @@ function request(req: Body<StorageRequest>, transfer: Transferable[] = []): Prom
 }
 
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
+/** OUT-11: the work days and weeks of the working DB. */
+export const getWorkDays = (): Promise<WorkDayIndex> => request({ type: 'workDays' }).then((r) => {
+  if (!r.days) throw new Error('No answer from storage.');
+  return r.days;
+});
+/** One work day by its seq range; null when a recompute ran since `computedAt`. */
+export const getWorkDay = (computedAt: number, first: number, last: number): Promise<WorkDayDetail | null> =>
+  request({ type: 'workDay', computedAt, first, last }).then((r) => r.day ?? null);
 /** STO-05: the vault JSON to save. */
 export const exportVault = (): Promise<ArrayBuffer[]> => request({ type: 'exportVault' }).then((r) => r.parts ?? []);
 /** STO-07: the full backup zip to save. */

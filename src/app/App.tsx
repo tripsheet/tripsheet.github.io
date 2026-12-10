@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react';
 import { ExportBanner } from './ExportBanner';
 import { GoldenReview } from './GoldenReview';
 import { StoragePanel } from './StoragePanel';
+import { WorkDays } from './WorkDays';
 
 export function App() {
-  // "#golden" keeps the day review screen across reloads.
+  // "#golden" keeps the day review screen across reloads; "#days" and "#days/KEY" the work-day view.
   const [golden, setGolden] = useState(() => window.location.hash === '#golden');
+  const [days, setDays] = useState(() => window.location.hash.startsWith('#days'));
   useEffect(() => {
-    const on = () => setGolden(window.location.hash === '#golden');
+    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
   if (golden) return <GoldenReview />;
+  if (days) return <WorkDays />;
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 640, margin: '3rem auto', padding: '0 1rem', lineHeight: 1.5 }}>
       <ExportBanner />
@@ -24,6 +27,11 @@ export function App() {
       <p>
         <a href="#golden" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
           Check a golden draft
+        </a>
+      </p>
+      <p>
+        <a href="#days" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
+          Check your work days
         </a>
       </p>
       <StoragePanel />

@@ -1,0 +1,255 @@
+// Work days, weekly summary and map tracks for the day view (design 0026; OUT-11, OUT-08, STO-03).
+// Pure: items in, summaries out. Runs in the worker and in Node tests.
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import type { Category } from '../core/golden';
+import { haversineMeters, type LatLng } from '../core/geo';
+import { pointsIn } from '../core/track';
+import type { OrderEvent } from '../core/doordash';
+import type { PipelineResult } from '../core/pipeline';
+import type { HomeResult, PlaceLabel } from '../core/places';
+import type { Item, Review, Stop } from '../core/segment';
+import { readVaultInputs } from '../storage/vault';
+import type { TrackPiece } from '../storage/work';
+import type { WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+
+const HOUR_MS = 3_600_000;
+const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
+const MAX_STRETCH_MS = 36 * HOUR_MS; // OUT-11: a stretch longer than this is cut at its longest stop
+const TRACK_STEP_METERS = 20;
+const round5 = (x: number): number => Math.round(x * 1e5) / 1e5;
+
+/** Local calendar date `YYYY-MM-DD` of an instant in a time zone (DST handled by Intl). */
+export function localDate(ms: number, timeZone: string): string {
+  return dateFormat(timeZone)(ms);
+}
+function dateFormat(timeZone: string): (ms: number) => string {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  return (ms) => {
+    const part = (t: string): string => f.formatToParts(ms).find((x) => x.type === t)!.value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  };
+}
+
+// ---- OUT-11: work days ----
+const emptyTotals = (): Totals => ({ byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 });
+
+/**
+ * OUT-08, OUT-01, OUT-05: per-category meters of clear drive trips; trips awaiting an answer or with a review item
+ * are "in review" and in no category; every other mode is "not counted".
+ */
+export function totals(items: readonly Item[]): Totals {
+  const t = emptyTotals();
+  for (const it of items) {
+    if (it.kind !== 'trip') continue;
+    if (it.mode !== 'drive') { t.notCounted++; continue; }
+    if (it.awaiting !== null || it.reviews.length > 0) {
+      t.inReview.trips++;
+      t.inReview.meters += it.distance?.value ?? 0;
+    } else if (it.category !== null && it.distance !== null) {
+      t.byCategory[it.category.value] = (t.byCategory[it.category.value] ?? 0) + it.distance.value;
+    }
+  }
+  return t;
+}
+
+function addTotals(into: Totals, t: Totals): void {
+  for (const [c, m] of Object.entries(t.byCategory) as [Category, number][]) into.byCategory[c] = (into.byCategory[c] ?? 0) + m;
+  into.inReview.trips += t.inReview.trips;
+  into.inReview.meters += t.inReview.meters;
+  into.notCounted += t.notCounted;
+}
+
+/**
+ * OUT-11: the opening stops, by index into `items`. SEG-01: items alternate, first and last are stops.
+ * `otherReviewStarts`: the start times of home and venue reviews, counted into each day's `reviews`.
+ */
+export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: string, otherReviewStarts: readonly number[] = []): WorkDaySummary[] {
+  if (items.length === 0) return [];
+  const opened = new Map<number, Opened>([[0, 'start']]);
+  const date = dateFormat(timeZone);
+  let prevStop = 0;
+  for (let i = 1; i < items.length; i++) {
+    const it = items[i]!;
+    if (it.kind !== 'stop') continue;
+    if (homeKnown) {
+      if (it.type.value === 'home' && it.end - it.start >= HOME_STAY_MS) opened.set(i, 'home'); // OUT-11, D-38
+    } else if (date(it.end) > date(items[prevStop]!.end)) opened.set(i, 'calendar'); // OUT-11: no home known
+    prevStop = i;
+  }
+  if (homeKnown) {
+    // OUT-11: cut a stretch over 36 h at its longest inner stop (the earliest on a tie), and again on both halves.
+    const sorted = [...opened.keys()].sort((a, b) => a - b);
+    const todo: [number, number][] = sorted.slice(1).map((b, k) => [sorted[k]!, b]);
+    // OUT-11 (reading): the stretch after the last opening stop runs to the start of the last stop of the data.
+    const tail = items.length - 1;
+    if (sorted[sorted.length - 1]! < tail) todo.push([sorted[sorted.length - 1]!, tail]);
+    while (todo.length > 0) {
+      const [a, b] = todo.pop()!;
+      if (items[b]!.start - items[a]!.end <= MAX_STRETCH_MS) continue;
+      let best = -1;
+      for (let i = a + 1; i < b; i++) {
+        const it = items[i]!;
+        if (it.kind === 'stop' && (best < 0 || it.end - it.start > items[best]!.end - items[best]!.start)) best = i;
+      }
+      if (best < 0) continue;
+      opened.set(best, 'longest');
+      todo.push([a, best], [best, b]);
+    }
+  }
+  const starts = [...opened.keys()].sort((a, b) => a - b);
+  const seen = new Map<string, number>();
+  return starts.map((first, k) => {
+    const next = starts[k + 1];
+    const last = (next ?? items.length) - 1;
+    const slice = items.slice(first, last + 1);
+    const d = date(items[first]!.end);
+    const n = seen.get(d) ?? 0;
+    seen.set(d, n + 1);
+    const start = items[first]!.start, end = items[last]!.end;
+    const others = otherReviewStarts.filter((s) => s >= start && (s < end || (next === undefined && s === end))).length;
+    return {
+      key: n === 0 ? d : `${d}${n < 26 ? String.fromCharCode(97 + n) : `-${n + 1}`}`, date: d, opened: opened.get(first)!,
+      first, last,
+      stops: slice.filter((x) => x.kind === 'stop').length, trips: slice.filter((x) => x.kind === 'trip').length,
+      reviews: slice.reduce((s, x) => s + x.reviews.length, 0) + others,
+      totals: totals(slice),
+    };
+  });
+}
+
+/** OUT-08: the ISO week (Monday start) of a `YYYY-MM-DD` date. */
+function isoWeek(date: string): { week: string; monday: string } {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const day = new Date(Date.UTC(y, m - 1, d));
+  const dow = (day.getUTCDay() + 6) % 7; // Monday = 0
+  const monday = new Date(day.getTime() - dow * 86_400_000);
+  const thursday = new Date(monday.getTime() + 3 * 86_400_000);
+  const jan1 = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const n = Math.floor((thursday.getTime() - jan1) / (7 * 86_400_000)) + 1;
+  return { week: `${thursday.getUTCFullYear()}-W${String(n).padStart(2, '0')}`, monday: monday.toISOString().slice(0, 10) };
+}
+
+/** OUT-08: a week holds the work days whose date falls in it; totals are the sums of the days'. */
+export function weeks(days: readonly WorkDaySummary[]): WeekSummary[] {
+  const by = new Map<string, WeekSummary>();
+  for (const d of days) {
+    const w = isoWeek(d.date);
+    let s = by.get(w.week);
+    if (!s) { s = { week: w.week, monday: w.monday, keys: [], totals: emptyTotals() }; by.set(w.week, s); }
+    s.keys.push(d.key);
+    addTotals(s.totals, d.totals);
+  }
+  return [...by.values()].sort((a, b) => (a.monday < b.monday ? -1 : a.monday > b.monday ? 1 : 0));
+}
+
+// ---- SRC-04: the store of an order ----
+/** SRC-04: an order id is `pickupKey|deliveryKey|store`; the keys have no `|`, so the store is the rest. */
+export function storeOf(orderId: string): string {
+  const a = orderId.indexOf('|');
+  const b = a < 0 ? -1 : orderId.indexOf('|', a + 1);
+  return b < 0 ? '' : orderId.slice(b + 1);
+}
+
+// ---- STO-03: tracks ----
+/** Design 0003: keep a point 20 m or more from the last kept one, and the last point; 5 decimals. */
+export function downsample(points: readonly LatLng[], meters: number): [number, number][] {
+  const out: [number, number][] = [];
+  let kept: LatLng | null = null;
+  points.forEach((p, i) => {
+    if (kept === null || haversineMeters(kept, p) >= meters || i === points.length - 1) { out.push([round5(p.lat), round5(p.lng)]); kept = p; }
+  });
+  return out;
+}
+
+/** STO-03, D-19: one list of pieces per trip item, keyed by its seq; a trip with no usable piece gets a straight line. */
+export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
+  const out = new Map<number, TrackPiece[]>();
+  const times = result.facts.points;
+  result.items.forEach((it, seq) => {
+    if (it.kind !== 'trip') return;
+    const pieces: TrackPiece[] = [];
+    const fixesOf = (part: Extract<Item & { kind: 'trip' }, { kind: 'trip' }>['parts'][number]): readonly LatLng[] =>
+      part.source === 'dashcam' ? (result.dashcam.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []) : [];
+    const stopPos = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [s.position.value] : []; };
+    it.parts.forEach((part, k) => {
+      if (part.source === 'dashcam') {
+        pieces.push({ source: 'dashcam', points: downsample(fixesOf(part), TRACK_STEP_METERS) });
+        return;
+      }
+      // D-35 (4): a Timeline piece runs from where the previous part ended to where the next begins (the dashcam's
+      // last or first fix, or the stop), so a gap with no Google point is still drawn, dashed.
+      const prev = it.parts[k - 1], next = it.parts[k + 1];
+      const before = prev?.source === 'dashcam' ? fixesOf(prev).slice(-1) : prev === undefined ? stopPos(seq - 1) : [];
+      const after = next?.source === 'dashcam' ? fixesOf(next).slice(0, 1) : next === undefined ? stopPos(seq + 1) : [];
+      pieces.push({ source: 'timeline', points: downsample([...before, ...pointsIn(times, part.start, part.end), ...after], TRACK_STEP_METERS) });
+    });
+    const usable = pieces.filter((p) => p.points.length >= 2);
+    if (usable.length === 0) { // DIST-06 look: a straight line between the two stops
+      const a = result.items[seq - 1], b = result.items[seq + 1];
+      if (a?.kind === 'stop' && b?.kind === 'stop') {
+        usable.push({ source: 'line', points: [[round5(a.position.value.lat), round5(a.position.value.lng)], [round5(b.position.value.lat), round5(b.position.value.lng)]] });
+      }
+    }
+    out.set(seq, usable);
+  });
+  return out;
+}
+
+// ---- Requests ----
+const outputOf = <T>(work: Database, name: string): T | undefined => {
+  const j = work.selectValue('SELECT json FROM output WHERE name = ?', [name]) as string | undefined;
+  return j === undefined ? undefined : (JSON.parse(j) as T);
+};
+const computedAt = (work: Database): number | null => {
+  if (work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'meta'") !== 1) return null;
+  const v = work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'") as string | undefined;
+  return v === undefined ? null : Number(v);
+};
+const otherReviews = (work: Database): Review[] => [
+  ...(outputOf<HomeResult>(work, 'home')?.reviews ?? []),
+  ...(outputOf<{ registry: { reviews: Review[] } }>(work, 'timeline')?.registry.reviews ?? []),
+];
+
+/** OUT-11, OUT-08: the index of work days and weeks; empty when the working DB was never written. */
+export function readWorkDays(vault: Database, work: Database): WorkDayIndex {
+  const at = computedAt(work);
+  const { timeZone } = readVaultInputs(vault);
+  if (at === null) return { computedAt: 0, timeZone, days: [], weeks: [] };
+  const items = work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
+  const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
+  const days = workDays(items, homeKnown, timeZone, otherReviews(work).map((r) => r.key.start));
+  return { computedAt: at, timeZone, days, weeks: weeks(days) };
+}
+
+/** One work day with what the screen needs next to it; null only when a recompute ran since the index was read; an empty range throws. */
+export function readWorkDay(vault: Database, work: Database, req: { computedAt: number; first: number; last: number }): WorkDayDetail | null {
+  if (computedAt(work) !== req.computedAt) return null;
+  const rows = work.selectValues('SELECT json FROM item WHERE seq BETWEEN ? AND ? ORDER BY seq', [req.first, req.last + 1]).map((j) => JSON.parse(j as string) as Item);
+  const items = rows.slice(0, req.last - req.first + 1);
+  if (items.length === 0) throw new Error('No such work day.');
+  const after = rows[items.length];
+  const next: Stop | null = after?.kind === 'stop' ? after : null;
+  const tracks: Record<number, TrackPiece[]> = {};
+  for (const r of work.selectObjects('SELECT seq, json FROM track WHERE seq BETWEEN ? AND ?', [req.first, req.last])) {
+    tracks[r.seq as number] = JSON.parse(r.json as string) as TrackPiece[];
+  }
+  // Names of the places the day's stops stand at: a home's name, or the user's label.
+  const labels = new Map<string, string>(readVaultInputs(vault).labels.map((l: PlaceLabel) => [l.id, l.name]));
+  const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
+  const names: Record<string, string> = {};
+  const stores: Record<string, string> = {};
+  for (const it of [...items, ...(next ? [next] : [])]) {
+    if (it.kind !== 'stop') continue;
+    const id = it.type.place;
+    if (id !== null) {
+      const name = homes.find((h) => h.id === id)?.name ?? labels.get(id);
+      if (name !== undefined) names[id] = name;
+    }
+    for (const e of it.events) stores[e.order] = storeOf(e.order); // SRC-04
+  }
+  const start = items[0]!.start, end = items[items.length - 1]!.end;
+  const inDay = (t: number): boolean => t >= start && (t < end || (next === null && t === end));
+  const unattached = (outputOf<{ unattached: OrderEvent[] }>(work, 'timeline')?.unattached ?? []).filter((e) => inDay(e.time));
+  for (const e of unattached) stores[e.order] = storeOf(e.order);
+  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)) };
+}
