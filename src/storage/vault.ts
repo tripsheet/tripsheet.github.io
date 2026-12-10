@@ -79,6 +79,13 @@ export function readRawSources(db: Database): RawSource[] {
   }));
 }
 
+/** STO-09: delete the superseded files in one vault transaction; the only code that removes a raw source besides a restore. */
+export function deleteRawSources(db: Database, sha256s: readonly string[]): void {
+  db.transaction(() => {
+    for (const sha256 of sha256s) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+  });
+}
+
 // ---- STO-02: answers ----
 /** Answer kinds and their core types (design 0020, section 4). A new kind is a new line here, no migration. */
 export interface AnswerTypes {
