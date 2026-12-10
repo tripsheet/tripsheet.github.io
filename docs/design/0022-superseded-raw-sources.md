@@ -2,7 +2,7 @@
 
 Issue #156. Roadmap phase 3, with the import screen (#146). Decisions read: D-12, D-25, D-48,
 D-49 (new, Kirill's answer of 2026-12-10). Rules: STO-09 (new); STO-01, STO-03, STO-07,
-SRC-06 (c), SRC-07 changed. `PIPELINE_VERSION` 1 → 2 (section 5, step 0). No open question.
+SRC-06 (c), SRC-07 changed. `PIPELINE_VERSION` goes up by one, to 3 after #160 took 2 (section 5, step 0). No open question.
 
 ## 1. Context
 
@@ -66,7 +66,7 @@ No vault migration and no new table. Everything is computed from what is stored.
   replaced: ReplacedSource[] }` with `ReplacedSource = { kind: SourceKind; fileName: string;
   importedAt: number }`, in import order. This is the one function #146 calls after it has
   added all the files of one import action with `addRawSource`.
-- src/core/pipeline.ts: step 2 de-duplicates Timeline points; `PIPELINE_VERSION = 2`.
+- src/core/pipeline.ts: step 2 de-duplicates Timeline points; `PIPELINE_VERSION = 3`.
 
 Working DB: unchanged. It holds the result of the run that matches the vault after pruning.
 
