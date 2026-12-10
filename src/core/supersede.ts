@@ -53,19 +53,18 @@ function unionRanges(files: PipelineResult['dashcam']['files']): [number, number
   return out;
 }
 
-function same(a: unknown, b: unknown, ids: ReadonlySet<string>): boolean {
-  if (typeof a === 'string' && typeof b === 'string') return a === b || (ids.has(a) && ids.has(b));
+function same(a: unknown, b: unknown): boolean {
   if (typeof a === 'number' && typeof b === 'number') return a === b || (Number.isNaN(a) && Number.isNaN(b));
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) {
     const bb = b as unknown[];
-    return a.length === bb.length && a.every((x, i) => same(x, bb[i], ids));
+    return a.length === bb.length && a.every((x, i) => same(x, bb[i]));
   }
   const keys = (o: object): string[] => Object.keys(o).filter((k) => k !== 'origin' && k !== 'origins' && (o as Record<string, unknown>)[k] !== undefined);
   const ka = keys(a), kb = keys(b);
   if (ka.length !== kb.length) return false;
-  return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], ids));
+  return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
 const normal = (r: PipelineResult): unknown => ({
@@ -75,9 +74,9 @@ const normal = (r: PipelineResult): unknown => ({
 });
 
 /**
- * STO-09: the proof. Deep equality, numbers exact; SRC-05 origins ignored, any two file ids equal; of the SRC-07
+ * STO-09: the proof. Deep equality, numbers exact; SRC-05 origins ignored; of the SRC-07
  * stretches only pending ones; the dashcam file summaries as the union of their ranges. Every doubt says "different".
  */
-export function sameOutcome(a: PipelineResult, b: PipelineResult, fileIds: ReadonlySet<string>): boolean {
-  return same(normal(a), normal(b), fileIds);
+export function sameOutcome(a: PipelineResult, b: PipelineResult): boolean {
+  return same(normal(a), normal(b));
 }

@@ -100,11 +100,12 @@ copy's glitch filter dropped, a file boundary changes SEG-12 (segment.ts:357), a
 is keyed to a period's first fix, SMS resends depend on order. The proof catches all of them.
 
 **Proof.** Run the pipeline again on the same parsed files minus the candidates, with the
-same answers. `sameOutcome(full, without, allFileIds)` compares the two results:
+same answers. `sameOutcome(full, without)` compares the two results:
 
 - every field of every part of `PipelineResult`, deeply, with numbers compared exactly;
 - except keys `origin` and `origins` (SRC-05: they naturally point at other files and rows),
-  and any string equal to a stored file id, which compares equal to any other file id;
+  file ids elsewhere (a pending stretch's `newerFile`, `olderFiles`) compare exactly: a candidate
+  is in no pending stretch, so they are the same in both runs;
 - `facts.stretches`: only the pending ones are compared. A resolved stretch the candidate lost
   is a record of a contest that no longer exists; D-49 accepts that it goes.
 - `dashcam.files`: compared as the union of the files' `[first, last]` ranges, which is what
@@ -162,8 +163,10 @@ export), none otherwise. Parsing is not repeated. Memory holds two results at on
   union keeps the older file's values, so the proof may differ; then both stay.
 - A rejected file: never removed, still listed as unreadable.
 - Several files in one import action: one call after all `addRawSource` calls.
-- A file id that is a substring of evidence text is not masked: the outcome compares different
-  and files stay (safe).
+- A vault delete that fails after the working DB was written: the import reports nothing
+  replaced; the working DB holds the same outcome and the next import tries again.
+- A pipeline version with changed rules cannot weigh a file removed under an earlier version;
+  D-49 accepts this, as it accepts that later evidence cannot bring a removed file back.
 
 ## 7. Test plan
 
@@ -189,7 +192,7 @@ files also `items` deep-equal after dropping origins):
    review. With a stretch answer for b: candidates {a}; outcome same.
 4. orders-a then orders-b: candidates {a}; outcome same. Order reversed: no candidate.
 5. Dashcam prefix then the full growing copy: candidate {prefix}; outcome same.
-6. `sameOutcome` alone: results that differ only in origins and file ids are the same; one
+6. `sameOutcome` alone: results that differ only in origins are the same; one
    trip distance changed by 1 m, or one review item more, is not.
 
 tests/core/pipeline.test.ts (step 0): a dashcam scenario with its Timeline points in one file,

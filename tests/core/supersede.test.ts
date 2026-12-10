@@ -33,7 +33,6 @@ const dc = (id: string, text: string): DashcamFile => {
 const input = (p: Partial<Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam'>>, answers: PipelineAnswers = NO_ANSWERS): PipelineInput => ({
   timeline: [], doordash: [], dashcam: [], sms: [], ...p, given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers,
 });
-const ids = (i: PipelineInput): Set<string> => new Set([...i.timeline, ...i.doordash, ...i.dashcam, ...i.sms].map((f) => f.fileId));
 /** The same input without the given files. */
 const without = (i: PipelineInput, drop: Set<string>): PipelineInput => ({
   ...i, timeline: i.timeline.filter((f) => !drop.has(f.fileId)), doordash: i.doordash.filter((f) => !drop.has(f.fileId)),
@@ -48,7 +47,7 @@ function check(i: PipelineInput, expected: string[]): PipelineResult {
   expect([...cands].sort()).toEqual(expected);
   if (cands.size > 0) {
     const w = runPipeline(without(i, cands));
-    expect(sameOutcome(full, w, ids(i))).toBe(true);
+    expect(sameOutcome(full, w)).toBe(true);
     expect(dropOrigins(w.items)).toEqual(dropOrigins(full.items));
   }
   return full;
@@ -96,12 +95,11 @@ describe('supersededCandidates (STO-09)', () => {
 describe('sameOutcome (STO-09)', () => {
   const i = input({ timeline: [tl('a', weekA)], doordash: [dd('o', ordersA)] });
   const full = runPipeline(i);
-  const all = ids(i);
 
-  it('ignores origins and file ids', () => {
+  it('ignores origins', () => {
     const copy = JSON.parse(JSON.stringify(full)) as PipelineResult;
     for (const v of copy.facts.visits) v.origins = [{ fileId: 'zzz', segment: 99 }];
-    expect(sameOutcome(full, copy, all)).toBe(true);
+    expect(sameOutcome(full, copy)).toBe(true);
   });
 
   it('a trip 1 m longer is a different outcome', () => {
@@ -109,12 +107,12 @@ describe('sameOutcome (STO-09)', () => {
     const trip = copy.items.find((it) => it.kind === 'trip' && it.distance !== null);
     if (trip?.kind !== 'trip' || trip.distance === null) throw new Error('no trip with a distance');
     trip.distance.value += 1;
-    expect(sameOutcome(full, copy, all)).toBe(false);
+    expect(sameOutcome(full, copy)).toBe(false);
   });
 
   it('one review item more is a different outcome', () => {
     const copy = JSON.parse(JSON.stringify(full)) as PipelineResult;
     copy.items.pop();
-    expect(sameOutcome(full, copy, all)).toBe(false);
+    expect(sameOutcome(full, copy)).toBe(false);
   });
 });

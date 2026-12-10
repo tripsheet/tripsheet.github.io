@@ -78,8 +78,7 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
       const keep = <T extends { fileId: string }>(fs: readonly T[]): T[] => fs.filter((f) => !candidates.has(f.fileId));
       const { timeline, doordash, dashcam, sms } = l.files;
       const r = runPipeline({ ...input, timeline: keep(timeline), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms) });
-      const all = new Set([...timeline, ...doordash, ...dashcam, ...sms].map((f) => f.fileId));
-      if (sameOutcome(full, r, all)) without = r;
+      if (sameOutcome(full, r)) without = r;
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (without === null) {
@@ -88,7 +87,8 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
   }
   writeWork(work, without, l.rejected, PIPELINE_VERSION, now);
   const replaced = [...candidates].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
-  deleteRawSources(vault, replaced.map((r) => r.sha256));
+  // STO-09: the working DB already holds the same outcome; a failed delete leaves the files for the next import.
+  try { deleteRawSources(vault, replaced.map((r) => r.sha256)); } catch { return { status: readStatus(vault, work), replaced: [] }; }
   return { status: readStatus(vault, work), replaced: replaced.map((r) => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt })) };
 }
 
