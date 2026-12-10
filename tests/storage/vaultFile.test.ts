@@ -51,6 +51,14 @@ describe('vault export and import (STO-05, STO-06)', () => {
     expect(JSON.parse(first).tables.answer[0]).toEqual({ kind: 'categories', key: '1000/2000', json: '{"start":1000,"end":2000,"category":"personal"}' });
   });
 
+  it('STO-05/06 long strings round trip: no per-string cap', async () => {
+    putAnswer(vault, 'venues', { store: 'x'.repeat(5000), position: pt });
+    const text = exportVault(vault, NOW);
+    const target = await fresh();
+    doImport(target, text);
+    expect(exportVault(target, NOW)).toBe(text);
+  });
+
   it('STO-05 an empty vault exports empty tables and round trips', async () => {
     const text = exportVault(vault, NOW);
     expect(JSON.parse(text).tables).toEqual({ answer: [], setting: [] });
@@ -102,6 +110,7 @@ describe('vault export and import (STO-05, STO-06)', () => {
       ['missing column', mutate((o) => { delete o.tables.answer[0]!.json; }), /damaged/],
       ['wrong value type', mutate((o) => { o.tables.answer[0]!.json = { a: 1 }; }), /damaged/],
       ['extra table', mutate((o) => { (o.tables as Record<string, unknown>).raw_source = []; }), /damaged/],
+      ['a number in a TEXT column', mutate((o) => { o.tables.answer[0]!.kind = 5; }), /damaged/],
       ['unknown kind', mutate((o) => { o.tables.answer[0]!.kind = '__proto__'; }), /newer version/],
       ['unknown setting', mutate((o) => { o.tables.setting = [{ key: 'colour', json: '"red"' }]; }), /newer version/],
       ['key mismatch', mutate((o) => { o.tables.answer[0]!.key = '1/3'; }), /answer 1: its key does not match its contents/],
