@@ -45,32 +45,28 @@ describe('buildRegistry: the circle (VEN-01, VEN-02)', () => {
   });
 });
 
-describe('buildRegistry: the 5 km cap (VEN-01)', () => {
-  it('critical failure path: a pickup 12 km away is not folded, goes to review, the venue is unchanged', () => {
-    const f = fixture('VEN-01-cap');
-    const reg = buildRegistry(f.obs.map(obsOf), [], []);
-    const v = reg.venues[0]!;
-    expect(v).toMatchObject({ folded: ['o1'], capped: ['o2'], radius: 0 });
-    expect(meters(v.center, [1000, 0])).toBeLessThan(1);
-    expect(reg.reviews).toHaveLength(1);
-    expect(reg.reviews[0]).toMatchObject({ rule: 'VEN-01' });
-    expect(reg.reviews[0]!.question).toContain('12.0 km');
-    expect(reg.reviews[0]!.key.start).toBe(obsOf(f.obs[1]).stop.start);
-  });
-});
-
-describe('buildRegistry: outliers (VEN-03) and learnedCenter', () => {
-  for (const c of fixture('VEN-03-outlier').cases) {
+describe('buildRegistry: places of one store (VEN-01, D-51)', () => {
+  for (const c of fixture('VEN-01-places').cases) {
     it(c.name, () => {
       const reg = buildRegistry(c.obs.map(obsOf), [], []);
-      const v = reg.venues[0]!;
-      expect(v.dropped).toEqual(c.expectDropped);
-      expect(v.folded).toHaveLength(c.expectFolded);
-      if (c.expectCapped) {
-        expect(v.capped).toEqual(c.expectCapped);
-        expect(reg.reviews).toHaveLength(c.expectCapped.length);
-      }
+      expect(reg.venues.map((v) => v.folded.length)).toEqual(c.expectPlaces);
+      expect(reg.venues.map((v) => v.place)).toEqual(c.expectPlaces.map((_: number, i: number) => i));
+      expect(reg.reviews).toEqual([]);
+      const main = reg.venues[0]!;
+      expect(meters(main.center, c.mainAt)).toBeLessThan(10);
+      expect(main.radius).toBeLessThanOrEqual(c.maxRadius);
+      // Each place matches locally: no circle reaches the other place.
+      for (const v of reg.venues) expect(storeMatchMeters(v)).toBeLessThan(700);
       expect(learnedCenter(reg, 'Taco') !== null).toBe(c.expectCenter);
+      expect(buildRegistry([...c.obs].reverse().map(obsOf), [], [])).toEqual(reg);
+    });
+  }
+});
+
+describe('learnedCenter: one place only (VEN-03, D-51)', () => {
+  for (const c of fixture('VEN-03-center').cases) {
+    it(c.name, () => {
+      expect(learnedCenter(buildRegistry(c.obs.map(obsOf), [], []), 'Taco') !== null).toBe(c.expectCenter);
     });
   }
 });
@@ -105,7 +101,7 @@ describe('buildRegistry: store names (VEN-05)', () => {
 
 describe('storeMatchMeters (Conventions)', () => {
   it('is max(radius, 200) + 150', () => {
-    const base = { store: 's', center: plane(0, 0), source: 'learned' as const, folded: [], dropped: [], capped: [], confidence: 1, evidence: [] };
+    const base = { store: 's', place: 0, center: plane(0, 0), source: 'learned' as const, folded: [], confidence: 1, evidence: [] };
     expect(storeMatchMeters({ ...base, radius: 50 })).toBe(350);
     expect(storeMatchMeters({ ...base, radius: 500 })).toBe(650);
   });

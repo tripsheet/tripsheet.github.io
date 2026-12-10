@@ -10,7 +10,7 @@ import { attachEvents } from './segment-events';
 import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, trackMeters, type TimedPoint } from './track';
-import { buildRegistry, learnedCenter, type ManualVenue, type PickupObservation, type Registry } from './venues';
+import { buildRegistry, learnedCenter, placeCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
 export { stopType, splitTrip };
 
@@ -911,11 +911,18 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   for (const s of stops) {
     if (s.position.source !== 'interpolated') continue;
     const centers = new Map<string, NonNullable<ReturnType<typeof learnedCenter>>>();
+    const several = new Map<string, number>();
     for (const e of s.events) {
       if (e.kind !== 'pickup') continue;
       const store = storeOf.get(e.order) ?? '';
       const c = store === '' ? null : learnedCenter(registry, store);
       if (c) centers.set(store, c);
+      const n = store === '' ? 0 : placeCount(registry, store);
+      if (n > 1) several.set(store, n);
+    }
+    // VEN-03 (D-51): a store with several places offers no single center; say why the stop stays interpolated.
+    for (const [store, n] of several) {
+      s.position = { ...s.position, evidence: [...s.position.evidence, evidence('VEN-03', `${store} has ${n} places; no single center, the position stays interpolated`)] };
     }
     if (centers.size !== 1) continue;
     const [[store, c]] = [...centers.entries()] as [[string, NonNullable<ReturnType<typeof learnedCenter>>]];

@@ -6,6 +6,8 @@ import { CENTER_MIN_FOLDED, type Registry } from './venues';
 
 /** Same place: within D-35's "car moved" distance (150 m, SEG-13 a's threshold). */
 export const SAME_PLACE_METERS = 150;
+/** D-51: a place whose radius exceeds the 300 m grouping distance has chained (design 0023). */
+const WIDE_PLACE_METERS = 300;
 
 /** v1's stores: the center from `known_stores`, the count from `store_observations`; `locked` is placed by hand. */
 export const V1_STORES_SQL = `SELECT k.store_name AS store, k.center_lat AS lat, k.center_lon AS lng, k.locked AS locked,
@@ -18,6 +20,8 @@ export type VenueDiffKind = 'apart' | 'only_v1' | 'only_v2';
 export interface VenueDiff { kind: VenueDiffKind; store: string; meters: number | null; v1: number; v2: number }
 export interface VenueReport {
   compared: number; same: number; apart: number; onlyV1: number; onlyV2: number;
+  /** D-51: learned stores with more than one place, and places wider than the 300 m grouping (chaining). */
+  severalPlaces: number; widePlaces: number;
   diffs: VenueDiff[];
 }
 
@@ -35,12 +39,22 @@ export function compareVenues(v1Rows: readonly V1Store[], registry: Registry): V
     if (r.locked === 1 || r.lat === null || r.lng === null || !Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
     v1.set(r.store, { center: { lat: r.lat, lng: r.lng }, n: r.observations });
   }
+  // D-51: v2's side is the store's largest place (most observations; tie: the first seen), never the nearest one.
   const v2 = new Map<string, Side>();
-  for (const v of registry.venues) if (v.source === 'learned') v2.set(v.store, { center: v.center, n: v.folded.length });
+  const places = new Map<string, number>();
+  let widePlaces = 0;
+  for (const v of registry.venues) {
+    if (v.source !== 'learned') continue;
+    places.set(v.store, (places.get(v.store) ?? 0) + 1);
+    if (v.radius > WIDE_PLACE_METERS) widePlaces++;
+    const had = v2.get(v.store);
+    if (!had || v.folded.length > had.n) v2.set(v.store, { center: v.center, n: v.folded.length });
+  }
 
   const centered = (s: Side | undefined): s is Side => s !== undefined && s.n >= CENTER_MIN_FOLDED;
   const stores = [...new Set([...v1.keys(), ...v2.keys()])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const report: VenueReport = { compared: 0, same: 0, apart: 0, onlyV1: 0, onlyV2: 0, diffs: [] };
+  const severalPlaces = [...places.values()].filter((n) => n > 1).length;
+  const report: VenueReport = { compared: 0, same: 0, apart: 0, onlyV1: 0, onlyV2: 0, severalPlaces, widePlaces, diffs: [] };
   for (const store of stores) {
     const a = v1.get(store), b = v2.get(store);
     const n1 = a?.n ?? 0, n2 = b?.n ?? 0;
@@ -64,7 +78,8 @@ export function compareVenues(v1Rows: readonly V1Store[], registry: Registry): V
 export function formatVenueReport(period: string, r: VenueReport, mode: 'aggregates' | 'detail'): string {
   const lines = [
     `${period} venues: compared ${r.compared}, same place ${r.same}, farther than ${SAME_PLACE_METERS} m ${r.apart}, ` +
-      `center only in v1 ${r.onlyV1}, only in v2 ${r.onlyV2}`,
+      `center only in v1 ${r.onlyV1}, only in v2 ${r.onlyV2}, stores with several places ${r.severalPlaces}, ` +
+      `places wider than ${WIDE_PLACE_METERS} m ${r.widePlaces}`,
   ];
   if (mode === 'detail') {
     for (const d of r.diffs) {

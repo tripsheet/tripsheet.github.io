@@ -1,20 +1,16 @@
 // Venue registry from pickup observations and manual venues (design 0012; rules VEN-01 to VEN-05, VEN-07).
 // Pure: no DOM, network, storage, clock or randomness. Recomputed from all observations on every build.
-import { haversineMeters, placeHolds, type LatLng } from './geo';
+import { clusterWithin, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource, Review } from './segment';
 import type { TimeRange } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----
-/** VEN-01: an observation that would make the circle's radius exceed this is not folded in. */
-const MAX_RADIUS_METERS = 5000;
-/** VEN-03: leave-one-out test, only from this many observations; outlier beyond max(floor, factor x radius). */
-const OUTLIER_MIN_OBSERVATIONS = 3;
-const OUTLIER_FLOOR_METERS = 2000;
-const OUTLIER_RADIUS_FACTOR = 2;
+/** VEN-01: observations of one store within this distance of each other, transitively, are one place (D-51, design 0023). */
+const PLACE_JOIN_METERS = 300;
 /** Conventions: store match distance = max(radius, MATCH_MIN_RADIUS) + MATCH_MARGIN. */
 const MATCH_MIN_RADIUS_METERS = 200;
 const MATCH_MARGIN_METERS = 150;
-/** VEN-03: a learned center is offered to EVT-02 only from this many kept observations. */
+/** VEN-03: a learned center is offered to EVT-02 only from this many observations at the store's one place. */
 export const CENTER_MIN_FOLDED = 3;
 const LEARNED_CONFIDENCE = 0.9;
 const MANUAL_CONFIDENCE = 1;
@@ -33,9 +29,10 @@ export interface PickupObservation {
 }
 /** A venue the user placed by hand (VEN-07); lives in the vault. */
 export interface ManualVenue { store: string; position: LatLng }
+/** One place of a store (VEN-01); `place` is its index within the store, 0 = first seen. */
 export interface Venue {
-  store: string; center: LatLng; radius: number; source: 'learned' | 'manual';
-  folded: string[]; dropped: string[]; capped: string[];
+  store: string; place: number; center: LatLng; radius: number; source: 'learned' | 'manual';
+  folded: string[];
   confidence: number; evidence: Evidence[];
 }
 export interface Registry {
@@ -89,8 +86,8 @@ export function buildRegistry(
     if (pinned) {
       // VEN-07: the manual position wins, radius 0; none of the observations build a circle.
       const venue: Venue = {
-        store, center: pinned.position, radius: 0, source: 'manual',
-        folded: [], dropped: [], capped: [],
+        store, place: 0, center: pinned.position, radius: 0, source: 'manual',
+        folded: [],
         confidence: MANUAL_CONFIDENCE,
         evidence: [evidence('VEN-07', `placed by hand; ${mine.length} observations kept for audit (${mine.map((o) => o.order).join(', ')}), none move it`)],
       };
@@ -110,59 +107,36 @@ export function buildRegistry(
       continue;
     }
 
-    // VEN-03: leave-one-out outliers, one pass against the original others.
-    let live = mine;
-    const dropped: PickupObservation[] = [];
-    const notes: string[] = [];
-    if (mine.length >= OUTLIER_MIN_OBSERVATIONS) {
-      const flagged = mine.filter((o) => {
-        const others = mine.filter((x) => x !== o).map((x) => x.position);
-        const center = mean(others);
-        const limit = Math.max(OUTLIER_FLOOR_METERS, OUTLIER_RADIUS_FACTOR * farthest(center, others));
-        const m = haversineMeters(o.position, center);
-        if (m > limit) notes.push(`${o.order} ${Math.round(m)} m from the others (limit ${Math.round(limit)} m)`);
-        return m > limit;
+    // VEN-01 (D-51): single linkage at 300 m; groups come in time order, so place 0 is the first seen.
+    const groups = clusterWithin(mine.map((o) => o.position), PLACE_JOIN_METERS);
+    groups.forEach((g, place) => {
+      const ps = g.map((i) => mine[i]!.position);
+      const center = mean(ps);
+      const ev = [evidence('VEN-01', `${g.length} observations folded`)];
+      if (groups.length > 1) ev.push(evidence('VEN-01', `place ${place + 1} of ${groups.length} of ${store}, ${PLACE_JOIN_METERS} m grouping`));
+      venues.push({
+        store, place, center, radius: farthest(center, ps), source: 'learned',
+        folded: g.map((i) => mine[i]!.order), confidence: LEARNED_CONFIDENCE, evidence: ev,
       });
-      if (flagged.length * 2 < mine.length) {
-        dropped.push(...flagged);
-        live = mine.filter((o) => !flagged.includes(o));
-      } else notes.length = 0; // half or more flagged: none dropped, the 5 km cap decides
-    }
-
-    // VEN-01: fold in time order; the first place seen keeps the name.
-    const folded: PickupObservation[] = [];
-    const capped: PickupObservation[] = [];
-    for (const o of live) {
-      const ps = [...folded, o].map((x) => x.position);
-      const radius = farthest(mean(ps), ps);
-      if (radius > MAX_RADIUS_METERS) {
-        capped.push(o);
-        const away = haversineMeters(mean(folded.map((x) => x.position)), o.position);
-        reviews.push({
-          rule: 'VEN-01',
-          question: `Two places share the store name ${store}? This pickup stop is ${(away / 1000).toFixed(1)} km from the store's other pickups.`,
-          key: { ...o.stop, position: o.position },
-        });
-      } else folded.push(o);
-    }
-    const center = mean(folded.map((o) => o.position));
-    const ev = [evidence('VEN-01', `${folded.length} observations folded`)];
-    if (dropped.length > 0) ev.push(evidence('VEN-03', `dropped as outliers: ${notes.join('; ')}`));
-    if (capped.length > 0) ev.push(evidence('VEN-01', `${capped.length} observations over the 5 km cap, sent to review`));
-    venues.push({
-      store, center, radius: farthest(center, folded.map((o) => o.position)), source: 'learned',
-      folded: folded.map((o) => o.order), dropped: dropped.map((o) => o.order), capped: capped.map((o) => o.order),
-      confidence: LEARNED_CONFIDENCE, evidence: ev,
     });
   }
   return { venues, reviews, skipped };
 }
 
-/** EVT-02 / SEG-14 d: the center an interpolated pickup stop of this store moves to (VEN-03, VEN-07), else null. */
+/** VEN-03: how many places the store has (0 when it has no venue). */
+export function placeCount(reg: Registry, store: string): number {
+  return reg.venues.filter((x) => x.store === store).length;
+}
+
+/**
+ * EVT-02 / SEG-14 d: the center an interpolated pickup stop of this store moves to (VEN-03, VEN-07), else null.
+ * A learned store has one only when it has exactly one place, with CENTER_MIN_FOLDED observations or more (D-51).
+ */
 export function learnedCenter(reg: Registry, store: string): Inferred<LatLng> | null {
-  const v = reg.venues.find((x) => x.store === store);
+  const mine = reg.venues.filter((x) => x.store === store);
+  const v = mine[0];
   if (!v) return null;
   if (v.source === 'manual') return { value: v.center, confidence: v.confidence, evidence: [evidence('VEN-07', 'placed by hand')] };
-  if (v.folded.length < CENTER_MIN_FOLDED) return null;
+  if (mine.length !== 1 || v.folded.length < CENTER_MIN_FOLDED) return null;
   return { value: v.center, confidence: v.confidence, evidence: [evidence('VEN-03', `${v.folded.length} observations`)] };
 }

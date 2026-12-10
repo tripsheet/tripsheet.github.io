@@ -89,9 +89,9 @@ Verdicts:
 
 | ID | Verdict | v1 code | v1 tests |
 | --- | --- | --- | --- |
-| VEN-01 | CORRECTED; CHANGED (the 5 km cap raises review, as T6.78 intended; v1 never read the signal) | classifier/engine.py:444-485; location.py:165, :205-477; config.py:32 | test_location::test_update_store_point_outside_max_radius_growth_withheld, ::test_update_store_multiple_close_honest_visits_reach_true_centroid |
+| VEN-01 | CHANGED (D-51: a store name has several places grouped at 300 m; v1's 5 km cap and its review are gone) | classifier/engine.py:444-485; location.py:165, :205-477; config.py:32 | test_location::test_update_store_point_outside_max_radius_growth_withheld, ::test_update_store_multiple_close_honest_visits_reach_true_centroid |
 | VEN-02 | MATCH | classifier/location.py:366-381 | test_location::test_update_store_honest_gps_false_does_not_add_observation |
-| VEN-03 | CORRECTED | classifier/location.py:596-659, :662-752; config.py:162 | test_location::test_clean_store_obs_outliers_preserves_two_distinct_observations, ::test_correct_interpolated_stop_moves_to_honest_centroid_and_clears_mismatch_flag |
+| VEN-03 | CHANGED (D-51: no outlier drop; a center only for a store with one place) | classifier/location.py:596-659, :662-752; config.py:162 | test_location::test_clean_store_obs_outliers_preserves_two_distinct_observations, ::test_correct_interpolated_stop_moves_to_honest_centroid_and_clears_mismatch_flag |
 | VEN-04 | CORRECTED (Kirill's v1 decision T6.89) | classifier/location.py:282-306, :356-369; config.py:8, :17 | test_location::test_update_store_locked_mismatch_measured_against_locked_center, ::test_update_store_honest_gps_false_no_mismatch_within_interpolated_tolerance |
 | VEN-05 | MATCH | parser/doordash.py; classifier/activity.py:942-963 | test_classifier::test_stacked_pickup_same_store_duplicate_does_not_combine |
 | VEN-06 | CHANGED (candidate lists replace plazas, D-01) | classifier/stops.py:682; detour.py:143 | none |

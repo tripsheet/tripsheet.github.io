@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { classify, flexBlocks, type ClassifyInput } from '../../src/core/classify';
 import { buildSessions, sessionContext } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
-import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
+import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
+import type { Venue } from '../../src/core/venues';
 
 interface Case extends DayScenario { name: string }
 const files = import.meta.glob('../fixtures/synthetic/{CLS,FLX,CAN,REV}-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases: Case[] }>;
@@ -199,5 +200,36 @@ describe('seeded days: every drive trip is categorized, nothing else', () => {
         }
       });
     }
+  });
+});
+
+describe('CAN-01 with a store of several places (VEN-01, D-51, issue #161)', () => {
+  // The CAN-01 day with its stop at (2000, 150); the registry is replaced by learned places of one store.
+  const place = (i: number, x: number, y: number): Venue => ({
+    store: 'Taco', place: i, center: plane(x, y), radius: 0, source: 'learned', folded: [`o${i}`], confidence: 0.9, evidence: [],
+  });
+  const reviewsWith = (places: Venue[]) => {
+    const c = fixture('CAN-01-candidates', 'stop within reach of two venues');
+    const input = expandDay({ ...c, venues: [] });
+    const tl = buildTimeline(input);
+    const sessions = buildSessions(input.orders, tl.items, input.places, []);
+    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { venues: places, reviews: [], skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } });
+    return items.filter((i) => i.kind === 'stop').flatMap((i) => i.reviews).filter((r) => /^CAN-0[12]$/.test(r.rule));
+  };
+
+  it('a stop 150 m from one of two places 2 km apart is near the store', () => {
+    const r = reviewsWith([place(0, 2000, 0), place(1, 2000, 2000)]);
+    expect(r.map((x) => x.rule)).toEqual(['CAN-01']);
+    expect(r[0]!.question).toContain('near Taco with');
+  });
+
+  it('a stop halfway between two places 2 km apart is near no venue', () => {
+    expect(reviewsWith([place(0, 2000, -850), place(1, 2000, 1150)]).map((x) => x.rule)).toEqual(['CAN-02']);
+  });
+
+  it('two places of one store both in reach name the store once', () => {
+    const r = reviewsWith([place(0, 2000, 0), place(1, 2000, 320)]);
+    expect(r.map((x) => x.rule)).toEqual(['CAN-01']);
+    expect(r[0]!.question).toContain('near Taco with');
   });
 });
