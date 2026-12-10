@@ -218,7 +218,7 @@ applicable), plus T6.91 to T6.99 from v1's code, tests and CLAUDE.md.
 | `odometer_readings` table (T8.2) | Readings in the vault (VEH-05) with a monotonic check (VEH-06); `excluded` becomes the "explained" answer of VEH-09 |
 | Odometer reconciliation (T8.2) | VEH-09, per vehicle (v1 summed every vehicle's legs in the window) |
 | Per-vehicle summary, "Unassigned" and "Ambiguous" buckets (T8.1) | OUT-10 rows and the "Unassigned" line (VEH-03 d, VEH-04) |
-| Odometer CSV import and export (T8.2) | Dropped: the vault export round-trips readings |
+| Odometer CSV import and export (T8.2) | Dropped: the vault export round-trips readings (STO-05, STO-06) |
 | Repairing stops and legs after the fact | The SEG-01 invariant |
 | Geocoding cache, store locations, place labels, persistent DB | Vault (D-12) |
 | Flask API and import progress over SSE | Messages between the worker and the UI |

@@ -12,6 +12,10 @@ export interface StorageStatus {
   trips: number;
   /** STO-01: stored files the current parser rejected. */
   rejected: number;
+  /** STO-08: when the vault was last exported, backed up, imported or restored; null = never. */
+  exportedAt: number | null;
+  /** STO-08: an allowlisted table changed since then. */
+  changedSinceExport: boolean;
 }
 
 export type WorkerEvent =
@@ -20,5 +24,11 @@ export type WorkerEvent =
   | { type: 'ready'; status: StorageStatus; error?: string }
   | { type: 'failed'; error: string };
 
-export interface StorageRequest { id: number; type: 'recompute' }
-export type StorageReply = { id: number; ok: true; status: StorageStatus } | { id: number; ok: false; error: string };
+export type StorageRequest = { id: number } & (
+  | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }
+  | { type: 'import'; bytes: ArrayBuffer }); // bytes transferred
+export type StorageReply =
+  /** `parts`: a file to save, transferred. */
+  | { id: number; ok: true; status: StorageStatus; parts?: ArrayBuffer[] }
+  /** `status`: the state after a failure that kept a change (STO-07: restored, but recompute failed). */
+  | { id: number; ok: false; error: string; status?: StorageStatus };

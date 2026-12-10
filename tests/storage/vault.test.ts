@@ -14,7 +14,7 @@ describe('vault schema (STO-04)', () => {
   it('STO-04 from empty: migrates to the latest version, and a second run changes nothing', () => {
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
-    expect(tables(db)).toEqual(['answer', 'raw_source', 'setting']);
+    expect(tables(db)).toEqual(['answer', 'export_state', 'raw_source', 'setting']);
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
   });

@@ -5,12 +5,14 @@ import { parseDoorDash, type DoorDashFile } from '../core/doordash';
 import { PIPELINE_VERSION, runPipeline } from '../core/pipeline';
 import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
-import { migrateVault, readRawSources, readVaultInputs } from '../storage/vault';
+import { migrateVault, readExportState, readRawSources, readVaultInputs } from '../storage/vault';
 import { readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
 import type { StorageStatus } from './protocol';
 
 export function readStatus(vault: Database, work: Database): StorageStatus {
+  const exp = readExportState(vault);
   return {
+    exportedAt: exp.exportedAt, changedSinceExport: exp.changed,
     vaultSchema: vault.selectValue('PRAGMA user_version') as number,
     pipelineVersion: PIPELINE_VERSION,
     rawSources: vault.selectValue('SELECT count(*) FROM raw_source') as number,
