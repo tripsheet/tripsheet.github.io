@@ -7,15 +7,21 @@ import type { TimeRange } from './timeline';
 // ---- Numbers (starting values, to check on golden data; design 0012) ----
 /** VEN-01: observations of one store within this distance of each other, transitively, are one place (D-51, design 0023). */
 const PLACE_JOIN_METERS = 300;
+/** VEN-01: places of one store within this distance, transitively, are one site; a Google visit this close to a dashcam observation of its store is dropped (D-51 amended, design 0024). */
+const SAME_SITE_METERS = 1000;
+/** VEN-01: reason prefix of a Google visit dropped because the dashcam saw the store nearby (golden counts read it). */
+export const DASHCAM_WINS_REASON = 'VEN-01: Google visit';
 /** Conventions: store match distance = max(radius, MATCH_MIN_RADIUS) + MATCH_MARGIN. */
 const MATCH_MIN_RADIUS_METERS = 200;
 const MATCH_MARGIN_METERS = 150;
-/** VEN-03: a learned center is offered to EVT-02 only from this many observations at the store's one place. */
+/** VEN-03: a learned center is offered to EVT-02 only from this many observations at the main place of the store's one site. */
 export const CENTER_MIN_FOLDED = 3;
 const LEARNED_CONFIDENCE = 0.9;
 const MANUAL_CONFIDENCE = 1;
 /** VEN-02: positions of real stops (SEG-14 a to c). */
 const REAL_SOURCES: readonly PositionSource[] = ['dashcam_arrival', 'dashcam_fix', 'timeline_visit'];
+/** VEN-01 (design 0024): positions the car's own fixes give (SEG-14 a, b). */
+const DASHCAM_SOURCES: readonly PositionSource[] = ['dashcam_arrival', 'dashcam_fix'];
 
 // ---- Types (design 0012, section 4) ----
 export interface PickupObservation {
@@ -29,14 +35,20 @@ export interface PickupObservation {
 }
 /** A venue the user placed by hand (VEN-07); lives in the vault. */
 export interface ManualVenue { store: string; position: LatLng }
-/** One place of a store (VEN-01); `place` is its index within the store, 0 = first seen. */
+/** One place of a store (VEN-01); `place` and `site` are indexes within the store, 0 = first seen. */
 export interface Venue {
-  store: string; place: number; center: LatLng; radius: number; source: 'learned' | 'manual';
+  store: string; place: number; site: number; center: LatLng; radius: number; source: 'learned' | 'manual';
   folded: string[];
   confidence: number; evidence: Evidence[];
 }
+/**
+ * Conventions (design 0024): a matching circle from Google visits the dashcam rule dropped (VEN-01). Only
+ * "is this point at the store?" reads it; it is no place or site and never gives a center.
+ */
+export interface PinCircle { store: string; center: LatLng; radius: number; folded: string[]; evidence: Evidence[] }
 export interface Registry {
   venues: Venue[];
+  pins: PinCircle[];
   reviews: Review[];
   skipped: { order: string; reason: string }[];
 }
@@ -51,7 +63,7 @@ const farthest = (center: LatLng, ps: readonly LatLng[]): number =>
   Math.max(0, ...ps.map((p) => haversineMeters(center, p)));
 
 /** Conventions: a point is at a registry venue within this distance of its center. */
-export function storeMatchMeters(v: Venue): number {
+export function storeMatchMeters(v: Pick<Venue, 'radius'>): number {
   return Math.max(v.radius, MATCH_MIN_RADIUS_METERS) + MATCH_MARGIN_METERS;
 }
 
@@ -79,6 +91,7 @@ export function buildRegistry(
 
   const stores = [...new Set([...kept.map((o) => o.store), ...manual.map((m) => m.store)])].sort(byText);
   const venues: Venue[] = [];
+  const pins: PinCircle[] = [];
   for (const store of stores) {
     const mine = kept.filter((o) => o.store === store).sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order));
     const pinned = manual.find((m) => m.store === store);
@@ -86,7 +99,7 @@ export function buildRegistry(
     if (pinned) {
       // VEN-07: the manual position wins, radius 0; none of the observations build a circle.
       const venue: Venue = {
-        store, place: 0, center: pinned.position, radius: 0, source: 'manual',
+        store, place: 0, site: 0, center: pinned.position, radius: 0, source: 'manual',
         folded: [],
         confidence: MANUAL_CONFIDENCE,
         evidence: [evidence('VEN-07', `placed by hand; ${mine.length} observations kept for audit (${mine.map((o) => o.order).join(', ')}), none move it`)],
@@ -107,36 +120,75 @@ export function buildRegistry(
       continue;
     }
 
-    // VEN-01 (D-51): single linkage at 300 m; groups come in time order, so place 0 is the first seen.
-    const groups = clusterWithin(mine.map((o) => o.position), PLACE_JOIN_METERS);
-    groups.forEach((g, place) => {
-      const ps = g.map((i) => mine[i]!.position);
+    // VEN-01 (D-51 amended, design 0024): the dashcam wins; a Google visit within 1 km of a dashcam observation of the store is not used.
+    const cams = mine.filter((o) => DASHCAM_SOURCES.includes(o.source));
+    const dropped: PickupObservation[] = [];
+    const used = mine.filter((o) => {
+      if (o.source !== 'timeline_visit' || cams.length === 0) return true;
+      let near = cams[0]!, d = haversineMeters(o.position, near.position);
+      for (const c of cams) { const m = haversineMeters(o.position, c.position); if (m < d) { near = c; d = m; } }
+      if (d > SAME_SITE_METERS) return true;
+      skip(o, `${DASHCAM_WINS_REASON} ${Math.round(d)} m from dashcam observation ${near.order} of ${store}; the dashcam wins (D-51)`);
+      dropped.push(o);
+      return false;
+    });
+    // Conventions (design 0024): dropped visits keep small matching circles (300 m groups), so a stop Google
+    // recorded at the same pin is still at the store; they make no place, no site and no center.
+    for (const g of clusterWithin(dropped.map((o) => o.position), PLACE_JOIN_METERS)) {
+      const ps = g.map((i) => dropped[i]!.position);
       const center = mean(ps);
+      pins.push({
+        store, center, radius: farthest(center, ps), folded: g.map((i) => dropped[i]!.order),
+        evidence: [evidence('VEN-01', `${g.length} Google visits near dashcam stops of ${store}; matching only`)],
+      });
+    }
+    // VEN-01: places by single linkage at 300 m, sites at 1 km over the same observations. Both come in time
+    // order (0 = first seen); since 300 m < 1 km each place lies in one site, the site of its first observation.
+    const positions = used.map((o) => o.position);
+    const groups = clusterWithin(positions, PLACE_JOIN_METERS);
+    const siteGroups = clusterWithin(positions, SAME_SITE_METERS);
+    const siteOf = new Map<number, number>();
+    siteGroups.forEach((g, site) => { for (const i of g) siteOf.set(i, site); });
+    groups.forEach((g, place) => {
+      const ps = g.map((i) => used[i]!.position);
+      const center = mean(ps);
+      const site = siteOf.get(g[0]!)!;
       const ev = [evidence('VEN-01', `${g.length} observations folded`)];
-      if (groups.length > 1) ev.push(evidence('VEN-01', `place ${place + 1} of ${groups.length} of ${store}, ${PLACE_JOIN_METERS} m grouping`));
+      if (groups.length > 1) {
+        ev.push(evidence('VEN-01', `place ${place + 1} of ${groups.length}, site ${site + 1} of ${siteGroups.length} of ${store} (${PLACE_JOIN_METERS} m places, ${SAME_SITE_METERS / 1000} km sites)`));
+      }
       venues.push({
-        store, place, center, radius: farthest(center, ps), source: 'learned',
-        folded: g.map((i) => mine[i]!.order), confidence: LEARNED_CONFIDENCE, evidence: ev,
+        store, place, site, center, radius: farthest(center, ps), source: 'learned',
+        folded: g.map((i) => used[i]!.order), confidence: LEARNED_CONFIDENCE, evidence: ev,
       });
     });
   }
-  return { venues, reviews, skipped };
+  return { venues, pins, reviews, skipped };
 }
 
-/** VEN-03: how many places the store has (0 when it has no venue). */
-export function placeCount(reg: Registry, store: string): number {
-  return reg.venues.filter((x) => x.store === store).length;
+/** VEN-03: how many sites the store has (0 when it has no venue). */
+export function siteCount(reg: Registry, store: string): number {
+  return new Set(reg.venues.filter((x) => x.store === store).map((x) => x.site)).size;
+}
+
+/** VEN-03: the store's main place: most observations, tie the first seen; undefined when it has no venue. */
+function mainPlace(mine: readonly Venue[]): Venue | undefined {
+  let best: Venue | undefined;
+  for (const v of mine) if (!best || v.folded.length > best.folded.length) best = v;
+  return best;
 }
 
 /**
  * EVT-02 / SEG-14 d: the center an interpolated pickup stop of this store moves to (VEN-03, VEN-07), else null.
- * A learned store has one only when it has exactly one place, with CENTER_MIN_FOLDED observations or more (D-51).
+ * A learned store has one only when it has exactly one site whose main place holds CENTER_MIN_FOLDED observations
+ * or more (D-51 amended, design 0024); the center is that place's.
  */
 export function learnedCenter(reg: Registry, store: string): Inferred<LatLng> | null {
   const mine = reg.venues.filter((x) => x.store === store);
-  const v = mine[0];
-  if (!v) return null;
-  if (v.source === 'manual') return { value: v.center, confidence: v.confidence, evidence: [evidence('VEN-07', 'placed by hand')] };
-  if (mine.length !== 1 || v.folded.length < CENTER_MIN_FOLDED) return null;
-  return { value: v.center, confidence: v.confidence, evidence: [evidence('VEN-03', `${v.folded.length} observations`)] };
+  const first = mine[0];
+  if (!first) return null;
+  if (first.source === 'manual') return { value: first.center, confidence: first.confidence, evidence: [evidence('VEN-07', 'placed by hand')] };
+  const v = mainPlace(mine)!;
+  if (siteCount(reg, store) !== 1 || v.folded.length < CENTER_MIN_FOLDED) return null;
+  return { value: v.center, confidence: v.confidence, evidence: [evidence('VEN-03', `${v.folded.length} observations at the main place of 1 site`)] };
 }

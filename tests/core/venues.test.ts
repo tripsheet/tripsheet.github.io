@@ -63,10 +63,37 @@ describe('buildRegistry: places of one store (VEN-01, D-51)', () => {
   }
 });
 
-describe('learnedCenter: one place only (VEN-03, D-51)', () => {
+describe('buildRegistry: sites of one store (VEN-01, D-51 amended, issue #164)', () => {
+  for (const c of fixture('VEN-01-sites').cases) {
+    it(c.name, () => {
+      const reg = buildRegistry(c.obs.map(obsOf), [], []);
+      expect(reg.venues.map((v) => v.folded.length)).toEqual(c.expectPlaces);
+      expect(reg.venues.map((v) => v.site)).toEqual(c.expectSites);
+      expect(buildRegistry([...c.obs].reverse().map(obsOf), [], [])).toEqual(reg);
+    });
+  }
+});
+
+describe('buildRegistry: the dashcam wins over nearby Google pins (VEN-01, issue #164)', () => {
+  for (const c of fixture('VEN-01-dashcam-wins').cases) {
+    it(c.name, () => {
+      const reg = buildRegistry(c.obs.map(obsOf), [], []);
+      expect(reg.venues.map((v) => v.folded)).toEqual(c.expectFolded);
+      expect(reg.skipped.map((s) => s.order)).toEqual(c.expectSkipped);
+      if (c.skipNote) expect(reg.skipped[0]!.reason).toContain(c.skipNote);
+      // Dropped visits stay matching circles only (design 0024): no place, no site, no center.
+      expect(reg.pins.map((p) => p.folded)).toEqual(c.expectSkipped.length ? [c.expectSkipped] : []);
+      expect(buildRegistry([...c.obs].reverse().map(obsOf), [], [])).toEqual(reg);
+    });
+  }
+});
+
+describe('learnedCenter: one site only (VEN-03, D-51 amended)', () => {
   for (const c of fixture('VEN-03-center').cases) {
     it(c.name, () => {
-      expect(learnedCenter(buildRegistry(c.obs.map(obsOf), [], []), 'Taco') !== null).toBe(c.expectCenter);
+      const center = learnedCenter(buildRegistry(c.obs.map(obsOf), [], []), 'Taco');
+      expect(center !== null).toBe(c.expectCenter);
+      if (c.centerAt) expect(meters(center!.value, c.centerAt)).toBeLessThan(2);
     });
   }
 });
@@ -101,7 +128,7 @@ describe('buildRegistry: store names (VEN-05)', () => {
 
 describe('storeMatchMeters (Conventions)', () => {
   it('is max(radius, 200) + 150', () => {
-    const base = { store: 's', place: 0, center: plane(0, 0), source: 'learned' as const, folded: [], confidence: 1, evidence: [] };
+    const base = { store: 's', place: 0, site: 0, center: plane(0, 0), source: 'learned' as const, folded: [], confidence: 1, evidence: [] };
     expect(storeMatchMeters({ ...base, radius: 50 })).toBe(350);
     expect(storeMatchMeters({ ...base, radius: 500 })).toBe(650);
   });

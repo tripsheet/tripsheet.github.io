@@ -551,6 +551,244 @@
    "expect": "S T S T S T S T S T S T S T S T S T S",
    "reviews": [],
    "name": "3 visits and one 2 km away: two places, the mid-drive pickup stays interpolated"
+  },
+  {
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      1000,
+      3000
+     ]
+    },
+    {
+     "visit": [
+      20,
+      30
+     ],
+     "at": [
+      1000,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      1000,
+      3000
+     ],
+     "to": [
+      1020,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      1020,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      60
+     ],
+     "from": [
+      1020,
+      0
+     ],
+     "to": [
+      1020,
+      3000
+     ]
+    },
+    {
+     "visit": [
+      60,
+      70
+     ],
+     "at": [
+      1020,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      70,
+      80
+     ],
+     "from": [
+      1020,
+      3000
+     ],
+     "to": [
+      1040,
+      0
+     ]
+    },
+    {
+     "visit": [
+      80,
+      90
+     ],
+     "at": [
+      1040,
+      0
+     ]
+    },
+    {
+     "drive": [
+      90,
+      100
+     ],
+     "from": [
+      1040,
+      0
+     ],
+     "to": [
+      1040,
+      3000
+     ]
+    },
+    {
+     "visit": [
+      100,
+      110
+     ],
+     "at": [
+      1040,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      110,
+      130
+     ],
+     "from": [
+      1040,
+      3000
+     ],
+     "to": [
+      5000,
+      5000
+     ]
+    },
+    {
+     "visit": [
+      130,
+      150
+     ],
+     "at": [
+      5000,
+      5000
+     ]
+    },
+    {
+     "drive": [
+      150,
+      160
+     ],
+     "from": [
+      5000,
+      5000
+     ],
+     "to": [
+      1540,
+      0
+     ]
+    },
+    {
+     "visit": [
+      160,
+      170
+     ],
+     "at": [
+      1540,
+      0
+     ]
+    },
+    {
+     "drive": [
+      170,
+      180
+     ],
+     "from": [
+      1540,
+      0
+     ],
+     "to": [
+      5000,
+      5000
+     ]
+    },
+    {
+     "visit": [
+      180,
+      190
+     ],
+     "at": [
+      5000,
+      5000
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 140,
+     "store": "Taco"
+    },
+    {
+     "pickup": 45,
+     "delivery": 140,
+     "store": "Taco"
+    },
+    {
+     "pickup": 85,
+     "delivery": 140,
+     "store": "Taco"
+    },
+    {
+     "pickup": 120,
+     "delivery": 140,
+     "store": "Taco"
+    },
+    {
+     "pickup": 165,
+     "delivery": 185,
+     "store": "Taco"
+    }
+   ],
+   "expect": "S T S T S T S T S T S T S T S T S T S",
+   "reviews": [
+    "DIST-04"
+   ],
+   "name": "3 visits and a Google pin 500 m away: one site, the mid-drive pickup moves to the main place (issue #164)"
   }
  ]
 }
