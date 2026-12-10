@@ -4,7 +4,9 @@ import { checkTimeline, type Item } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer, readExportState, readRawSources } from '../../src/storage/vault';
 import { readZip, writeZip } from '../../src/storage/zip';
 import { recompute, startStorage } from '../../src/worker/recompute';
-import { backupParts, exportVaultBytes, importFile } from '../../src/worker/transfer';
+import { makeBackup } from '../../src/storage/backup';
+import { exportVault } from '../../src/storage/vaultFile';
+import { importFile } from '../../src/worker/transfer';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -46,7 +48,7 @@ beforeEach(async () => {
 
 describe('full backup and restore (STO-07)', () => {
   it('STO-07 restore: sources, answers and recomputed items equal the original; SEG-01 holds', async () => {
-    const zip = join(backupParts(vault, NOW));
+    const zip = join(await makeBackup(vault, NOW));
     expect(readZip(zip).map((e) => e.name)).toEqual(['vault.json', 'sources.json', ...readRawSources(vault).map((r) => `sources/${r.sha256}`)]);
     expect(readExportState(vault)).toEqual({ changed: false, exportedAt: NOW });
 
@@ -64,7 +66,7 @@ describe('full backup and restore (STO-07)', () => {
   });
 
   it('STO-07 a manifest SHA-256 changed: refused, vault and working DB unchanged', async () => {
-    const zip = join(backupParts(vault, NOW));
+    const zip = join(await makeBackup(vault, NOW));
     // A source entry whose bytes are not the ones its name and manifest row promise; every CRC-32 is valid,
     // so only the SHA-256 check can catch it.
     const sha = readRawSources(vault)[0]!.sha256;
@@ -77,14 +79,14 @@ describe('full backup and restore (STO-07)', () => {
   });
 
   it('STO-07 a restore into a vault that holds sources is refused (interim, Q1) and changes nothing', async () => {
-    const zip = join(backupParts(vault, NOW));
+    const zip = join(await makeBackup(vault, NOW));
     const before = readRawSources(vault).length;
     await expect(importFile(vault, work, s3, zip, NOW)).rejects.toThrow(/already holds Tripsheet data/);
     expect(readRawSources(vault).length).toBe(before);
   });
 
-  it('STO-07 a missing entry and a compressed backup are refused', async () => {
-    const parts = backupParts(vault, NOW);
+  it('STO-07 a backup with a missing entry is refused and nothing is imported', async () => {
+    const parts = await makeBackup(vault, NOW);
     const entries = readZip(join(parts));
     const missing = join(writeZip(entries.slice(0, 2)));
     const target = await fresh();
@@ -92,9 +94,26 @@ describe('full backup and restore (STO-07)', () => {
     expect(target.vault.selectValue('SELECT count(*) FROM raw_source')).toBe(0);
   });
 
+  it('STO-07 an SMS source whose stored bytes differ from the original file restores; tampered bytes are refused', async () => {
+    // SRC-09: sha256 is the original file's id, the stored bytes are the filtered copy.
+    const stored = enc('filtered copy');
+    addRawSource(vault, { kind: 'sms', fileName: 'sms.xml', sha256: 'c'.repeat(64), importedAt: 30, bytes: stored });
+    const zip = join(await makeBackup(vault, NOW));
+    const target = await fresh();
+    await importFile(target.vault, target.work, s3, zip, NOW);
+    const sms = readRawSources(target.vault).find((r) => r.kind === 'sms')!;
+    expect(sms.sha256).toBe('c'.repeat(64));
+    expect(new TextDecoder().decode(sms.bytes)).toBe('filtered copy');
+
+    const tampered = join(writeZip(readZip(zip).map((e) => (e.name === `sources/${'c'.repeat(64)}` ? { name: e.name, data: enc('other') } : e))));
+    const t2 = await fresh();
+    await expect(importFile(t2.vault, t2.work, s3, tampered, NOW)).rejects.toThrow(/SHA-256 does not match/);
+    expect(t2.vault.selectValue('SELECT count(*) FROM raw_source')).toBe(0);
+  });
+
   it('STO-06 a vault JSON file imports through the same entry point and recomputes', async () => {
     const target = await fresh();
-    const status = await importFile(target.vault, target.work, s3, exportVaultBytes(vault, NOW), NOW);
+    const status = await importFile(target.vault, target.work, s3, enc(exportVault(vault, NOW)), NOW);
     expect(status.computedAt).toBe(NOW);
     expect(target.vault.selectValue('SELECT count(*) FROM answer')).toBe(1);
   });

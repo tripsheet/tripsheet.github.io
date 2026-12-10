@@ -21,17 +21,23 @@ const FORMAT = 'tripsheet-vault';
 const columnsOf = (db: Database, table: string): string[] =>
   db.selectObjects(`PRAGMA table_info("${table}")`).map((c) => c.name as string);
 
-/** STO-05: the vault as one JSON string, and the vault marked exported (STO-08) in the same transaction. */
+/** STO-05: the vault as one JSON string; does not mark the vault exported. */
+export function vaultJson(vault: Database, now: number): string {
+  const schema = vault.selectValue('PRAGMA user_version') as number;
+  const tables: Record<string, unknown[]> = {};
+  for (const t of EXPORTED_TABLES) {
+    const cols = columnsOf(vault, t.name).filter((c) => !t.omit.includes(c));
+    tables[t.name] = vault.selectObjects(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM "${t.name}" ORDER BY "${t.orderBy}"`);
+  }
+  return JSON.stringify({ format: FORMAT, schema, exportedAt: now, tables });
+}
+
+/** STO-05: the vault JSON, and the vault marked exported (STO-08) in the same transaction. */
 export function exportVault(vault: Database, now: number): string {
   return vault.transaction(() => {
-    const schema = vault.selectValue('PRAGMA user_version') as number;
-    const tables: Record<string, unknown[]> = {};
-    for (const t of EXPORTED_TABLES) {
-      const cols = columnsOf(vault, t.name).filter((c) => !t.omit.includes(c));
-      tables[t.name] = vault.selectObjects(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM "${t.name}" ORDER BY "${t.orderBy}"`);
-    }
+    const json = vaultJson(vault, now);
     markExported(vault, now);
-    return JSON.stringify({ format: FORMAT, schema, exportedAt: now, tables });
+    return json;
   });
 }
 
@@ -52,7 +58,8 @@ const hasOnly = (o: Json, required: readonly string[], optional: readonly string
 
 const int = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const str = (v: unknown): v is string => typeof v === 'string' && v.length <= 1000;
+// The 16 MB file limit bounds string sizes, so there is no per-string cap and every exportable vault round-trips.
+const str = (v: unknown): v is string => typeof v === 'string';
 const pos = (v: unknown): boolean =>
   isObject(v) && sameKeys(v, ['lat', 'lng']) && num(v.lat) && v.lat >= -90 && v.lat <= 90 && num(v.lng) && v.lng >= -180 && v.lng <= 180;
 const range = (a: Json): boolean => int(a.start) && int(a.end) && (a.start as number) <= (a.end as number);
@@ -111,12 +118,16 @@ export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array): Databa
     for (const t of existing) {
       const rows = tables[t.name];
       if (!Array.isArray(rows)) throw new ImportError(damaged(`${t.name}: not a list`));
-      const cols = columnsOf(temp, t.name).filter((c) => !t.omit.includes(c));
+      const info = temp.selectObjects(`PRAGMA table_info("${t.name}")`).filter((c) => !t.omit.includes(c.name as string));
+      const cols = info.map((c) => c.name as string);
+      const textCols = new Set(info.filter((c) => c.type === 'TEXT').map((c) => c.name as string));
       rows.forEach((row: unknown, i) => {
         const at = `${t.name} ${i + 1}`;
         if (!isObject(row) || !sameKeys(row, cols)) throw new ImportError(damaged(`${at}: columns`));
         const values = cols.map((c) => row[c]);
         if (!values.every((v) => v === null || typeof v === 'string' || num(v))) throw new ImportError(damaged(`${at}: value type`));
+        // A TEXT column holds a string; SQLite would otherwise store 5 as '5' and the row would pass as another kind.
+        if (cols.some((c) => textCols.has(c) && typeof row[c] !== 'string')) throw new ImportError(damaged(`${at}: value type`));
         try {
           temp.exec({ sql: `INSERT INTO "${t.name}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, bind: values as (string | number | null)[] });
         } catch { throw new ImportError(damaged(`${at}: rejected by the table's constraints`)); }

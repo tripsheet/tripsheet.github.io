@@ -1,42 +1,40 @@
 // Full backup and restore (design 0021; STO-07): a store-only zip of the vault export and the raw sources.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { ImportError, MSG_NOT_EMPTY, damaged } from './importError';
-import { addRawSource, readRawSources, type SourceKind } from './vault';
-import { exportVault, loadVaultFile, replaceVault, vaultHoldsData } from './vaultFile';
-import { readZip, writeZip, zipSize } from './zip';
+import { addRawSource, markExported, readRawSources, type SourceKind } from './vault';
+import { loadVaultFile, replaceVault, vaultHoldsData, vaultJson } from './vaultFile';
+import { readZip, writeZip } from './zip';
 
 const SOURCES_FORMAT = 'tripsheet-sources';
 const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms'];
 const HEX64 = /^[0-9a-f]{64}$/;
-export const MAX_ZIP_BYTES = 0xffffffff;
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
-export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; importedAt: number }
+export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; bytesSha256: string; importedAt: number }
 export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array })[]; temp: Database }
-
-/** STO-07: the vault export, the manifest in import order and each source's bytes; marks the vault exported (STO-08). */
-export function makeBackup(vault: Database, now: number): Uint8Array[] {
-  const sources = readRawSources(vault);
-  const manifest = JSON.stringify({
-    format: SOURCES_FORMAT,
-    sources: sources.map((s) => ({ kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt })),
-  });
-  // The vault JSON is at most a few hundred KB; 16 MB is a generous allowance for it and the manifest.
-  const sizes = [{ name: 'vault.json', size: 0 }, { name: 'sources.json', size: 0 },
-    ...sources.map((s) => ({ name: `sources/${s.sha256}`, size: s.bytes.length }))];
-  // Refuse before exporting, so a refused backup does not mark the vault exported.
-  if (zipSize(sizes) + 16 * 1024 * 1024 > MAX_ZIP_BYTES) throw new ImportError('The backup would be larger than a zip file can hold (4 GiB).');
-  return writeZip([
-    { name: 'vault.json', data: enc(exportVault(vault, now)) },
-    { name: 'sources.json', data: enc(manifest) },
-    ...sources.map((s) => ({ name: `sources/${s.sha256}`, data: s.bytes })),
-  ]);
-}
 
 const digestHex = async (bytes: Uint8Array): Promise<string> => {
   const d = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 };
+
+/**
+ * STO-07: the vault export, the manifest in import order and each source's bytes. The vault is marked exported
+ * (STO-08) only after the zip was built, so a refused backup does not mark it.
+ */
+export async function makeBackup(vault: Database, now: number): Promise<Uint8Array[]> {
+  const sources = readRawSources(vault);
+  const rows: ManifestSource[] = [];
+  // `bytesSha256`: SMS keeps a filtered copy whose hash is not the file id (SRC-09), so the two are stored apart.
+  for (const s of sources) rows.push({ kind: s.kind, fileName: s.fileName, sha256: s.sha256, bytesSha256: await digestHex(s.bytes), importedAt: s.importedAt });
+  const parts = writeZip([
+    { name: 'vault.json', data: enc(vaultJson(vault, now)) },
+    { name: 'sources.json', data: enc(JSON.stringify({ format: SOURCES_FORMAT, sources: rows })) },
+    ...sources.map((s) => ({ name: `sources/${s.sha256}`, data: s.bytes })),
+  ]);
+  markExported(vault, now);
+  return parts;
+}
 
 /** STO-07 steps 1 to 4: the zip, the manifest, every SHA-256, and vault.json as in STO-06. Writes nothing. */
 export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Promise<CheckedBackup> {
@@ -58,19 +56,20 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Pr
     const s = raw as Record<string, unknown> | null;
     if (typeof s !== 'object' || s === null || Array.isArray(s)) throw bad(`${at}: shape`);
     const keys = Object.keys(s);
-    if (keys.length !== 4 || !['kind', 'fileName', 'sha256', 'importedAt'].every((k) => keys.includes(k))) throw bad(`${at}: fields`);
+    if (keys.length !== 5 || !['kind', 'fileName', 'sha256', 'bytesSha256', 'importedAt'].every((k) => keys.includes(k))) throw bad(`${at}: fields`);
     if (typeof s.kind !== 'string' || !KINDS.includes(s.kind)) throw bad(`${at}: kind`);
-    if (typeof s.fileName !== 'string' || s.fileName.length < 1 || s.fileName.length > 255) throw bad(`${at}: file name`);
+    if (typeof s.fileName !== 'string' || s.fileName.length < 1) throw bad(`${at}: file name`);
     if (typeof s.sha256 !== 'string' || !HEX64.test(s.sha256) || seen.has(s.sha256)) throw bad(`${at}: SHA-256`);
+    if (typeof s.bytesSha256 !== 'string' || !HEX64.test(s.bytesSha256)) throw bad(`${at}: stored bytes SHA-256`);
     if (typeof s.importedAt !== 'number' || !Number.isSafeInteger(s.importedAt) || s.importedAt < 0) throw bad(`${at}: import time`);
     seen.add(s.sha256);
     const data = entries.get(`sources/${s.sha256}`);
     if (!data) throw bad(`${at}: its bytes are missing`);
-    sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: data });
+    sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, bytesSha256: s.bytesSha256, importedAt: s.importedAt, bytes: data });
   }
   if (entries.size !== 2 + sources.length) throw bad('backup: an unexpected part');
   for (const [i, s] of sources.entries()) {
-    if ((await digestHex(s.bytes)) !== s.sha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
+    if ((await digestHex(s.bytes)) !== s.bytesSha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
   }
   return { sources, temp: loadVaultFile(sqlite3, vaultJson) };
 }
@@ -81,7 +80,7 @@ export function restoreBackup(vault: Database, checked: CheckedBackup, now: numb
     vault.transaction(() => {
       if (vaultHoldsData(vault, true)) throw new ImportError(MSG_NOT_EMPTY);
       // STO-01: insert in manifest order with the original import times, so the import order is kept.
-      for (const s of checked.sources) addRawSource(vault, s);
+      for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes });
       replaceVault(vault, checked.temp, now);
     });
   } finally {

@@ -85,7 +85,7 @@ Why a table and not `setting` rows: settings are exported, and the export state 
 | Entry | Content |
 | --- | --- |
 | `vault.json` | the STO-05 export |
-| `sources.json` | `{ "format": "tripsheet-sources", "sources": [ { "kind", "fileName", "sha256", "importedAt" } ] }`, import order |
+| `sources.json` | `{ "format": "tripsheet-sources", "sources": [ { "kind", "fileName", "sha256", "bytesSha256", "importedAt" } ] }`, import order; `sha256` is the file id (the original file's hash, SRC-05), `bytesSha256` the hash of the stored bytes (they differ for an SMS copy, SRC-09) |
 | `sources/<sha256>` | the raw source's bytes as stored |
 
 Store-only (method 0), ASCII names, DOS time fixed at 1980-01-01 (no clock; the same vault gives
@@ -96,7 +96,7 @@ Entry names use the SHA-256, never the untrusted file name.
 ### Answer shapes (STO-06), checked at the current schema
 
 Own keys exactly as listed (`?` optional); times are integers (epoch ms), `start <= end`;
-positions are `{lat, lng}` with lat in -90..90, lng in -180..180; strings at most 1000 chars.
+positions are `{lat, lng}` with lat in -90..90, lng in -180..180; strings have no length cap (the 16 MB file limit bounds them, so every exportable vault round-trips).
 
 | kind | fields |
 | --- | --- |
@@ -187,9 +187,9 @@ saves `tripsheet-backup-YYYY-MM-DD.zip` from `new Blob(parts)`. Marks exported l
    encryption bit, sizes below 4 GiB, data inside the file; names exactly `vault.json`,
    `sources.json` and one `sources/<sha256>` per manifest row, no duplicates. CRC-32 of each
    entry must match. Entries are `subarray` views, not copies.
-2. Manifest: strict shape; `kind` in STO-01's kinds; `fileName` a string of 1 to 255 chars;
-   `sha256` 64 lowercase hex, unique; `importedAt` an integer >= 0.
-3. `crypto.subtle.digest('SHA-256', bytes)` per source must equal its name.
+2. Manifest: strict shape; `kind` in STO-01's kinds; `fileName` a non-empty string;
+   `sha256` 64 lowercase hex, unique; `bytesSha256` 64 lowercase hex; `importedAt` an integer >= 0.
+3. `crypto.subtle.digest('SHA-256', bytes)` per source must equal its `bytesSha256`.
 4. `vault.json` through import steps 1 to 5.
 5. One vault transaction: (interim, Q1) refuse if the vault has any raw source, answer or
    setting; insert raw sources in manifest order with their `importedAt` (STO-01's import order
