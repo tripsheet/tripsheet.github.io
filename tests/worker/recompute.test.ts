@@ -6,10 +6,17 @@ import { checkTimeline, type Item } from '../../src/core/segment';
 import { parseTimeline } from '../../src/core/timeline';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
-import { recompute, startStorage } from '../../src/worker/recompute';
-import { memoryDb } from '../helpers/memoryDb';
+import { makeBackup } from '../../src/storage/backup';
+import { parseDashcam } from '../../src/core/dashcam';
+import { expand } from '../helpers/dashcamScenario';
+import { importFile } from '../../src/worker/transfer';
+import { recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
+import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+import weekA from '../fixtures/synthetic/STO-09-week-a.json?raw';
+import weekB from '../fixtures/synthetic/STO-09-week-b.json?raw';
+import fewVotes from '../fixtures/synthetic/SRC-06-few-votes.json';
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const sha = (c: string): string => c.repeat(64);
@@ -135,5 +142,70 @@ describe('recompute (STO-01 to STO-03)', () => {
       { sha256: sha('d'), fileName: 'bin.csv', reason: 'The file is not valid UTF-8 text.' },
     ]);
     expect(status.trips).toBeGreaterThan(0);
+  });
+});
+
+describe('recomputeAfterImport (STO-09)', () => {
+  const addWeeks = (): void => {
+    addRawSource(vault, { kind: 'timeline', fileName: 'week-a.json', sha256: sha('1'), importedAt: 1, bytes: enc(weekA) });
+    addRawSource(vault, { kind: 'timeline', fileName: 'week-b.json', sha256: sha('2'), importedAt: 2, bytes: enc(weekB) });
+  };
+  const noOrigins = (items: Item[]): unknown => JSON.parse(JSON.stringify(items, (k, x: unknown) => (k === 'origin' || k === 'origins' ? undefined : x)));
+  const itemJson = (): unknown[] => work.selectValues('SELECT json FROM item ORDER BY seq');
+  const rawCount = (): number => vault.selectValue('SELECT count(*) FROM raw_source') as number;
+
+  it('STO-09 the older export is removed, the result is the one with both files, and a plain recompute agrees', () => {
+    addWeeks();
+    recompute(vault, work, 1000);
+    const before = storedItems();
+    expect(before.length).toBeGreaterThan(0);
+
+    const { status, replaced } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([{ kind: 'timeline', fileName: 'week-a.json', importedAt: 1 }]);
+    expect(rawCount()).toBe(1);
+    expect(status.rawSources).toBe(1);
+    expect(noOrigins(storedItems())).toEqual(noOrigins(before));
+    const written = itemJson();
+    recompute(vault, work, 3000);
+    expect(itemJson()).toEqual(written);
+  });
+
+  it('STO-09 the proof fails: both files and the full result stay', async () => {
+    // Two files with the same segments and points one second apart (so SRC-06 c keeps both) and a dashcam
+    // file: the older file owns nothing, but its votes move the weak period from review to settled.
+    const x = expand(fewVotes);
+    const tlFile = (shift: number): string => JSON.stringify({ semanticSegments: [
+      { startTime: '2026-03-02T00:00:00Z', endTime: '2026-03-04T00:00:00Z',
+        visit: { topCandidate: { placeId: 'p', semanticType: 'UNKNOWN', placeLocation: { latLng: '9.0000°, 19.0000°' } } } },
+      { startTime: '2026-03-02T00:00:00Z', endTime: '2026-03-04T00:00:00Z',
+        timelinePath: x.timeline.map((p) => ({ point: `${p.lat}°, ${p.lng}°`, time: new Date(p.time + shift).toISOString() })) },
+    ] });
+    addRawSource(vault, { kind: 'timeline', fileName: 'old.json', sha256: sha('1'), importedAt: 1, bytes: enc(tlFile(1000)) });
+    addRawSource(vault, { kind: 'timeline', fileName: 'new.json', sha256: sha('2'), importedAt: 2, bytes: enc(tlFile(0)) });
+    x.files.forEach((text, i) => {
+      if (!parseDashcam('x', text).ok) throw new Error('dashcam scenario');
+      addRawSource(vault, { kind: 'dashcam', fileName: `cam${i}.txt`, sha256: sha(String(3 + i)), importedAt: 3 + i, bytes: enc(text) });
+    });
+    const { replaced } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([]);
+    expect(rawCount()).toBe(2 + x.files.length);
+    const full = itemJson();
+    recompute(vault, work, 3000);
+    expect(itemJson()).toEqual(full);
+    expect(meta('computed_at')).toBe('3000');
+  });
+
+  it('STO-09 startup, plain recompute and restore never remove a file', async () => {
+    addWeeks();
+    recompute(vault, work, 1000);
+    expect(rawCount()).toBe(2);
+    work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" });
+    startStorage(vault, work, 2000);
+    expect(rawCount()).toBe(2);
+
+    const zip = (await makeBackup(vault, 5)).reduce((a, p) => { const o = new Uint8Array(a.length + p.length); o.set(a); o.set(p, a.length); return o; }, new Uint8Array());
+    const target = await memoryDb(); migrateVault(target);
+    await importFile(target, await memoryDb(), await sqlite(), zip, 6);
+    expect(target.selectValue('SELECT count(*) FROM raw_source')).toBe(2);
   });
 });

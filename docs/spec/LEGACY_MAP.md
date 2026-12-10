@@ -65,7 +65,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | v1 item | What it was | Tripsheet |
 | --- | --- | --- |
 | T0.1, T0.2, T0.3 | v1 housekeeping: fixture rename, ignore the notes folder, split the engine file | Not applicable: v1 repository tooling |
-| T1.1 | Incremental re-import: dedup, import boundaries, growing caches | Not applicable: the working DB is rebuilt from all raw sources (D-12, STO-03); a re-imported file is stored once (STO-01); overlapping files are SRC-07 |
+| T1.1 | Incremental re-import: dedup, import boundaries, growing caches | Not applicable: the working DB is rebuilt from all raw sources (D-12, STO-03); a re-imported file is stored once (STO-01); overlapping files are SRC-07; stored files that newer imports supersede are removed (STO-09) |
 | T1.1a | Order events deduplicated by type, time and store | SRC-04 |
 | T1.1b | Segments straddling the previous import's end were dropped | Not applicable: no import boundary, full rebuild (D-12); overlaps are SRC-07 |
 | T1.1c | Wider radius for applying a place label; crash checkpoint for imports | LOC-03 (label radius); the checkpoint is not applicable (disposable working DB, D-12) |
