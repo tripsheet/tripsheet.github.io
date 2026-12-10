@@ -37,7 +37,7 @@ Folders appear when the first code needs them; do not create empty structure ahe
 
 | Layer | Holds | On a new pipeline version |
 | --- | --- | --- |
-| Raw sources | Imported files as they are | Kept; parsed again |
+| Raw sources | Imported files as they are; an older file that adds nothing is removed after an import (STO-09) | Kept; parsed again |
 | Vault | User labels for places, geocoding and venue lookup cache, venue registry, answers to review questions, Amazon Flex marks, vehicles with in-use periods, odometer readings, settings | Kept; versioned schema with migrations |
 | Working DB | Stops, trips, attached order events, classifications, review queue, report tables | Dropped and rebuilt from raw sources and the vault |
 
