@@ -1,0 +1,122 @@
+// The vault and the raw sources (design 0020; STO-01, STO-02, STO-04). All vault SQL lives here.
+// Pure of the browser: it takes a sqlite-wasm Database, so Node tests run it on ':memory:'.
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import type { CategoryAnswer } from '../core/classify';
+import type { ClockAnswer } from '../core/dashcam';
+import type { LatLng } from '../core/geo';
+import type { PipelineAnswers } from '../core/pipeline';
+import type { GasYes, PlaceLabel } from '../core/places';
+import type { DriveAnswer, HaltAnswer } from '../core/segment';
+import type { StretchAnswer, TimeRange } from '../core/timeline';
+import type { ManualVenue } from '../core/venues';
+
+/** STO-04: append only; never edit a step once merged. Step i takes the vault from version i to i + 1. */
+export const VAULT_MIGRATIONS: readonly string[] = [
+  `CREATE TABLE raw_source (
+     id          INTEGER PRIMARY KEY,
+     kind        TEXT    NOT NULL CHECK (kind IN ('timeline', 'doordash', 'dashcam', 'sms')),
+     file_name   TEXT    NOT NULL,
+     sha256      TEXT    NOT NULL UNIQUE CHECK (length(sha256) = 64),
+     imported_at INTEGER NOT NULL,
+     bytes       BLOB    NOT NULL
+   ) STRICT;
+   CREATE TABLE answer (
+     seq  INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL,
+     key  TEXT NOT NULL,
+     json TEXT NOT NULL,
+     UNIQUE (kind, key)
+   ) STRICT;
+   CREATE TABLE setting (key TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;`,
+];
+
+/** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
+export function migrateVault(db: Database, migrations: readonly string[] = VAULT_MIGRATIONS): void {
+  const v = db.selectValue('PRAGMA user_version') as number;
+  if (v > migrations.length) throw new Error('This data was saved by a newer version of Tripsheet. Reload the page to get the new version.');
+  for (let i = v; i < migrations.length; i++) {
+    // One transaction per step with its version, so a throw leaves the previous version.
+    db.transaction(() => {
+      db.exec(migrations[i]!);
+      db.exec(`PRAGMA user_version = ${i + 1}`);
+    });
+  }
+}
+
+// ---- STO-01: raw sources ----
+export type SourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms';
+export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; bytes: Uint8Array }
+
+/** STO-01: one row per file; a SHA-256 already stored is ignored, so its import order stays the first one's. Returns whether a row was added. */
+export function addRawSource(db: Database, s: Omit<RawSource, 'id'>): boolean {
+  db.exec({
+    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes) VALUES (?, ?, ?, ?, ?)',
+    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes],
+  });
+  return db.changes() === 1;
+}
+
+/** STO-01: import order, oldest first (SRC-07). */
+export function readRawSources(db: Database): RawSource[] {
+  return db.selectObjects('SELECT id, kind, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id').map((r) => ({
+    id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string,
+    importedAt: r.imported_at as number, bytes: r.bytes as Uint8Array,
+  }));
+}
+
+// ---- STO-02: answers ----
+/** Answer kinds and their core types (design 0020, section 4). A new kind is a new line here, no migration. */
+export interface AnswerTypes {
+  categories: CategoryAnswer; drives: DriveAnswer; halts: HaltAnswer; stretches: StretchAnswer; gas: GasYes;
+  flexMarks: TimeRange; clock: ClockAnswer; notHome: LatLng; venues: ManualVenue; labels: PlaceLabel;
+}
+export type AnswerKind = keyof AnswerTypes;
+
+/** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
+export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): string {
+  const parts = ((): (string | number)[] => {
+    switch (kind) {
+      case 'categories': case 'drives': case 'halts': case 'stretches': case 'gas': case 'flexMarks': {
+        const r = a as TimeRange; return [r.start, r.end];
+      }
+      case 'clock': { const c = a as ClockAnswer; return [c.epoch, c.lat, c.lng]; }
+      case 'notHome': { const p = a as LatLng; return [p.lat, p.lng]; }
+      case 'venues': { const v = a as ManualVenue; return [v.store, v.position.lat, v.position.lng]; }
+      case 'labels': return [(a as PlaceLabel).id];
+    }
+    throw new Error(`unknown answer kind ${String(kind)}`);
+  })();
+  return parts.map(String).join('/');
+}
+
+/** STO-02: the same kind and key replaces the earlier answer and takes a new, larger seq. */
+export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): void {
+  db.exec({
+    sql: 'INSERT OR REPLACE INTO answer (kind, key, json) VALUES (?, ?, ?)',
+    bind: [kind, answerKey(kind, answer), JSON.stringify(answer)],
+  });
+}
+
+export const DEFAULT_TIME_ZONE = 'America/New_York';
+
+export interface VaultInputs {
+  answers: PipelineAnswers; labels: PlaceLabel[]; flexMarks: TimeRange[]; timeZone: string;
+}
+
+/** STO-02: every kind in save order, latest last. */
+export function readVaultInputs(db: Database): VaultInputs {
+  const by: Record<string, unknown[]> = {};
+  for (const r of db.selectObjects('SELECT kind, json FROM answer ORDER BY seq')) {
+    (by[r.kind as string] ??= []).push(JSON.parse(r.json as string));
+  }
+  const of = <K extends AnswerKind>(k: K): AnswerTypes[K][] => (by[k] ?? []) as AnswerTypes[K][];
+  const tz = db.selectValue("SELECT json FROM setting WHERE key = 'timeZone'") as string | undefined;
+  return {
+    answers: {
+      clock: of('clock'), stretches: of('stretches'), notHome: of('notHome'), drives: of('drives'),
+      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'),
+    },
+    labels: of('labels'), flexMarks: of('flexMarks'),
+    timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),
+  };
+}

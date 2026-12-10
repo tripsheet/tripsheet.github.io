@@ -1,0 +1,61 @@
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readRawSources } from '../../src/storage/vault';
+import { memoryDb } from '../helpers/memoryDb';
+
+const tables = (db: Database): string[] =>
+  db.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name") as string[];
+const version = (db: Database): number => db.selectValue('PRAGMA user_version') as number;
+
+let db: Database;
+beforeEach(async () => { db = await memoryDb(); });
+
+describe('vault schema (STO-04)', () => {
+  it('STO-04 from empty: migrates to the latest version, and a second run changes nothing', () => {
+    migrateVault(db);
+    expect(version(db)).toBe(VAULT_MIGRATIONS.length);
+    expect(tables(db)).toEqual(['answer', 'raw_source', 'setting']);
+    migrateVault(db);
+    expect(version(db)).toBe(VAULT_MIGRATIONS.length);
+  });
+
+  it('STO-04 failing step: the version stays at the last good one and nothing of the failed step exists', () => {
+    const toy = ['CREATE TABLE a (x INTEGER)', 'CREATE TABLE b (x INTEGER); THIS IS NOT SQL'];
+    expect(() => migrateVault(db, toy)).toThrow();
+    expect(version(db)).toBe(1);
+    expect(tables(db)).toEqual(['a']);
+  });
+
+  it('STO-04 newer vault: refused, nothing changed', () => {
+    db.exec('PRAGMA user_version = 99');
+    expect(() => migrateVault(db)).toThrow(/newer/);
+    expect(version(db)).toBe(99);
+    expect(tables(db)).toEqual([]);
+  });
+});
+
+describe('raw sources and answers (STO-01, STO-02)', () => {
+  const sha = (c: string): string => c.repeat(64);
+  beforeEach(() => migrateVault(db));
+
+  it('STO-01 dedupe: the same SHA-256 stored twice is one row, and keeps its first import order', () => {
+    const bytes = new TextEncoder().encode('{}');
+    addRawSource(db, { kind: 'timeline', fileName: 'a.json', sha256: sha('a'), importedAt: 1, bytes });
+    addRawSource(db, { kind: 'doordash', fileName: 'b.csv', sha256: sha('b'), importedAt: 2, bytes });
+    addRawSource(db, { kind: 'timeline', fileName: 'a-again.json', sha256: sha('a'), importedAt: 3, bytes });
+    const rows = readRawSources(db);
+    expect(rows.map((r) => r.fileName)).toEqual(['a.json', 'b.csv']);
+    expect(rows[0]!.bytes).toEqual(bytes);
+  });
+
+  it('STO-02 key: the same kind and key replaces (a larger seq); a different key adds', () => {
+    putAnswer(db, 'categories', { start: 1, end: 2, category: 'personal' });
+    const seq1 = db.selectValue('SELECT seq FROM answer') as number;
+    putAnswer(db, 'categories', { start: 1, end: 2, category: 'delivery' });
+    expect(db.selectValue('SELECT count(*) FROM answer')).toBe(1);
+    expect(db.selectValue('SELECT seq FROM answer') as number).toBeGreaterThan(seq1);
+    expect(JSON.parse(db.selectValue('SELECT json FROM answer') as string).category).toBe('delivery');
+    putAnswer(db, 'categories', { start: 1, end: 3, category: 'delivery' });
+    expect(db.selectValue('SELECT count(*) FROM answer')).toBe(2);
+  });
+});
