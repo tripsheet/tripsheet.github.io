@@ -370,7 +370,7 @@ answers.
    bug gate). The issue closes when both periods pass.
 7. Follow-up issue: the CI job (0002, CI access), aggregates mode only.
 
-## 9. Learned store centers against v1 (issue #145, D-49)
+## 9. Learned store centers against v1 (issue #145, D-50)
 
 A check of the venue registry (VEN-01 to VEN-04), report only: it never fails the gate.
 

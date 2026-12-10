@@ -1,4 +1,4 @@
-// Golden check of learned store centers against v1 (issue #145, D-49; design 0016, section 9).
+// Golden check of learned store centers against v1 (issue #145, D-50; design 0016, section 9).
 // Pure: no DOM, storage, network or clock. The script reads v1's database with V1_STORES_SQL.
 // A check of the tool's output, not a processing rule: it changes no miles and no classification.
 import { haversineMeters, type LatLng } from './geo';

@@ -173,7 +173,7 @@ round-trips readings.
 
 ## Data from v1 (none carried over)
 
-Nothing from v1 is imported into the vault (D-49). Kirill's v1 databases hold no manual corrections
+Nothing from v1 is imported into the vault (D-50). Kirill's v1 databases hold no manual corrections
 (no rows with `user_override = 1`), and `mileage_persistent.db` (v1 T6.54) is empty. The store
 locations v1 learned from pickups are learned again by v2 from DoorDash and GPS data (VEN-01 to
 VEN-03), and the few labeled places are labeled again in the app. v1's `mileage.db` stays in the

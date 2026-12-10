@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
 import { NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
-import { parseTimeline } from '../../src/core/timeline';
+import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
+import { expand } from '../helpers/dashcamScenario';
+import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 import cfA from '../fixtures/synthetic/SRC-07-conflict-a.json?raw';
@@ -104,5 +107,27 @@ describe('runPipeline (design 0016)', () => {
       expect(r.items.filter((i) => i.kind === 'trip' && i.awaiting === 'SRC-07')).toEqual([]);
       expect(inStretch(r).length).toBeGreaterThan(0);
     });
+  });
+});
+
+describe('SRC-06 (c) a Timeline point held by several files votes once', () => {
+  it('the same points in two files give the same dashcam periods as in one', () => {
+    const x = expand(fewVotesScenario);
+    const files = x.files.map((text, i) => {
+      const r = parseDashcam(`d${i}`, text);
+      if (!r.ok) throw new Error(r.warning.text);
+      return r.file;
+    });
+    const timeline = (id: string): TimelineFile => ({
+      fileId: id, visits: [], activities: [], droppedPoints: [], duplicatePoints: 0, warnings: [],
+      points: x.timeline.map((p) => ({ ...p, origin: { fileId: id, segment: 0 } })),
+    });
+    const run = (tls: TimelineFile[]) => runPipeline({
+      timeline: tls, doordash: [], dashcam: files, sms: [], given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS,
+    }).dashcam.periods;
+    const once = run([timeline('t1')]);
+    // Twice the votes would settle the weak period (20 <= votes < 100 becomes >= 100 when doubled, in the old code).
+    expect(once[1]!.status).toBe('review');
+    expect(run([timeline('t1'), timeline('t2')])).toEqual(once);
   });
 });

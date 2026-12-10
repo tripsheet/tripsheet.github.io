@@ -41,7 +41,7 @@ difference; the starting values were checked in design 0016 and RULES.md.
 ## Phase 3 — App
 
 - [ ] Storage: SQLite on OPFS, vault, export and import
-- [ ] ~~Vault import of v1's data~~ dropped (D-49): instead, v2's learned store centers are checked
+- [ ] ~~Vault import of v1's data~~ dropped (D-50): instead, v2's learned store centers are checked
       against v1's on golden data (issue #145)
 - [ ] Import screen, day view with map, review queue, report and export
 - [ ] Amazon Flex bulk marking (D-09)
