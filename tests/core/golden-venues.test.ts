@@ -28,9 +28,9 @@ async function v1Rows(stores: [string, number | null, number | null, number, (1 
     return db.prepare(V1_STORES_SQL).all() as V1Store[];
   } finally { db.close(); }
 }
-const venue = (store: string, lat: number, lng: number, folded: number, source: Venue['source'] = 'learned'): Venue => ({
-  store, center: { lat, lng }, radius: 0, source, folded: Array.from({ length: folded }, (_, i) => `${store}-${i}`),
-  dropped: [], capped: [], confidence: 0.9, evidence: [],
+const venue = (store: string, lat: number, lng: number, folded: number, source: Venue['source'] = 'learned', place = 0, radius = 0): Venue => ({
+  store, place, center: { lat, lng }, radius, source, folded: Array.from({ length: folded }, (_, i) => `${store}-${place}-${i}`),
+  confidence: 0.9, evidence: [],
 });
 const registry = (venues: Venue[]): Registry => ({ venues, reviews: [], skipped: [] });
 const DEG_PER_100M = 100 / 111_195; // latitude degrees per 100 m
@@ -64,7 +64,16 @@ describe('compareVenues (issue #145)', () => {
   it('prints counts only by default, never a store name', async () => {
     const r = compareVenues(await v1Rows([['Alpha Diner', 10, 20, 3]]), registry([venue('Alpha Diner', 10.01, 20, 3)]));
     const plain = formatVenueReport('p09', r, 'aggregates');
-    expect(plain).toBe('p09 venues: compared 1, same place 0, farther than 150 m 1, center only in v1 0, only in v2 0');
+    expect(plain).toBe('p09 venues: compared 1, same place 0, farther than 150 m 1, center only in v1 0, only in v2 0, ' +
+      'stores with several places 0, places wider than 300 m 0');
     expect(formatVenueReport('p09', r, 'detail')).toContain('Alpha Diner');
+  });
+
+  it('compares v1 with the largest place of a store that has several (D-51), and counts them', async () => {
+    const r = compareVenues(await v1Rows([['Alpha Diner', 10, 20, 5]]), registry([
+      venue('Alpha Diner', 10.02, 20, 3, 'learned', 0), // first seen but smaller
+      venue('Alpha Diner', 10 + 0.5 * DEG_PER_100M, 20, 30, 'learned', 1, 400), // largest: 50 m from v1, wide
+    ]));
+    expect(r).toMatchObject({ compared: 1, same: 1, severalPlaces: 1, widePlaces: 1 });
   });
 });

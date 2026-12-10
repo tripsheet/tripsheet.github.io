@@ -146,6 +146,12 @@ describe('EVT-02: an event splits a trip', () => {
     expect(split2.position.evidence.map((e) => e.rule)).not.toContain('VEN-03');
     expect(near(split2.position.value, 2000, 3000)).toBeLessThan(1500);
     expect(two.registry.venues[0]!.folded).toEqual(['o0', 'o1']);
+    // D-51: a second place of the store (2 km away) means no single center; the stop stays interpolated and says why.
+    const far = run('EVT-02-venue-center', '3 visits and one 2 km away');
+    expect(far.registry.venues.map((v) => v.folded)).toEqual([['o0', 'o1', 'o2'], ['o4']]);
+    const split3 = stops(far.items).find((s) => s.start === s.end && s.events.some((e) => e.kind === 'pickup'))!;
+    expect(near(split3.position.value, 1020, 0)).toBeGreaterThan(1000);
+    expect(split3.position.evidence.find((e) => e.rule === 'VEN-03')?.note).toContain('2 places');
   });
 });
 

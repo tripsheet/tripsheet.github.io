@@ -1,0 +1,72 @@
+{
+  "rule": "VEN-01",
+  "cases": [
+    {
+      "name": "35 at one place and 3 about 2 km away (issue #161): two places, the main one stays small",
+      "obs": [
+        { "store": "Taco", "order": "m00", "at": [1050, 0], "from": 0 },
+        { "store": "Taco", "order": "m01", "at": [1027, 42], "from": 60 },
+        { "store": "Taco", "order": "m02", "at": [979, 45], "from": 120 },
+        { "store": "Taco", "order": "m03", "at": [951, 7], "from": 180 },
+        { "store": "Taco", "order": "m04", "at": [967, -38], "from": 240 },
+        { "store": "Taco", "order": "m05", "at": [1014, -48], "from": 300 },
+        { "store": "Taco", "order": "m06", "at": [1048, -14], "from": 360 },
+        { "store": "Taco", "order": "m07", "at": [1038, 33], "from": 420 },
+        { "store": "Taco", "order": "m08", "at": [993, 49], "from": 480 },
+        { "store": "Taco", "order": "m09", "at": [954, 21], "from": 540 },
+        { "store": "Taco", "order": "m10", "at": [958, -27], "from": 600 },
+        { "store": "Taco", "order": "m11", "at": [1000, -50], "from": 660 },
+        { "store": "Taco", "order": "m12", "at": [1042, -27], "from": 720 },
+        { "store": "Taco", "order": "m13", "at": [1045, 21], "from": 780 },
+        { "store": "Taco", "order": "m14", "at": [1007, 50], "from": 840 },
+        { "store": "Taco", "order": "m15", "at": [962, 33], "from": 900 },
+        { "store": "Taco", "order": "m16", "at": [952, -14], "from": 960 },
+        { "store": "Taco", "order": "m17", "at": [986, -48], "from": 1020 },
+        { "store": "Taco", "order": "m18", "at": [1033, -38], "from": 1080 },
+        { "store": "Taco", "order": "m19", "at": [1049, 7], "from": 1140 },
+        { "store": "Taco", "order": "m20", "at": [1020, 46], "from": 1200 },
+        { "store": "Taco", "order": "m21", "at": [973, 42], "from": 1260 },
+        { "store": "Taco", "order": "m22", "at": [950, 0], "from": 1320 },
+        { "store": "Taco", "order": "m23", "at": [973, -42], "from": 1380 },
+        { "store": "Taco", "order": "m24", "at": [1021, -45], "from": 1440 },
+        { "store": "Taco", "order": "m25", "at": [1050, -7], "from": 1500 },
+        { "store": "Taco", "order": "m26", "at": [1032, 38], "from": 1560 },
+        { "store": "Taco", "order": "m27", "at": [985, 48], "from": 1620 },
+        { "store": "Taco", "order": "m28", "at": [952, 14], "from": 1680 },
+        { "store": "Taco", "order": "m29", "at": [963, -33], "from": 1740 },
+        { "store": "Taco", "order": "m30", "at": [1008, -49], "from": 1800 },
+        { "store": "Taco", "order": "m31", "at": [1046, -20], "from": 1860 },
+        { "store": "Taco", "order": "m32", "at": [1042, 28], "from": 1920 },
+        { "store": "Taco", "order": "m33", "at": [999, 50], "from": 1980 },
+        { "store": "Taco", "order": "m34", "at": [958, 26], "from": 2040 },
+        { "store": "Taco", "order": "f0", "at": [3000, 0], "from": 2100 },
+        { "store": "Taco", "order": "f1", "at": [3020, 0], "from": 2160 },
+        { "store": "Taco", "order": "f2", "at": [3040, 0], "from": 2220 }
+      ],
+      "expectPlaces": [35, 3],
+      "mainAt": [1000, 0],
+      "expectCenter": false
+    },
+    {
+      "name": "a chain 0, 250, 500 m: one place (single linkage)",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1250, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1500, 0], "from": 120 }
+      ],
+      "expectPlaces": [3],
+      "mainAt": [1250, 0],
+      "expectCenter": true
+    },
+    {
+      "name": "two pickups 12 km apart: two places, no review",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [13000, 0], "from": 60 }
+      ],
+      "expectPlaces": [1, 1],
+      "mainAt": [1000, 0],
+      "expectCenter": false
+    }
+  ]
+}

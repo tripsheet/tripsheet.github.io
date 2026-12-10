@@ -1,0 +1,32 @@
+{
+  "rule": "VEN-03",
+  "cases": [
+    {
+      "name": "one place with 3 observations: a center",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1050, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1000, 50], "from": 120 }
+      ],
+      "expectCenter": true
+    },
+    {
+      "name": "one place with 2 observations: no center",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1050, 0], "from": 60 }
+      ],
+      "expectCenter": false
+    },
+    {
+      "name": "3 at one place and a stray 2 km away: two places, no center",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1050, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1000, 50], "from": 120 },
+        { "store": "Taco", "order": "o4", "at": [3000, 0], "from": 180 }
+      ],
+      "expectCenter": false
+    }
+  ]
+}
