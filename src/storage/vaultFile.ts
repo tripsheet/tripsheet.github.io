@@ -170,6 +170,8 @@ export interface Holding { rawSources: number; answers: number; settings: number
 export interface ImportConfirm {
   /** `true` for a backup restore, which also replaces raw sources. */
   sources: boolean;
+  /** Backup only: local raw sources whose SHA-256 is not in the backup's manifest; the restore removes them. */
+  missingFromBackup: number;
   file: Holding;
   here: Holding & { changedSinceExport: boolean; exportedAt: number | null };
 }
@@ -180,15 +182,17 @@ const holding = (db: Database): Holding => ({ rawSources: 0, answers: count(db, 
 /**
  * STO-06, STO-07: inside the write transaction, so it cannot race: null when the import may go on (nothing to
  * replace, or the user confirmed), otherwise what the file and this browser hold, and nothing is written.
- * `fileSources` is the backup's source count, null for a vault JSON (which leaves raw sources alone).
+ * `fileSources` is the backup's source SHA-256 list, null for a vault JSON (which leaves raw sources alone).
  */
-export function needsConfirm(vault: Database, temp: Database, fileSources: number | null, replace: boolean): ImportConfirm | null {
+export function needsConfirm(vault: Database, temp: Database, fileSources: string[] | null, replace: boolean): ImportConfirm | null {
   const sources = fileSources !== null;
   const here = { ...holding(vault), rawSources: count(vault, 'raw_source') };
   const holds = here.answers > 0 || here.settings > 0 || (sources && here.rawSources > 0);
   if (replace || !holds) return null;
   const state = readExportState(vault);
-  return { sources, file: { ...holding(temp), rawSources: fileSources ?? 0 }, here: { ...here, changedSinceExport: state.changed, exportedAt: state.exportedAt } };
+  return { sources, file: { ...holding(temp), rawSources: fileSources?.length ?? 0 },
+    missingFromBackup: fileSources === null ? 0 : (vault.selectValues('SELECT sha256 FROM raw_source') as string[]).filter((h) => !fileSources.includes(h)).length,
+    here: { ...here, changedSinceExport: state.changed, exportedAt: state.exportedAt } };
 }
 
 /**

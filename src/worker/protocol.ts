@@ -1,5 +1,5 @@
-import type { ImportConfirm } from '../storage/vaultFile';
 // Messages between the page and the storage worker (design 0020). Plain objects only.
+import type { ImportConfirm } from '../storage/vaultFile';
 
 export interface StorageStatus {
   vaultSchema: number;

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
-import { exportDue } from '../storage/vaultFile';
-import type { ImportConfirm } from '../storage/vaultFile';
+import { exportDue, type ImportConfirm } from '../storage/vaultFile';
 import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
 
 const PERSISTENCE_TEXT: Record<Persistence, string> = {
@@ -24,7 +23,8 @@ export function confirmText(c: ImportConfirm): string {
       ? 'This browser has changes that were never exported.'
       : `This browser changed since its last export on ${when(c.here.exportedAt)}.`
     : 'This browser has no changes since its last export.';
-  return `This browser already holds Tripsheet data: ${part(c.here)}. Importing replaces them with the file's: ${part(c.file)}. ${changed} Replace?`;
+  const gone = c.sources && c.missingFromBackup > 0 ? ` ${c.missingFromBackup} files here are not in the backup and will be removed.` : '';
+  return `This browser already holds Tripsheet data: ${part(c.here)}. Importing replaces them with the file's: ${part(c.file)}. ${changed}${gone} Replace?`;
 }
 
 /** The storage status (design 0020): text only; every value is rendered as text (D-21). */
@@ -60,9 +60,8 @@ export function StoragePanel() {
     e.target.value = '';
     if (!file) return;
     run('import', async () => {
-      const bytes = await file.arrayBuffer();
-      const first = await importBytes(bytes, false);
-      if ('confirm' in first && window.confirm(confirmText(first.confirm))) await importBytes(bytes, true);
+      const first = await importBytes(file, false);
+      if ('confirm' in first && window.confirm(confirmText(first.confirm))) await importBytes(file, true);
     });
   };
   const button = { minHeight: 44, padding: '0 1rem' };

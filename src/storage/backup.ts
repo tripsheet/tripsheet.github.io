@@ -78,7 +78,7 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Pr
 export function restoreBackup(vault: Database, checked: CheckedBackup, now: number, replace: boolean): ImportConfirm | null {
   try {
     return vault.transaction(() => {
-      const confirm = needsConfirm(vault, checked.temp, checked.sources.length, replace);
+      const confirm = needsConfirm(vault, checked.temp, checked.sources.map((s) => s.sha256), replace);
       if (confirm !== null) return confirm;
       // The restore replaces raw sources too (Q1).
       vault.exec('DELETE FROM raw_source');

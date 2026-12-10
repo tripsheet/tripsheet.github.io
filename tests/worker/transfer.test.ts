@@ -88,7 +88,7 @@ describe('full backup and restore (STO-07)', () => {
     const before = dump(target.vault);
 
     const r = await importFile(target.vault, target.work, s3, zip, NOW + 1);
-    expect(r).toEqual({ confirm: { sources: true, file: { rawSources: 2, answers: 1, settings: 1 }, here: { rawSources: 1, answers: 1, settings: 0, changedSinceExport: true, exportedAt: null } } });
+    expect(r).toEqual({ confirm: { sources: true, missingFromBackup: 1, file: { rawSources: 2, answers: 1, settings: 1 }, here: { rawSources: 1, answers: 1, settings: 0, changedSinceExport: true, exportedAt: null } } });
     expect(dump(target.vault)).toEqual(before);
 
     await importFile(target.vault, target.work, s3, zip, NOW + 1, true);

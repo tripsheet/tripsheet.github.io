@@ -86,13 +86,13 @@ export const downloadVault = async (): Promise<void> => save(await exportVault()
 /** STO-07: the full backup, saved. */
 export const downloadBackup = async (): Promise<void> => save(await backup(), 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`);
 
-/** STO-06, STO-07: the file's bytes stay on the page so a confirmed import can be sent again. */
+/** STO-06, STO-07: the page keeps the File so a confirmed import can be sent again. */
 export type ImportResult = { status: StorageStatus } | { confirm: ImportConfirm };
 /** STO-06, STO-07: the page never parses the file; the worker checks it. Without `replace`, data in the vault is never touched. */
-export async function importBytes(bytes: ArrayBuffer, replace: boolean): Promise<ImportResult> {
-  if (bytes.byteLength > MAX_ZIP_BYTES) throw new Error(MSG_TOO_LARGE);
-  // A copy: the transfer empties the page's buffer, and a confirmed import needs the bytes again.
-  const copy = bytes.slice(0);
-  const r = await request({ type: 'import', bytes: copy, replace }, [copy]);
+export async function importBytes(file: File, replace: boolean): Promise<ImportResult> {
+  if (file.size > MAX_ZIP_BYTES) throw new Error(MSG_TOO_LARGE);
+  // Read on each call: the transfer empties the buffer, and a confirmed import sends the file again.
+  const bytes = await file.arrayBuffer();
+  const r = await request({ type: 'import', bytes, replace }, [bytes]);
   return r.confirm ? { confirm: r.confirm } : { status: r.status };
 }
