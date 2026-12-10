@@ -31,7 +31,7 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | 5.685 | Repair legs that collided onto the same pair of stops | Dropped: impossible under SEG-01 |
 | 5.69 | Repair adjacent stops with no connecting leg | The repair pass is dropped (SEG-01), but its choice lives on: within 800 m merge (SEG-04), farther or known to be two places (venue + customer, two venues, raw points; D-44) gets a gap trip rebuilt from raw points when they exist (SEG-03) |
 | 5.695 | Reconcile small gaps between a stop and a leg (T6.30) | Dropped: impossible under SEG-01; the raw-point trip window is SEG-03 |
-| 5.7 | Remove outlier store observations, correct interpolated stops | VEN-03 |
+| 5.7 | Remove outlier store observations, correct interpolated stops | VEN-03 (no outliers: far pickups form a place of their own, VEN-01, D-51) |
 | 6 | Detect regular places | LOC-02 |
 | 6.1 | Split a fused round-trip leg | SEG-08 |
 | 6.2 | Cluster stores into plazas | Dropped (D-01); candidate venue lists, VEN-06 |
@@ -154,7 +154,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.56 | Crash while writing a store-mismatch note | Not applicable: v1 code bug |
 | T6.57 | A trip between two sessions took its context from the later one | SES-03 |
 | T6.58 | Merge stages repointed a user-locked trip | Dropped: SEG-01, CLS-13 |
-| T6.59 | Outlier test could delete every real observation of a store | VEN-03 |
+| T6.59 | Outlier test could delete every real observation of a store | VEN-01 (no observation is dropped, D-51) |
 | T6.60 | Invalid category via the API dropped a trip from the totals | Not applicable: v1 Flask API |
 | T6.61, T6.62 | Changing a trip's mode left detour and distance fields stale | Not applicable: an answer triggers a full recomputation (D-12); CLS-11 |
 | T6.63 | Deductible categories defined in five places | OUT-02 |
@@ -172,7 +172,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.75 | Identical same-store pickups at the same instant collide in dedup | SRC-04 (whole order rows, so stacked orders stay two) |
 | T6.76 | Doc-sync bundle | Not applicable: v1 documentation |
 | T6.77 | Two different store-match radius formulas | Store match distance (RULES.md, Conventions); VEN-04, CLS-07 |
-| T6.78 | Store radius ceiling | VEN-01 |
+| T6.78 | Store radius ceiling | VEN-01 (places by 300 m grouping replace the ceiling, D-51) |
 | T6.79 | Round-trip check and trip splitting used different anchor points | DIST-02, DIST-05 |
 | T6.80 | Manually inserted stops skipped detour analysis | Not applicable: an answer triggers a full recomputation (D-12) |
 | T6.81 | Missing user-lock guard in one update | Dropped: answers win by CLS-13 |
