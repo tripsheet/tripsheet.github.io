@@ -13,9 +13,9 @@ const WORK_SCHEMA = `
 
 /**
  * STO-03: drop every table, create the schema, write the result, and the version and time last, all in
- * one transaction; a throw (or a killed tab) leaves the previous run.
+ * one transaction, with the SHA-256s of the raw sources the run read (STO-03, import order); a throw (or a killed tab) leaves the previous run.
  */
-export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number): void {
+export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number, sources: readonly string[]): void {
   const { items, ...outputs } = result;
   work.transaction(() => {
     for (const name of work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
@@ -29,7 +29,7 @@ export function writeWork(work: Database, result: PipelineResult, rejected: read
     for (const [name, value] of Object.entries({ ...outputs, rejected })) {
       work.exec({ sql: 'INSERT INTO output (name, json) VALUES (?, ?)', bind: [name, JSON.stringify(value)] });
     }
-    work.exec({ sql: "INSERT INTO meta (key, value) VALUES ('pipeline_version', ?), ('computed_at', ?)", bind: [String(version), String(now)] });
+    work.exec({ sql: "INSERT INTO meta (key, value) VALUES ('pipeline_version', ?), ('computed_at', ?), ('sources', ?)", bind: [String(version), String(now), sources.join(',')] });
   });
 }
 
@@ -57,4 +57,11 @@ export function readWorkStatus(work: Database): WorkStatus {
     computedVersion: meta('pipeline_version'), computedAt: meta('computed_at'),
     stops: count('stop'), trips: count('trip'), rejected: rejected === undefined ? 0 : (JSON.parse(rejected) as unknown[]).length,
   };
+}
+
+/** STO-03: the recorded raw sources, joined by ','; null when never written or from before this record existed. */
+export function readComputedSources(work: Database): string | null {
+  if (!hasMeta(work)) return null;
+  const v = work.selectValue("SELECT value FROM meta WHERE key = 'sources'") as string | undefined;
+  return v ?? null;
 }
