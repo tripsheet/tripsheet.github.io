@@ -66,7 +66,7 @@ const range = (a: Json): boolean => int(a.start) && int(a.end) && (a.start as nu
 const oneOf = (v: unknown, list: readonly string[]): boolean => typeof v === 'string' && list.includes(v);
 
 /** STO-06: the shape of each answer kind's core type (design 0021, Answer shapes). A new kind adds a line here. */
-const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
+export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   categories: (a) => sameKeys(a, ['start', 'end', 'category']) && range(a) && oneOf(a.category, CATEGORIES),
   drives: (a) => sameKeys(a, ['start', 'end', 'answer']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']),
   halts: (a) => sameKeys(a, ['start', 'end', 'position', 'answer']) && range(a) && pos(a.position) && oneOf(a.answer, ['traffic', 'stop']),
