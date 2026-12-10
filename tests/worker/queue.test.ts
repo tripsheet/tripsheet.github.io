@@ -142,7 +142,9 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const lost = q.items.find((i) => i.rule === 'CLS-13')!;
     expect(lost.undo.map((u) => u.key)).toEqual([`${at(5, 8)}/${at(5, 8) + 30 * m}`]);
     expect(lost.offers).toHaveLength(13); // a category answer on this drive replaces the old answer
-    expect(q.items.find((i) => i.rule === 'CLS-06' && i.seq === 1)!.offers.length).toBeGreaterThan(0);
+    const cls06 = q.items.find((i) => i.rule === 'CLS-06' && i.seq === 1)!;
+    expect(cls06.offers.length).toBeGreaterThan(0);
+    expect(cls06.approve).toBeNull(); // REV-06: bulk approve never replaces the user's lost answer
     expect(q.answers.map((a) => a.day)).toEqual([null, '2026-01-05', '2026-01-05']); // newest first; the last is outside the data
   });
 });
@@ -229,19 +231,37 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('7000');
   });
 
-  it('CLS-13 (D-52): a category put deletes every stored category answer it overlaps, in the same transaction; others stay', () => {
+  it('CLS-13 (D-52): a category put replaces the answer of its own trip and lost overlapping ones, never one that still matches another trip', () => {
     const o = cls09().offers.find((x) => (x.value as { category: string }).category === 'personal')!;
     const { start, end } = o.value as { start: number; end: number };
-    putAnswer(vault, 'categories', { start: start - 60_000, end: end + 60_000, category: 'delivery' }); // overlaps: replaced
+    const m = 60_000;
+    const cats = (): unknown[] => vault.selectObjects("SELECT json FROM answer WHERE kind = 'categories' ORDER BY seq").map((r) => JSON.parse(r.json as string).category);
+    putAnswer(vault, 'categories', { start: start - m, end: end + m, category: 'delivery' }); // its own trip: replaced
+    putAnswer(vault, 'categories', { start: start + 5 * m, end: end - 5 * m, category: 'refuel' }); // overlaps, matches no drive (lost): replaced
     putAnswer(vault, 'categories', { start: end + 3_600_000, end: end + 7_200_000, category: 'delivery' }); // elsewhere: stays
     putAnswer(vault, 'flexMarks', { start, end }); // another kind: stays
     applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: o.kind, value: o.value }], remove: [] });
-    expect(vault.selectObjects("SELECT json FROM answer WHERE kind = 'categories' ORDER BY seq").map((r) => JSON.parse(r.json as string).category)).toEqual(['delivery', 'personal']);
+    expect(cats()).toEqual(['delivery', 'personal']);
     expect(vault.selectValue("SELECT count(*) FROM answer WHERE kind = 'flexMarks'")).toBe(1);
-    // A request never removes its own answers: two overlapping puts both reach the vault only when their keys differ, and the last wins by seq.
+    // Two overlapping puts in one request: every delete runs before any put, so both are stored.
+    const other = { start: start + 6 * m, end: end - 6 * m, category: 'personal' };
+    applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [o, { kind: 'categories', value: other }], remove: [] });
+    expect(cats()).toEqual(['delivery', 'personal', 'personal']);
+    // A refused request deletes nothing.
     const bad = { kind: 'categories', value: { start, end, category: 'nonsense' } };
-    expect(() => applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [o, bad], remove: [] })).toThrow(/wrong shape/);
-    expect(vault.selectValue("SELECT count(*) FROM answer WHERE kind = 'categories'")).toBe(2); // nothing deleted by the refused request
+    expect(() => applyAnswer(vault, work, 4000, newId, { computedAt: 3000, put: [o, bad], remove: [] })).toThrow(/wrong shape/);
+    expect(cats()).toHaveLength(3);
+  });
+
+  it('CLS-13 (D-52): a stored answer that still matches a drive survives a put over another range that overlaps it', () => {
+    const o = cls09().offers.find((x) => (x.value as { category: string }).category === 'personal')!;
+    const { start } = o.value as { start: number };
+    const m = 60_000;
+    putAnswer(vault, 'categories', { ...(o.value as object), category: 'delivery' } as never); // matches the drive, so it is not lost
+    // A put ending inside that drive but starting 10 min before it: it matches no trip of its own and overlaps the stored answer.
+    const adjacent = { start: start - 10 * m, end: start + 5 * m, category: 'personal' };
+    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: 'categories', value: adjacent }], remove: [] });
+    expect(vault.selectObjects("SELECT json FROM answer WHERE kind = 'categories' ORDER BY seq").map((r) => JSON.parse(r.json as string).category)).toEqual(['delivery', 'personal']);
   });
 
   it('REV-08: a kept answer is stored by the worker with its source-fact key, and a bad one writes nothing', () => {

@@ -47,7 +47,8 @@ classification or to item questions.
   never in bulk, so a tap-through adds no miles from a suspicion); FLX-02, the suggested
   mark; LOC-04 (b), "gas station" (when suggestions exist; (e) items excluded); the other
   REV-08 items, "Leave as computed". Every other item is excluded from bulk approve: REV-07,
-  items "without a default" (FLX-03, SEG-12, SRC-07, CLS-09), and LOC-01.
+  items "without a default" (FLX-03, SEG-12, SRC-07, CLS-09), category items on a drive with a CLS-13 item
+  (the user's lost answer is never replaced in bulk), and LOC-01.
 
 ### Item table
 
@@ -123,8 +124,10 @@ answers of the same rule; both are small.
   drops only `unknown`.
 - Q3: the CLS-13 guard goes (category offers show on a drive with a CLS-13 item; Undo on the old
   answer stays). In `applyAnswer`'s one transaction: delete each `remove`; then, for each
-  `categories` put, delete every stored category row whose range overlaps it (`s.start < p.end
-  && s.end > p.start`); then store all puts. All deletes run before any put, so a request never
+  `categories` put, delete a stored category row whose range overlaps it (`s.start < p.end
+  && s.end > p.start`) only if it matches the put's own trip (CLS-13 2-min test, `answerMatches`) or
+  matches no current drive trip (the lost set `buildQueue` computes); a row that still matches
+  another trip is never deleted; then store all puts. All deletes run before any put, so a request never
   removes its own answers.
 - "Your answers" lists `kept` rows as "Left as computed: <rule>" with Undo, no Change.
 
@@ -214,8 +217,8 @@ categories and drives. All text from files and questions is React text (CLAUDE.m
   "Your answers" with Undo. A stop with EVT-02 and CAN-05: keeping EVT-02 leaves CAN-05 open.
 - SRC-06 overlap item on a trip (segment.ts:841 falls back to any item): `kept` clears it, so the
   trip can reach the totals; D-52 counts this item among those that change no miles.
-- Q3: an old answer spanning two trips is deleted by an answer on either; the other trip loses
-  its CLS-13 item and shows its computed category.
+- Q3: a lost answer spanning two trips is deleted by an answer on either; the other trip loses
+  its CLS-13 item and shows its computed category. An answer that still matches a trip is kept.
 - Q2: a computed `cancelled_order` with no item (order events within 15 min on both sides, CLS-07)
   is deductible once the IRS log exists (#151). A user's `cancelled_order` is never turned into
   `personal` by CLS-10 (answered trips are skipped, classify.ts:439).
@@ -237,16 +240,16 @@ Also: an answer survives a recompute after a `PIPELINE_VERSION` change (startSto
 stale stored version); `answer` with a wrong shape or a stale `computedAt` writes nothing;
 SRC-07 and SEG-12 buttons store the expected kind and key; weekly open counts add up.
 
-Section 3a: in tests/core, a `kept` answer on a SEG-07 stop removes that item only, adds the
+Section 3a: in tests/core, a `kept` answer on an EVT-02 item removes that item only, adds the
 REV-08 line, and the rest of the result equals the run without it; a shift over 2 min or 200 m,
 or another rule, leaves the item. `SHAPES.kept` refuses a rule outside `KEPT_RULES` and an extra
 field; a vault with `kept` rows round-trips through export and import. Queue: a CAN-05 item
 offers "Leave as computed" as approve; FLX-02 offers both; CLS-07 offers "Keep: cancelled
-order" with no approve; a category put deletes the overlapping stored row in the same transaction, and a bad
-shape writes nothing.
+order" with no approve; a category put deletes the overlapping stored row of its own trip or a lost one, keeps one that still
+matches another drive, and a bad shape writes nothing; a category item on a drive with a CLS-13 item has no approve.
 
-Fixtures: `queue-cls06`, `queue-seg09`, `kept-seg07` (synthetic, built in tests). Golden impact:
-none (golden runs use no vault answers, and no golden total reads OUT-02 yet).
+Fixtures: `queue-cls06`, `queue-seg09`, `kept-evt02` (synthetic, built in tests). Golden impact:
+none (golden runs use no vault answers, and the golden DEDUCTIBLE list mirrors OUT-02, with `cancelled_order`).
 
 ## 8. Open questions
 

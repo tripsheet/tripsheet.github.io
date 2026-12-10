@@ -1,6 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import { answerMatches } from '../core/classify';
 import { CATEGORIES, type Category } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import type { HomeResult } from '../core/places';
@@ -20,8 +21,6 @@ const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12'
 /** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
 const NOT_OFFERED: readonly Category[] = ['unknown'];
 const HOME_RADIUS_METERS = 150; // LOC-01
-/** CLS-13: an answer applies to the drive trip whose start and end each lie within this of the answer's. */
-const ANSWER_TOLERANCE_MS = 2 * 60_000;
 const label = (c: string): string => c.replaceAll('_', ' ');
 
 export interface QueueInput {
@@ -44,10 +43,12 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
     const offers: Offer[] = CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c) => ({ label: label(c), kind: 'categories', value: { ...range, category: c } }));
     const computed = carrier.category?.value;
+    // REV-06 (D-52): a drive that also carries a CLS-13 item has a lost answer of the user's; bulk approve never replaces it.
+    const hasLostAnswer = carrier.reviews.some((x) => x.rule === 'CLS-13');
     if (r.rule === 'CLS-07') { // D-52: "Keep: cancelled order" is one tap at a time, never an approve
       return { offers: [{ label: 'Keep: cancelled order', kind: 'categories', value: { ...range, category: 'cancelled_order' } }, ...offers.filter((o) => (o.value as { category: string }).category !== 'cancelled_order')], approve: null };
     }
-    if (APPROVE_RULES.has(r.rule) && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order') {
+    if (APPROVE_RULES.has(r.rule) && !hasLostAnswer && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order') {
       const approve: Offer = { label: `Keep: ${label(computed)}`, kind: 'categories', value: { ...range, category: computed } };
       return { offers: [approve, ...offers], approve };
     }
@@ -84,6 +85,12 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   }
 }
 
+/** CLS-13: the stored category answers that match no drive trip (the "lost" set). */
+function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): StoredRow[] {
+  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
+  return stored.filter((s) => s.kind === 'categories' && !drives.some((t) => answerMatches(s.value as { start: number; end: number }, t)));
+}
+
 /** Design 0027, section 5: every open review item with its day, offers and approve, the stored answers and the weekly counts. */
 export function buildQueue(input: QueueInput): QueueIndex {
   const { items, days } = input;
@@ -94,12 +101,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     return days.filter((d) => items[d.first]!.start <= t).at(-1) ?? null;
   };
   // CLS-13: the stored category answers that match no drive trip; only these are offered for Undo.
-  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
-  const lost = input.stored.filter((s) => {
-    if (s.kind !== 'categories') return false;
-    const v = s.value as { start: number; end: number };
-    return !drives.some((t) => Math.abs(t.start - v.start) <= ANSWER_TOLERANCE_MS && Math.abs(t.end - v.end) <= ANSWER_TOLERANCE_MS);
-  });
+  const lost = lostAnswers(input.stored, items);
   const queue: QueueItem[] = [];
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
@@ -168,11 +170,16 @@ export function applyAnswer(
   });
   vault.transaction(() => {
     for (const r of remove) deleteAnswer(vault, r.kind, r.key);
-    // CLS-13 (D-52): a new category answer replaces every stored one whose range overlaps it; all deletes run before any put.
+    // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
+    // never an answer that still matches another trip; all deletes run before any put.
     const cats = put.filter((p) => p.kind === 'categories').map((p) => p.value as unknown as { start: number; end: number });
-    for (const s of readAnswers(vault, ['categories'])) {
-      const v = s.value as { start: number; end: number };
-      if (cats.some((p) => v.start < p.end && v.end > p.start)) deleteAnswer(vault, 'categories', s.key);
+    if (cats.length > 0) {
+      const stored = readAnswers(vault, ['categories']);
+      const lost = new Set(lostAnswers(stored, readItems(work)).map((s) => s.key));
+      for (const s of stored) {
+        const v = s.value as { start: number; end: number };
+        if (cats.some((p) => v.start < p.end && v.end > p.start && (answerMatches(p, v) || lost.has(s.key)))) deleteAnswer(vault, 'categories', s.key);
+      }
     }
     for (const p of put) putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
   });
