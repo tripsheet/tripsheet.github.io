@@ -369,3 +369,23 @@ answers.
 6. Run, triage every difference: private notes, Kirill's answers, bug issues (fixed under the
    bug gate). The issue closes when both periods pass.
 7. Follow-up issue: the CI job (0002, CI access), aggregates mode only.
+
+## 9. Learned store centers against v1 (issue #145, D-49)
+
+A check of the venue registry (VEN-01 to VEN-04), report only: it never fails the gate.
+
+- **Input.** For each period that pins a v1 database: v1's `known_stores` (center `center_lat`,
+  `center_lon`) with the number of its `store_observations` rows (`V1_STORES_SQL`), and the registry of
+  the same v2 run (`timeline.registry`). Both sides learn from their whole inputs, not only the period's
+  days, so a later raw export gives v2 more stores; that is expected.
+- **Which stores.** Those with a center that a side would use: 3 or more observations (VEN-03; v1's own
+  rows for v1). Names match exactly (VEN-05). Manual venues (VEN-07) are not learned and are skipped.
+- **Same place.** Centers within 150 m (D-35's "car moved", SEG-13 a's threshold). Farther is `apart`;
+  a center on one side only is `only_v1` or `only_v2`.
+- **Output.** One line of counts per period; `--detail` adds one line per difference with the store name
+  and the observation counts (local use only).
+
+First run on p02 (2026-12-10): 200 stores compared, 198 within 150 m. The rest, explained in issue #145:
+`only_v2` comes from v2's longer inputs; `only_v1` from v1 counting the same stop several times (v2
+counts a stop once, VEN-01); the two `apart` stores show VEN-03's leave-one-out missing a group of
+outliers (filed as a bug).
