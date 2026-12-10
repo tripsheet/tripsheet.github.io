@@ -1,8 +1,8 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
 import type { ImportConfirm } from '../storage/vaultFile';
-import { MSG_TOO_LARGE } from '../storage/importError';
+import { MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { StorageReply, StorageRequest, StorageStatus, WorkerEvent } from './protocol';
+import type { ImportSummary, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkerEvent } from './protocol';
 
 export type StorageState =
   | { kind: 'starting' }
@@ -16,7 +16,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary }
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
 
 const set = (s: StorageState): void => { state = s; listeners.forEach((l) => l(s)); };
@@ -36,7 +36,7 @@ function start(): void {
     pending.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -95,4 +95,32 @@ export async function importBytes(file: File, replace: boolean): Promise<ImportR
   const bytes = await file.arrayBuffer();
   const r = await request({ type: 'import', bytes, replace }, [bytes]);
   return r.confirm ? { confirm: r.confirm } : { status: r.status };
+}
+
+export interface ImportOutcome { files: SourceResult[]; summary: ImportSummary | null; computeError: string | null }
+
+/**
+ * STO-10: files go to the worker one at a time in the browser's order; an error on one file is that file's
+ * refusal and the loop goes on; then one finishImport. `onProgress` gets plain text.
+ */
+export async function importSources(files: readonly File[], onProgress: (text: string) => void): Promise<ImportOutcome> {
+  const results: SourceResult[] = [];
+  for (const [i, file] of files.entries()) {
+    onProgress(`Storing ${i + 1} of ${files.length}: ${file.name}`);
+    try {
+      if (file.size > MAX_SOURCE_BYTES) { results.push({ fileName: file.name, outcome: 'refused', reason: MSG_TOO_LARGE }); continue; }
+      const bytes = await file.arrayBuffer();
+      const r = await request({ type: 'addSource', fileName: file.name, bytes }, [bytes]);
+      results.push(r.source ?? { fileName: file.name, outcome: 'refused', reason: 'No answer from storage.' });
+    } catch (e) {
+      results.push({ fileName: file.name, outcome: 'refused', reason: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  onProgress('Computing stops, trips and categories…');
+  try {
+    const r = await request({ type: 'finishImport' });
+    return { files: results, summary: r.summary ?? null, computeError: null };
+  } catch (e) {
+    return { files: results, summary: null, computeError: e instanceof Error ? e.message : String(e) };
+  }
 }

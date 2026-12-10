@@ -13,7 +13,7 @@ const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; bytesSha256: string; importedAt: number }
 export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array })[]; temp: Database }
 
-const digestHex = async (bytes: Uint8Array): Promise<string> => {
+export const digestHex = async (bytes: Uint8Array): Promise<string> => {
   const d = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 };

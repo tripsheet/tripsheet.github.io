@@ -7,7 +7,7 @@ import { sameOutcome, supersededCandidates, type SourceFiles } from '../core/sup
 import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { deleteRawSources, migrateVault, readExportState, readRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
-import { readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
+import { readComputedSources, readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
 import type { StorageStatus } from './protocol';
 
 export function readStatus(vault: Database, work: Database): StorageStatus {
@@ -22,8 +22,29 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
 }
 
 interface Loaded {
-  files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, RawSource>;
+  files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, RawSource>; sources: string[];
   given: PipelineInput['given']; answers: PipelineAnswers;
+}
+
+/** One parsed raw source, tagged by kind. */
+export type ParsedFile =
+  | { kind: 'timeline'; file: TimelineFile } | { kind: 'doordash'; file: DoorDashFile }
+  | { kind: 'dashcam'; file: DashcamFile } | { kind: 'sms'; file: SmsFile };
+export type SourceParse =
+  | { ok: true; parsed: ParsedFile; warnings: string[]; dropped: number; storedText: string | null }
+  | { ok: false; reason: string };
+
+/**
+ * SRC-10, STO-01: the one parse path of recompute and import, so a file accepted at import is accepted at
+ * recompute. `warnings` are the parser's fixed texts; `storedText` is SRC-09's copy when messages were left out.
+ */
+export function parseSource(kind: SourceKind, sha256: string, text: string): SourceParse {
+  switch (kind) {
+    case 'timeline': { const r = parseTimeline(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
+    case 'doordash': { const r = parseDoorDash(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
+    case 'dashcam': { const r = parseDashcam(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
+    case 'sms': { const r = readSmsFile(text, sha256); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: [], dropped: r.file.stored.dropped, storedText: r.file.stored.dropped > 0 ? r.file.stored.text : null } : { ok: false, reason: r.error }; }
+  }
 }
 
 /** STO-01, STO-02: read every raw source (import order) and the vault. */
@@ -41,23 +62,31 @@ function load(vault: Database): Loaded {
     const reject = (reason: string): void => { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason }); };
     let text: string;
     try { text = decoder.decode(src.bytes); } catch { reject('The file is not valid UTF-8 text.'); continue; }
-    switch (src.kind) {
-      case 'timeline': { const r = parseTimeline(src.sha256, text); if (r.ok) timeline.push(r.file); else reject(r.warning.text); break; }
-      case 'doordash': { const r = parseDoorDash(src.sha256, text); if (r.ok) doordash.push(r.file); else reject(r.warning.text); break; }
-      case 'dashcam': { const r = parseDashcam(src.sha256, text); if (r.ok) dashcam.push(r.file); else reject(r.warning.text); break; }
-      case 'sms': { const r = readSmsFile(text, src.sha256); if (r.ok) sms.push(r.file); else reject(r.error); break; }
+    const r = parseSource(src.kind, src.sha256, text);
+    if (!r.ok) { reject(r.reason); continue; }
+    switch (r.parsed.kind) {
+      case 'timeline': timeline.push(r.parsed.file); break;
+      case 'doordash': doordash.push(r.parsed.file); break;
+      case 'dashcam': dashcam.push(r.parsed.file); break;
+      case 'sms': sms.push(r.parsed.file); break;
     }
   }
   // STO-02: answers in save order.
   const { answers, labels, flexMarks, timeZone } = readVaultInputs(vault);
-  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, given: { timeZone, labels, flexMarks }, answers };
+  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.keys()], given: { timeZone, labels, flexMarks }, answers };
 }
+
+/** STO-03: the vault's raw sources in import order, as the working DB records them. */
+const vaultSources = (vault: Database): string => vault.selectValues('SELECT sha256 FROM raw_source ORDER BY imported_at, id').join(',');
+
+/** STO-03, STO-10: the working DB was computed from other raw sources than the vault holds now (a missing record counts). */
+export const isStale = (vault: Database, work: Database): boolean => readComputedSources(work) !== vaultSources(vault);
 
 /** STO-03: read every raw source and the vault, run the pipeline, then replace the working DB in one transaction. */
 export function recompute(vault: Database, work: Database, now: number): StorageStatus {
   const l = load(vault);
   const result = runPipeline({ ...l.files, given: l.given, answers: l.answers });
-  writeWork(work, result, l.rejected, PIPELINE_VERSION, now);
+  writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources);
   return readStatus(vault, work);
 }
 
@@ -82,10 +111,10 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (without === null) {
-    writeWork(work, full, l.rejected, PIPELINE_VERSION, now);
+    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources);
     return { status: readStatus(vault, work), replaced: [] };
   }
-  writeWork(work, without, l.rejected, PIPELINE_VERSION, now);
+  writeWork(work, without, l.rejected, PIPELINE_VERSION, now, l.sources.filter((id) => !candidates.has(id))); // STO-03: without the removed files
   const replaced = [...candidates].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   // STO-09: the working DB already holds the same outcome; a failed delete leaves the files for the next import.
   try { deleteRawSources(vault, replaced.map((r) => r.sha256)); } catch { return { status: readStatus(vault, work), replaced: [] }; }
@@ -96,6 +125,7 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
 export function startStorage(vault: Database, work: Database, now: number): StorageStatus {
   migrateVault(vault);
   const stored = readComputedVersion(work);
-  if (stored === null || stored !== PIPELINE_VERSION) return recompute(vault, work, now);
+  // STO-03: also when the recorded raw sources differ from the vault's (an import cut off between two files).
+  if (stored === null || stored !== PIPELINE_VERSION || isStale(vault, work)) return recompute(vault, work, now);
   return readStatus(vault, work);
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
 import { exportDue, type ImportConfirm } from '../storage/vaultFile';
+import { ImportPanel } from './ImportPanel';
 import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
 
 const PERSISTENCE_TEXT: Record<Persistence, string> = {
@@ -31,7 +32,7 @@ export function confirmText(c: ImportConfirm): string {
 export function StoragePanel() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [persistence, setPersistence] = useState<Persistence | null>(null);
-  const [running, setRunning] = useState<'recompute' | 'export' | 'backup' | 'import' | null>(null);
+  const [running, setRunning] = useState<'recompute' | 'export' | 'backup' | 'import' | 'sources' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -113,6 +114,7 @@ export function StoragePanel() {
             <input ref={fileInput} type="file" accept=".json,.zip" onChange={pick} hidden />
           </p>
           {error !== null && <p role="alert">{error}</p>}
+          <ImportPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
         </>
       )}
     </section>
