@@ -206,7 +206,7 @@ describe('seeded days: every drive trip is categorized, nothing else', () => {
 describe('CAN-01 with a store of several places (VEN-01, D-51, issue #161)', () => {
   // The CAN-01 day with its stop at (2000, 150); the registry is replaced by learned places of one store.
   const place = (i: number, x: number, y: number): Venue => ({
-    store: 'Taco', place: i, center: plane(x, y), radius: 0, source: 'learned', folded: [`o${i}`], confidence: 0.9, evidence: [],
+    store: 'Taco', place: i, site: i, center: plane(x, y), radius: 0, source: 'learned', folded: [`o${i}`], confidence: 0.9, evidence: [],
   });
   const reviewsWith = (places: Venue[]) => {
     const c = fixture('CAN-01-candidates', 'stop within reach of two venues');

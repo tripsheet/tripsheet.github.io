@@ -1,0 +1,27 @@
+{
+  "rule": "VEN-01",
+  "cases": [
+    {
+      "name": "3 dashcam stops; Google visits 500 m and 1.5 km away: the near visit is dropped (issue #164)",
+      "obs": [
+        { "store": "Taco", "order": "g1", "at": [1500, 0], "from": 0, "source": "timeline_visit" },
+        { "store": "Taco", "order": "c1", "at": [1000, 0], "from": 60, "source": "dashcam_fix" },
+        { "store": "Taco", "order": "c2", "at": [1030, 0], "from": 120, "source": "dashcam_arrival" },
+        { "store": "Taco", "order": "c3", "at": [1000, 30], "from": 180, "source": "dashcam_fix" },
+        { "store": "Taco", "order": "g2", "at": [2530, 0], "from": 240, "source": "timeline_visit" }
+      ],
+      "expectFolded": [["c1", "c2", "c3"], ["g2"]],
+      "expectSkipped": ["g1"],
+      "skipNote": "470 m from dashcam observation c2"
+    },
+    {
+      "name": "the same Google visits with no dashcam stop: both kept",
+      "obs": [
+        { "store": "Taco", "order": "g1", "at": [1500, 0], "from": 0, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g2", "at": [2530, 0], "from": 240, "source": "timeline_visit" }
+      ],
+      "expectFolded": [["g1"], ["g2"]],
+      "expectSkipped": []
+    }
+  ]
+}

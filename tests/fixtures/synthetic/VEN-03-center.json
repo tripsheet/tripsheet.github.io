@@ -27,6 +27,26 @@
         { "store": "Taco", "order": "o4", "at": [3000, 0], "from": 180 }
       ],
       "expectCenter": false
+    },
+    {
+      "name": "3 at the main place and a stray 600 m away: one site, the main place's center (issue #164)",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1050, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1000, 50], "from": 120 },
+        { "store": "Taco", "order": "o4", "at": [1617, 17], "from": 180 }
+      ],
+      "expectCenter": true,
+      "centerAt": [1017, 17]
+    },
+    {
+      "name": "2 at the main place and 1 at 600 m: one site, but too few at the main place",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1050, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1625, 0], "from": 120 }
+      ],
+      "expectCenter": false
     }
   ]
 }

@@ -2,12 +2,14 @@
 // Pure: no DOM, storage, network or clock. The script reads v1's database with V1_STORES_SQL.
 // A check of the tool's output, not a processing rule: it changes no miles and no classification.
 import { haversineMeters, type LatLng } from './geo';
-import { CENTER_MIN_FOLDED, type Registry } from './venues';
+import { CENTER_MIN_FOLDED, DASHCAM_WINS_REASON, type Registry } from './venues';
 
 /** Same place: within D-35's "car moved" distance (150 m, SEG-13 a's threshold). */
 export const SAME_PLACE_METERS = 150;
 /** D-51: a place whose radius exceeds the 300 m grouping distance has chained (design 0023). */
 const WIDE_PLACE_METERS = 300;
+/** D-51 amended: a site whose place centers lie farther apart than the 1 km site distance has chained (design 0024). */
+const WIDE_SITE_METERS = 1000;
 
 /** v1's stores: the center from `known_stores`, the count from `store_observations`; `locked` is placed by hand. */
 export const V1_STORES_SQL = `SELECT k.store_name AS store, k.center_lat AS lat, k.center_lon AS lng, k.locked AS locked,
@@ -22,6 +24,8 @@ export interface VenueReport {
   compared: number; same: number; apart: number; onlyV1: number; onlyV2: number;
   /** D-51: learned stores with more than one place, and places wider than the 300 m grouping (chaining). */
   severalPlaces: number; widePlaces: number;
+  /** D-51 amended (design 0024): learned stores with more than one site, sites whose place centers are over 1 km apart, Google visits dropped by the dashcam. */
+  severalSites: number; wideSites: number; droppedByDashcam: number;
   diffs: VenueDiff[];
 }
 
@@ -54,7 +58,25 @@ export function compareVenues(v1Rows: readonly V1Store[], registry: Registry): V
   const centered = (s: Side | undefined): s is Side => s !== undefined && s.n >= CENTER_MIN_FOLDED;
   const stores = [...new Set([...v1.keys(), ...v2.keys()])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const severalPlaces = [...places.values()].filter((n) => n > 1).length;
-  const report: VenueReport = { compared: 0, same: 0, apart: 0, onlyV1: 0, onlyV2: 0, severalPlaces, widePlaces, diffs: [] };
+  // Design 0024: sites per store and the widest spread of place centers inside each site.
+  const sites = new Map<string, LatLng[]>();
+  for (const v of registry.venues) {
+    if (v.source !== 'learned') continue;
+    const key = JSON.stringify([v.store, v.site]);
+    sites.set(key, [...(sites.get(key) ?? []), v.center]);
+  }
+  const siteStores = new Map<string, number>();
+  let wideSites = 0;
+  for (const [key, centers] of sites) {
+    const store = (JSON.parse(key) as [string, number])[0];
+    siteStores.set(store, (siteStores.get(store) ?? 0) + 1);
+    if (centers.some((a) => centers.some((b) => haversineMeters(a, b) > WIDE_SITE_METERS))) wideSites++;
+  }
+  const severalSites = [...siteStores.values()].filter((n) => n > 1).length;
+  const droppedByDashcam = registry.skipped.filter((x) => x.reason.startsWith(DASHCAM_WINS_REASON)).length;
+  const report: VenueReport = {
+    compared: 0, same: 0, apart: 0, onlyV1: 0, onlyV2: 0, severalPlaces, widePlaces, severalSites, wideSites, droppedByDashcam, diffs: [],
+  };
   for (const store of stores) {
     const a = v1.get(store), b = v2.get(store);
     const n1 = a?.n ?? 0, n2 = b?.n ?? 0;
@@ -79,7 +101,8 @@ export function formatVenueReport(period: string, r: VenueReport, mode: 'aggrega
   const lines = [
     `${period} venues: compared ${r.compared}, same place ${r.same}, farther than ${SAME_PLACE_METERS} m ${r.apart}, ` +
       `center only in v1 ${r.onlyV1}, only in v2 ${r.onlyV2}, stores with several places ${r.severalPlaces}, ` +
-      `places wider than ${WIDE_PLACE_METERS} m ${r.widePlaces}`,
+      `places wider than ${WIDE_PLACE_METERS} m ${r.widePlaces}, stores with several sites ${r.severalSites}, ` +
+      `sites with places over ${WIDE_SITE_METERS / 1000} km apart ${r.wideSites}, Google visits dropped by the dashcam ${r.droppedByDashcam}`,
   ];
   if (mode === 'detail') {
     for (const d of r.diffs) {

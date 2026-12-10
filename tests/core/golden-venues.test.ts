@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compareVenues, formatVenueReport, V1_STORES_SQL, type V1Store } from '../../src/core/golden-venues';
-import type { Registry, Venue } from '../../src/core/venues';
+import { DASHCAM_WINS_REASON, type Registry, type Venue } from '../../src/core/venues';
 
 // A tiny synthetic database with v1's schema (v1 db.py, `known_stores` and `store_observations`); no real data.
 interface Db { exec(sql: string): void; prepare(sql: string): { all(): unknown[] }; close(): void }
@@ -29,7 +29,7 @@ async function v1Rows(stores: [string, number | null, number | null, number, (1 
   } finally { db.close(); }
 }
 const venue = (store: string, lat: number, lng: number, folded: number, source: Venue['source'] = 'learned', place = 0, radius = 0): Venue => ({
-  store, place, center: { lat, lng }, radius, source, folded: Array.from({ length: folded }, (_, i) => `${store}-${place}-${i}`),
+  store, place, site: place, center: { lat, lng }, radius, source, folded: Array.from({ length: folded }, (_, i) => `${store}-${place}-${i}`),
   confidence: 0.9, evidence: [],
 });
 const registry = (venues: Venue[]): Registry => ({ venues, reviews: [], skipped: [] });
@@ -65,7 +65,8 @@ describe('compareVenues (issue #145)', () => {
     const r = compareVenues(await v1Rows([['Alpha Diner', 10, 20, 3]]), registry([venue('Alpha Diner', 10.01, 20, 3)]));
     const plain = formatVenueReport('p09', r, 'aggregates');
     expect(plain).toBe('p09 venues: compared 1, same place 0, farther than 150 m 1, center only in v1 0, only in v2 0, ' +
-      'stores with several places 0, places wider than 300 m 0');
+      'stores with several places 0, places wider than 300 m 0, stores with several sites 0, ' +
+      'sites with places over 1 km apart 0, Google visits dropped by the dashcam 0');
     expect(formatVenueReport('p09', r, 'detail')).toContain('Alpha Diner');
   });
 
@@ -74,6 +75,15 @@ describe('compareVenues (issue #145)', () => {
       venue('Alpha Diner', 10.02, 20, 3, 'learned', 0), // first seen but smaller
       venue('Alpha Diner', 10 + 0.5 * DEG_PER_100M, 20, 30, 'learned', 1, 400), // largest: 50 m from v1, wide
     ]));
-    expect(r).toMatchObject({ compared: 1, same: 1, severalPlaces: 1, widePlaces: 1 });
+    expect(r).toMatchObject({ compared: 1, same: 1, severalPlaces: 1, widePlaces: 1, severalSites: 1, wideSites: 0 });
+  });
+
+  it('counts sites, chained sites and Google visits dropped by the dashcam (design 0024)', () => {
+    const chained: Venue[] = [0, 1, 2].map((i) => ({ ...venue('Alpha Diner', 10 + i * 9 * DEG_PER_100M, 20, 1, 'learned', i), site: 0 }));
+    const r = compareVenues([], { venues: chained, reviews: [], skipped: [
+      { order: 'g1', reason: `${DASHCAM_WINS_REASON} 470 m from dashcam observation c2 of Alpha Diner; the dashcam wins (D-51)` },
+      { order: 'g2', reason: 'VEN-01: the stop is at a home' },
+    ] });
+    expect(r).toMatchObject({ severalPlaces: 1, severalSites: 0, wideSites: 1, droppedByDashcam: 1 });
   });
 });

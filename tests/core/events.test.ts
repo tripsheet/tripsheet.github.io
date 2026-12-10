@@ -151,7 +151,13 @@ describe('EVT-02: an event splits a trip', () => {
     expect(far.registry.venues.map((v) => v.folded)).toEqual([['o0', 'o1', 'o2'], ['o4']]);
     const split3 = stops(far.items).find((s) => s.start === s.end && s.events.some((e) => e.kind === 'pickup'))!;
     expect(near(split3.position.value, 1020, 0)).toBeGreaterThan(1000);
-    expect(split3.position.evidence.find((e) => e.rule === 'VEN-03')?.note).toContain('2 places');
+    expect(split3.position.evidence.find((e) => e.rule === 'VEN-03')?.note).toContain('2 sites');
+    // Issue #164: a second place under 1 km away (a Google pin) is the same site; the pickup moves to the main place.
+    const pin = run('EVT-02-venue-center', '3 visits and a Google pin 500 m away');
+    expect(pin.registry.venues.map((v) => [v.folded, v.site])).toEqual([[['o0', 'o1', 'o2'], 0], [['o4'], 0]]);
+    const split4 = stops(pin.items).find((s) => s.start === s.end && s.events.some((e) => e.kind === 'pickup'))!;
+    expect(near(split4.position.value, 1020, 0)).toBeLessThan(2);
+    expect(split4.position.evidence.map((e) => e.rule)).toContain('VEN-03');
   });
 });
 

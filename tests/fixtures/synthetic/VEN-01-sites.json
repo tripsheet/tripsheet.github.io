@@ -1,0 +1,39 @@
+{
+  "rule": "VEN-01",
+  "cases": [
+    {
+      "name": "4 at one place and 1 at 600 m: two places, one site (issue #164)",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1040, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1000, 40], "from": 120 },
+        { "store": "Taco", "order": "o4", "at": [1600, 0], "from": 180 },
+        { "store": "Taco", "order": "o5", "at": [1040, 40], "from": 240 }
+      ],
+      "expectPlaces": [4, 1],
+      "expectSites": [0, 0]
+    },
+    {
+      "name": "4 at one place and 1 at 2 km: two places, two sites (D-51)",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1040, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [1000, 40], "from": 120 },
+        { "store": "Taco", "order": "o4", "at": [3000, 0], "from": 180 },
+        { "store": "Taco", "order": "o5", "at": [1040, 40], "from": 240 }
+      ],
+      "expectPlaces": [4, 1],
+      "expectSites": [0, 1]
+    },
+    {
+      "name": "a chain 0, 900, 1800 m: three places, one site (single linkage)",
+      "obs": [
+        { "store": "Taco", "order": "o1", "at": [1000, 0], "from": 0 },
+        { "store": "Taco", "order": "o2", "at": [1900, 0], "from": 60 },
+        { "store": "Taco", "order": "o3", "at": [2800, 0], "from": 120 }
+      ],
+      "expectPlaces": [1, 1, 1],
+      "expectSites": [0, 0, 0]
+    }
+  ]
+}
