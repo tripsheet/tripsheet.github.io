@@ -1,7 +1,7 @@
 // Browser only (a worker): start SQLite and open the vault and the working DB on OPFS (design 0020; D-13).
-import sqlite3InitModule, { type Database } from '@sqlite.org/sqlite-wasm';
+import sqlite3InitModule, { type Database, type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 
-export interface OpenDatabases { vault: Database; work: Database }
+export interface OpenDatabases { sqlite3: Sqlite3Static; vault: Database; work: Database }
 
 /** Both files live in one opfs-sahpool pool, which needs no COOP/COEP headers. */
 export async function openDatabases(): Promise<OpenDatabases> {
@@ -14,5 +14,5 @@ export async function openDatabases(): Promise<OpenDatabases> {
   // Keep SQLite's temporary files out of the pool.
   vault.exec('PRAGMA temp_store = MEMORY');
   work.exec('PRAGMA temp_store = MEMORY');
-  return { vault, work };
+  return { sqlite3, vault, work };
 }

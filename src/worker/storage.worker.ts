@@ -3,10 +3,11 @@ import { openDatabases } from '../storage/opfs';
 import { migrateVault } from '../storage/vault';
 import type { StorageReply, StorageRequest, WorkerEvent } from './protocol';
 import { readStatus, recompute, startStorage } from './recompute';
+import { RecomputeAfterImportError, backupParts, exportVaultBytes, importFile } from './transfer';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
-  postMessage(m: WorkerEvent | StorageReply): void;
+  postMessage(m: WorkerEvent | StorageReply, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<StorageRequest>) => void) | null;
 };
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -31,7 +32,7 @@ async function main(): Promise<void> {
     scope.postMessage({ type: 'failed', error: `Storage could not be opened: ${message(e)}` });
     return;
   }
-  const { vault, work } = dbs;
+  const { sqlite3, vault, work } = dbs;
   // STO-04: migrate first; a vault that cannot be opened (newer, or a failed step) stops here.
   try {
     migrateVault(vault);
@@ -45,17 +46,41 @@ async function main(): Promise<void> {
   } catch (e) {
     scope.postMessage({ type: 'ready', status: readStatus(vault, work), error: message(e) });
   }
-  // SQLite calls are synchronous, so requests are handled one at a time.
-  scope.onmessage = (ev) => {
+  // STO-07: SHA-256 is async, so requests run one after another through one promise chain.
+  let chain: Promise<void> = Promise.resolve();
+  const handle = async (req: StorageRequest): Promise<void> => {
+    const { id } = req;
     try {
-      const { id, type } = ev.data;
-      if (type !== 'recompute') return;
-      try {
-        scope.postMessage({ id, ok: true, status: recompute(vault, work, Date.now()) });
-      } catch (e) {
-        scope.postMessage({ id, ok: false, error: message(e) });
+      const now = Date.now();
+      switch (req.type) {
+        case 'recompute':
+          scope.postMessage({ id, ok: true, status: recompute(vault, work, now) });
+          break;
+        case 'exportVault': {
+          const bytes = exportVaultBytes(vault, now);
+          const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts: [buf] }, [buf]);
+          break;
+        }
+        case 'backup': {
+          const parts = backupParts(vault, now).map((p) => (p.byteOffset === 0 && p.byteLength === p.buffer.byteLength ? p.buffer : p.slice().buffer) as ArrayBuffer);
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts }, parts);
+          break;
+        }
+        case 'import':
+          scope.postMessage({ id, ok: true, status: await importFile(vault, work, sqlite3, new Uint8Array(req.bytes), now) });
+          break;
       }
-    } catch { /* a malformed message is ignored */ }
+    } catch (e) {
+      scope.postMessage(e instanceof RecomputeAfterImportError
+        ? { id, ok: false, error: e.message, status: e.status }
+        : { id, ok: false, error: message(e) });
+    }
+  };
+  scope.onmessage = (ev) => {
+    const req = ev.data;
+    if (typeof req !== 'object' || req === null || typeof req.id !== 'number') return; // a malformed message is ignored
+    chain = chain.then(() => handle(req));
   };
 }
 
