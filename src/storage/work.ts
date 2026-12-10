@@ -5,17 +5,21 @@ import type { PipelineResult } from '../core/pipeline';
 /** STO-01: a stored file the current parser rejected, left out of the run. */
 export interface RejectedSource { sha256: string; fileName: string; reason: string }
 
+/** STO-03 (design 0026): a trip's map track, one piece per source; points are [lat, lng]. */
+export interface TrackPiece { source: 'dashcam' | 'timeline' | 'line'; points: [number, number][] }
+
 const WORK_SCHEMA = `
   CREATE TABLE meta   (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   CREATE TABLE item   (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL,
                        start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, json TEXT NOT NULL) STRICT;
-  CREATE TABLE output (name TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;`;
+  CREATE TABLE output (name TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;
+  CREATE TABLE track  (seq INTEGER PRIMARY KEY, json TEXT NOT NULL) STRICT;`; // seq of a trip item (STO-03)
 
 /**
  * STO-03: drop every table, create the schema, write the result, and the version and time last, all in
  * one transaction, with the SHA-256s of the raw sources the run read (STO-03, import order); a throw (or a killed tab) leaves the previous run.
  */
-export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number, sources: readonly string[]): void {
+export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number, sources: readonly string[], tracks: ReadonlyMap<number, TrackPiece[]>): void {
   const { items, ...outputs } = result;
   work.transaction(() => {
     for (const name of work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
@@ -26,6 +30,9 @@ export function writeWork(work: Database, result: PipelineResult, rejected: read
     items.forEach((it, seq) => {
       work.exec({ sql: 'INSERT INTO item (seq, kind, start_ms, end_ms, json) VALUES (?, ?, ?, ?, ?)', bind: [seq, it.kind, it.start, it.end, JSON.stringify(it)] });
     });
+    for (const [seq, pieces] of tracks) {
+      work.exec({ sql: 'INSERT INTO track (seq, json) VALUES (?, ?)', bind: [seq, JSON.stringify(pieces)] });
+    }
     for (const [name, value] of Object.entries({ ...outputs, rejected })) {
       work.exec({ sql: 'INSERT INTO output (name, json) VALUES (?, ?)', bind: [name, JSON.stringify(value)] });
     }

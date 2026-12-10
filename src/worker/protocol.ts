@@ -1,7 +1,10 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
 import type { RetentionCheck } from '../core/dashcam';
+import type { OrderEvent } from '../core/doordash';
+import type { Category } from '../core/golden';
+import type { Item, Review, Stop } from '../core/segment';
 import type { SourceKind } from '../storage/vault';
-import type { RejectedSource } from '../storage/work';
+import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { ReplacedSource } from './recompute';
 
@@ -34,7 +37,43 @@ export type StorageRequest = { id: number } & (
   | { type: 'import'; bytes: ArrayBuffer; replace: boolean } // bytes transferred
   /** SRC-10, STO-10: one file of an import action; bytes transferred. */
   | { type: 'addSource'; fileName: string; bytes: ArrayBuffer }
-  | { type: 'finishImport' });
+  | { type: 'finishImport' }
+  /** Design 0026: the work-day index, and one day by its seq range (the page got `computedAt` from the index). */
+  | { type: 'workDays' }
+  | { type: 'workDay'; computedAt: number; first: number; last: number });
+
+// ---- Day view (design 0026; OUT-11, OUT-08) ----
+export type { TrackPiece };
+/** OUT-11: why a work day begins. */
+export type Opened = 'start' | 'home' | 'longest' | 'calendar';
+/** Meters, summed before converting. */
+export interface Totals {
+  /** Clear drive trips only. */
+  byCategory: Partial<Record<Category, number>>;
+  /** Awaiting an answer, or with a review item (OUT-05). */
+  inReview: { trips: number; meters: number };
+  /** Walk, cycle, taxi, other trips. */
+  notCounted: number;
+}
+export interface WorkDaySummary {
+  key: string; date: string; opened: Opened; first: number; last: number;
+  start: number; end: number; stops: number; trips: number; reviews: number; totals: Totals;
+}
+export interface WeekSummary { week: string; monday: string; keys: string[]; totals: Totals }
+export interface WorkDayIndex { computedAt: number; timeZone: string; homeKnown: boolean; days: WorkDaySummary[]; weeks: WeekSummary[] }
+export interface WorkDayDetail {
+  items: Item[];
+  /** The next day's opening stop, shown greyed. */
+  next: Stop | null;
+  tracks: Record<number, TrackPiece[]>;
+  /** Place id to a home's name or a label's name. */
+  names: Record<string, string>;
+  /** SRC-04: order id to store. */
+  stores: Record<string, string>;
+  /** D-39: order events inside the day's span that are on no stop. */
+  unattached: OrderEvent[];
+  otherReviews: Review[];
+}
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */
 export type SourceResult =
@@ -60,5 +99,8 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; confirm: ImportConfirm }
   | { id: number; ok: true; status: StorageStatus; source: SourceResult }
   | { id: number; ok: true; status: StorageStatus; summary: ImportSummary }
+  | { id: number; ok: true; status: StorageStatus; days: WorkDayIndex }
+  /** `null`: a recompute ran since the index was read. */
+  | { id: number; ok: true; status: StorageStatus; day: WorkDayDetail | null }
   /** `status`: the state after a failure that kept a change (STO-07: restored, but recompute failed). */
   | { id: number; ok: false; error: string; status?: StorageStatus };

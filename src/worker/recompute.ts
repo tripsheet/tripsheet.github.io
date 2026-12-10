@@ -8,6 +8,7 @@ import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { deleteRawSources, migrateVault, readExportState, readRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
 import { readComputedSources, readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
+import { buildTracks } from './days';
 import type { StorageStatus } from './protocol';
 
 export function readStatus(vault: Database, work: Database): StorageStatus {
@@ -86,7 +87,7 @@ export const isStale = (vault: Database, work: Database): boolean => readCompute
 export function recompute(vault: Database, work: Database, now: number): StorageStatus {
   const l = load(vault);
   const result = runPipeline({ ...l.files, given: l.given, answers: l.answers });
-  writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources);
+  writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(result));
   return readStatus(vault, work);
 }
 
@@ -111,10 +112,10 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (without === null) {
-    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources);
+    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full));
     return { status: readStatus(vault, work), replaced: [] };
   }
-  writeWork(work, without, l.rejected, PIPELINE_VERSION, now, l.sources.filter((id) => !candidates.has(id))); // STO-03: without the removed files
+  writeWork(work, without, l.rejected, PIPELINE_VERSION, now, l.sources.filter((id) => !candidates.has(id)), buildTracks(without)); // STO-03: without the removed files
   const replaced = [...candidates].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   // STO-09: the working DB already holds the same outcome; a failed delete leaves the files for the next import.
   try { deleteRawSources(vault, replaced.map((r) => r.sha256)); } catch { return { status: readStatus(vault, work), replaced: [] }; }

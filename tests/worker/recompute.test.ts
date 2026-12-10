@@ -127,10 +127,10 @@ describe('recompute (STO-01 to STO-03)', () => {
     });
     // 1.5 cannot go into the STRICT INTEGER start_ms column, so the insert throws after the DROPs.
     const bad = { ...result, items: result.items.map((i, n) => (n === 1 ? { ...i, start: 1.5 } : i)) };
-    expect(() => writeWork(work, bad, [], PIPELINE_VERSION, 2000, [])).toThrow();
+    expect(() => writeWork(work, bad, [], PIPELINE_VERSION, 2000, [], new Map())).toThrow();
     expect(meta('computed_at')).toBe('1000');
     expect(storedItems()).toEqual(before);
-    expect(work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).toEqual(['item', 'meta', 'output']);
+    expect(work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).toEqual(['item', 'meta', 'output', 'track']);
   });
 
   it('STO-01 not UTF-8: a file that does not decode is listed with a fixed reason and the rest run', () => {

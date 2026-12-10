@@ -7,6 +7,7 @@ import { makeBackup } from '../storage/backup';
 import { exportVault } from '../storage/vaultFile';
 import { RecomputeAfterImportError, importFile } from './transfer';
 import { addSource, finishImport } from './import';
+import { readWorkDay, readWorkDays } from './days';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
@@ -85,6 +86,15 @@ async function main(): Promise<void> {
         case 'finishImport': {
           const summary = finishImport(vault, work, now);
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), summary });
+          break;
+        }
+        case 'workDays':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), days: readWorkDays(vault, work) });
+          break;
+        case 'workDay': {
+          const ok = [req.computedAt, req.first, req.last].every((n) => Number.isSafeInteger(n)) && req.first >= 0 && req.last >= req.first;
+          if (!ok) throw new Error('Not a work day.');
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), day: readWorkDay(vault, work, req) });
           break;
         }
       }
