@@ -49,11 +49,13 @@ Folders appear when the first code needs them; do not create empty structure ahe
 - The vault's schema version is SQLite's `user_version`; migrations are append-only (STO-04).
 - User answers are keyed to source facts (an order ID, a time window plus place), not to IDs of computed
   stops, so they survive recomputation (STO-02).
-- Vault export is one small JSON file; a full backup is a zip of the vault and raw sources. API keys are
-  stored separately and never exported.
+- Vault export is one small JSON file of an allowlist of vault tables (STO-05); a full backup is a
+  store-only zip of that file and the raw sources (STO-07). Either one imports back, checked as
+  untrusted input and applied in one transaction, then the working DB is recomputed (STO-06, STO-07;
+  design 0021). API keys are stored separately, never in `/vault.sqlite3`, so they are never exported.
 - The app asks for persistent storage (`navigator.storage.persist()`, on the main thread once storage
   is open), so the browser does not evict the data on its own, shows whether it was granted, and reminds
-  the user to export the vault.
+  the user to export the vault (STO-08).
 
 ## Pipeline
 
@@ -115,6 +117,8 @@ request; if previews become important, add a workflow for them in a separate tas
 
 - Browser data belongs to one browser on one device; moving between phone and laptop goes through
   export and import.
+- A full backup or restore holds every raw source's bytes in the worker's memory once, as recompute
+  does; a backup cannot pass 4 GiB (no zip64).
 - `opfs-sahpool` allows one connection at a time, so the app runs in a single tab: the storage worker
   holds the Web Lock `tripsheet-storage`; a second tab shows a message and opens when the first closes
   (design 0020). The golden review screen does not use the worker.
