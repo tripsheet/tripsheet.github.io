@@ -14,7 +14,7 @@ export const DASHCAM_WINS_REASON = 'VEN-01: Google visit';
 /** Conventions: store match distance = max(radius, MATCH_MIN_RADIUS) + MATCH_MARGIN. */
 const MATCH_MIN_RADIUS_METERS = 200;
 const MATCH_MARGIN_METERS = 150;
-/** VEN-03: a learned center is offered to EVT-02 only from this many observations at the store's one place. */
+/** VEN-03: a learned center is offered to EVT-02 only from this many observations at the main place of the store's one site. */
 export const CENTER_MIN_FOLDED = 3;
 const LEARNED_CONFIDENCE = 0.9;
 const MANUAL_CONFIDENCE = 1;
@@ -41,8 +41,14 @@ export interface Venue {
   folded: string[];
   confidence: number; evidence: Evidence[];
 }
+/**
+ * Conventions (design 0024): a matching circle from Google visits the dashcam rule dropped (VEN-01). Only
+ * "is this point at the store?" reads it; it is no place or site and never gives a center.
+ */
+export interface PinCircle { store: string; center: LatLng; radius: number; folded: string[]; evidence: Evidence[] }
 export interface Registry {
   venues: Venue[];
+  pins: PinCircle[];
   reviews: Review[];
   skipped: { order: string; reason: string }[];
 }
@@ -57,7 +63,7 @@ const farthest = (center: LatLng, ps: readonly LatLng[]): number =>
   Math.max(0, ...ps.map((p) => haversineMeters(center, p)));
 
 /** Conventions: a point is at a registry venue within this distance of its center. */
-export function storeMatchMeters(v: Venue): number {
+export function storeMatchMeters(v: Pick<Venue, 'radius'>): number {
   return Math.max(v.radius, MATCH_MIN_RADIUS_METERS) + MATCH_MARGIN_METERS;
 }
 
@@ -85,6 +91,7 @@ export function buildRegistry(
 
   const stores = [...new Set([...kept.map((o) => o.store), ...manual.map((m) => m.store)])].sort(byText);
   const venues: Venue[] = [];
+  const pins: PinCircle[] = [];
   for (const store of stores) {
     const mine = kept.filter((o) => o.store === store).sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order));
     const pinned = manual.find((m) => m.store === store);
@@ -115,14 +122,26 @@ export function buildRegistry(
 
     // VEN-01 (D-51 amended, design 0024): the dashcam wins; a Google visit within 1 km of a dashcam observation of the store is not used.
     const cams = mine.filter((o) => DASHCAM_SOURCES.includes(o.source));
+    const dropped: PickupObservation[] = [];
     const used = mine.filter((o) => {
       if (o.source !== 'timeline_visit' || cams.length === 0) return true;
       let near = cams[0]!, d = haversineMeters(o.position, near.position);
       for (const c of cams) { const m = haversineMeters(o.position, c.position); if (m < d) { near = c; d = m; } }
       if (d > SAME_SITE_METERS) return true;
       skip(o, `${DASHCAM_WINS_REASON} ${Math.round(d)} m from dashcam observation ${near.order} of ${store}; the dashcam wins (D-51)`);
+      dropped.push(o);
       return false;
     });
+    // Conventions (design 0024): dropped visits keep small matching circles (300 m groups), so a stop Google
+    // recorded at the same pin is still at the store; they make no place, no site and no center.
+    for (const g of clusterWithin(dropped.map((o) => o.position), PLACE_JOIN_METERS)) {
+      const ps = g.map((i) => dropped[i]!.position);
+      const center = mean(ps);
+      pins.push({
+        store, center, radius: farthest(center, ps), folded: g.map((i) => dropped[i]!.order),
+        evidence: [evidence('VEN-01', `${g.length} Google visits near dashcam stops of ${store}; matching only`)],
+      });
+    }
     // VEN-01: places by single linkage at 300 m, sites at 1 km over the same observations. Both come in time
     // order (0 = first seen); since 300 m < 1 km each place lies in one site, the site of its first observation.
     const positions = used.map((o) => o.position);
@@ -144,7 +163,7 @@ export function buildRegistry(
       });
     });
   }
-  return { venues, reviews, skipped };
+  return { venues, pins, reviews, skipped };
 }
 
 /** VEN-03: how many sites the store has (0 when it has no venue). */

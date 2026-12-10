@@ -37,7 +37,13 @@ Goal: two small steps inside `buildRegistry`, nothing else moves.
 1. Drop Google-visit observations within 1 km of a dashcam observation of the same store.
 2. Group the store's places into sites at 1 km. VEN-03 counts sites, not places.
 
-Non-goals: matching (each place keeps its own small circle, so no circle is inflated, #161);
+Matching ("is this point at the store?", Conventions) must not change: each place keeps its own
+small circle, so no circle is inflated (#161), and the Google visits step 1 drops keep circles of
+their own for matching only (see 4). Without them, a stop Google recorded at the same pin (a
+cancelled order, a CAN-05 long stop, a detour's farthest point) would stop being near the store,
+and CLS-07, CLS-10, CAN-01, CAN-04 and CAN-05 would change (found in review).
+
+Non-goals:
 manual venues (VEN-07); the VEN-04 review routing gap (design 0023, section 8).
 
 ## 3. Rules
@@ -65,6 +71,11 @@ All in src/core/venues.ts; nothing in the working DB or the vault changes.
 - `Venue`: new field `site: number`, the index of the site within its store (0 = first seen).
   `place` stays the store-wide place index. A manual venue has `site: 0`. One venue is still
   one place, so `nearVenue` and the matching need no change.
+- `Registry.pins: PinCircle[]`: the Google visits step 1 dropped, grouped at 300 m like places
+  (center = mean, radius = farthest), one list per store in time order. `PinCircle` holds store,
+  center, radius, folded and evidence, and no place or site index. `nearVenue` (classify.ts) tests
+  `venues` and `pins` alike; `siteCount`, `learnedCenter` and the golden report read `venues`
+  only, so a pin is never a place, a site or a center.
 - `placeCount` becomes `siteCount` (number of distinct `site` values of the store). Its one
   reader is the segment.ts snap.
 - Constant `SAME_SITE_METERS = 1000`, used by both steps (both mean "the same site").

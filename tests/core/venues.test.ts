@@ -81,6 +81,9 @@ describe('buildRegistry: the dashcam wins over nearby Google pins (VEN-01, issue
       expect(reg.venues.map((v) => v.folded)).toEqual(c.expectFolded);
       expect(reg.skipped.map((s) => s.order)).toEqual(c.expectSkipped);
       if (c.skipNote) expect(reg.skipped[0]!.reason).toContain(c.skipNote);
+      // Dropped visits stay matching circles only (design 0024): no place, no site, no center.
+      expect(reg.pins.map((p) => p.folded)).toEqual(c.expectSkipped.length ? [c.expectSkipped] : []);
+      expect(buildRegistry([...c.obs].reverse().map(obsOf), [], [])).toEqual(reg);
     });
   }
 });

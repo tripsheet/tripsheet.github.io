@@ -32,7 +32,7 @@ const venue = (store: string, lat: number, lng: number, folded: number, source: 
   store, place, site: place, center: { lat, lng }, radius, source, folded: Array.from({ length: folded }, (_, i) => `${store}-${place}-${i}`),
   confidence: 0.9, evidence: [],
 });
-const registry = (venues: Venue[]): Registry => ({ venues, reviews: [], skipped: [] });
+const registry = (venues: Venue[]): Registry => ({ venues, pins: [], reviews: [], skipped: [] });
 const DEG_PER_100M = 100 / 111_195; // latitude degrees per 100 m
 
 describe('compareVenues (issue #145)', () => {
@@ -80,7 +80,7 @@ describe('compareVenues (issue #145)', () => {
 
   it('counts sites, chained sites and Google visits dropped by the dashcam (design 0024)', () => {
     const chained: Venue[] = [0, 1, 2].map((i) => ({ ...venue('Alpha Diner', 10 + i * 9 * DEG_PER_100M, 20, 1, 'learned', i), site: 0 }));
-    const r = compareVenues([], { venues: chained, reviews: [], skipped: [
+    const r = compareVenues([], { venues: chained, pins: [], reviews: [], skipped: [
       { order: 'g1', reason: `${DASHCAM_WINS_REASON} 470 m from dashcam observation c2 of Alpha Diner; the dashcam wins (D-51)` },
       { order: 'g2', reason: 'VEN-01: the stop is at a home' },
     ] });

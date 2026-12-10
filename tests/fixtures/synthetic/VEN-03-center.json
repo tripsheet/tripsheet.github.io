@@ -47,6 +47,34 @@
         { "store": "Taco", "order": "o3", "at": [1625, 0], "from": 120 }
       ],
       "expectCenter": false
+    },
+    {
+      "name": "20 Google pins 400 m from 2 dashcam stops: the pins are dropped, no center until a third dashcam stop (design 0024)",
+      "obs": [
+        { "store": "Taco", "order": "g00", "at": [1400, 0], "from": 0, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g01", "at": [1400, 10], "from": 60, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g02", "at": [1400, 20], "from": 120, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g03", "at": [1400, 30], "from": 180, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g04", "at": [1400, 40], "from": 240, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g05", "at": [1400, 50], "from": 300, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g06", "at": [1400, 60], "from": 360, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g07", "at": [1400, 70], "from": 420, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g08", "at": [1400, 80], "from": 480, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g09", "at": [1400, 90], "from": 540, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g10", "at": [1400, 100], "from": 600, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g11", "at": [1400, 110], "from": 660, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g12", "at": [1400, 120], "from": 720, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g13", "at": [1400, 130], "from": 780, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g14", "at": [1400, 140], "from": 840, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g15", "at": [1400, 150], "from": 900, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g16", "at": [1400, 160], "from": 960, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g17", "at": [1400, 170], "from": 1020, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g18", "at": [1400, 180], "from": 1080, "source": "timeline_visit" },
+        { "store": "Taco", "order": "g19", "at": [1400, 190], "from": 1140, "source": "timeline_visit" },
+        { "store": "Taco", "order": "c1", "at": [1000, 0], "from": 1300 },
+        { "store": "Taco", "order": "c2", "at": [1030, 0], "from": 1360 }
+      ],
+      "expectCenter": false
     }
   ]
 }
