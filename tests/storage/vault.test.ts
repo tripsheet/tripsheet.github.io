@@ -1,6 +1,6 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readRawSources } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readRawSources, readVaultInputs } from '../../src/storage/vault';
 import { memoryDb } from '../helpers/memoryDb';
 
 const tables = (db: Database): string[] =>
@@ -57,5 +57,19 @@ describe('raw sources and answers (STO-01, STO-02)', () => {
     expect(JSON.parse(db.selectValue('SELECT json FROM answer') as string).category).toBe('delivery');
     putAnswer(db, 'categories', { start: 1, end: 3, category: 'delivery' });
     expect(db.selectValue('SELECT count(*) FROM answer')).toBe(2);
+  });
+
+  it('STO-02 venues: a store has one manual position; a moved venue replaces the old answer (VEN-07)', () => {
+    putAnswer(db, 'venues', { store: 'Test Burger', position: { lat: 40, lng: -74 } });
+    putAnswer(db, 'venues', { store: 'Test Burger', position: { lat: 40.1, lng: -74.1 } });
+    expect(readVaultInputs(db).answers.venues).toEqual([{ store: 'Test Burger', position: { lat: 40.1, lng: -74.1 } }]);
+  });
+
+  it('STO-02 unknown kind: a crafted kind such as __proto__ is skipped, not used', () => {
+    db.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('__proto__', 'x', ?), ('toString', 'y', ?)", bind: ['{"polluted":true}', '1'] });
+    putAnswer(db, 'notHome', { lat: 1, lng: 2 });
+    const inputs = readVaultInputs(db);
+    expect(inputs.answers.notHome).toEqual([{ lat: 1, lng: 2 }]);
+    expect(Object.keys(inputs.answers).sort()).toEqual(['categories', 'clock', 'drives', 'gas', 'halts', 'notHome', 'stretches', 'venues']);
   });
 });

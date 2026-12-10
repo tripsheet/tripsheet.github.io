@@ -27,6 +27,7 @@ export const VAULT_MIGRATIONS: readonly string[] = [
      json TEXT NOT NULL,
      UNIQUE (kind, key)
    ) STRICT;
+   -- Settings only. API keys never go in this file: the vault is exported and backed up (D-31).
    CREATE TABLE setting (key TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;`,
 ];
 
@@ -71,6 +72,9 @@ export interface AnswerTypes {
   flexMarks: TimeRange; clock: ClockAnswer; notHome: LatLng; venues: ManualVenue; labels: PlaceLabel;
 }
 export type AnswerKind = keyof AnswerTypes;
+const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
+  'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels',
+]);
 
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
 export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): string {
@@ -81,7 +85,7 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
       }
       case 'clock': { const c = a as ClockAnswer; return [c.epoch, c.lat, c.lng]; }
       case 'notHome': { const p = a as LatLng; return [p.lat, p.lng]; }
-      case 'venues': { const v = a as ManualVenue; return [v.store, v.position.lat, v.position.lng]; }
+      case 'venues': { const v = a as ManualVenue; return [v.store]; } // VEN-07: one manual position per store, so a moved venue replaces the old one
       case 'labels': return [(a as PlaceLabel).id];
     }
     throw new Error(`unknown answer kind ${String(kind)}`);
@@ -105,11 +109,16 @@ export interface VaultInputs {
 
 /** STO-02: every kind in save order, latest last. */
 export function readVaultInputs(db: Database): VaultInputs {
-  const by: Record<string, unknown[]> = {};
+  // A Map and the known kinds only: a crafted kind such as __proto__ must not reach the pipeline.
+  const by = new Map<string, unknown[]>();
   for (const r of db.selectObjects('SELECT kind, json FROM answer ORDER BY seq')) {
-    (by[r.kind as string] ??= []).push(JSON.parse(r.json as string));
+    const kind = r.kind as string;
+    if (!ANSWER_KINDS.has(kind)) continue;
+    const list = by.get(kind) ?? [];
+    list.push(JSON.parse(r.json as string));
+    by.set(kind, list);
   }
-  const of = <K extends AnswerKind>(k: K): AnswerTypes[K][] => (by[k] ?? []) as AnswerTypes[K][];
+  const of = <K extends AnswerKind>(k: K): AnswerTypes[K][] => (by.get(k) ?? []) as AnswerTypes[K][];
   const tz = db.selectValue("SELECT json FROM setting WHERE key = 'timeZone'") as string | undefined;
   return {
     answers: {

@@ -97,6 +97,7 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;
 
 - `sha256` is of the original bytes and is the file id the parsers get (SRC-05). For SMS,
   `bytes` is SRC-09's stored copy (`SmsFile.stored.text`) when other senders were dropped.
+- API keys never go in `/vault.sqlite3`: it is exported and backed up (D-31).
 - `setting` holds `timeZone` now (default `America/New_York`, Conventions). The tax-year
   settings (OUT-12, OUT-13) join it later as rows, with no migration.
 - Schema version: `PRAGMA user_version` (0 = empty file).
@@ -118,7 +119,7 @@ written with `String(n)`, times are epoch ms UTC.
 | flexMarks | TimeRange | start/end |
 | clock | ClockAnswer | epoch/lat/lng (the fix, FixKey) |
 | notHome | LatLng | lat/lng |
-| venues | ManualVenue | store/lat/lng |
+| venues | ManualVenue | store (VEN-07: one manual position per store; a moved venue replaces the old answer) |
 | labels | PlaceLabel | id (made by the app when the user creates the label) |
 
 No key holds a computed stop or trip ID or index. The rules already match answers to
