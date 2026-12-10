@@ -32,6 +32,10 @@ export default defineConfig({
   // tripsheet.github.io is an organization Pages site, served from the domain root.
   base: '/',
   plugins: [react(), cspMeta()],
+  // D-13: the official SQLite WASM build loads its own .wasm and worker files, so Vite must not pre-bundle it.
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
+  // The storage worker is an ES module worker (it imports the app's modules).
+  worker: { format: 'es' },
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
