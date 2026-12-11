@@ -11,7 +11,9 @@ function fileLines(r: SourceResult): string[] {
   const more = r.moreWarnings > 0 ? [`and ${r.moreWarnings} more warnings`] : [];
   return [
     head, ...r.warnings.map((w) => `Warning: ${w}`), ...more,
-    ...(r.dropped > 0 ? [`${r.dropped} messages from other senders were left out`] : []),
+    ...(r.dropped > 0 && r.kind === 'sms' ? [`${r.dropped} messages from other senders were left out`] : []),
+    // SRC-11: the cutoff is shown whenever something was left out.
+    ...(r.dropped > 0 && r.kind === 'timeline' && r.keptFrom !== null ? [`History before ${r.keptFrom} was left out (${r.dropped} entries)`] : []),
   ];
 }
 

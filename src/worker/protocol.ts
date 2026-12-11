@@ -30,13 +30,15 @@ export type WorkerEvent =
   | { type: 'busy' }
   /** `error`: the startup recompute failed; storage is open, the previous working DB stays (STO-03). */
   | { type: 'ready'; status: StorageStatus; error?: string }
-  | { type: 'failed'; error: string };
+  | { type: 'failed'; error: string }
+  /** STO-10: the share of a large file read so far; `id` is the addSource request. */
+  | { type: 'progress'; id: number; read: number; size: number };
 
 export type StorageRequest = { id: number } & (
   | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }
   | { type: 'import'; bytes: ArrayBuffer; replace: boolean } // bytes transferred
-  /** SRC-10, STO-10: one file of an import action; bytes transferred. */
-  | { type: 'addSource'; fileName: string; bytes: ArrayBuffer }
+  /** SRC-10, SRC-11, STO-10: one file of an import action; the worker reads it (a large Timeline export as a stream). */
+  | { type: 'addSource'; fileName: string; file: Blob }
   | { type: 'finishImport' }
   /** Design 0026: the work-day index, and one day by its seq range (the page got `computedAt` from the index). */
   | { type: 'workDays' }
@@ -106,7 +108,11 @@ export interface QueueIndex {
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */
 export type SourceResult =
-  | { fileName: string; outcome: 'added' | 'already'; kind: SourceKind; warnings: string[]; moreWarnings: number; dropped: number }
+  | { fileName: string; outcome: 'added' | 'already'; kind: SourceKind; warnings: string[]; moreWarnings: number;
+      /** SRC-09: messages left out; SRC-11: Timeline segments before the cutoff left out. */
+      dropped: number;
+      /** SRC-11: the cutoff's local date (Timeline only). */
+      keptFrom: string | null }
   | { fileName: string; outcome: 'refused'; reason: string };
 
 /** STO-10: information only, read from the working DB and the vault. */
