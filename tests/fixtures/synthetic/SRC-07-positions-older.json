@@ -1,0 +1,232 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2026-03-02T08:00:00Z",
+   "endTime": "2026-03-02T09:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T09:00:00Z",
+   "endTime": "2026-03-02T09:20:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.1000°, 20.0000°"
+    },
+    "distanceMeters": 11000,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T09:00:00Z",
+   "endTime": "2026-03-02T09:20:00Z",
+   "timelinePath": [
+    {
+     "point": "10.0000°, 20.0000°",
+     "time": "2026-03-02T09:00:00Z"
+    },
+    {
+     "point": "10.0250°, 20.0000°",
+     "time": "2026-03-02T09:05:00Z"
+    },
+    {
+     "point": "10.0500°, 20.0000°",
+     "time": "2026-03-02T09:10:00Z"
+    },
+    {
+     "point": "10.0750°, 20.0000°",
+     "time": "2026-03-02T09:15:00Z"
+    },
+    {
+     "point": "10.1000°, 20.0000°",
+     "time": "2026-03-02T09:20:00Z"
+    }
+   ]
+  },
+  {
+   "startTime": "2026-03-02T09:20:00Z",
+   "endTime": "2026-03-02T10:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.1000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-03T08:00:00Z",
+   "endTime": "2026-03-03T09:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-03T09:00:00Z",
+   "endTime": "2026-03-03T09:20:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.1000°, 20.0000°"
+    },
+    "distanceMeters": 11000,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-03T09:00:00Z",
+   "endTime": "2026-03-03T09:20:00Z",
+   "timelinePath": [
+    {
+     "point": "10.0000°, 20.0000°",
+     "time": "2026-03-03T09:00:00Z"
+    },
+    {
+     "point": "10.0250°, 20.0000°",
+     "time": "2026-03-03T09:05:00Z"
+    },
+    {
+     "point": "10.0500°, 20.0000°",
+     "time": "2026-03-03T09:10:00Z"
+    },
+    {
+     "point": "10.0750°, 20.0000°",
+     "time": "2026-03-03T09:15:00Z"
+    },
+    {
+     "point": "10.1000°, 20.0000°",
+     "time": "2026-03-03T09:20:00Z"
+    }
+   ]
+  },
+  {
+   "startTime": "2026-03-03T09:20:00Z",
+   "endTime": "2026-03-03T10:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeId": "place-x",
+     "semanticType": "UNKNOWN",
+     "placeLocation": {
+      "latLng": "10.1000°, 20.0000°"
+     }
+    }
+   }
+  }
+ ],
+ "rawSignals": [
+  {
+   "position": {
+    "LatLng": "10.0100°, 20.0000°",
+    "timestamp": "2026-03-02T09:02:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0300°, 20.0000°",
+    "timestamp": "2026-03-02T09:06:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0500°, 20.0000°",
+    "timestamp": "2026-03-02T09:10:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0700°, 20.0000°",
+    "timestamp": "2026-03-02T09:14:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0900°, 20.0000°",
+    "timestamp": "2026-03-02T09:18:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0100°, 20.0000°",
+    "timestamp": "2026-03-03T09:02:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0300°, 20.0000°",
+    "timestamp": "2026-03-03T09:06:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0500°, 20.0000°",
+    "timestamp": "2026-03-03T09:10:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0700°, 20.0000°",
+    "timestamp": "2026-03-03T09:14:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0900°, 20.0000°",
+    "timestamp": "2026-03-03T09:18:00Z",
+    "accuracyMeters": 5,
+    "source": "GPS",
+    "speedMetersPerSecond": 10
+   }
+  }
+ ]
+}

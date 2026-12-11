@@ -17,9 +17,13 @@ function coveredByNewer<T extends { fileId: string }>(files: readonly T[], keys:
   }
 }
 
-/** STO-09: the cheap test on the full run's result; only narrows the search, `sameOutcome` is the proof. Ids of files. */
-export function supersededCandidates(input: SourceFiles, result: PipelineResult): Set<string> {
+/**
+ * STO-09: the cheap test on the full run's result; only narrows the search, `sameOutcome` is the proof. Ids of files.
+ * `remove`: files that add nothing. `trim` (D-55; design 0030): Timeline files that add only raw positions.
+ */
+export function supersededCandidates(input: SourceFiles, result: PipelineResult): { remove: Set<string>; trim: Set<string> } {
   const out = new Set<string>();
+  const trim = new Set<string>();
   // Timeline: a file with no owned piece and no pending stretch. The newest file of the kind is never one.
   const used = new Set<string>();
   const { facts } = result;
@@ -27,20 +31,24 @@ export function supersededCandidates(input: SourceFiles, result: PipelineResult)
   for (const a of facts.activities) for (const o of a.origins) used.add(o.fileId);
   for (const p of facts.points) used.add(p.origin.fileId);
   for (const p of facts.droppedPoints) used.add(p.origin.fileId);
-  // STO-09 (D-54): a file whose raw positions own some time is used.
-  for (const p of facts.positions) used.add(p.origin.fileId);
-  for (const p of facts.droppedPositions) used.add(p.origin.fileId);
+  // STO-09 (D-55): a file whose only origins are raw positions is cut to them, not removed.
+  const positional = new Set<string>();
+  for (const p of facts.positions) positional.add(p.origin.fileId);
+  for (const p of facts.droppedPositions) positional.add(p.origin.fileId);
   for (const s of facts.stretches) {
     if (s.resolution !== 'pending') continue;
     used.add(s.newerFile);
     for (const id of s.olderFiles) used.add(id);
   }
-  input.timeline.slice(0, -1).forEach((f) => { if (!used.has(f.fileId)) out.add(f.fileId); });
+  input.timeline.slice(0, -1).forEach((f) => {
+    if (used.has(f.fileId)) return;
+    if (positional.has(f.fileId)) trim.add(f.fileId); else out.add(f.fileId);
+  });
   // SRC-04 order ids, SRC-06 (f) fix keys, SRC-09 text records.
   coveredByNewer(input.doordash, (f) => f.orders.map((o) => o.id), out);
   coveredByNewer(input.dashcam, (f) => [...f.fixes, ...f.glitches].map((x) => `${x.epoch},${x.lat},${x.lng}`), out);
   coveredByNewer(input.sms, (f) => f.texts.map((t) => `${t.kind}|${t.time}|${t.store ?? ''}`), out);
-  return out;
+  return { remove: out, trim };
 }
 
 /** What SRC-08 reads of the file summaries: the union of the [first, last] ranges. */

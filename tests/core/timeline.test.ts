@@ -275,14 +275,14 @@ describe('raw positions (SRC-01, SRC-05, SRC-07, DIST-10; D-54)', () => {
     expect(f.droppedPositions.map((x) => x.origin.signal)).toEqual([2]);
     expect(f.positions).toHaveLength(4);
   });
-  it('SRC-07: positions follow the owner of their time, and the track holds both streams', () => {
+  it('SRC-07: positions come from the latest file with positions in the minute, and the track holds both streams', () => {
     const a = read('a', rawPositions);
     const m = mergeTimelines([a], NO_CHECK, []);
     expect(m.positions).toEqual(a.positions);
     // DIST-11: the path points at 08:12:00 and 08:15:00 have a position within 60 s (08:12:00, 08:14:00) and add nothing; 08:18:00 stays.
     expect(m.track.map((p) => p.time)).toEqual([secs('08:10:30'), secs('08:12:00'), secs('08:14:00'), secs('08:18:00')]);
   });
-  it('SRC-07: positions never take a minute from path points outside every range (D-54)', () => {
+  it('SRC-07: positions never change which path points survive (D-54; issue #183)', () => {
     const path = (id: string, hm: string) => read(id, JSON.stringify({ semanticSegments: [
       vis('08:00', '08:10', 10),
       { startTime: iso('09:00'), endTime: iso('09:05'), timelinePath: [{ point: ll(10.5), time: iso(`${hm}:00`) }] },

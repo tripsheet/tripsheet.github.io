@@ -586,11 +586,12 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   for (const f of list) {
     for (const p of f.points) pointsLatest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
     for (const p of f.positions) positionsLatest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+    for (const p of f.droppedPositions) positionsLatest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
   }
   const ownerOfPoint = (t: number) => findRange(owners, t)?.owner ?? pointsLatest.get(Math.floor(t / MINUTE_MS));
-  // SRC-07 (D-54): positions follow the owners of their time but never take a minute from path points,
-  // so they cannot change which points survive; outside every range, a minute with no points goes to the latest file with positions.
-  const ownerOfPosition = (t: number) => findRange(owners, t)?.owner ?? pointsLatest.get(Math.floor(t / MINUTE_MS)) ?? positionsLatest.get(Math.floor(t / MINUTE_MS));
+  // SRC-07 (issue #183; design 0030): the positions of a minute, kept and dropped, all come from the latest file
+  // holding a position in that minute, whichever file owns the segments and points there.
+  const ownerOfPosition = (t: number) => positionsLatest.get(Math.floor(t / MINUTE_MS));
   const points: PathPoint[] = [], droppedPoints: PathPoint[] = [];
   for (const f of list) {
     for (const p of f.points) if (ownerOfPoint(p.time) === f.fileId) points.push(p);

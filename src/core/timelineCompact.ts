@@ -126,6 +126,18 @@ export function upgradeCopy(stored: string, fresh: string): string {
   return stringify({ format: COPY_FORMAT, version: 2, segmentIndex: a.segmentIndex!, semanticSegments: a.semanticSegments!, signalIndex: b.signalIndex!, rawSignals: b.rawSignals! });
 }
 
+/**
+ * SRC-11, STO-09 (D-55; design 0030): the stored copy cut to its raw positions, or null when it is not a version-2 copy
+ * with at least one segment (nothing to cut).
+ */
+export function positionsOnlyCopy(stored: string): string | null {
+  let a: Record<string, Json>;
+  try { a = JSON.parse(stored) as Record<string, Json>; } catch { return null; }
+  if (a === null || typeof a !== 'object' || a.format !== COPY_FORMAT || a.version !== 2) return null;
+  if (!Array.isArray(a.segmentIndex) || a.segmentIndex.length === 0 || !Array.isArray(a.signalIndex) || !Array.isArray(a.rawSignals)) return null;
+  return stringify({ format: COPY_FORMAT, version: 2, segmentIndex: [], semanticSegments: [], signalIndex: a.signalIndex, rawSignals: a.rawSignals });
+}
+
 // ---- Scanner states ----
 const VALUE = 0, VALUE_OR_END = 1, KEY_OR_END = 2, KEY = 3, COLON = 4, AFTER = 5, DONE = 6;
 const LEX_NONE = 0, LEX_STRING = 1, LEX_TOKEN = 2;

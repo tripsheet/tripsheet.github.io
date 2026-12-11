@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimeline, type Origin, type TimelineFile, type TimelineParse } from '../../src/core/timeline';
-import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../../src/core/timelineCompact';
+import { createTimelineCompactor, positionsOnlyCopy, timelineKeepFrom, upgradeCopy, type CompactResult } from '../../src/core/timelineCompact';
 import rawPositions from '../fixtures/synthetic/SRC-01-raw-positions.json?raw';
 import v1Copy from '../fixtures/synthetic/SRC-11-v1-copy.json?raw';
 import cutoffFixture from '../fixtures/synthetic/SRC-11-cutoff.json?raw';
@@ -302,5 +302,19 @@ describe('SRC-11 raw positions in the copy (D-54, design 0029)', () => {
     expect(o.semanticSegments).toEqual(s.semanticSegments);
     expect(o.signalIndex).toEqual([0, 1, 5, 8]);
     expect(parseTimeline('f', up)).toMatchObject({ ok: true });
+  });
+  it('positionsOnlyCopy (D-55): empties the segments, keeps the positions; null for a v1 copy, a full file or a trimmed copy', () => {
+    const full = copyOf(rawPositions);
+    const cut = positionsOnlyCopy(full);
+    if (cut === null) throw new Error('no copy');
+    const o = JSON.parse(cut) as Record<string, unknown>, f = JSON.parse(full) as Record<string, unknown>;
+    expect(o).toEqual({ ...f, segmentIndex: [], semanticSegments: [] });
+    expect(parseTimeline('f', cut)).toMatchObject({ ok: true });
+    expect(positionsOnlyCopy(cut)).toBeNull();
+    expect(positionsOnlyCopy(rawPositions)).toBeNull();
+    expect(positionsOnlyCopy(JSON.stringify(JSON.parse(v1Copy)))).toBeNull();
+    // -0 stays -0
+    const neg = copyOf(rawPositions.replace('"speedMetersPerSecond": 5.0', '"speedMetersPerSecond": -0'));
+    expect(positionsOnlyCopy(neg)).toContain('"speedMetersPerSecond":-0');
   });
 });

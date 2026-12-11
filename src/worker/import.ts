@@ -185,15 +185,15 @@ function readChecked(kind: SourceKind, sha256: string, text: string): { warnings
 
 /** STO-10: one STO-09 run when the vault's files differ from the working DB's, then the summary. */
 export function finishImport(vault: Database, work: Database, now: number): ImportSummary {
-  let replaced: ReplacedSource[] = [];
+  let replaced: ReplacedSource[] = [], trimmed: ReplacedSource[] = [];
   if (isStale(vault, work)) {
     try {
-      replaced = recomputeAfterImport(vault, work, now).replaced;
+      ({ replaced, trimmed } = recomputeAfterImport(vault, work, now));
     } catch (e) {
       throw new RecomputeAfterImportError(e instanceof Error ? e.message : String(e), readStatus(vault, work));
     }
   }
-  return importSummary(vault, work, now, replaced);
+  return importSummary(vault, work, now, replaced, trimmed);
 }
 
 function readOutput<T>(work: Database, name: string): T | undefined {
@@ -202,7 +202,7 @@ function readOutput<T>(work: Database, name: string): T | undefined {
 }
 
 /** STO-10: read from the working DB and the vault; every number is ours, nothing is the file's text. */
-export function importSummary(vault: Database, work: Database, now: number, replaced: ReplacedSource[]): ImportSummary {
+export function importSummary(vault: Database, work: Database, now: number, replaced: ReplacedSource[], trimmed: ReplacedSource[]): ImportSummary {
   const { timeZone } = readVaultInputs(vault);
   const format = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const day = (ms: number): string => {
@@ -231,6 +231,6 @@ export function importSummary(vault: Database, work: Database, now: number, repl
     dashcam: retention,
     newestDashcamDay: retention.newestFix === null ? null : day(retention.newestFix),
     rejected: readOutput<RejectedSource[]>(work, 'rejected') ?? [],
-    replaced,
+    replaced, trimmed,
   };
 }

@@ -4,18 +4,22 @@ import { NO_ANSWERS, PIPELINE_VERSION, runPipeline } from '../../src/core/pipeli
 import { parseDoorDash } from '../../src/core/doordash';
 import { checkTimeline, type Item } from '../../src/core/segment';
 import { parseTimeline } from '../../src/core/timeline';
+import { supersededCandidates } from '../../src/core/supersede';
+import { createTimelineCompactor, positionsOnlyCopy } from '../../src/core/timelineCompact';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { makeBackup } from '../../src/storage/backup';
 import { parseDashcam } from '../../src/core/dashcam';
 import { expand } from '../helpers/dashcamScenario';
 import { importFile } from '../../src/worker/transfer';
-import { recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
+import { isStale, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 import weekA from '../fixtures/synthetic/STO-09-week-a.json?raw';
 import weekB from '../fixtures/synthetic/STO-09-week-b.json?raw';
+import posOlder from '../fixtures/synthetic/SRC-07-positions-older.json?raw';
+import posNewer from '../fixtures/synthetic/SRC-07-positions-newer.json?raw';
 import fewVotes from '../fixtures/synthetic/SRC-06-few-votes.json';
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -207,5 +211,102 @@ describe('recomputeAfterImport (STO-09)', () => {
     const target = await memoryDb(); migrateVault(target);
     await importFile(target, await memoryDb(), await sqlite(), zip, 6);
     expect(target.selectValue('SELECT count(*) FROM raw_source')).toBe(2);
+  });
+});
+
+describe('recomputeAfterImport trims a file that adds only raw positions (STO-09; D-55; issue #183)', () => {
+  const copyOf = (text: string): string => {
+    const c = createTimelineCompactor(-Infinity);
+    c.push(text);
+    const r = c.end();
+    if (!r.ok) throw new Error(r.code);
+    return r.text;
+  };
+  const addTwo = (older: string, newer: string): void => {
+    addRawSource(vault, { kind: 'timeline', fileName: 'june.json', sha256: sha('1'), importedAt: 1, bytes: enc(older) });
+    addRawSource(vault, { kind: 'timeline', fileName: 'july.json', sha256: sha('2'), importedAt: 2, bytes: enc(newer) });
+  };
+  const rows = (): { sha256: string; id: number; file_name: string; imported_at: number; bytes: Uint8Array }[] =>
+    vault.selectObjects('SELECT id, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id') as never;
+  const itemJson = (): unknown[] => work.selectValues('SELECT json FROM item ORDER BY seq');
+
+  it('the older row becomes a positions-only copy with the same id, name, sha256 and import time; the outcome is the same', () => {
+    addTwo(copyOf(posOlder), copyOf(posNewer));
+    recompute(vault, work, 1000);
+    const before = itemJson();
+    const [old] = rows();
+    const { status, replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([]);
+    expect(trimmed).toEqual([{ kind: 'timeline', fileName: 'june.json', importedAt: 1 }]);
+    const [now, newer] = rows();
+    expect({ ...now!, bytes: 0 }).toEqual({ ...old!, bytes: 0 });
+    const text = new TextDecoder().decode(now!.bytes);
+    expect(text).toBe(positionsOnlyCopy(new TextDecoder().decode(old!.bytes)));
+    expect(newer!.bytes).toEqual(rows()[1]!.bytes);
+    const parsed = parseTimeline(sha('1'), text);
+    if (!parsed.ok) throw new Error('trimmed copy does not parse');
+    expect(parsed.file.positions).toHaveLength(10);
+    expect(itemJson()).toEqual(before);
+    expect(isStale(vault, work)).toBe(false);
+    expect(status.rawSources).toBe(2);
+    // A plain recompute agrees, and a second import trims nothing more.
+    recompute(vault, work, 3000);
+    expect(itemJson()).toEqual(before);
+    expect(recomputeAfterImport(vault, work, 4000)).toMatchObject({ replaced: [], trimmed: [] });
+  });
+
+  it('a positions-only file whose positions a newer file also holds is removed', () => {
+    const cut = positionsOnlyCopy(copyOf(posNewer));
+    if (cut === null) throw new Error('no cut');
+    addTwo(cut, copyOf(posNewer));
+    recompute(vault, work, 1000);
+    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([{ kind: 'timeline', fileName: 'june.json', importedAt: 1 }]);
+    expect(trimmed).toEqual([]);
+    expect(rows().map((r) => r.file_name)).toEqual(['july.json']);
+  });
+
+  it('a proof that differs keeps both files byte for byte', () => {
+    // As the STO-09 proof-fails test: the older file owns nothing but its path points carry SRC-06 c clock votes. It also holds
+    // one raw position, so it is a trim candidate; cutting it would drop the votes and change the outcome.
+    const x = expand(fewVotes);
+    const tlFile = (shift: number, rawSignals: unknown[]): string => copyOf(JSON.stringify({ semanticSegments: [
+      { startTime: '2026-03-02T00:00:00Z', endTime: '2026-03-04T00:00:00Z',
+        visit: { topCandidate: { placeId: 'p', semanticType: 'UNKNOWN', placeLocation: { latLng: '9.0000°, 19.0000°' } } } },
+      { startTime: '2026-03-02T00:00:00Z', endTime: '2026-03-04T00:00:00Z',
+        timelinePath: x.timeline.map((p) => ({ point: `${p.lat}°, ${p.lng}°`, time: new Date(p.time + shift).toISOString() })) },
+    ], rawSignals }));
+    const pos = { position: { LatLng: '9.0000°, 19.0000°', timestamp: '2026-03-02T00:00:30Z', accuracyMeters: 5, source: 'GPS' } };
+    addTwo(tlFile(1000, [pos]), tlFile(0, []));
+    x.files.forEach((text, i) => addRawSource(vault, { kind: 'dashcam', fileName: `cam${i}.txt`, sha256: sha(String(3 + i)), importedAt: 3 + i, bytes: enc(text) }));
+    const stored = rows();
+    // Not vacuous: the older file is a trim candidate, and the proof is what keeps it.
+    const parsed = stored.filter((r) => r.file_name.endsWith('.json')).map((r) => parseTimeline(r.sha256, new TextDecoder().decode(r.bytes)));
+    const files = parsed.map((r) => { if (!r.ok) throw new Error('parse'); return r.file; });
+    const cands = supersededCandidates({ timeline: files, doordash: [], dashcam: [], sms: [] }, runPipeline({ timeline: files, doordash: [], dashcam: [], sms: [], given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS }));
+    expect([...cands.trim]).toEqual([sha('1')]);
+    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([]);
+    expect(trimmed).toEqual([]);
+    expect(rows()).toEqual(stored);
+    const full = itemJson();
+    recompute(vault, work, 3000);
+    expect(itemJson()).toEqual(full);
+  });
+
+  it('a failed vault transaction keeps every file; the next start recomputes the same items', () => {
+    addTwo(copyOf(posOlder), copyOf(posNewer));
+    recompute(vault, work, 1000);
+    const before = itemJson();
+    const stored = rows();
+    vault.exec("CREATE TRIGGER t BEFORE UPDATE ON raw_source BEGIN SELECT RAISE(ABORT, 'x'); END;");
+    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([]);
+    expect(trimmed).toEqual([]);
+    expect(rows()).toEqual(stored);
+    expect(isStale(vault, work)).toBe(true);
+    startStorage(vault, work, 3000);
+    expect(itemJson()).toEqual(before);
+    expect(isStale(vault, work)).toBe(false);
   });
 });

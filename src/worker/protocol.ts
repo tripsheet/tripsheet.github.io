@@ -128,6 +128,7 @@ export interface ImportSummary {
   newestDashcamDay: string | null;                    // local date of dashcam.newestFix
   rejected: RejectedSource[];
   replaced: ReplacedSource[];
+  trimmed: ReplacedSource[];
 }
 export type StorageReply =
   /** `parts`: a file to save, transferred. */
