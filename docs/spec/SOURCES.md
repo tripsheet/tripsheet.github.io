@@ -34,6 +34,27 @@ Known quirks:
 - Google misses some short stops entirely; order events then fall inside a trip (EVT-02).
 - Google cannot tell the user's own car from a taxi; `taxi` is set by the user only.
 
+### Other top-level keys (checked on the first real export, issue #173)
+
+Besides `semanticSegments` the export has `rawSignals` and `userLocationProfile`. Whether Tripsheet
+keeps or uses any of them is open (issue #173); until then only `semanticSegments` is read.
+
+`rawSignals` covers only a rolling window of about the last 30 days before the export, while
+`semanticSegments` reaches much further back, so raw signals can never help with older days. It is most of the file (about 85% of its size). Each
+element has exactly one of these keys:
+
+| Key | Contents | Share of file size |
+| --- | --- | --- |
+| `position` | `LatLng` (same string format as above), `timestamp`, `accuracyMeters`, `source` (`GPS`, `WIFI`, `WIFI_ONLY`, `CELL`, `UNKNOWN`); `speedMetersPerSecond` and `altitudeMeters` on most records (never on `WIFI_ONLY`) | about 5% |
+| `activityRecord` | `timestamp` and `probableActivities`: `[{ type, confidence }]` sorted by confidence, types such as `IN_VEHICLE`, `ON_FOOT`, `STILL`, `TILTING`, `EXITING_VEHICLE`, `UNKNOWN` | about 52% |
+| `wifiScan` | `deliveryTime` and, on some records, `devicesRecords` (nearby access points: third-party device identifiers; never stored, whatever #173 decides) | about 28% |
+
+On the first export `position` records came about every 20 s to 4 min (median 42 s); during drives about
+1.7 per minute, against about 0.7 `timelinePath` points per minute. `GPS` records had a median accuracy
+of 9 m, `WIFI` and `WIFI_ONLY` 20 m, `CELL` hundreds of meters.
+
+`userLocationProfile` holds `frequentPlaces` and `persona`; nothing reads it.
+
 ## DoorDash earnings export (CSV)
 
 Columns: `ORDER_CREATED_TIME`, `ACTUAL_PICKUP_TIME`, `ACTUAL_DELIVERY_TIME`, `STORE_NAME`,
