@@ -6,7 +6,8 @@ import { PIPELINE_VERSION, runPipeline, type PipelineAnswers, type PipelineInput
 import { sameOutcome, supersededCandidates, type SourceFiles } from '../core/supersede';
 import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
-import { deleteRawSources, migrateVault, readExportState, readRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
+import { positionsOnlyCopy } from '../core/timelineCompact';
+import { migrateVault, readExportState, readRawSources, supersedeRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
 import { readComputedSources, readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
 import { buildTracks } from './days';
 import type { StorageStatus } from './protocol';
@@ -98,31 +99,44 @@ export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt
 
 /**
  * STO-03, STO-09: the recompute after an import action added its files. Older files that the proof shows add nothing
- * are removed. The working DB is written first (origins then point only at stored files), then the vault.
+ * are removed, and Timeline files that add only raw positions are cut to them (D-55; design 0030). The working DB is
+ * written first (origins then point only at stored files), then the vault.
  */
-export function recomputeAfterImport(vault: Database, work: Database, now: number): { status: StorageStatus; replaced: ReplacedSource[] } {
+export function recomputeAfterImport(vault: Database, work: Database, now: number): { status: StorageStatus; replaced: ReplacedSource[]; trimmed: ReplacedSource[] } {
   const l = load(vault);
   const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
   const full = runPipeline(input);
-  const candidates = supersededCandidates(l.files, full);
-  let without: PipelineResult | null = null;
-  if (candidates.size > 0) {
+  const { remove, trim } = supersededCandidates(l.files, full);
+  // STO-09: each trim candidate's positions-only copy; one that is not cut or does not parse leaves its file whole.
+  const cut = new Map<string, { bytes: Uint8Array; file: TimelineFile }>();
+  for (const id of trim) {
+    const text = positionsOnlyCopy(new TextDecoder().decode(l.stored.get(id)!.bytes));
+    if (text === null) continue;
+    const r = parseTimeline(id, text);
+    if (r.ok) cut.set(id, { bytes: new TextEncoder().encode(text), file: r.file });
+  }
+  let proof: PipelineResult | null = null;
+  if (remove.size > 0 || cut.size > 0) {
     try {
-      const keep = <T extends { fileId: string }>(fs: readonly T[]): T[] => fs.filter((f) => !candidates.has(f.fileId));
+      const keep = <T extends { fileId: string }>(fs: readonly T[]): T[] => fs.filter((f) => !remove.has(f.fileId));
       const { timeline, doordash, dashcam, sms } = l.files;
-      const r = runPipeline({ ...input, timeline: keep(timeline), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms) });
-      if (sameOutcome(full, r)) without = r;
+      const r = runPipeline({ ...input, timeline: keep(timeline).map((f) => cut.get(f.fileId)?.file ?? f), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms) });
+      if (sameOutcome(full, r)) proof = r;
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
-  if (without === null) {
+  if (proof === null) {
     writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full));
-    return { status: readStatus(vault, work), replaced: [] };
+    return { status: readStatus(vault, work), replaced: [], trimmed: [] };
   }
-  writeWork(work, without, l.rejected, PIPELINE_VERSION, now, [...l.stored.values()].filter((s) => !candidates.has(s.sha256)).map(sourceRecord), buildTracks(without)); // STO-03: without the removed files
-  const replaced = [...candidates].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
-  // STO-09: the working DB already holds the same outcome; a failed delete leaves the files for the next import.
-  try { deleteRawSources(vault, replaced.map((r) => r.sha256)); } catch { return { status: readStatus(vault, work), replaced: [] }; }
-  return { status: readStatus(vault, work), replaced: replaced.map((r) => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt })) };
+  // STO-03: without the removed files and with the trimmed files' new byte lengths.
+  const records = [...l.stored.values()].filter((s) => !remove.has(s.sha256)).map((s) => sourceRecord(cut.has(s.sha256) ? { sha256: s.sha256, bytes: cut.get(s.sha256)!.bytes } : s));
+  writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof));
+  const byTime = (ids: Iterable<string>): RawSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
+  const summary = (r: RawSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
+  const replaced = byTime(remove), trimmed = byTime(cut.keys());
+  // STO-09: the working DB already holds the same outcome; a failed transaction leaves the files for the next import.
+  try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.bytes }))); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [] }; }
+  return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary) };
 }
 
 /** Startup: migrate the vault (STO-04), then recompute when the stored pipeline version is missing or differs (STO-03). */

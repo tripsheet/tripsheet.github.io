@@ -27,6 +27,7 @@ function summaryLines(s: ImportSummary): string[] {
     `Stops: ${s.stops}, trips: ${s.trips}, orders: ${s.orders}`,
   ];
   if (s.replaced.length > 0) lines.push(`Replaced by newer files: ${s.replaced.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
+  if (s.trimmed.length > 0) lines.push(`Raw positions kept, the rest replaced by newer files: ${s.trimmed.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
   if (s.rejected.length > 0) lines.push(`Files that could not be read: ${s.rejected.map((r) => `${r.fileName} — ${r.reason}`).join('; ')}`);
   if (s.outsideData.orders > 0) {
     lines.push(`${s.outsideData.orders} orders on these days have no location data, so no trip carries their miles: ${s.outsideData.days.join(', ')}`);

@@ -84,10 +84,14 @@ export function readRawSources(db: Database): RawSource[] {
   }));
 }
 
-/** STO-09: delete the superseded files in one vault transaction; the only code that removes a raw source besides a restore. */
-export function deleteRawSources(db: Database, sha256s: readonly string[]): void {
+/**
+ * STO-09 (D-55): in one vault transaction, delete the superseded files and replace the bytes of the trimmed ones (each row
+ * keeps its id, name, file id, import time and order); the only code that removes or cuts a raw source besides a restore.
+ */
+export function supersedeRawSources(db: Database, removed: readonly string[], trimmed: readonly { sha256: string; bytes: Uint8Array }[]): void {
   db.transaction(() => {
-    for (const sha256 of sha256s) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+    for (const sha256 of removed) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+    for (const t of trimmed) replaceRawSourceBytes(db, t.sha256, t.bytes);
   });
 }
 
