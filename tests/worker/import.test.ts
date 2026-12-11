@@ -21,6 +21,8 @@ import dashcamRejected from '../fixtures/synthetic/SRC-06-rejected.txt?raw';
 import sms from '../fixtures/synthetic/SRC-09-sms-file.sms?raw';
 import truncated from '../fixtures/synthetic/SRC-10-truncated.json?raw';
 import unknown from '../fixtures/synthetic/SRC-10-unknown.txt?raw';
+import posOlder from '../fixtures/synthetic/SRC-07-positions-older.json?raw';
+import posNewer from '../fixtures/synthetic/SRC-07-positions-newer.json?raw';
 import weekA from '../fixtures/synthetic/STO-09-week-a.json?raw';
 import weekB from '../fixtures/synthetic/STO-09-week-b.json?raw';
 import rawPositions from '../fixtures/synthetic/SRC-01-raw-positions.json?raw';
@@ -117,6 +119,21 @@ describe('import action (SRC-10, STO-10)', () => {
     const s = finishImport(vault, work, 6000);
     expect(s.replaced.map((r) => r.fileName)).toEqual(['a.json']);
     expect(readRawSources(vault).map((r) => r.fileName)).toEqual(['b.json']);
+  });
+
+  it('STO-09, SRC-11 (issue #183): an older export that adds only positions is trimmed and listed; re-importing its original is "already imported"', async () => {
+    await act(['june.json', posOlder]);
+    finishImport(vault, work, 5000);
+    await act(['july.json', posNewer]);
+    const s = finishImport(vault, work, 6000);
+    expect(s.replaced).toEqual([]);
+    expect(s.trimmed.map((r) => r.fileName)).toEqual(['june.json']);
+    const trimmedBytes = readRawSources(vault)[0]!.bytes;
+    expect(JSON.parse(new TextDecoder().decode(trimmedBytes))).toMatchObject({ segmentIndex: [], semanticSegments: [] });
+    const [again] = await act(['june-again.json', posOlder]);
+    expect(again).toMatchObject({ outcome: 'already' });
+    expect(readRawSources(vault).map((r) => r.fileName)).toEqual(['june.json', 'july.json']);
+    expect(readRawSources(vault)[0]!.bytes).toEqual(trimmedBytes);
   });
 
   it('D-39: orders with no location data are listed with their days', async () => {

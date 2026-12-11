@@ -10,6 +10,8 @@ import weekA from '../fixtures/synthetic/STO-09-week-a.json?raw';
 import weekB from '../fixtures/synthetic/STO-09-week-b.json?raw';
 import weekC from '../fixtures/synthetic/STO-09-week-c.json?raw';
 import conflictOrders from '../fixtures/synthetic/STO-09-conflict-orders.csv?raw';
+import posOlder from '../fixtures/synthetic/SRC-07-positions-older.json?raw';
+import posNewer from '../fixtures/synthetic/SRC-07-positions-newer.json?raw';
 import cfA from '../fixtures/synthetic/SRC-07-conflict-a.json?raw';
 import cfB from '../fixtures/synthetic/SRC-07-conflict-b.json?raw';
 import ordersA from '../fixtures/synthetic/SRC-07-orders-a.csv?raw';
@@ -43,7 +45,7 @@ const dropOrigins = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x:
 /** The candidates, and for them the regression: with and without cleanup is the same outcome. */
 function check(i: PipelineInput, expected: string[]): PipelineResult {
   const full = runPipeline(i);
-  const cands = supersededCandidates(i, full);
+  const { remove: cands } = supersededCandidates(i, full);
   expect([...cands].sort()).toEqual(expected);
   if (cands.size > 0) {
     const w = runPipeline(without(i, cands));
@@ -73,6 +75,15 @@ describe('supersededCandidates (STO-09)', () => {
   it('a stretch answered for the newer file: the older file loses everywhere and is removed', () => {
     const answers = { ...NO_ANSWERS, stretches: [{ start: Date.parse('2026-03-02T08:20:00Z'), end: Date.parse('2026-03-02T09:00:00Z'), fileId: 'b' }] };
     check(input({ timeline: [tl('a', cfA), tl('b', cfB)] }, answers), ['a']);
+  });
+
+  it('SRC-07, STO-09 (issue #183): a newer file with the older one\'s segments but not its positions: the older one is trimmed, not removed', () => {
+    const i = input({ timeline: [tl('a', posOlder), tl('b', posNewer)] });
+    const full = runPipeline(i);
+    const day = (n: number): number => Date.parse(`2026-03-0${n}T00:00:00Z`);
+    const from = (id: string, d: number): number => full.facts.positions.filter((p) => p.origin.fileId === id && p.time >= day(d) && p.time < day(d + 1)).length;
+    expect([from('a', 2), from('a', 3), from('b', 3), from('b', 4)]).toEqual([5, 0, 5, 5]);
+    expect(supersededCandidates(i, full)).toEqual({ remove: new Set(), trim: new Set(['a']) });
   });
 
   it('DoorDash: an older subset is removed; the other way round nothing is', () => {
