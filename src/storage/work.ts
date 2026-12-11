@@ -20,7 +20,10 @@ const WORK_SCHEMA = `
  * one transaction, with the SHA-256s of the raw sources the run read (STO-03, import order); a throw (or a killed tab) leaves the previous run.
  */
 export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number, sources: readonly string[], tracks: ReadonlyMap<number, TrackPiece[]>): void {
-  const { items, ...outputs } = result;
+  // STO-03, DIST-11: `facts.track` is derived from `points` and `positions`; storing it would double the stored points.
+  const { items, ...rest } = result;
+  const outputs: Record<string, unknown> = { ...rest };
+  if (rest.facts) { const { track: _track, ...facts } = rest.facts; outputs.facts = facts; }
   work.transaction(() => {
     for (const name of work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
       work.exec(`DROP TABLE "${String(name).replaceAll('"', '""')}"`);

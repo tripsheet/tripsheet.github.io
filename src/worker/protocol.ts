@@ -113,6 +113,8 @@ export type SourceResult =
       dropped: number;
       /** SRC-11: the cutoff's local date (Timeline only). */
       keptFrom: string | null }
+  /** SRC-11, STO-01 (D-54): a stored version-1 Timeline copy got its raw positions added in place. */
+  | { fileName: string; outcome: 'updated'; kind: 'timeline'; warnings: string[]; moreWarnings: number; dropped: 0; keptFrom: null; positions: number }
   | { fileName: string; outcome: 'refused'; reason: string };
 
 /** STO-10: information only, read from the working DB and the vault. */

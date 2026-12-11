@@ -72,7 +72,7 @@ describe('import action (SRC-10, STO-10)', () => {
     if (!dd.ok) throw new Error('fixture');
     expect(s.orders).toBe(mergeDoorDash([dd.file]).length);
     expect(s.range).toEqual({ first: '2026-03-02', last: '2026-03-02' });
-    expect(meta('sources')).toBe(readRawSources(vault).map((x) => x.sha256).join(','));
+    expect(meta('sources')).toBe(readRawSources(vault).map((x) => `${x.sha256}:${x.bytes.length}`).join(','));
   });
 
   it('SRC-10 failure path: refused files are not stored and do not block the others', async () => {
@@ -206,7 +206,7 @@ describe('import action (SRC-10, STO-10)', () => {
     const row = readRawSources(vault)[0]!;
     expect(row.sha256).toBe(await digestHex(enc(day)));
     expect(row.bytes.length).not.toBe(enc(day).length);
-    expect(JSON.parse(new TextDecoder().decode(row.bytes))).toMatchObject({ format: 'tripsheet-timeline', version: 1 });
+    expect(JSON.parse(new TextDecoder().decode(row.bytes))).toMatchObject({ format: 'tripsheet-timeline', version: 2 });
     expect(await act(['t2.json', day])).toMatchObject([{ outcome: 'already' }]);
   });
 

@@ -71,6 +71,11 @@ export function addRawSource(db: Database, s: Omit<RawSource, 'id'>): boolean {
   return db.changes() === 1;
 }
 
+/** STO-01, SRC-11: the one edit of a stored raw source: a version-1 Timeline copy gets its raw positions added in place (D-54). */
+export function replaceRawSourceBytes(db: Database, sha256: string, bytes: Uint8Array): void {
+  db.exec({ sql: 'UPDATE raw_source SET bytes = ? WHERE sha256 = ?', bind: [bytes, sha256] });
+}
+
 /** STO-01: import order, oldest first (SRC-07). */
 export function readRawSources(db: Database): RawSource[] {
   return db.selectObjects('SELECT id, kind, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id').map((r) => ({
