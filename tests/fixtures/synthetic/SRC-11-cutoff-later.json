@@ -1,0 +1,214 @@
+{
+ "userLocationProfile": {
+  "frequentPlaces": [
+   {
+    "placeId": "invented"
+   }
+  ]
+ },
+ "semanticSegments": [
+  {
+   "startTime": "2023-12-31T20:00:00.000-05:00",
+   "endTime": "2023-12-31T23:59:59.999-05:00",
+   "visit": {
+    "hierarchyLevel": 0,
+    "probability": 0.9,
+    "topCandidate": {
+     "placeId": "place-a",
+     "semanticType": "UNKNOWN",
+     "probability": 0.8,
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2023-12-31T23:30:00-05:00",
+   "endTime": "2024-01-01T00:00:00-05:00",
+   "visit": {
+    "hierarchyLevel": 0,
+    "probability": 0.9,
+    "topCandidate": {
+     "placeId": "place-b",
+     "semanticType": "UNKNOWN",
+     "probability": 0.8,
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2023-12-31T19:00:00-05:00",
+   "endTime": "2023-12-31T20:00:00-05:00",
+   "activity": {
+    "probability": 0.7,
+    "start": {
+     "latLng": "10.0000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.1000°, 20.0000°"
+    },
+    "distanceMeters": 11000,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE",
+     "probability": 0.9
+    }
+   }
+  },
+  {
+   "startTime": "2023-12-31T23:30:00-05:00",
+   "endTime": "2024-01-01T00:30:00-05:00",
+   "visit": {
+    "hierarchyLevel": 0,
+    "probability": 0.9,
+    "topCandidate": {
+     "placeId": "place-c",
+     "semanticType": "UNKNOWN",
+     "probability": 0.8,
+     "placeLocation": {
+      "latLng": "10.1000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2023-12-31T22:00:00-05:00",
+   "endTime": "2024-01-01T01:00:00-05:00",
+   "timelinePath": [
+    {
+     "point": "10.0100°, 20.0000°",
+     "time": "2023-12-31T22:30:00-05:00"
+    },
+    {
+     "point": "10.0200°, 20.0000°",
+     "time": "2023-12-31T23:30:00-05:00"
+    },
+    {
+     "point": "10.0300°, 20.0000°",
+     "time": "2024-01-01T00:30:00-05:00"
+    },
+    {
+     "point": "10.0400°, 20.0000°",
+     "time": "2024-01-01T00:45:00-05:00"
+    }
+   ]
+  },
+  {
+   "startTime": "2024-01-01T00:00:00-05:00",
+   "endTime": "2024-01-01T02:00:00-05:00",
+   "timelinePath": [
+    {
+     "point": "10.0300°, 20.0000°",
+     "time": "2024-01-01T00:30:00-05:00"
+    },
+    {
+     "point": "10.0400°, 20.0000°",
+     "time": "2024-01-01T00:45:00-05:00"
+    },
+    {
+     "point": "bad",
+     "time": "2024-01-01T01:00:00-05:00"
+    },
+    {
+     "point": "10.0500°, 20.0000°",
+     "time": "2024-01-01T01:30:00-05:00"
+    }
+   ]
+  },
+  {
+   "startTime": "2023-12-31T20:00:00-05:00",
+   "endTime": "2023-12-31T23:00:00-05:00",
+   "timelinePath": [
+    {
+     "point": "10.0600°, 20.0000°",
+     "time": "2023-12-31T21:00:00-05:00"
+    }
+   ]
+  },
+  {
+   "startTime": "2022-06-01T09:00:00-04:00",
+   "endTime": "2022-06-01 10:00",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.2000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "not-a-time",
+   "endTime": "2022-06-01T10:00:00-04:00",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.2000°, 20.0000°"
+     }
+    }
+   }
+  },
+  7,
+  {
+   "startTime": "2024-03-01T09:00:00-05:00",
+   "endTime": "2024-03-01T09:20:00-05:00",
+   "activity": {
+    "probability": 0.7,
+    "start": {
+     "latLng": "10.1000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.2000°, 20.0000°"
+    },
+    "distanceMeters": 12000,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE",
+     "probability": 0.9
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:00:00-05:00",
+   "endTime": "2026-03-02T09:00:00-05:00",
+   "visit": {
+    "hierarchyLevel": 0,
+    "probability": 0.9,
+    "topCandidate": {
+     "placeId": "place-d",
+     "semanticType": "UNKNOWN",
+     "probability": 0.8,
+     "placeLocation": {
+      "latLng": "10.3000°, 20.0000°"
+     }
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T09:00:00-05:00",
+   "endTime": "2026-03-02T09:30:00-05:00",
+   "activity": {
+    "probability": 0.7,
+    "start": {
+     "latLng": "10.3000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.4000°, 20.0000°"
+    },
+    "distanceMeters": 15000,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE",
+     "probability": 0.9
+    }
+   }
+  }
+ ],
+ "rawSignals": [
+  {
+   "position": {
+    "LatLng": "10.0000°, 20.0000°",
+    "timestamp": "2024-01-01T00:00:00-05:00"
+   }
+  }
+ ]
+}
