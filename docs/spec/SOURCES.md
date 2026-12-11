@@ -21,7 +21,7 @@ Each segment has `startTime` and `endTime` (ISO 8601 with a UTC offset) and exac
 What is stored (D-53, SRC-11, design 0028): the file is read once as a stream and stored as a
 compact copy that keeps only `semanticSegments`, with the fields listed above (`timelinePath` points
 included) and each segment's original index, from January 1 of the cutoff year on. `rawSignals`,
-`userLocationProfile` and probabilities are not kept (#173). The file id is the SHA-256 of the
+`userLocationProfile` and probabilities are not kept (positions will be, D-54, #176). The file id is the SHA-256 of the
 original file, so importing the same export again is recognized. An export can be hundreds of MB
 to several GB; it has no size limit of its own.
 
@@ -43,8 +43,9 @@ Known quirks:
 
 ### Other top-level keys (checked on the first real export, issue #173)
 
-Besides `semanticSegments` the export has `rawSignals` and `userLocationProfile`. Whether Tripsheet
-keeps or uses any of them is open (issue #173); until then only `semanticSegments` is read.
+Besides `semanticSegments` the export has `rawSignals` and `userLocationProfile`. Tripsheet will keep
+and use `position` records with accuracy of 50 m or less and drop the rest (D-54, issue #176); until that is built
+only `semanticSegments` is read.
 
 `rawSignals` covers only a rolling window of about the last 30 days before the export, while
 `semanticSegments` reaches much further back, so raw signals can never help with older days. It is most of the file (about 85% of its size). Each
@@ -54,7 +55,7 @@ element has exactly one of these keys:
 | --- | --- | --- |
 | `position` | `LatLng` (same string format as above), `timestamp`, `accuracyMeters`, `source` (`GPS`, `WIFI`, `WIFI_ONLY`, `CELL`, `UNKNOWN`); `speedMetersPerSecond` and `altitudeMeters` on most records (never on `WIFI_ONLY`) | about 5% |
 | `activityRecord` | `timestamp` and `probableActivities`: `[{ type, confidence }]` sorted by confidence, types such as `IN_VEHICLE`, `ON_FOOT`, `STILL`, `TILTING`, `EXITING_VEHICLE`, `UNKNOWN` | about 52% |
-| `wifiScan` | `deliveryTime` and, on some records, `devicesRecords` (nearby access points: third-party device identifiers; never stored, whatever #173 decides) | about 28% |
+| `wifiScan` | `deliveryTime` and, on some records, `devicesRecords` (nearby access points: third-party device identifiers; never stored, D-54) | about 28% |
 
 On the first export `position` records came about every 20 s to 4 min (median 42 s); during drives about
 1.7 per minute, against about 0.7 `timelinePath` points per minute. `GPS` records had a median accuracy
