@@ -3,21 +3,24 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
 import { TL_TEXT, type Activity } from '../core/timeline';
-import { createTimelineCompactor, timelineKeepFrom, type CompactResult } from '../core/timelineCompact';
+import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
 import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { Sha256 } from '../storage/sha256';
-import { addRawSource, readVaultInputs, type SourceKind } from '../storage/vault';
+import { addRawSource, readVaultInputs, replaceRawSourceBytes, type SourceKind } from '../storage/vault';
 import { readWorkStatus, type RejectedSource } from '../storage/work';
 import type { ImportSummary, SourceResult } from './protocol';
 import { isStale, parseSource, readStatus, recomputeAfterImport, type ReplacedSource } from './recompute';
 import { RecomputeAfterImportError } from './transfer';
 
 const MAX_WARNINGS = 5;
+/** SRC-11: how a version-1 Timeline copy starts (made before D-54, without raw positions). */
+const V1_COPY_HEAD = '{"format":"tripsheet-timeline","version":1,';
 
 const MSG_VAULT = 'This is a Tripsheet vault export or backup. Use "Import vault or backup" in the Storage section. Nothing was stored.';
 const MSG_NOT_UTF8 = 'The file is not valid UTF-8 text. Nothing was stored.';
 const MSG_UNKNOWN = 'Tripsheet does not recognize this file. It reads Google Timeline exports (JSON), DoorDash order exports (CSV), 70mai dashcam GPS files and DoorDash text-message exports (.sms). Nothing was stored.';
+const MSG_NOT_UPGRADED = 'Raw positions could not be added; the earlier copy is kept.';
 const MSG_UNREADABLE = 'The file could not be read. Nothing was stored.';
 const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline export', doordash: 'DoorDash export', dashcam: 'Dashcam file', sms: 'Text-message export' };
 
@@ -93,7 +96,7 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
 }
 
 /** What an accepted file hands to the parser and the vault. */
-interface Prepared { kind: SourceKind; sha256: string; text: string; stored: Uint8Array; dropped: number; keptFrom: string | null }
+interface Prepared { kind: SourceKind; sha256: string; text: string; stored: Uint8Array; dropped: number; keptFrom: string | null; positions: number }
 
 /** SRC-11: a Timeline file whose id is stored is "already imported" even when today's cutoff would leave out all of it. */
 interface Already { already: true; keptFrom: string }
@@ -108,7 +111,7 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
     const s = await readLarge(file, cut.ms, onProgress);
     if ('refused' in s) return s.refused;
     if (!s.result.ok) return s.result.code === 'TL_ALL_OLD' && isStored(vault, s.sha256) ? { already: true, keptFrom: cut.date } : compactFailure(s.result.code, cut.date);
-    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date };
+    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date, positions: s.result.positions };
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (isZip(bytes)) return MSG_VAULT; // a backup is binary: before decoding
@@ -118,13 +121,13 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
   if (kind === 'vault') return MSG_VAULT;
   if (kind === null) return MSG_UNKNOWN;
   const sha256 = await digestHex(bytes); // SRC-05: of the original bytes
-  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null };
+  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null, positions: 0 };
   // SRC-11: stored as the compact copy; the id stays the original's hash.
   const compactor = createTimelineCompactor(cut.ms, limits);
   compactor.push(text);
   const c = compactor.end();
   if (!c.ok) return c.code === 'TL_ALL_OLD' && isStored(vault, sha256) ? { already: true, keptFrom: cut.date } : compactFailure(c.code, cut.date);
-  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date };
+  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date, positions: c.positions };
 }
 
 /**
@@ -139,19 +142,45 @@ export async function addSource(
   if (typeof p === 'string') return refused(fileName, p);
   if ('already' in p) return { fileName: fileName === '' ? 'unnamed file' : fileName, outcome: 'already', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: p.keptFrom };
   const { kind, sha256 } = p;
-  let r: ReturnType<typeof parseSource>;
-  try { r = parseSource(kind, sha256, p.text); } catch { return refused(fileName, MSG_UNREADABLE); } // a thrown error may quote the file
-  if (!r.ok) return refused(fileName, `${KIND_NAME[kind]}: ${r.reason} Nothing was stored.`);
+  const r = readChecked(kind, sha256, p.text);
+  if (typeof r === 'string') return refused(fileName, r);
   // SRC-09: the copy without other senders when messages were left out.
   const stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
   const name = fileName === '' ? 'unnamed file' : fileName; // STO-07: the manifest needs a non-empty name
   const added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: stored });
+  if (!added && kind === 'timeline' && p.positions > 0) {
+    // SRC-11, STO-01 (D-54): a stored version-1 copy gets the raw positions of this read, in place; nothing else changes.
+    const old = vault.selectValue('SELECT bytes FROM raw_source WHERE sha256 = ?', [sha256]) as Uint8Array | undefined;
+    const oldText = old === undefined ? '' : new TextDecoder().decode(old);
+    if (oldText.startsWith(V1_COPY_HEAD)) {
+      // The earlier copy stays in use when the upgrade fails: the file counts as already imported, with a fixed notice (never the error's text).
+      const keep: SourceResult = { fileName: name, outcome: 'already', kind: 'timeline', warnings: [MSG_NOT_UPGRADED], moreWarnings: 0, dropped: 0, keptFrom: null };
+      let upgraded: string;
+      // The parse of the fresh text is out of scope here; the upgraded text is parsed once, whole (the stored copy is
+      // not re-validated otherwise, so a cheaper check would trust it blindly).
+      try { upgraded = upgradeCopy(oldText, p.text); } catch { return keep; }
+      if (typeof readChecked(kind, sha256, upgraded) === 'string') return keep;
+      try { replaceRawSourceBytes(vault, sha256, new TextEncoder().encode(upgraded)); } catch { return keep; }
+      return { fileName: name, outcome: 'updated', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: null, positions: p.positions };
+    }
+  }
   return {
     fileName: name, outcome: added ? 'added' : 'already', kind,
     warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS),
     // Nothing new was stored: the cutoff's counts would describe a file that is not this copy.
     dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? p.keptFrom : null,
   };
+}
+
+/**
+ * SRC-10: check a file with its kind's parser and keep only what the import needs, so the parsed file (the largest
+ * object of an import) is released as soon as this returns. A string is the refusal text.
+ */
+function readChecked(kind: SourceKind, sha256: string, text: string): { warnings: string[]; dropped: number; storedText: string | null } | string {
+  let r: ReturnType<typeof parseSource>;
+  try { r = parseSource(kind, sha256, text); } catch { return MSG_UNREADABLE; } // a thrown error may quote the file
+  if (!r.ok) return `${KIND_NAME[kind]}: ${r.reason} Nothing was stored.`;
+  return { warnings: r.warnings, dropped: r.dropped, storedText: r.storedText };
 }
 
 /** STO-10: one STO-09 run when the vault's files differ from the working DB's, then the summary. */

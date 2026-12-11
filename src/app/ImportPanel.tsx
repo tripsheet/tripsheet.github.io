@@ -7,6 +7,8 @@ const KIND_NAME = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'dashca
 /** STO-10: one line per file; names and messages are rendered as text only (CLAUDE.md rule 7). */
 function fileLines(r: SourceResult): string[] {
   if (r.outcome === 'refused') return [`${r.fileName}: not imported: ${r.reason}`];
+  // SRC-11, STO-10 (D-54): a stored version-1 copy that gained its raw positions.
+  if (r.outcome === 'updated') return [`${r.fileName}: already imported; ${r.positions} raw positions added (${KIND_NAME[r.kind]})`];
   const head = `${r.fileName}: ${r.outcome === 'added' ? 'added' : 'already imported'} (${KIND_NAME[r.kind]})`;
   const more = r.moreWarnings > 0 ? [`and ${r.moreWarnings} more warnings`] : [];
   return [

@@ -1,0 +1,164 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2026-03-02T08:00:00Z",
+   "endTime": "2026-03-02T08:10:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     },
+     "semanticType": "UNKNOWN",
+     "placeId": "place-x"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:10:00Z",
+   "endTime": "2026-03-02T08:20:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.0100°, 20.0000°"
+    },
+    "distanceMeters": 1100,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:20:00Z",
+   "endTime": "2026-03-02T08:30:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.0100°, 20.0000°"
+     },
+     "semanticType": "UNKNOWN",
+     "placeId": "place-x"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:10:00Z",
+   "endTime": "2026-03-02T08:20:00Z",
+   "timelinePath": [
+    {
+     "point": "10.0030°, 20.0000°",
+     "time": "2026-03-02T08:12:00Z"
+    },
+    {
+     "point": "10.0060°, 20.0000°",
+     "time": "2026-03-02T08:15:00Z"
+    },
+    {
+     "point": "10.0090°, 20.0000°",
+     "time": "2026-03-02T08:18:00Z"
+    }
+   ]
+  },
+  {
+   "startTime": "2023-05-01T08:00:00Z",
+   "endTime": "2023-05-01T09:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.5000°, 20.5000°"
+     },
+     "semanticType": "UNKNOWN",
+     "placeId": "place-x"
+    }
+   }
+  }
+ ],
+ "rawSignals": [
+  {
+   "position": {
+    "LatLng": "10.0010°, 20.0000°",
+    "accuracyMeters": 9,
+    "timestamp": "2026-03-02T08:10:30Z",
+    "source": "GPS",
+    "speedMetersPerSecond": 5.0,
+    "altitudeMeters": 12.5
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0030°, 20.0000°",
+    "accuracyMeters": 20,
+    "timestamp": "2026-03-02T08:12:00Z",
+    "source": "WIFI",
+    "speedMetersPerSecond": 4.0
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0040°, 20.0000°",
+    "accuracyMeters": 400,
+    "timestamp": "2026-03-02T08:13:00Z",
+    "source": "CELL"
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0045°, 20.0000°",
+    "timestamp": "2026-03-02T08:13:30Z",
+    "source": "GPS",
+    "speedMetersPerSecond": 3.0
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0048°, 20.0000°",
+    "accuracyMeters": 9,
+    "timestamp": "not a time",
+    "source": "GPS"
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0010°, 20.0000°",
+    "accuracyMeters": 9,
+    "timestamp": "2026-03-02T08:10:30Z",
+    "source": "GPS",
+    "speedMetersPerSecond": 5.0,
+    "altitudeMeters": 12.5
+   }
+  },
+  {
+   "activityRecord": {
+    "probableActivities": [
+     {
+      "type": "IN_VEHICLE",
+      "confidence": 0.9
+     }
+    ],
+    "timestamp": "2026-03-02T08:11:00Z"
+   }
+  },
+  {
+   "wifiScan": {
+    "deliveryTime": "2026-03-02T08:11:00Z",
+    "devicesRecords": [
+     {
+      "mac": "00:00:5E:00:53:01",
+      "rawRssi": -60
+     }
+    ]
+   }
+  },
+  {
+   "position": {
+    "LatLng": "10.0050°, 20.0000°",
+    "accuracyMeters": 9,
+    "timestamp": "2026-03-02T08:14:00Z",
+    "source": "GPS",
+    "speedMetersPerSecond": 6.0,
+    "altitudeMeters": 13.0
+   }
+  }
+ ]
+}

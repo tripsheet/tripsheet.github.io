@@ -60,6 +60,31 @@ export function dropOutliers<T extends TimedPoint>(points: readonly T[]): { kept
   return { kept, dropped };
 }
 
+/** DIST-11 starting value, to check on golden data: a path point this close to a raw position adds nothing. */
+export const TRACK_MERGE_MS = 60_000;
+
+/**
+ * DIST-11: the Timeline track. Every raw position, plus every path point with no position within TRACK_MERGE_MS of
+ * it, in time order (a tie puts the position first). Both inputs are in time order. Two pointers: O(n + m).
+ */
+export function timelineTrack<P extends TimedPoint, Q extends TimedPoint>(points: readonly P[], positions: readonly Q[]): (P | Q)[] {
+  if (positions.length === 0) return [...points];
+  const lone: P[] = [];
+  let lo = 0;
+  for (const p of points) {
+    while (lo < positions.length && positions[lo]!.time < p.time - TRACK_MERGE_MS) lo++;
+    if (lo < positions.length && positions[lo]!.time <= p.time + TRACK_MERGE_MS) continue;
+    lone.push(p);
+  }
+  const out: (P | Q)[] = [];
+  let i = 0, j = 0;
+  while (i < lone.length || j < positions.length) {
+    if (j < positions.length && (i >= lone.length || positions[j]!.time <= lone[i]!.time)) out.push(positions[j++]!);
+    else out.push(lone[i++]!);
+  }
+  return out;
+}
+
 // ---- Measuring helpers (design 0011, section 4): SEG rules test distances, and DIST (#72) needs the same ones ----
 const FIX_STEP_MIN_MPS = 1;
 const FIX_STEP_MAX_MPS = 60;

@@ -34,6 +34,9 @@ const SUBSTITUTED_CONFIDENCE = 0.7;
 const REVIEW_CONFIDENCE = 0.5;
 /** DIST-08 (D-40): a trip measured from points at most this far apart on average is densely tracked. */
 const DENSE_STEP_MS = 10 * SECOND_MS;
+/** DIST-11 (D-54): a parent drive is covered by raw positions with at least this many, and no step over MAX_POSITION_GAP_MS. Starting values, to check on golden data. */
+const MIN_POSITIONS = 3;
+const MAX_POSITION_GAP_MS = 5 * MINUTE_MS;
 
 export interface DistCtx {
   facts: TimelineFacts; periods: readonly ClockPeriod[];
@@ -44,9 +47,9 @@ const ev = (rule: string, note: string): Evidence => ({ rule, note });
 const m0 = (m: number): string => `${Math.round(m)} m`;
 const min1 = (ms: number): string => `${(ms / MINUTE_MS).toFixed(1)} min`;
 
-/** DIST-10: outliers dropped inside [start, end], ends included: Timeline points and fixes of usable clock periods. */
+/** DIST-10: outliers dropped inside [start, end], ends included: Timeline points, raw positions and fixes of usable clock periods. */
 export function droppedIn(ctx: DistCtx, start: number, end: number): number {
-  let n = pointsIn(ctx.facts.droppedPoints, start, end).length;
+  let n = pointsIn(ctx.facts.droppedPoints, start, end).length + pointsIn(ctx.facts.droppedPositions, start, end).length;
   for (const p of ctx.periods) if (p.status !== 'review') n += pointsIn(p.droppedFixes, start, end).length;
   return n;
 }
@@ -121,15 +124,19 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = [];
+  // DIST-01 to DIST-05 read the `timelinePath` points; DIST-06, DIST-07 (c, d, g), DIST-08 and SEG-03 read the Timeline track (DIST-11).
   const points = ctx.facts.points;
   const inside = pointsIn(points, t.start, t.end);
   const padded = pathMeters([A, ...inside, B]);
+  const track = ctx.facts.track;
+  const insideT = pointsIn(track, t.start, t.end);
+  const paddedT = pathMeters([A, ...insideT, B]);
   const durMs = t.end - t.start;
   const wholeIn = (a: { start: number; end: number }, s: number, e: number) => a.start >= s - EDGE_MS && a.end <= e + EDGE_MS;
   let d: Distance;
   let routeUnknown = false;
   // DIST-08 (D-40): the points that measured the trip; the dashcam fixes when they did, else the Timeline points.
-  let measuredBy: readonly TimedPoint[] = inside;
+  let measuredBy: readonly TimedPoint[] = insideT;
 
   const hasDash = t.parts.some((p) => p.source === 'dashcam');
   const overlapsDash = ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
@@ -140,20 +147,20 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // DIST-07 c, d: the track of the dashcam parts, everything else joined through Timeline points.
     let cursor: LatLng = A;
     let pending: LatLng[] = [];
-    let joins = 0, track = 0;
+    let joins = 0, trackLen = 0;
     const used: TimedPoint[] = [];
     for (const part of t.parts) {
       const fixes = part.source === 'dashcam' ? pointsIn(ctx.periods[part.period]!.fixes, part.start, part.end) : [];
-      if (fixes.length === 0) { pending.push(...pointsIn(points, part.start, part.end)); continue; }
+      if (fixes.length === 0) { pending.push(...pointsIn(track, part.start, part.end)); continue; }
       joins += pathMeters([cursor, ...pending, fixes[0]!]);
-      track += trackMeters(fixes, part.start, part.end);
+      trackLen += trackMeters(fixes, part.start, part.end);
       cursor = fixes[fixes.length - 1]!; pending = []; used.push(...fixes);
     }
     joins += pathMeters([cursor, ...pending, B]);
-    const sum = track + joins;
+    const sum = trackLen + joins;
     if (used.length > 0) measuredBy = used;
     const gaps = gapMs(used, t.start, t.end);
-    const evidence = [ev('DIST-07', `track ${m0(track)}, joins ${m0(joins)}, dashcam missing ${min1(gaps)}`)];
+    const evidence = [ev('DIST-07', `track ${m0(trackLen)}, joins ${m0(joins)}, dashcam missing ${min1(gaps)}`)];
     if (sum < line) evidence.push(ev('DIST-07', `raised to the straight line between the stops, ${m0(line)}`));
     for (const i of t.activities) {
       const a = ctx.facts.activities[i]!;
@@ -179,16 +186,17 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
-    d = { value: Math.max(padded, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${inside.length} Timeline points between the stops, ${m0(padded)}; straight line ${m0(line)}`)] };
+    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${insideT.length} Timeline points between the stops, ${m0(paddedT)}; straight line ${m0(line)}`)] };
     // SEG-13 d: a stretch of more than 2 mi in a silence where the car moved asks whether the dashcam was off.
     if (d.value > TWO_MILES_M && ctx.silences.some((s) => s.start < t.end && s.end > t.start && s.meters !== null && s.meters > MOVED_M)) {
       reviews.push({ rule: 'SEG-13', question: `The car moved ${m0(d.value)} while the dashcam was silent. Was the dashcam off for this drive?`, key });
     }
   } else if (t.activities.length > 0) {
-    d = fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
+    // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
+    d = coveredByPositions(t, A, B, line, ctx) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
   } else {
     // SEG-03: a gap drive shown by raw points.
-    d = { value: Math.max(padded, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${inside.length} raw points between the stops, ${m0(padded)}`)] };
+    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${m0(paddedT)}`)] };
   }
 
   // SEG-05: absorbed drives carry their meters into this one.
@@ -205,6 +213,30 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     }
   }
   return { distance: d, reviews };
+}
+
+/**
+ * DIST-11: null unless the parent (DIST-05: the trip before its first split) is covered by raw positions: at least
+ * MIN_POSITIONS of them, with no step over MAX_POSITION_GAP_MS between consecutive ones, nor from the parent's start to
+ * the first or from the last to its end. Then the path from the start stop through the track inside this trip's own
+ * time range to the end stop, at least the straight line; Google's distance is evidence only.
+ */
+function coveredByPositions(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Distance | null {
+  const w = t.whole ?? t;
+  const P = pointsIn(ctx.facts.positions, w.start, w.end);
+  if (P.length < MIN_POSITIONS) return null;
+  if (P[0]!.time - w.start > MAX_POSITION_GAP_MS || w.end - P[P.length - 1]!.time > MAX_POSITION_GAP_MS) return null;
+  for (let i = 1; i < P.length; i++) if (P[i]!.time - P[i - 1]!.time > MAX_POSITION_GAP_MS) return null;
+  const used = pointsIn(ctx.facts.track, t.start, t.end);
+  const path = pathMeters([A, ...used, B]);
+  const nPositions = used.filter((p) => 'accuracy' in p).length;
+  const evidence = [ev('DIST-11', `path through ${nPositions} raw positions and ${used.length - nPositions} Timeline points between the stops, ${m0(path)}; straight line ${m0(line)}`)];
+  const points = ctx.facts.points;
+  for (const i of t.activities) {
+    const a = ctx.facts.activities[i]!;
+    if (a.start >= t.start - EDGE_MS && a.end <= t.end + EDGE_MS) evidence.push(ev('DIST-11', `for reference only, Google's distance for its activity ${m0(googleMeters(a, points, a.from, a.to))}`));
+  }
+  return { value: Math.max(path, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence };
 }
 
 /** DIST-01 to DIST-05 for a trip made of Google activities. */
@@ -272,7 +304,7 @@ function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Dist
   let sum = 0, stretches = 0, stretchMeters = 0;
   const stretch = (to: number, toP: LatLng) => {
     if (to <= cursorT) return;
-    const m = pathMeters([cursorP, ...pointsIn(points, cursorT, to), toP]);
+    const m = pathMeters([cursorP, ...pointsIn(ctx.facts.track, cursorT, to), toP]);
     sum += m; stretchMeters += m; stretches++;
   };
   for (const a of acts) {

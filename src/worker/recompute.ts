@@ -48,6 +48,9 @@ export function parseSource(kind: SourceKind, sha256: string, text: string): Sou
   }
 }
 
+/** STO-03: a raw source as the working DB records it, `sha256:byteLength`, so SRC-11's position upgrade (same id, more bytes) counts as a change. */
+const sourceRecord = (s: Pick<RawSource, 'sha256' | 'bytes'>): string => `${s.sha256}:${s.bytes.length}`;
+
 /** STO-01, STO-02: read every raw source (import order) and the vault. */
 function load(vault: Database): Loaded {
   const timeline: TimelineFile[] = [];
@@ -74,11 +77,11 @@ function load(vault: Database): Loaded {
   }
   // STO-02: answers in save order.
   const { answers, labels, flexMarks, timeZone } = readVaultInputs(vault);
-  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.keys()], given: { timeZone, labels, flexMarks }, answers };
+  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks }, answers };
 }
 
 /** STO-03: the vault's raw sources in import order, as the working DB records them. */
-const vaultSources = (vault: Database): string => vault.selectValues('SELECT sha256 FROM raw_source ORDER BY imported_at, id').join(',');
+const vaultSources = (vault: Database): string => vault.selectValues("SELECT sha256 || ':' || length(bytes) FROM raw_source ORDER BY imported_at, id").join(',');
 
 /** STO-03, STO-10: the working DB was computed from other raw sources than the vault holds now (a missing record counts). */
 export const isStale = (vault: Database, work: Database): boolean => readComputedSources(work) !== vaultSources(vault);
@@ -115,7 +118,7 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
     writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full));
     return { status: readStatus(vault, work), replaced: [] };
   }
-  writeWork(work, without, l.rejected, PIPELINE_VERSION, now, l.sources.filter((id) => !candidates.has(id)), buildTracks(without)); // STO-03: without the removed files
+  writeWork(work, without, l.rejected, PIPELINE_VERSION, now, [...l.stored.values()].filter((s) => !candidates.has(s.sha256)).map(sourceRecord), buildTracks(without)); // STO-03: without the removed files
   const replaced = [...candidates].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   // STO-09: the working DB already holds the same outcome; a failed delete leaves the files for the next import.
   try { deleteRawSources(vault, replaced.map((r) => r.sha256)); } catch { return { status: readStatus(vault, work), replaced: [] }; }

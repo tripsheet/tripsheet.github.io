@@ -152,7 +152,7 @@ describe('STO-03 tracks', () => {
   });
 
   const result = (items: Item[], fixes: { lat: number; lng: number; time: number }[], points: { lat: number; lng: number; time: number }[]): PipelineResult =>
-    ({ items, dashcam: { periods: [{ fixes }] }, facts: { points } }) as unknown as PipelineResult;
+    ({ items, dashcam: { periods: [{ fixes }] }, facts: { points, track: points } }) as unknown as PipelineResult;
   const withParts = (parts: unknown[]): Item => ({ ...trip(1000, 5000), parts }) as unknown as Item;
 
   it('a dashcam part is solid, a Timeline part is its own piece; a Timeline part with no points is a dashed piece between its two stops', () => {
@@ -173,7 +173,7 @@ describe('STO-03 tracks', () => {
 describe('STO-03 tracks: exact points', () => {
   const T = (lat: number, time = 0) => ({ lat, lng: -90, time });
   const result = (items: Item[], fixes: ReturnType<typeof T>[], points: ReturnType<typeof T>[]): PipelineResult =>
-    ({ items, dashcam: { periods: [{ fixes }] }, facts: { points } }) as unknown as PipelineResult;
+    ({ items, dashcam: { periods: [{ fixes }] }, facts: { points, track: points } }) as unknown as PipelineResult;
   const posStop = (start: number, end: number, lat: number, lng: number): Item => ({ ...stop(start, end), position: { value: { lat, lng }, confidence: 1, evidence: [], source: 'dashcam_fix' } }) as unknown as Item;
   const tripWith = (parts: unknown[], start: number, end: number): Item => ({ ...trip(start, end), parts }) as unknown as Item;
 

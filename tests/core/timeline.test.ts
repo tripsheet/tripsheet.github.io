@@ -3,6 +3,8 @@ import { mergeTimelines, parseTimeline, type CrossCheck, type TimelineFacts, typ
 import validDay from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 import skipped from '../fixtures/synthetic/SRC-01-skipped-segments.json?raw';
 import rejected from '../fixtures/synthetic/SRC-01-rejected.json?raw';
+import rawPositions from '../fixtures/synthetic/SRC-01-raw-positions.json?raw';
+import v1Copy from '../fixtures/synthetic/SRC-11-v1-copy.json?raw';
 import spike from '../fixtures/synthetic/DIST-10-timeline-path.json?raw';
 import reA from '../fixtures/synthetic/SRC-07-resegmented-a.json?raw';
 import reB from '../fixtures/synthetic/SRC-07-resegmented-b.json?raw';
@@ -90,7 +92,7 @@ describe('mergeTimelines (SRC-07)', () => {
   it('one file comes out unchanged, and the same file twice is a no-op', () => {
     const f = read('v', validDay);
     const one = mergeTimelines([f], NO_CHECK, []);
-    expect(one).toEqual({ visits: f.visits, activities: f.activities, points: f.points, droppedPoints: [], stretches: [] });
+    expect(one).toEqual({ visits: f.visits, activities: f.activities, points: f.points, droppedPoints: [], positions: [], droppedPositions: [], track: f.points, stretches: [] });
     expect(mergeTimelines([f, read('v', validDay)], NO_CHECK, [])).toEqual(one);
   });
 
@@ -248,5 +250,62 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     expect(owner.join('').replace(/a+b+/, '')).toBe('');
     expect(m.points.map((p) => p.time)).toEqual([...m.points.map((p) => p.time)].sort((x, y) => x - y));
     expect(m.droppedPoints.map((p) => [p.origin.fileId, p.time])).toEqual([['a', at('08:10')], ['b', at('08:50')]]);
+  });
+});
+
+describe('raw positions (SRC-01, SRC-05, SRC-07, DIST-10; D-54)', () => {
+  const secs = (hms: string) => Date.parse(`2026-03-02T${hms}Z`);
+  it('keeps exactly the positions of at most 50 m, once, with accuracy, source, speed and signal origin', () => {
+    const f = read('r', rawPositions);
+    expect(f.positions.map((p) => [p.time, p.accuracy, p.source, p.speed, p.origin])).toEqual([
+      [secs('08:10:30'), 9, 'GPS', 5, { fileId: 'r', signal: 0 }],
+      [secs('08:12:00'), 20, 'WIFI', 4, { fileId: 'r', signal: 1 }],
+      [secs('08:14:00'), 9, 'GPS', 6, { fileId: 'r', signal: 8 }],
+    ]);
+    expect(f.droppedPositions).toEqual([]);
+    expect(f.warnings.map((w) => w.code)).toEqual([]); // records left out raise no warnings
+    expect(f.points).toHaveLength(3); // the path points are a stream of their own
+  });
+  it('a file with no rawSignals has no positions', () => {
+    expect(read('p', validDay).positions).toEqual([]);
+  });
+  it('DIST-10 drops a lone far position on the positions stream alone', () => {
+    const p = (m: number, lat: number) => ({ position: { LatLng: `${lat}°, 20°`, timestamp: `2026-03-02T08:${String(m).padStart(2, '0')}:00Z`, accuracyMeters: 5, source: 'WIFI' } });
+    const f = read('o', JSON.stringify({ semanticSegments: [], rawSignals: [p(0, 10), p(1, 10.001), p(2, 10.5), p(3, 10.003), p(4, 10.004)] }));
+    expect(f.droppedPositions.map((x) => x.origin.signal)).toEqual([2]);
+    expect(f.positions).toHaveLength(4);
+  });
+  it('SRC-07: positions follow the owner of their time, and the track holds both streams', () => {
+    const a = read('a', rawPositions);
+    const m = mergeTimelines([a], NO_CHECK, []);
+    expect(m.positions).toEqual(a.positions);
+    // DIST-11: the path points at 08:12:00 and 08:15:00 have a position within 60 s (08:12:00, 08:14:00) and add nothing; 08:18:00 stays.
+    expect(m.track.map((p) => p.time)).toEqual([secs('08:10:30'), secs('08:12:00'), secs('08:14:00'), secs('08:18:00')]);
+  });
+  it('SRC-07: positions never take a minute from path points outside every range (D-54)', () => {
+    const path = (id: string, hm: string) => read(id, JSON.stringify({ semanticSegments: [
+      vis('08:00', '08:10', 10),
+      { startTime: iso('09:00'), endTime: iso('09:05'), timelinePath: [{ point: ll(10.5), time: iso(`${hm}:00`) }] },
+    ] }));
+    const a = path('a', '09:01');
+    const pos = { position: { LatLng: ll(10.6), timestamp: iso('09:01:30'), accuracyMeters: 5, source: 'GPS' } };
+    const b = read('b', JSON.stringify({ semanticSegments: [vis('08:00', '08:10', 10)], rawSignals: [pos] }));
+    expect(a.points).toHaveLength(1);
+    expect(b.positions).toHaveLength(1);
+    const alone = mergeTimelines([a], NO_CHECK, []);
+    const both = mergeTimelines([a, b], NO_CHECK, []);
+    expect(both.points).toEqual(alone.points);
+    expect(both.points).toHaveLength(1);
+  });
+  it('a version-1 copy has no positions and still parses; version 3 or a bad signalIndex is TL_BAD_COPY', () => {
+    const v1 = JSON.stringify(JSON.parse(v1Copy));
+    const r = read('c', v1);
+    expect(r.positions).toEqual([]);
+    expect(r.visits.length).toBeGreaterThan(0);
+    const copy = (o: object) => JSON.stringify({ format: 'tripsheet-timeline', version: 2, segmentIndex: [], semanticSegments: [], signalIndex: [3, 9], rawSignals: [{}, {}], ...o });
+    expect(parseTimeline('c', copy({}))).toMatchObject({ ok: true });
+    for (const bad of [{ version: 3 }, { signalIndex: [3] }, { signalIndex: [9, 3] }, { signalIndex: [3, 3] }, { signalIndex: undefined }, { rawSignals: undefined }]) {
+      expect(parseTimeline('c', copy(bad))).toMatchObject({ ok: false, warning: { code: 'TL_BAD_COPY' } });
+    }
   });
 });

@@ -27,6 +27,9 @@ export function supersededCandidates(input: SourceFiles, result: PipelineResult)
   for (const a of facts.activities) for (const o of a.origins) used.add(o.fileId);
   for (const p of facts.points) used.add(p.origin.fileId);
   for (const p of facts.droppedPoints) used.add(p.origin.fileId);
+  // STO-09 (D-54): a file whose raw positions own some time is used.
+  for (const p of facts.positions) used.add(p.origin.fileId);
+  for (const p of facts.droppedPositions) used.add(p.origin.fileId);
   for (const s of facts.stretches) {
     if (s.resolution !== 'pending') continue;
     used.add(s.newerFile);

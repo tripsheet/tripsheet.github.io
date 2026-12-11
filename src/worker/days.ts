@@ -166,7 +166,7 @@ export function downsample(points: readonly LatLng[], meters: number): [number, 
 /** STO-03, D-19: one list of pieces per trip item, keyed by its seq; a trip with no usable piece gets a straight line. */
 export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
   const out = new Map<number, TrackPiece[]>();
-  const times = result.facts.points;
+  const times = result.facts.track; // DIST-07 h, DIST-11: the map draws the track the trip was measured through
   result.items.forEach((it, seq) => {
     if (it.kind !== 'trip') return;
     const pieces: TrackPiece[] = [];

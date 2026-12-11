@@ -1,0 +1,86 @@
+{
+ "format": "tripsheet-timeline",
+ "version": 1,
+ "segmentIndex": [
+  0,
+  1,
+  2,
+  3,
+  4
+ ],
+ "semanticSegments": [
+  {
+   "startTime": "2026-03-02T08:00:00Z",
+   "endTime": "2026-03-02T08:10:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.0000°, 20.0000°"
+     },
+     "semanticType": "UNKNOWN",
+     "placeId": "place-x"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:10:00Z",
+   "endTime": "2026-03-02T08:20:00Z",
+   "activity": {
+    "start": {
+     "latLng": "10.0000°, 20.0000°"
+    },
+    "end": {
+     "latLng": "10.0100°, 20.0000°"
+    },
+    "distanceMeters": 1100,
+    "topCandidate": {
+     "type": "IN_PASSENGER_VEHICLE"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:20:00Z",
+   "endTime": "2026-03-02T08:30:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.0100°, 20.0000°"
+     },
+     "semanticType": "UNKNOWN",
+     "placeId": "place-x"
+    }
+   }
+  },
+  {
+   "startTime": "2026-03-02T08:10:00Z",
+   "endTime": "2026-03-02T08:20:00Z",
+   "timelinePath": [
+    {
+     "point": "10.0030°, 20.0000°",
+     "time": "2026-03-02T08:12:00Z"
+    },
+    {
+     "point": "10.0060°, 20.0000°",
+     "time": "2026-03-02T08:15:00Z"
+    },
+    {
+     "point": "10.0090°, 20.0000°",
+     "time": "2026-03-02T08:18:00Z"
+    }
+   ]
+  },
+  {
+   "startTime": "2023-05-01T08:00:00Z",
+   "endTime": "2023-05-01T09:00:00Z",
+   "visit": {
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "10.5000°, 20.5000°"
+     },
+     "semanticType": "UNKNOWN",
+     "placeId": "place-x"
+    }
+   }
+  }
+ ]
+}

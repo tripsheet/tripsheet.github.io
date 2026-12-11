@@ -796,3 +796,22 @@ describe('GPS acquiring at silence edges (SEG-11, SEG-13, SEG-14, DIST-06, DIST-
     expect(t.reviews).toEqual([]);
   });
 });
+
+describe('Conventions, SEG-06, DIST-11: raw positions never build (D-54, critical failure path)', () => {
+  const dist = import.meta.glob('../fixtures/synthetic/DIST-11-positions-drive.json', { eager: true, import: 'default' }) as Record<string, { cases: Case[] }>;
+  const cases = Object.values(dist).flatMap((f) => f.cases);
+  const shape = (items: readonly Item[]) => items.map((i) => ({ ...i, ...(i.kind === 'trip' ? { distance: null, evidence: [] } : {}) }));
+  it('covers a drive with parked jitter and positions that wander far inside the visit', () => { expect(cases).toHaveLength(2); });
+  for (const c of cases) {
+    it(`${c.name}: the same stops, trips, times, positions and reviews as with no positions`, () => {
+      const withPositions = build(c);
+      const without = build({ ...c, positions: [] });
+      expect(shape(withPositions.items)).toEqual(shape(without.items));
+      expect(pattern(withPositions.items)).toBe('S T S'); // no SEG-06 drive, no SEG-03 gap trip, no SEG-07 dwell in the visit
+      expect(reviewsOf(withPositions.items)).toEqual([]);
+      const visit = withPositions.items[2]!;
+      const plain = without.items[2]!;
+      expect([visit.start, visit.end]).toEqual([plain.start, plain.end]); // the trip's ends are not stretched
+    });
+  }
+});

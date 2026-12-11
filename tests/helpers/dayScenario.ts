@@ -7,7 +7,8 @@ import type { LatLng } from '../../src/core/geo';
 import type { CategoryAnswer } from '../../src/core/classify';
 import type { GasYes } from '../../src/core/places';
 import type { BuildInput, DriveAnswer, HaltAnswer, KnownPlace, LabelKind } from '../../src/core/segment';
-import type { PathPoint, TimelineFacts } from '../../src/core/timeline';
+import type { PathPoint, RawPosition, TimelineFacts } from '../../src/core/timeline';
+import { timelineTrack } from '../../src/core/track';
 
 export const T0 = Date.UTC(2026, 0, 5, 12, 0, 0);
 const M_PER_DEG_LAT = 111_195;
@@ -40,6 +41,8 @@ export interface DayScenario {
   /** VEN-07: venues placed by hand. */
   venues?: { store: string; at: XY }[];
   points?: [number, number, number][];
+  /** DIST-11: raw positions (accuracy 10 m, GPS) as [minute, x, y]; they measure and never build. */
+  positions?: [number, number, number][];
   /** DIST-10: Timeline points and dashcam fixes the importer dropped, as [minute, x, y]. */
   dropped?: [number, number, number][];
   droppedFixes?: [number, number, number][];
@@ -138,6 +141,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
   });
   for (const [m, x, y] of sc.points ?? []) addPoint(at(m), plane(x, y));
   points.sort((p, q) => p.time - q.time);
+  const positions: RawPosition[] = (sc.positions ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', signal: i }, accuracy: 10, source: 'GPS', speed: null })).sort((p, q) => p.time - q.time);
   visits.sort((p, q) => p.start - q.start);
   activities.sort((p, q) => p.start - q.start);
 
@@ -148,7 +152,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150, ...(p.tag ? { tag: p.tag } : {}),
   }));
   return {
-    periods, facts: { visits, activities, points, droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
+    periods, facts: { visits, activities, points, positions, droppedPositions: [], track: timelineTrack(points, positions), droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
     sessions: (sc.sessions ?? []).map(([s, e]) => ({ start: at(s), end: at(e) })), places,
     answers: {
       drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer })),

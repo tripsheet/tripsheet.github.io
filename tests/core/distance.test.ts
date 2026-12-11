@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Fix } from '../../src/core/dashcam';
 import { droppedIn, measureTrip, type DistCtx } from '../../src/core/distance';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
-import { activityMeters, googleMeters } from '../../src/core/track';
+import { activityMeters, googleMeters, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
 interface Case extends DayScenario { name: string; expect: string; reviews: string[] }
@@ -311,7 +311,7 @@ describe('SEG-05 carry in the distance', () => {
 // ---- small builders for the direct calls ----
 function ctxOf(over: { periods?: { status: string; fixes: Fix[]; droppedFixes: Fix[] }[]; dropped?: DistCtx['facts']['droppedPoints']; facts?: DistCtx['facts'] }): DistCtx {
   return {
-    facts: over.facts ?? { visits: [], activities: [], points: [], droppedPoints: over.dropped ?? [], stretches: [] },
+    facts: over.facts ?? { visits: [], activities: [], points: [], droppedPoints: over.dropped ?? [], positions: [], droppedPositions: [], track: [], stretches: [] },
     periods: (over.periods ?? []) as unknown as DistCtx['periods'], dashcamTime: [], silences: [],
   };
 }
@@ -321,3 +321,80 @@ function stopAt(p: { lat: number; lng: number }): Stop {
 function fakeTrip(o: Pick<WTrip, 'start' | 'end' | 'parts' | 'from' | 'to'>): WTrip {
   return { kind: 'trip', mode: 'drive', activities: [], route: null, carryInMeters: 0, evidence: [], reviews: [], ...o } as unknown as WTrip;
 }
+
+describe('DIST-11: raw positions measure a covered drive (D-54, regression for miles)', () => {
+  const pathOf = (c: Case, from: number, to: number) => pathMeters([plane(0, 0), ...c.positions!.filter(([m]) => m >= from && m <= to).map(([, x, y]) => plane(x, y)), plane(3000, 0)]);
+  it('a no-dashcam drive with dense positions is the positions path, not Google (3300 m); 0.8, no review, Google in the evidence', () => {
+    const c = fixture('DIST-11-positions-drive', 'a no-dashcam drive');
+    const t = trips(buildTimeline(expandDay(c)).items)[0]!;
+    expectDistance(t, pathOf(c, 10, 30), 'points', 0.8);
+    expect(t.distance!.value).toBeGreaterThan(3800); // Google said 3300, the straight line is 3000
+    expect(t.reviews).toEqual([]);
+    expect(t.distance!.evidence.map((e) => e.rule)).toEqual(['DIST-11', 'DIST-11']);
+    expect(t.distance!.evidence[0]!.note).toContain('41 raw positions');
+    expect(t.distance!.evidence[1]!.note).toContain('3300 m');
+  });
+  it('a 6 min hole in the positions, or fewer than 3, keeps Google: the same distance as with no positions (critical failure path)', () => {
+    for (const name of ['a 6 min hole', 'only 2 positions']) {
+      const c = fixture('DIST-11-sparse-positions', name);
+      const t = trips(buildTimeline(expandDay(c)).items)[0]!;
+      expectDistance(t, 3300, 'activity', 0.8);
+      const without = trips(buildTimeline(expandDay({ ...c, positions: [] })).items)[0]!;
+      expect(t.distance).toEqual(without.distance);
+    }
+  });
+  it('a split trip: each part is measured through the track on its own range and the parts add up to the drive', () => {
+    const base = fixture('DIST-05-split-per-part', 'a 20 min');
+    const positions: [number, number, number][] = Array.from({ length: 41 }, (_, k) => [10 + k * 0.5, k * 150, 0]);
+    const ts = trips(buildTimeline(expandDay({ ...base, positions })).items);
+    expect(ts).toHaveLength(2);
+    for (const t of ts) { expect(t.distance!.source).toBe('points'); expect(t.distance!.evidence[0]!.rule).toBe('DIST-11'); expect(t.distance!.confidence).toBe(0.8); }
+    expect(Math.abs(ts[0]!.distance!.value + ts[1]!.distance!.value - 6000)).toBeLessThan(5); // not Google's 6600
+  });
+  it('D-19: a covered dashcam run keeps DIST-07 whatever the positions say', () => {
+    const c = fixture('DIST-07-covered', 'a run of 5 km');
+    const wild: [number, number, number][] = Array.from({ length: 21 }, (_, k) => [10 + k * 0.5, k * 250, k % 2 === 0 ? 0 : 900]);
+    const t = trips(buildTimeline(expandDay({ ...c, positions: wild })).items)[0]!;
+    expectDistance(t, 5000, 'track', 0.95);
+    expect(t.distance).toEqual(trips(buildTimeline(expandDay(c)).items)[0]!.distance);
+  });
+  it('DIST-10: dropped positions count in the trip evidence', () => {
+    const p = { lat: 10, lng: 20, time: at(15), origin: { fileId: 'g', signal: 1 }, accuracy: 5, source: 'WIFI', speed: null };
+    const ctx = ctxOf({ facts: { ...ctxOf({}).facts, droppedPositions: [p] } });
+    expect(droppedIn(ctx, at(10), at(20))).toBe(1);
+  });
+  // DIST-11 (D-54): every branch that measures through the Timeline track reads positions; the dashcam part stays as it was.
+  it.each(['DIST-07 c/d join', 'DIST-07 g stretch', 'SEG-03 gap drive', 'DIST-06 mixed'])('%s: the distance runs through the positions off the straight line', (row) => {
+    const A = plane(0, 0), B = plane(3000, 0);
+    const pos = (min: number, x: number, y: number) => ({ ...plane(x, y), time: at(min), origin: { fileId: 'p', signal: min }, accuracy: 5, source: 'GPS', speed: null });
+    const positions = [pos(11, 300, 200), pos(13, 700, 200), pos(26, 2300, 200), pos(28, 2700, 200)];
+    const fixes: Fix[] = Array.from({ length: 11 }, (_, k) => ({ ...plane(1000 + k * 100, 0), time: at(15) + k * 10_000, epoch: 0, origin: { fileId: 'd', line: k } } as unknown as Fix));
+    const dashEnd = fixes[10]!.time;
+    const facts = (over: Partial<DistCtx['facts']>, withPositions: boolean): DistCtx['facts'] => {
+      const ps = withPositions ? positions : [];
+      return { ...ctxOf({}).facts, positions: ps, track: timelineTrack([], ps), ...over };
+    };
+    const base = { start: at(10), end: at(30), from: A, to: B };
+    const tl = (start: number, end: number) => ({ source: 'timeline' as const, start, end });
+    let trip: WTrip, ctxFor: (withPositions: boolean) => DistCtx, expected: number;
+    if (row === 'DIST-07 c/d join') {
+      trip = fakeTrip({ ...base, parts: [tl(at(10), at(15)), { source: 'dashcam', start: at(15), end: dashEnd, period: 0, first: 0, last: 10 }, tl(dashEnd, at(30))] });
+      ctxFor = (w) => ctxOf({ periods: [{ status: 'ok', fixes, droppedFixes: [] }], facts: facts({}, w) });
+      expected = pathMeters([A, positions[0]!, positions[1]!, fixes[0]!]) + trackMeters(fixes, at(15), dashEnd) + pathMeters([fixes[10]!, positions[2]!, positions[3]!, B]);
+    } else if (row === 'DIST-06 mixed') {
+      const act = { start: at(20), end: at(30), from: plane(1500, 0), to: B, distanceMeters: 1500, mode: 'IN_PASSENGER_VEHICLE', origins: [], cut: false };
+      trip = { ...fakeTrip({ ...base, parts: [tl(at(10), at(30))] }), activities: [0], route: 'DIST-06' } as WTrip;
+      ctxFor = (w) => ctxOf({ facts: facts({ activities: [act] }, w) });
+      expected = pathMeters([A, positions[0]!, positions[1]!, act.from]) + 1500;
+    } else {
+      trip = fakeTrip({ ...base, parts: [tl(at(10), at(30))] });
+      ctxFor = (w) => { const c = ctxOf({ facts: facts({}, w) }); return row === 'DIST-07 g stretch' ? { ...c, dashcamTime: [{ start: at(0), end: at(60) }] } : c; };
+      expected = pathMeters([A, ...positions, B]);
+    }
+    const withP = measureTrip(trip, stopAt(A), stopAt(B), ctxFor(true)).distance.value;
+    const without = measureTrip(trip, stopAt(A), stopAt(B), ctxFor(false)).distance.value;
+    expect(withP).toBeCloseTo(expected, 3);
+    expect(withP).toBeGreaterThan(without + 50);
+    if (row === 'DIST-07 c/d join') expect(trackMeters(fixes, at(15), dashEnd)).toBeCloseTo(1000, 0); // the dashcam part is the same with or without positions
+  });
+});

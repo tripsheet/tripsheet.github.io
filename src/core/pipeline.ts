@@ -15,7 +15,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 7;
+export const PIPELINE_VERSION = 8;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -67,9 +67,9 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const orders = mergeDoorDash(input.doordash);
   const eventTimes = orderEventTimes(orders);
   // 2. Dashcam periods against the Timeline points of every file, in time order (SRC-06).
-  // SRC-06 (c): a point held by several files (same time, lat, lng) votes once, the first in import order.
+  // SRC-06 (c), D-54: path points and raw positions vote alike; a point held by several files (same time, lat, lng) votes once, the first in import order.
   const seen = new Set<string>();
-  const points = input.timeline.flatMap((f) => f.points).filter((p) => {
+  const points = input.timeline.flatMap((f) => [...f.points, ...f.positions]).filter((p) => {
     const key = `${p.time}|${p.lat}|${p.lng}`;
     if (seen.has(key)) return false;
     seen.add(key);
