@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { deepStrictEqual } from 'node:assert';
 import { DatabaseSync } from 'node:sqlite';
 import { runnerImport } from 'vite';
 
@@ -73,7 +74,7 @@ class Stage extends Error {
 const stage = (name, f) => { try { return f(); } catch (e) { throw e instanceof Stage ? e : new Stage(name, e); } };
 const failed = (r) => r && typeof r === 'object' && 'errors' in r;
 
-let cmp, pipe, golden, tl, dd, dc, sm, gv;
+let cmp, pipe, golden, tl, tc, dd, dc, sm, gv;
 
 async function runPeriod(dir) {
   const base = join(fx, 'golden', dir);
@@ -83,6 +84,7 @@ async function runPeriod(dir) {
     return p;
   });
   const timeline = [], doordash = [], dashcam = [], sms = [];
+  const copies = { files: 0, segments: 0 }; // counts only
   stage('inputs', () => {
     period.inputs.forEach((input, i) => {
       const id = `in${i + 1}`; // never the path: it holds a date
@@ -100,6 +102,15 @@ async function runPeriod(dir) {
       if (!parse) throw new Error('unknown input type');
       const r = parse(id, text);
       if (!r.ok) throw new Error(r.warning.text);
+      if (ext === 'json') {
+        // SRC-11: the compact copy without a cutoff, fed in 1 MiB pieces as the importer does, parses identically.
+        const c = tc.createTimelineCompactor(-Infinity);
+        for (let at = 0; at < text.length; at += 1 << 20) c.push(text.slice(at, at + (1 << 20)));
+        const out = c.end();
+        if (!out.ok) throw new Error('compact copy refused');
+        deepStrictEqual(tl.parseTimeline(id, out.text), r);
+        copies.files++; copies.segments += out.kept;
+      }
       (ext === 'json' ? timeline : ext === 'csv' ? doordash : dashcam).push(r.file);
     });
   });
@@ -134,7 +145,7 @@ async function runPeriod(dir) {
     // Report only (issue #145): a failure here prints one line and changes neither the gate nor the exit code.
     try { venues = v1.stores ? gv.compareVenues(v1.stores, result.timeline.registry) : 'failed'; } catch { venues = 'failed'; }
   }
-  return { period: period.id, timeZone: period.timeZone, stems: gold.days.map((d) => d.stem), sides, noteErrors, venues };
+  return { period: period.id, copies, timeZone: period.timeZone, stems: gold.days.map((d) => d.stem), sides, noteErrors, venues };
 }
 
 async function main() {
@@ -142,6 +153,7 @@ async function main() {
   pipe = await load('pipeline.ts');
   golden = await load('golden.ts');
   tl = await load('timeline.ts');
+  tc = await load('timelineCompact.ts');
   dd = await load('doordash.ts');
   dc = await load('dashcam.ts');
   sm = await load('sms.ts');
@@ -154,6 +166,7 @@ async function main() {
     try {
       const report = await runPeriod(dir);
       console.log(cmp.formatReport(report, detail ? 'detail' : 'aggregates'));
+      console.log(`${report.period}: Timeline compact copy parses identically (${report.copies.files} files, ${report.copies.segments} segments)`);
       if (report.venues === 'failed') console.log(`${report.period}: venues failed`);
       else if (report.venues) console.log(gv.formatVenueReport(report.period, report.venues, detail ? 'detail' : 'aggregates'));
       if (report.sides.some((s) => !s.gate)) code = Math.max(code, 1);
