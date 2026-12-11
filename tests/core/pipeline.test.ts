@@ -120,7 +120,7 @@ describe('SRC-06 (c) a Timeline point held by several files votes once', () => {
       return r.file;
     });
     const timeline = (id: string): TimelineFile => ({
-      fileId: id, visits: [], activities: [], droppedPoints: [], duplicatePoints: 0, warnings: [],
+      fileId: id, visits: [], activities: [], droppedPoints: [], positions: [], droppedPositions: [], duplicatePoints: 0, warnings: [],
       points: x.timeline.map((p) => ({ ...p, origin: { fileId: id, segment: 0 } })),
     });
     const run = (tls: TimelineFile[]) => runPipeline({

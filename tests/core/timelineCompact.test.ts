@@ -79,6 +79,7 @@ describe('SRC-11 cutoff boundary', () => {
       activities: f.activities.map((a) => ({ ...a, origins: a.origins.map(back) })),
       points: f.points.map((p) => ({ ...p, origin: back(p.origin) })),
       droppedPoints: f.droppedPoints.map((p) => ({ ...p, origin: back(p.origin) })),
+      // SRC-05: the original files carry no copy index, so a raw position's origin is the same in both parses.
       warnings: f.warnings.map((w) => {
         const o = w.origin ? back(w.origin) : undefined;
         // The text names the segment index: rebuild it from the original index.
@@ -104,7 +105,7 @@ describe('SRC-11 cutoff boundary', () => {
   it('holds no text of fields SRC-01 does not read', () => {
     const r = compact(cutoffFixture, cut.ms);
     if (!r.ok) throw new Error(r.code);
-    for (const s of ['rawSignals', 'probability', 'userLocationProfile', 'hierarchyLevel', 'frequentPlaces']) expect(r.text).not.toContain(s);
+    for (const s of ['devicesRecords', 'probableActivities', 'altitudeMeters', 'probability', 'userLocationProfile', 'hierarchyLevel', 'frequentPlaces']) expect(r.text).not.toContain(s);
   });
 });
 
@@ -113,7 +114,7 @@ describe('SRC-11 chunking', () => {
     const whole = copyOf(cutoffFixture);
     for (const size of [1, 2, 3, 7, 64]) {
       const r = compact(cutoffFixture, -Infinity, size);
-      expect(r).toEqual({ ok: true, text: whole, kept: 11, dropped: 0 });
+      expect(r).toEqual({ ok: true, text: whole, kept: 11, dropped: 0, positions: 0 });
     }
   });
   it('handles tokens, literals and escapes split across chunks', () => {

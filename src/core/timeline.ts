@@ -1,7 +1,7 @@
 // Google Timeline importer and merge of overlapping files (design 0008).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end).
 import { haversineMeters, parseTimelineLatLng, type LatLng } from './geo';
-import { dropOutliers, type TimedPoint } from './track';
+import { dropOutliers, timelineTrack, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0008, section 5) ----
 const MINUTE_MS = 60_000;
@@ -20,6 +20,8 @@ const ANSWER_MIN_OVERLAP = 0.5;
 const EPSILON = 1e-9;
 /** SEG-09 (only this one value is read here): Google's mode for a drive. */
 const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
+/** SRC-01 (D-54): a raw position is kept only when its accuracy is at most this many meters; a starting value to check on golden data. */
+export const MAX_POSITION_ACCURACY_M = 50;
 
 // ---- Types (design 0008, section 4) ----
 /** SRC-05: where a fact came from. */
@@ -43,11 +45,19 @@ export interface Activity {
   origins: Origin[]; cut: boolean;
 }
 export interface PathPoint extends TimedPoint { readonly origin: Origin }
+/** SRC-05: a raw position's origin is the file plus its index in the original `rawSignals`. */
+export interface SignalOrigin { readonly fileId: string; readonly signal: number }
+/** SRC-01 (D-54, design 0029): a kept `position` record of `rawSignals`. */
+export interface RawPosition extends TimedPoint {
+  readonly origin: SignalOrigin; readonly accuracy: number;
+  readonly source: string | null; readonly speed: number | null;
+}
 
 export interface TimelineFile {
   fileId: string; visits: Visit[]; activities: Activity[];
   points: PathPoint[];
   droppedPoints: PathPoint[];
+  positions: RawPosition[]; droppedPositions: RawPosition[];
   duplicatePoints: number;
   warnings: ImportWarning[];
 }
@@ -68,6 +78,10 @@ export interface ConflictStretch extends TimeRange {
 export interface TimelineFacts {
   visits: Visit[]; activities: Activity[];
   points: PathPoint[]; droppedPoints: PathPoint[];
+  /** SRC-01, SRC-07, DIST-10: kept and dropped raw positions. They measure and never build (Conventions). */
+  positions: RawPosition[]; droppedPositions: RawPosition[];
+  /** DIST-11: the Timeline track, derived from `points` and `positions`; not stored in the working DB. */
+  track: (PathPoint | RawPosition)[];
   stretches: ConflictStretch[];
 }
 
@@ -110,6 +124,22 @@ const pick = (v: unknown, ...keys: string[]): unknown => {
 };
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
+/**
+ * SRC-01 (D-54): one `rawSignals` element as a raw position, or null. Kept only when its `position` object has a
+ * parsable `timestamp` and `LatLng` and a finite `accuracyMeters` of at most MAX_POSITION_ACCURACY_M. The same
+ * predicate decides what SRC-11's copy writes.
+ */
+export function readPosition(el: unknown): { lat: number; lng: number; time: number; accuracy: number; source: string | null; speed: number | null } | null {
+  const pos = pick(el, 'position');
+  if (!isObj(pos)) return null;
+  const time = parseTime(pos.timestamp);
+  const at = latLngOf(pos.LatLng);
+  const acc = pos.accuracyMeters;
+  if (time === null || !at || typeof acc !== 'number' || !Number.isFinite(acc) || acc > MAX_POSITION_ACCURACY_M) return null;
+  const sp = pos.speedMetersPerSecond;
+  return { ...at, time, accuracy: acc, source: strOrNull(pos.source), speed: typeof sp === 'number' && Number.isFinite(sp) ? sp : null };
+}
+
 /** SRC-01, SRC-02, SRC-05, DIST-10: reads one Timeline export into facts with typed warnings. */
 export function parseTimeline(fileId: string, text: string): TimelineParse {
   let json: unknown;
@@ -122,10 +152,20 @@ export function parseTimeline(fileId: string, text: string): TimelineParse {
   }
   // SRC-01, SRC-05, SRC-11: a compact copy names each segment's index in the original file.
   let index: readonly number[] | null = null;
+  // SRC-01 (D-54): the `rawSignals` list and each element's index in the original file's list.
+  let signals: readonly unknown[] = isObj(json) && Array.isArray(json.rawSignals) ? json.rawSignals : [];
+  let signalIndex: readonly number[] | null = null;
   if (isObj(json) && json.format === COPY_FORMAT) {
+    const increasing = (a: unknown): a is number[] =>
+      Array.isArray(a) && a.every((n, k) => Number.isSafeInteger(n) && n >= 0 && (k === 0 || n > (a[k - 1] as number)));
     const si = json.segmentIndex;
-    const ok = json.version === 1 && Array.isArray(si) && si.length === segs.length
-      && si.every((n, k) => Number.isSafeInteger(n) && n >= 0 && (k === 0 || n > (si[k - 1] as number)));
+    let ok = (json.version === 1 || json.version === 2) && increasing(si) && si.length === segs.length;
+    if (ok && json.version === 2) {
+      // Version 2 holds the kept positions and their original indexes; version 1 holds none.
+      const gi = json.signalIndex, rs = json.rawSignals;
+      ok = increasing(gi) && Array.isArray(rs) && gi.length === rs.length;
+      if (ok) { signalIndex = gi as number[]; signals = rs as unknown[]; }
+    } else signals = [];
     if (!ok) return { ok: false, warning: { code: 'TL_BAD_COPY', text: TL_TEXT.badCopy } };
     index = si as number[];
   }
@@ -196,7 +236,22 @@ export function parseTimeline(fileId: string, text: string): TimelineParse {
   unique.sort((a, b) => a.time - b.time);
   // DIST-10: on this file's own points, after duplicates are removed, before SRC-07 picks points.
   const { kept, dropped } = dropOutliers(unique);
-  return { ok: true, file: { fileId, visits, activities, points: kept, droppedPoints: dropped, duplicatePoints: raw.length - unique.length, warnings } };
+
+  // SRC-01, SRC-05, DIST-10 (D-54): raw positions, a point stream of their own: duplicates once, in time order, outliers dropped.
+  const rawPositions: RawPosition[] = [];
+  signals.forEach((el, k) => {
+    const r = readPosition(el);
+    if (r) rawPositions.push({ ...r, origin: { fileId, signal: signalIndex === null ? k : signalIndex[k]! } });
+  });
+  const seenPos = new Set<string>();
+  const uniquePos = rawPositions.filter((p) => {
+    const key = `${p.time}|${p.lat}|${p.lng}`;
+    if (seenPos.has(key)) return false;
+    seenPos.add(key);
+    return true;
+  }).sort((a, b) => a.time - b.time);
+  const { kept: keptPos, dropped: droppedPos } = dropOutliers(uniquePos);
+  return { ok: true, file: { fileId, visits, activities, points: kept, droppedPoints: dropped, positions: keptPos, droppedPositions: droppedPos, duplicatePoints: raw.length - unique.length, warnings } };
 }
 
 // ---- Merge (SRC-07) ----
@@ -528,15 +583,26 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
 
   // Step 10: points from the owner of their time; elsewhere from the latest file with points in that minute.
   const latest = new Map<number, string>();
-  for (const f of list) for (const p of f.points) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+  // SRC-07 (D-54): raw positions follow the same owners as path points, so two files never interleave.
+  for (const f of list) {
+    for (const p of f.points) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+    for (const p of f.positions) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+  }
   const ownerOfPoint = (t: number) => findRange(owners, t)?.owner ?? latest.get(Math.floor(t / MINUTE_MS));
   const points: PathPoint[] = [], droppedPoints: PathPoint[] = [];
   for (const f of list) {
     for (const p of f.points) if (ownerOfPoint(p.time) === f.fileId) points.push(p);
     for (const p of f.droppedPoints) if (ownerOfPoint(p.time) === f.fileId) droppedPoints.push(p);
   }
+  const positions: RawPosition[] = [], droppedPositions: RawPosition[] = [];
+  for (const f of list) {
+    for (const p of f.positions) if (ownerOfPoint(p.time) === f.fileId) positions.push(p);
+    for (const p of f.droppedPositions) if (ownerOfPoint(p.time) === f.fileId) droppedPositions.push(p);
+  }
   points.sort((a, b) => a.time - b.time);
   droppedPoints.sort((a, b) => a.time - b.time);
+  positions.sort((a, b) => a.time - b.time);
+  droppedPositions.sort((a, b) => a.time - b.time);
   // A stretch is superseded only where a stretch of a later fold covers its time (a later conflict decided it
   // again); a later file that merely agrees with the provisional owner leaves it standing.
   const kept: ConflictStretch[] = [];
@@ -544,5 +610,6 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
     const later: Rng[] = folds.slice(fi + 1).flat().map((x) => ({ start: x.start, end: x.end })).sort((x, y) => x.start - y.start);
     kept.push(...subtract(fs, later));
   });
-  return { visits, activities, points, droppedPoints, stretches: kept };
+  // DIST-11: the track the DIST rules measure through.
+  return { visits, activities, points, droppedPoints, positions, droppedPositions, track: timelineTrack(points, positions), stretches: kept };
 }

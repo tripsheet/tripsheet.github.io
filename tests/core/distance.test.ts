@@ -311,7 +311,7 @@ describe('SEG-05 carry in the distance', () => {
 // ---- small builders for the direct calls ----
 function ctxOf(over: { periods?: { status: string; fixes: Fix[]; droppedFixes: Fix[] }[]; dropped?: DistCtx['facts']['droppedPoints']; facts?: DistCtx['facts'] }): DistCtx {
   return {
-    facts: over.facts ?? { visits: [], activities: [], points: [], droppedPoints: over.dropped ?? [], stretches: [] },
+    facts: over.facts ?? { visits: [], activities: [], points: [], droppedPoints: over.dropped ?? [], positions: [], droppedPositions: [], track: [], stretches: [] },
     periods: (over.periods ?? []) as unknown as DistCtx['periods'], dashcamTime: [], silences: [],
   };
 }

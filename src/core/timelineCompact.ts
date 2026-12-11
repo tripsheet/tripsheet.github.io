@@ -1,9 +1,9 @@
 // SRC-11 (design 0028): reads a Timeline export as a stream of text chunks and builds the compact copy.
 // Pure: no DOM, network, storage, clock or randomness.
-import { COPY_FORMAT, parseTime } from './timeline';
+import { COPY_FORMAT, parseTime, readPosition } from './timeline';
 
 export type CompactResult =
-  | { ok: true; text: string; kept: number; dropped: number }
+  | { ok: true; text: string; kept: number; dropped: number; positions: number }
   | { ok: false; code: 'TL_NOT_JSON' | 'TL_NO_SEGMENTS' | 'TL_ALL_OLD' | 'TL_TOO_LARGE' };
 
 export interface TimelineCompactor {
@@ -83,6 +83,17 @@ function projectPath(v: unknown[]): Json {
     return r;
   });
 }
+/** SRC-11 (D-54): a kept raw position, the leaves SRC-01 reads; `altitudeMeters` and everything else is dropped. */
+function projectPosition(el: unknown): Json {
+  const p = isObj(el) && isObj(el.position) ? el.position : {};
+  const r: Record<string, Json> = {};
+  set(r, 'LatLng', leaf(p.LatLng));
+  set(r, 'timestamp', leaf(p.timestamp));
+  set(r, 'accuracyMeters', leaf(p.accuracyMeters));
+  set(r, 'source', leaf(p.source));
+  set(r, 'speedMetersPerSecond', leaf(p.speedMetersPerSecond));
+  return { position: r };
+}
 /** `null` is left out; an object or array is projected; any other value becomes 0 (SRC-01 warns the same). */
 function projectSegment(seg: unknown): Json {
   if (!isObj(seg)) return 0;
@@ -103,6 +114,16 @@ function stringify(v: Json): string {
   if (typeof v === 'string') return JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map(stringify).join(',')}]`;
   return `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}:${stringify(x)}`).join(',')}}`;
+}
+
+/**
+ * SRC-11, STO-01 (D-54): the re-import of a version-1 copy. The new copy keeps the stored copy's segments exactly and takes
+ * the raw positions of `fresh` (the copy of today's read of the same original file); both are texts made by this module.
+ */
+export function upgradeCopy(stored: string, fresh: string): string {
+  const a = JSON.parse(stored) as Record<string, Json>;
+  const b = JSON.parse(fresh) as Record<string, Json>;
+  return stringify({ format: COPY_FORMAT, version: 2, segmentIndex: a.segmentIndex!, semanticSegments: a.semanticSegments!, signalIndex: b.signalIndex!, rawSignals: b.rawSignals! });
 }
 
 // ---- Scanner states ----
@@ -127,20 +148,24 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
   // capture of one raw text (a top-level key or one segment) across chunks
   let capturing = false, capStart = 0, capLen = 0;
   let capParts: string[] = [];
-  let capKind: 'key' | 'segment' = 'segment';
+  let capKind: 'key' | 'segment' | 'signal' = 'segment';
   // token lexing (number or literal), kept only across chunks
   let tokStart = 0, tokCarried = 0;
   let tokParts: string[] = [];
   // document facts
   let topType: 'object' | 'array' | 'scalar' | null = null;
-  let keyIsSegments = false;
+  let keyIsSegments = false, keyIsSignals = false;
   let segKind: 'none' | 'array' | 'other' = 'none';
-  let inSegments = false;
+  let inSegments = false, inSignals = false;
   let elemIndex = 0;
   let kept: string[] = [];
   let keptIndex: number[] = [];
   let keptChars = 0;
   let dropped = 0;
+  // SRC-11 (D-54): the kept raw positions of the last `rawSignals` array
+  let sigElem = 0, sigChars = 0;
+  let sigKept: string[] = [];
+  let sigIndex: number[] = [];
 
   const fail = (code: 'TL_NOT_JSON' | 'TL_TOO_LARGE'): false => { failed ??= code; return false; };
 
@@ -150,13 +175,24 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
     if (raw.length > limits.segment) return fail('TL_TOO_LARGE');
     let v: unknown;
     try { v = JSON.parse(raw); } catch { return fail('TL_NOT_JSON'); }
-    if (capKind === 'key') { keyIsSegments = v === 'semanticSegments'; return true; }
+    if (capKind === 'key') { keyIsSegments = v === 'semanticSegments'; keyIsSignals = v === 'rawSignals'; return true; }
+    if (capKind === 'signal') {
+      // SRC-11: kept when SRC-01 keeps it as a raw position and its time is not before the cutoff; others leave no trace.
+      const si = sigElem++;
+      const pos = readPosition(v);
+      if (pos === null || pos.time < cutoffMs) return true;
+      const text = stringify(projectPosition(v));
+      sigChars += text.length + 1;
+      if (keptChars + sigChars > limits.output) return fail('TL_TOO_LARGE');
+      sigKept.push(text); sigIndex.push(si);
+      return true;
+    }
     const i = elemIndex++;
     const end = isObj(v) ? parseTime(v.endTime) : null;
     if (end !== null && end < cutoffMs) { dropped++; return true; }
     const text = stringify(projectSegment(v));
     keptChars += text.length + 1;
-    if (keptChars > limits.output) return fail('TL_TOO_LARGE');
+    if (keptChars + sigChars > limits.output) return fail('TL_TOO_LARGE');
     kept.push(text); keptIndex.push(i);
     return true;
   };
@@ -169,13 +205,16 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
         segKind = c === 0x5b ? 'array' : 'other';
         kept = []; keptIndex = []; keptChars = 0; dropped = 0; elemIndex = 0;
       }
+      if (keyIsSignals) {
+        sigKept = []; sigIndex = []; sigChars = 0; sigElem = 0;
+      }
     }
-    if (stack.length === 2 && inSegments) { capturing = true; capStart = i; capLen = 0; capKind = 'segment'; }
+    if (stack.length === 2 && (inSegments || inSignals)) { capturing = true; capStart = i; capLen = 0; capKind = inSegments ? 'segment' : 'signal'; }
   };
 
   /** A value ended; `i` is the index just after it. */
   const valueEnded = (chunk: string, i: number): boolean => {
-    if (capturing && capKind === 'segment' && stack.length === 2) {
+    if (capturing && capKind !== 'key' && stack.length === 2) {
       capParts.push(chunk.slice(capStart, i));
       if (!finishCapture(capParts.join(''))) return false;
     }
@@ -237,7 +276,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
         case VALUE: case VALUE_OR_END: {
           if (state === VALUE_OR_END && c === 0x5d) { // empty array
             stack.pop();
-            if (stack.length === 1) inSegments = false;
+            if (stack.length === 1) { inSegments = false; inSignals = false; }
             i++;
             if (!valueEnded(chunk, i)) return false;
             continue;
@@ -245,7 +284,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
           beginValue(c, i);
           if (failed) return false;
           if (c === 0x7b || c === 0x5b) {
-            if (c === 0x5b && stack.length === 1 && stack[0] === 0x7b && keyIsSegments) inSegments = true;
+            if (c === 0x5b && stack.length === 1 && stack[0] === 0x7b) { if (keyIsSegments) inSegments = true; if (keyIsSignals) inSignals = true; }
             if (stack.length >= MAX_DEPTH) return fail('TL_NOT_JSON');
             stack.push(c);
             state = c === 0x7b ? KEY_OR_END : VALUE_OR_END;
@@ -278,7 +317,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
           if (c === 0x2c) { state = top === 0x7b ? KEY : VALUE; i++; }
           else if ((c === 0x7d && top === 0x7b) || (c === 0x5d && top === 0x5b)) {
             stack.pop(); i++;
-            if (c === 0x5d && stack.length === 1) inSegments = false;
+            if (c === 0x5d && stack.length === 1) { inSegments = false; inSignals = false; }
             if (!valueEnded(chunk, i)) return false;
           } else return fail('TL_NOT_JSON');
           break;
@@ -306,8 +345,8 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
       if (state !== DONE || lex !== LEX_NONE) return { ok: false, code: 'TL_NOT_JSON' };
       if (topType !== 'object' || segKind !== 'array') return { ok: false, code: 'TL_NO_SEGMENTS' };
       if (kept.length === 0 && dropped > 0) return { ok: false, code: 'TL_ALL_OLD' };
-      const text = `{"format":"${COPY_FORMAT}","version":1,"segmentIndex":[${keptIndex.join(',')}],"semanticSegments":[${kept.join(',')}]}`;
-      return { ok: true, text, kept: kept.length, dropped };
+      const text = `{"format":"${COPY_FORMAT}","version":2,"segmentIndex":[${keptIndex.join(',')}],"semanticSegments":[${kept.join(',')}],"signalIndex":[${sigIndex.join(',')}],"rawSignals":[${sigKept.join(',')}]}`;
+      return { ok: true, text, kept: kept.length, dropped, positions: sigKept.length };
     },
   };
 }

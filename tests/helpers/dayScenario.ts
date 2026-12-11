@@ -148,7 +148,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150, ...(p.tag ? { tag: p.tag } : {}),
   }));
   return {
-    periods, facts: { visits, activities, points, droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
+    periods, facts: { visits, activities, points, positions: [], droppedPositions: [], track: points, droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
     sessions: (sc.sessions ?? []).map(([s, e]) => ({ start: at(s), end: at(e) })), places,
     answers: {
       drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer })),

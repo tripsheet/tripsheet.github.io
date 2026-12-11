@@ -90,7 +90,7 @@ describe('mergeTimelines (SRC-07)', () => {
   it('one file comes out unchanged, and the same file twice is a no-op', () => {
     const f = read('v', validDay);
     const one = mergeTimelines([f], NO_CHECK, []);
-    expect(one).toEqual({ visits: f.visits, activities: f.activities, points: f.points, droppedPoints: [], stretches: [] });
+    expect(one).toEqual({ visits: f.visits, activities: f.activities, points: f.points, droppedPoints: [], positions: [], droppedPositions: [], track: f.points, stretches: [] });
     expect(mergeTimelines([f, read('v', validDay)], NO_CHECK, [])).toEqual(one);
   });
 
