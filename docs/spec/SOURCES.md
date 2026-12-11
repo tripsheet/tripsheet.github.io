@@ -19,9 +19,10 @@ Each segment has `startTime` and `endTime` (ISO 8601 with a UTC offset) and exac
 | `timelinePath` | Raw points about a minute apart in fixed two-hour windows: `[{ point, time }]` | Trip waypoints, lost-movement detection |
 
 What is stored (D-53, SRC-11, design 0028): the file is read once as a stream and stored as a
-compact copy that keeps only `semanticSegments`, with the fields listed above (`timelinePath` points
-included) and each segment's original index, from January 1 of the cutoff year on. `rawSignals`,
-`userLocationProfile` and probabilities are not kept (positions will be, D-54, #176). The file id is the SHA-256 of the
+compact copy that keeps `semanticSegments`, with the fields listed above (`timelinePath` points
+included) and each segment's original index, from January 1 of the cutoff year on, and the `position`
+records of `rawSignals` with accuracy of 50 m or less and their original indexes (D-54, SRC-01, SRC-11).
+`userLocationProfile`, the other `rawSignals` records and probabilities are not kept. The file id is the SHA-256 of the
 original file, so importing the same export again is recognized. An export can be hundreds of MB
 to several GB; it has no size limit of its own.
 
@@ -43,9 +44,9 @@ Known quirks:
 
 ### Other top-level keys (checked on the first real export, issue #173)
 
-Besides `semanticSegments` the export has `rawSignals` and `userLocationProfile`. Tripsheet will keep
-and use `position` records with accuracy of 50 m or less and drop the rest (D-54, issue #176); until that is built
-only `semanticSegments` is read.
+Besides `semanticSegments` the export has `rawSignals` and `userLocationProfile`. Tripsheet keeps
+and uses `position` records with accuracy of 50 m or less and drops the rest (D-54, issue #176, design 0029):
+they measure distances and never build stops or trips (DIST-11).
 
 `rawSignals` covers only a rolling window of about the last 30 days before the export, while
 `semanticSegments` reaches much further back, so raw signals can never help with older days. It is most of the file (about 85% of its size). Each
