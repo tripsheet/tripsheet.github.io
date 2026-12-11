@@ -111,6 +111,9 @@ const LEX_NONE = 0, LEX_STRING = 1, LEX_TOKEN = 2;
 const TOKEN_RE = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)$/;
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09;
 const isHex = (c: number): boolean => (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66);
+/** No number or literal is longer; no real file nests deeper. Both bound what a hostile file can make the reader hold. */
+const MAX_TOKEN = 1024;
+const MAX_DEPTH = 256;
 const ESCAPES = '"\\/bfnrtu';
 
 /** SRC-11, SRC-01: fed text in chunks of any size; rejects what JSON.parse rejects, reads values with JSON.parse. */
@@ -126,7 +129,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
   let capParts: string[] = [];
   let capKind: 'key' | 'segment' = 'segment';
   // token lexing (number or literal), kept only across chunks
-  let tokStart = 0;
+  let tokStart = 0, tokCarried = 0;
   let tokParts: string[] = [];
   // document facts
   let topType: 'object' | 'array' | 'scalar' | null = null;
@@ -183,7 +186,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
   const endToken = (chunk: string, i: number): boolean => {
     lex = LEX_NONE;
     const text = tokParts.length === 0 ? chunk.slice(tokStart, i) : tokParts.join('') + chunk.slice(0, i);
-    tokParts = [];
+    tokParts = []; tokCarried = 0;
     if (!TOKEN_RE.test(text)) return fail('TL_NOT_JSON');
     return valueEnded(chunk, i);
   };
@@ -225,6 +228,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
           if (!endToken(chunk, i)) return false;
           continue; // the delimiter is handled in the new state
         }
+        if (tokCarried + (i - tokStart) >= MAX_TOKEN) return fail('TL_NOT_JSON');
         i++; continue;
       }
       if (isWs(c)) { i++; continue; }
@@ -242,13 +246,14 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
           if (failed) return false;
           if (c === 0x7b || c === 0x5b) {
             if (c === 0x5b && stack.length === 1 && stack[0] === 0x7b && keyIsSegments) inSegments = true;
+            if (stack.length >= MAX_DEPTH) return fail('TL_NOT_JSON');
             stack.push(c);
             state = c === 0x7b ? KEY_OR_END : VALUE_OR_END;
             i++;
           } else if (c === 0x22) {
             lex = LEX_STRING; strIsKey = false; esc = false; hexLeft = 0; i++;
           } else if (c === 0x2d || (c >= 0x30 && c <= 0x39) || c === 0x74 || c === 0x66 || c === 0x6e) {
-            lex = LEX_TOKEN; tokStart = i; tokParts = []; i++;
+            lex = LEX_TOKEN; tokStart = i; tokParts = []; tokCarried = 0; i++;
           } else return fail('TL_NOT_JSON');
           break;
         }
@@ -281,7 +286,7 @@ export function createTimelineCompactor(cutoffMs: number, limits: CompactLimits 
       }
     }
     // The chunk ended: what is still being read is kept for the next one.
-    if (lex === LEX_TOKEN) tokParts.push(chunk.slice(tokStart));
+    if (lex === LEX_TOKEN) { tokParts.push(chunk.slice(tokStart)); tokCarried += n - tokStart; }
     if (capturing) {
       capParts.push(chunk.slice(capStart));
       capLen += n - capStart;

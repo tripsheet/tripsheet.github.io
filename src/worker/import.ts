@@ -5,7 +5,7 @@ import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
 import { TL_TEXT, type Activity } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
-import { MAX_SEGMENT_BYTES, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
+import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { Sha256 } from '../storage/sha256';
 import { addRawSource, readVaultInputs, type SourceKind } from '../storage/vault';
 import { readWorkStatus, type RejectedSource } from '../storage/work';
@@ -49,7 +49,6 @@ function compactFailure(code: Extract<CompactResult, { ok: false }>['code'], dat
 }
 
 type Streamed = { refused: string } | { sha256: string; result: CompactResult };
-const isSpace = (c: string): boolean => c === ' ' || c === '\n' || c === '\r' || c === '\t';
 
 /**
  * SRC-10, SRC-11: a file over `maxBytes` can only be a Timeline export. One pass over the stream: the hash of the
@@ -59,7 +58,7 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
   if (isZip(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return { refused: MSG_VAULT };
   const hash = new Sha256();
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  const compactor = createTimelineCompactor(cutoffMs, { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_BYTES });
+  const compactor = createTimelineCompactor(cutoffMs, { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_CHARS });
   const reader = file.stream().getReader();
   let read = 0, percent = -1, first = false, going = true;
   try {
@@ -70,7 +69,7 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
       read += value.length;
       const text = decoder.decode(value, { stream: true });
       if (!first) {
-        const at = [...text].findIndex((c) => !isSpace(c));
+        const at = text.search(/[^ \t\n\r]/);
         if (at >= 0) {
           if (text[at] !== '{') return { refused: MSG_TOO_LARGE };
           first = true;
@@ -104,7 +103,7 @@ const isStored = (vault: Database, sha256: string): boolean => vault.selectValue
 async function prepare(vault: Database, file: Blob, now: number, maxBytes: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Prepared | Already | string> {
   // SRC-11: the cutoff of this import, in the vault's time zone.
   const cut = timelineKeepFrom(now, readVaultInputs(vault).timeZone);
-  const limits = { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_BYTES };
+  const limits = { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_CHARS };
   if (file.size > maxBytes) {
     const s = await readLarge(file, cut.ms, onProgress);
     if ('refused' in s) return s.refused;
@@ -150,7 +149,8 @@ export async function addSource(
   return {
     fileName: name, outcome: added ? 'added' : 'already', kind,
     warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS),
-    dropped: kind === 'timeline' ? p.dropped : r.dropped, keptFrom: p.keptFrom,
+    // Nothing new was stored: the cutoff's counts would describe a file that is not this copy.
+    dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? p.keptFrom : null,
   };
 }
 

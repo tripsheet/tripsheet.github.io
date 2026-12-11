@@ -200,6 +200,30 @@ describe('SRC-11 strictness (the reader rejects what JSON.parse rejects)', () =>
   });
 });
 
+describe('SRC-11 hostile input stays bounded', () => {
+  it('nesting deeper than the cap fails, streamed in small chunks', () => {
+    const c = createTimelineCompactor(-Infinity);
+    let ok = true, fed = 0;
+    for (; ok && fed < 100_000; fed++) ok = c.push('[[[[[[[[');
+    expect(ok).toBe(false);
+    expect(fed).toBeLessThan(100);
+    expect(c.end()).toEqual({ ok: false, code: 'TL_NOT_JSON' });
+  });
+  it('a number or literal that never ends fails once past the bound, across chunks', () => {
+    for (const start of ['{"a":1', '{"a":tru', '{"a":-']) {
+      const c = createTimelineCompactor(-Infinity);
+      c.push(start);
+      let ok = true, fed = 0;
+      for (; ok && fed < 100_000; fed++) ok = c.push('1111111111');
+      expect(ok).toBe(false);
+      expect(fed).toBeLessThan(200);
+      expect(c.end()).toEqual({ ok: false, code: 'TL_NOT_JSON' });
+    }
+    // A long but legal number inside the bound still reads.
+    expect(compact(`{"semanticSegments":[${'1'.repeat(1000)}]}`)).toMatchObject({ ok: true });
+  });
+});
+
 describe('SRC-11 shapes and limits', () => {
   it('a top level that is not an object, or has no list, is not a Timeline', () => {
     for (const t of ['[]', '[{"semanticSegments":[]}]', '5', '"semanticSegments"', '{"semanticSegments":{}}', '{"semanticSegments":null}', '{"a":[]}', '{}']) {

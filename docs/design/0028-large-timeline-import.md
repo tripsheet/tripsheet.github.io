@@ -7,7 +7,7 @@ host. Open questions: one for later, not blocking (section 8).
 
 ## 1. Context
 
-Kirill's Timeline export is about 220 MB for two years; long-time Google users have several GB,
+A typical two-year Timeline export is a few hundred MB; long-time Google users have several GB,
 and Google exports the whole history at once. The import refuses any file over 128 MiB
 (SRC-10, `MAX_SOURCE_BYTES` in src/storage/importError.ts:10). Raising the cap does not help,
 because the file is held whole several times:
@@ -109,7 +109,7 @@ Projection, chosen so SRC-01 reads the same thing:
 export type CompactResult =
   | { ok: true; text: string; kept: number; dropped: number }
   | { ok: false; code: 'TL_NOT_JSON' | 'TL_NO_SEGMENTS' | 'TL_ALL_OLD' | 'TL_TOO_LARGE' };
-export interface TimelineCompactor { push(chunk: string): void; end(): CompactResult }
+export interface TimelineCompactor { push(chunk: string): boolean; /* false once the read has failed: stop feeding */ end(): CompactResult }
 export function createTimelineCompactor(cutoffMs: number, limits?: { output: number; segment: number }): TimelineCompactor;
 export function timelineKeepFrom(nowMs: number, timeZone: string): { date: string; ms: number };
 ```
@@ -192,7 +192,7 @@ stored data.
 | src/core/timelineCompact.ts (new) | `timelineKeepFrom`, `createTimelineCompactor` (scanner, capture, projection, cutoff). Rule comments: SRC-11, SRC-01. |
 | src/core/timeline.ts | Export `parseTime`. `TL_BAD_COPY`; read `format`/`segmentIndex` (SRC-01, SRC-05). |
 | src/storage/sha256.ts (new) | `class Sha256 { update(bytes: Uint8Array): void; hex(): string }`, FIPS 180-4, about 80 lines. |
-| src/storage/importError.ts | Comment: the cap is the whole-read limit and the copy limit. Add `MAX_SEGMENT_BYTES = 16 MiB`. |
+| src/storage/importError.ts | Comment: the cap is the whole-read limit and the copy limit. Add `MAX_SEGMENT_CHARS = 16 MiB`. |
 | src/worker/import.ts | `addSource(vault, fileName, file: Blob, now, maxBytes = MAX_SOURCE_BYTES, onProgress?)`; the stream path; cutoff from `readVaultInputs(vault).timeZone`; `keptFrom`, `dropped`. |
 | src/worker/protocol.ts | `addSource` carries `file: Blob`; `WorkerEvent` gains `{ type: 'progress'; id; read; size }`; `SourceResult.keptFrom`. |
 | src/worker/storage.worker.ts | Check `req.file instanceof Blob`; pass a callback that posts `progress`. |
@@ -281,7 +281,7 @@ tests/worker/import.test.ts (vault time zone UTC):
 
 Golden impact: none in numbers. Golden runs parse the original files; the new golden.mjs step
 checks on real data that the no-cutoff copy parses identically. Checked by hand on a phone:
-Kirill's 220 MB file imports, progress moves, the page stays responsive.
+A typical two-year export imports, progress moves, the page stays responsive.
 
 ## 8. Open questions
 
