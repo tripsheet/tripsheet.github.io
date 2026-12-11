@@ -37,12 +37,12 @@ Folders appear when the first code needs them; do not create empty structure ahe
 
 | Layer | Holds | On a new pipeline version |
 | --- | --- | --- |
-| Raw sources | Imported files as they are; an older file that adds nothing is removed after an import (STO-09) | Kept; parsed again |
+| Raw sources | Imported files as they are, except a Timeline export, stored as a compact copy from the cutoff year on, and a texts file with other senders (D-53, D-45); an older file that adds nothing is removed after an import (STO-09) | Kept; parsed again |
 | Vault | User labels for places, geocoding and venue lookup cache, venue registry, answers to review questions, Amazon Flex marks, vehicles with in-use periods, odometer readings, settings | Kept; versioned schema with migrations |
 | Working DB | Stops, trips, attached order events, classifications, review queue, report tables | Dropped and rebuilt from raw sources and the vault |
 
 - Files (design 0020): `/vault.sqlite3` holds the vault and the raw sources (rows with the bytes as
-  imported, STO-01); `/work.sqlite3` holds the working DB. Both live in one `opfs-sahpool` pool and are
+  imported, or a compact copy for Timeline, STO-01); `/work.sqlite3` holds the working DB. Both live in one `opfs-sahpool` pool and are
   opened only by the storage worker; the page talks to it through typed messages (src/worker/protocol.ts).
 - `PIPELINE_VERSION` is a constant in src/core/pipeline.ts. When the stored version differs, the app drops the working
   DB and recomputes. A "Recompute from scratch" button does the same on demand (STO-03).
@@ -122,5 +122,5 @@ request; if previews become important, add a workflow for them in a separate tas
 - `opfs-sahpool` allows one connection at a time, so the app runs in a single tab: the storage worker
   holds the Web Lock `tripsheet-storage`; a second tab shows a message and opens when the first closes
   (design 0020). The golden review screen does not use the worker.
-- A full Timeline export can be tens of megabytes. Parse it in the worker; switch to streaming parsing
-  if memory becomes a problem on the phone.
+- A Timeline export can be several GB. The worker reads it once as a stream and stores a compact copy
+  of at most 128 MiB (SRC-11, design 0028); other files are read whole and capped at 128 MiB (SRC-10).

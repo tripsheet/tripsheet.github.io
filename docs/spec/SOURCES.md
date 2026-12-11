@@ -18,6 +18,13 @@ Each segment has `startTime` and `endTime` (ISO 8601 with a UTC offset) and exac
 | `activity` | Google's reading of a movement: `start.latLng`, `end.latLng`, `distanceMeters`, `topCandidate.type` (`IN_PASSENGER_VEHICLE`, `WALKING`, `CYCLING`, …), probabilities | Trip candidates, distances |
 | `timelinePath` | Raw points about a minute apart in fixed two-hour windows: `[{ point, time }]` | Trip waypoints, lost-movement detection |
 
+What is stored (D-53, SRC-11, design 0028): the file is read once as a stream and stored as a
+compact copy that keeps only `semanticSegments`, with the fields listed above (`timelinePath` points
+included) and each segment's original index, from January 1 of the cutoff year on. `rawSignals`,
+`userLocationProfile` and probabilities are not kept (#173). The file id is the SHA-256 of the
+original file, so importing the same export again is recognized. An export can be hundreds of MB
+to several GB; it has no size limit of its own.
+
 Coordinates are strings such as `"12.3456789°, -45.6789012°"` with the degree sign U+00B0 (SRC-02,
 implemented in src/core/geo.ts).
 

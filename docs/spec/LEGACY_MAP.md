@@ -11,7 +11,7 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | v1 stage | What it did | Tripsheet |
 | --- | --- | --- |
 | 1 | Load DoorDash events, drop duplicates | SRC-03, SRC-04 |
-| 2 | Stream Google segments, bucket raw points | SRC-01, SEG-02 |
+| 2 | Stream Google segments, bucket raw points | SRC-01, SRC-11 (streaming read at import), SEG-02 |
 | 2.5 | Seed store locations from pickups inside visits | VEN-01 |
 | 2.75 | Load place labels from earlier sessions | LOC-03 (vault) |
 | 3 | Detect home | LOC-01 |
@@ -222,4 +222,4 @@ applicable), plus T6.91 to T6.99 from v1's code, tests and CLAUDE.md.
 | Repairing stops and legs after the fact | The SEG-01 invariant |
 | Geocoding cache, store locations, place labels, persistent DB | Vault (D-12) |
 | Flask API and import progress over SSE | Messages between the worker and the UI; the import screen's progress per file (STO-10, design 0025) |
-| Streaming JSON parsing (ijson) | Parsing in the worker; streaming only if phone memory requires it |
+| Streaming JSON parsing (ijson) | SRC-11: the worker streams a Timeline export once at import and stores a compact copy (design 0028) |
