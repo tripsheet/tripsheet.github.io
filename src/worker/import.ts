@@ -2,9 +2,11 @@
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
-import type { Activity } from '../core/timeline';
+import { TL_TEXT, type Activity } from '../core/timeline';
+import { createTimelineCompactor, timelineKeepFrom, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
-import { MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
+import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
+import { Sha256 } from '../storage/sha256';
 import { addRawSource, readVaultInputs, type SourceKind } from '../storage/vault';
 import { readWorkStatus, type RejectedSource } from '../storage/work';
 import type { ImportSummary, SourceResult } from './protocol';
@@ -36,26 +38,119 @@ export function sniffKind(text: string): SourceKind | 'vault' | null {
 const isZip = (b: Uint8Array): boolean => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
 const refused = (fileName: string, reason: string): SourceResult => ({ fileName, outcome: 'refused', reason });
 
-/** SRC-10, STO-01, SRC-09: recognize, check with the kind's parser, and only then store. A refused file is not stored. */
-export async function addSource(vault: Database, fileName: string, bytes: Uint8Array, now: number, maxBytes = MAX_SOURCE_BYTES): Promise<SourceResult> {
-  if (bytes.length > maxBytes) return refused(fileName, MSG_TOO_LARGE);
-  if (isZip(bytes)) return refused(fileName, MSG_VAULT); // a backup is binary: before decoding
+/** SRC-11: a compactor result that is not a copy, as the refusal text (the stream's "no list" is handled by the caller). */
+function compactFailure(code: Extract<CompactResult, { ok: false }>['code'], date: string): string {
+  switch (code) {
+    case 'TL_NOT_JSON': return `${KIND_NAME.timeline}: ${TL_TEXT.notJson} Nothing was stored.`;
+    case 'TL_NO_SEGMENTS': return `${KIND_NAME.timeline}: ${TL_TEXT.noSegments} Nothing was stored.`;
+    case 'TL_ALL_OLD': return `${KIND_NAME.timeline}: every part of this file is older than ${date}, which Tripsheet does not keep. Nothing was stored.`;
+    case 'TL_TOO_LARGE': return MSG_TOO_LARGE;
+  }
+}
+
+type Streamed = { refused: string } | { sha256: string; result: CompactResult };
+
+/**
+ * SRC-10, SRC-11: a file over `maxBytes` can only be a Timeline export. One pass over the stream: the hash of the
+ * original bytes, the UTF-8 decoding and the compact reader. A file that does not start with `{` is refused at once.
+ */
+async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Streamed> {
+  if (isZip(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return { refused: MSG_VAULT };
+  const hash = new Sha256();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const compactor = createTimelineCompactor(cutoffMs, { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_CHARS });
+  const reader = file.stream().getReader();
+  let read = 0, percent = -1, first = false, going = true;
+  try {
+    while (going) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      hash.update(value);
+      read += value.length;
+      const text = decoder.decode(value, { stream: true });
+      if (!first) {
+        const at = text.search(/[^ \t\n\r]/);
+        if (at >= 0) {
+          if (text[at] !== '{') return { refused: MSG_TOO_LARGE };
+          first = true;
+        }
+      }
+      going = compactor.push(text);
+      const p = Math.floor((read / file.size) * 100);
+      if (p !== percent) { percent = p; onProgress?.(read, file.size); }
+    }
+    if (going) compactor.push(decoder.decode()); // an incomplete last character throws
+  } catch (e) {
+    if (e instanceof TypeError) return { refused: MSG_NOT_UTF8 }; // fatal decoding
+    return { refused: MSG_UNREADABLE };
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const result = compactor.end();
+  // Here a file with no segment list is not a Timeline export, only a large file.
+  if (!result.ok && (result.code === 'TL_NO_SEGMENTS' || !first)) return { refused: MSG_TOO_LARGE };
+  return { sha256: hash.hex(), result };
+}
+
+/** What an accepted file hands to the parser and the vault. */
+interface Prepared { kind: SourceKind; sha256: string; text: string; stored: Uint8Array; dropped: number; keptFrom: string | null }
+
+/** SRC-11: a Timeline file whose id is stored is "already imported" even when today's cutoff would leave out all of it. */
+interface Already { already: true; keptFrom: string }
+const isStored = (vault: Database, sha256: string): boolean => vault.selectValue('SELECT 1 FROM raw_source WHERE sha256 = ?', [sha256]) !== undefined;
+
+/** SRC-10, SRC-11: recognize the file and read it; a string is the refusal text. */
+async function prepare(vault: Database, file: Blob, now: number, maxBytes: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Prepared | Already | string> {
+  // SRC-11: the cutoff of this import, in the vault's time zone.
+  const cut = timelineKeepFrom(now, readVaultInputs(vault).timeZone);
+  const limits = { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_CHARS };
+  if (file.size > maxBytes) {
+    const s = await readLarge(file, cut.ms, onProgress);
+    if ('refused' in s) return s.refused;
+    if (!s.result.ok) return s.result.code === 'TL_ALL_OLD' && isStored(vault, s.sha256) ? { already: true, keptFrom: cut.date } : compactFailure(s.result.code, cut.date);
+    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isZip(bytes)) return MSG_VAULT; // a backup is binary: before decoding
   let text: string;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return refused(fileName, MSG_NOT_UTF8); }
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return MSG_NOT_UTF8; }
   const kind = sniffKind(text);
-  if (kind === 'vault') return refused(fileName, MSG_VAULT);
-  if (kind === null) return refused(fileName, MSG_UNKNOWN);
+  if (kind === 'vault') return MSG_VAULT;
+  if (kind === null) return MSG_UNKNOWN;
   const sha256 = await digestHex(bytes); // SRC-05: of the original bytes
+  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null };
+  // SRC-11: stored as the compact copy; the id stays the original's hash.
+  const compactor = createTimelineCompactor(cut.ms, limits);
+  compactor.push(text);
+  const c = compactor.end();
+  if (!c.ok) return c.code === 'TL_ALL_OLD' && isStored(vault, sha256) ? { already: true, keptFrom: cut.date } : compactFailure(c.code, cut.date);
+  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date };
+}
+
+/**
+ * SRC-10, STO-01, SRC-09, SRC-11: recognize, check with the kind's parser, and only then store. A refused file is not
+ * stored. `onProgress(read, size)` is called while a large file streams.
+ */
+export async function addSource(
+  vault: Database, fileName: string, file: Blob, now: number, maxBytes = MAX_SOURCE_BYTES,
+  onProgress?: (read: number, size: number) => void,
+): Promise<SourceResult> {
+  const p = await prepare(vault, file, now, maxBytes, onProgress);
+  if (typeof p === 'string') return refused(fileName, p);
+  if ('already' in p) return { fileName: fileName === '' ? 'unnamed file' : fileName, outcome: 'already', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: p.keptFrom };
+  const { kind, sha256 } = p;
   let r: ReturnType<typeof parseSource>;
-  try { r = parseSource(kind, sha256, text); } catch { return refused(fileName, MSG_UNREADABLE); } // a thrown error may quote the file
+  try { r = parseSource(kind, sha256, p.text); } catch { return refused(fileName, MSG_UNREADABLE); } // a thrown error may quote the file
   if (!r.ok) return refused(fileName, `${KIND_NAME[kind]}: ${r.reason} Nothing was stored.`);
   // SRC-09: the copy without other senders when messages were left out.
-  const stored = r.storedText === null ? bytes : new TextEncoder().encode(r.storedText);
+  const stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
   const name = fileName === '' ? 'unnamed file' : fileName; // STO-07: the manifest needs a non-empty name
   const added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: stored });
   return {
     fileName: name, outcome: added ? 'added' : 'already', kind,
-    warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS), dropped: r.dropped,
+    warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS),
+    // Nothing new was stored: the cutoff's counts would describe a file that is not this copy.
+    dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? p.keptFrom : null,
   };
 }
 

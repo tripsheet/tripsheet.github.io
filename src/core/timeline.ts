@@ -25,7 +25,7 @@ const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
 /** SRC-05: where a fact came from. */
 export interface Origin { readonly fileId: string; readonly segment: number; readonly point?: number }
 export type WarningCode =
-  | 'TL_NOT_JSON' | 'TL_NO_SEGMENTS'
+  | 'TL_NOT_JSON' | 'TL_NO_SEGMENTS' | 'TL_BAD_COPY'
   | 'TL_BAD_TIME' | 'TL_UNKNOWN_KIND' | 'TL_BAD_COORD'
   | 'TL_BAD_POINT'
   | 'TL_NO_VISITS';
@@ -73,10 +73,19 @@ export interface TimelineFacts {
 
 // ---- Parsing ----
 const TIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+/** SRC-11: the marker of a compact copy. */
+export const COPY_FORMAT = 'tripsheet-timeline';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** The fixed texts of a file that cannot be read (SRC-01); the importer shows them too. */
+export const TL_TEXT = {
+  notJson: 'The file is not valid JSON.',
+  noSegments: 'The file has no semanticSegments list, so it is not a Timeline export.',
+  badCopy: 'The stored Timeline copy is damaged.',
+} as const;
+
 /** SRC-01: ISO 8601 with seconds and an offset (or Z), components range-checked, fraction cut to ms; else null. */
-function parseTime(v: unknown): number | null {
+export function parseTime(v: unknown): number | null {
   if (typeof v !== 'string') return null;
   const m = TIME_RE.exec(v);
   if (!m) return null;
@@ -105,11 +114,20 @@ const strOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : nu
 export function parseTimeline(fileId: string, text: string): TimelineParse {
   let json: unknown;
   try { json = JSON.parse(text); } catch {
-    return { ok: false, warning: { code: 'TL_NOT_JSON', text: 'The file is not valid JSON.' } };
+    return { ok: false, warning: { code: 'TL_NOT_JSON', text: TL_TEXT.notJson } };
   }
   const segs = isObj(json) ? json.semanticSegments : undefined;
   if (!Array.isArray(segs)) {
-    return { ok: false, warning: { code: 'TL_NO_SEGMENTS', text: 'The file has no semanticSegments list, so it is not a Timeline export.' } };
+    return { ok: false, warning: { code: 'TL_NO_SEGMENTS', text: TL_TEXT.noSegments } };
+  }
+  // SRC-01, SRC-05, SRC-11: a compact copy names each segment's index in the original file.
+  let index: readonly number[] | null = null;
+  if (isObj(json) && json.format === COPY_FORMAT) {
+    const si = json.segmentIndex;
+    const ok = json.version === 1 && Array.isArray(si) && si.length === segs.length
+      && si.every((n, k) => Number.isSafeInteger(n) && n >= 0 && (k === 0 || n > (si[k - 1] as number)));
+    if (!ok) return { ok: false, warning: { code: 'TL_BAD_COPY', text: TL_TEXT.badCopy } };
+    index = si as number[];
   }
   const warnings: ImportWarning[] = [];
   const visits: Visit[] = [];
@@ -117,7 +135,8 @@ export function parseTimeline(fileId: string, text: string): TimelineParse {
   const raw: PathPoint[] = [];
   const warn = (code: WarningCode, text: string, origin: Origin) => warnings.push({ code, text, origin });
 
-  segs.forEach((seg: unknown, i) => {
+  segs.forEach((seg: unknown, k) => {
+    const i = index === null ? k : index[k]!;
     const origin: Origin = { fileId, segment: i };
     if (!isObj(seg)) return warn('TL_UNKNOWN_KIND', `Segment ${i} skipped: it is not an object.`, origin);
     // SRC-01: a missing or malformed time, or an end before the start, skips the segment.

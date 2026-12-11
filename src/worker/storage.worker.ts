@@ -79,8 +79,8 @@ async function main(): Promise<void> {
           break;
         }
         case 'addSource': {
-          if (!(req.bytes instanceof ArrayBuffer) || typeof req.fileName !== 'string' || req.fileName.length > 1024) throw new Error('This is not a file.');
-          const source = await addSource(vault, req.fileName, new Uint8Array(req.bytes), now);
+          if (!(req.file instanceof Blob) || typeof req.fileName !== 'string' || req.fileName.length > 1024) throw new Error('This is not a file.');
+          const source = await addSource(vault, req.fileName, req.file, now, undefined, (read, size) => scope.postMessage({ type: 'progress', id, read, size }));
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), source });
           break;
         }
