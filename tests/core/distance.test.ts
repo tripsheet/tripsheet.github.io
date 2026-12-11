@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Fix } from '../../src/core/dashcam';
 import { droppedIn, measureTrip, type DistCtx } from '../../src/core/distance';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
-import { activityMeters, googleMeters, pathMeters } from '../../src/core/track';
+import { activityMeters, googleMeters, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
 interface Case extends DayScenario { name: string; expect: string; reviews: string[] }
@@ -362,5 +362,39 @@ describe('DIST-11: raw positions measure a covered drive (D-54, regression for m
     const p = { lat: 10, lng: 20, time: at(15), origin: { fileId: 'g', signal: 1 }, accuracy: 5, source: 'WIFI', speed: null };
     const ctx = ctxOf({ facts: { ...ctxOf({}).facts, droppedPositions: [p] } });
     expect(droppedIn(ctx, at(10), at(20))).toBe(1);
+  });
+  // DIST-11 (D-54): every branch that measures through the Timeline track reads positions; the dashcam part stays as it was.
+  it.each(['DIST-07 c/d join', 'DIST-07 g stretch', 'SEG-03 gap drive', 'DIST-06 mixed'])('%s: the distance runs through the positions off the straight line', (row) => {
+    const A = plane(0, 0), B = plane(3000, 0);
+    const pos = (min: number, x: number, y: number) => ({ ...plane(x, y), time: at(min), origin: { fileId: 'p', signal: min }, accuracy: 5, source: 'GPS', speed: null });
+    const positions = [pos(11, 300, 200), pos(13, 700, 200), pos(26, 2300, 200), pos(28, 2700, 200)];
+    const fixes: Fix[] = Array.from({ length: 11 }, (_, k) => ({ ...plane(1000 + k * 100, 0), time: at(15) + k * 10_000, epoch: 0, origin: { fileId: 'd', line: k } } as unknown as Fix));
+    const dashEnd = fixes[10]!.time;
+    const facts = (over: Partial<DistCtx['facts']>, withPositions: boolean): DistCtx['facts'] => {
+      const ps = withPositions ? positions : [];
+      return { ...ctxOf({}).facts, positions: ps, track: timelineTrack([], ps), ...over };
+    };
+    const base = { start: at(10), end: at(30), from: A, to: B };
+    const tl = (start: number, end: number) => ({ source: 'timeline' as const, start, end });
+    let trip: WTrip, ctxFor: (withPositions: boolean) => DistCtx, expected: number;
+    if (row === 'DIST-07 c/d join') {
+      trip = fakeTrip({ ...base, parts: [tl(at(10), at(15)), { source: 'dashcam', start: at(15), end: dashEnd, period: 0, first: 0, last: 10 }, tl(dashEnd, at(30))] });
+      ctxFor = (w) => ctxOf({ periods: [{ status: 'ok', fixes, droppedFixes: [] }], facts: facts({}, w) });
+      expected = pathMeters([A, positions[0]!, positions[1]!, fixes[0]!]) + trackMeters(fixes, at(15), dashEnd) + pathMeters([fixes[10]!, positions[2]!, positions[3]!, B]);
+    } else if (row === 'DIST-06 mixed') {
+      const act = { start: at(20), end: at(30), from: plane(1500, 0), to: B, distanceMeters: 1500, mode: 'IN_PASSENGER_VEHICLE', origins: [], cut: false };
+      trip = { ...fakeTrip({ ...base, parts: [tl(at(10), at(30))] }), activities: [0], route: 'DIST-06' } as WTrip;
+      ctxFor = (w) => ctxOf({ facts: facts({ activities: [act] }, w) });
+      expected = pathMeters([A, positions[0]!, positions[1]!, act.from]) + 1500;
+    } else {
+      trip = fakeTrip({ ...base, parts: [tl(at(10), at(30))] });
+      ctxFor = (w) => { const c = ctxOf({ facts: facts({}, w) }); return row === 'DIST-07 g stretch' ? { ...c, dashcamTime: [{ start: at(0), end: at(60) }] } : c; };
+      expected = pathMeters([A, ...positions, B]);
+    }
+    const withP = measureTrip(trip, stopAt(A), stopAt(B), ctxFor(true)).distance.value;
+    const without = measureTrip(trip, stopAt(A), stopAt(B), ctxFor(false)).distance.value;
+    expect(withP).toBeCloseTo(expected, 3);
+    expect(withP).toBeGreaterThan(without + 50);
+    if (row === 'DIST-07 c/d join') expect(trackMeters(fixes, at(15), dashEnd)).toBeCloseTo(1000, 0); // the dashcam part is the same with or without positions
   });
 });
