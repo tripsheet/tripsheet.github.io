@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dist02Applies, dropOutliers, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from '../../src/core/track';
+import { dist02Applies, dropOutliers, googleMeters, pathMeters, pointsIn, timelineTrack, trackMeters, type TimedPoint } from '../../src/core/track';
 
 // Synthetic straight tracks heading north from (10, 20).
 const DEG_PER_M = 1 / 111_195;
@@ -121,5 +121,18 @@ describe('measuring helpers (design 0011)', () => {
     expect(googleMeters({ ...leg, distanceMeters: 100 }, wp, from, to)).toBeCloseTo(1800, 0);
     expect(dist02Applies(leg, wp)).toBe(false);
     expect(googleMeters({ ...leg, distanceMeters: null }, [], from, to)).toBeCloseTo(1800, 0);
+  });
+});
+
+describe('timelineTrack (DIST-11)', () => {
+  const t = (sec: number, lat = 10): TimedPoint => ({ lat, lng: 20, time: sec * 1000 });
+  it('keeps every position and the path points with no position within 60 s; a tie puts the position first', () => {
+    const points = [t(0, 1), t(100, 2), t(200, 3), t(260, 4)];
+    const positions = [t(100, 9), t(190, 8)];
+    // 0: no position within 60 s -> kept; 100: tie with a position -> dropped; 200: 190 is near -> dropped; 260: 190 is 70 s away -> kept.
+    expect(timelineTrack(points, positions).map((p) => p.lat)).toEqual([1, 9, 8, 4]);
+  });
+  it('without positions the track is the path points', () => {
+    expect(timelineTrack([t(0), t(5)], [])).toEqual([t(0), t(5)]);
   });
 });

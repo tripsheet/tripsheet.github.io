@@ -130,6 +130,13 @@ describe('SRC-06 (c) a Timeline point held by several files votes once', () => {
     // Twice the votes would settle the weak period (20 <= votes < 100 becomes >= 100 when doubled, in the old code).
     expect(once[1]!.status).toBe('review');
     expect(run([timeline('t1'), timeline('t2')])).toEqual(once);
+    // SRC-06 (c), D-54: raw positions vote as well. A position equal to a path point votes once; a different one adds votes.
+    const withPositions = (shift: number): TimelineFile => ({
+      ...timeline('t1'),
+      positions: x.timeline.map((p, i) => ({ ...p, time: p.time + shift, origin: { fileId: 't1', signal: i }, accuracy: 5, source: 'GPS', speed: null })),
+    });
+    expect(run([withPositions(0)])).toEqual(once);
+    expect(run([withPositions(1000)])[1]!.status).toBe('settled');
   });
 });
 

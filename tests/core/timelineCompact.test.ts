@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimeline, type Origin, type TimelineFile, type TimelineParse } from '../../src/core/timeline';
-import { createTimelineCompactor, timelineKeepFrom, type CompactResult } from '../../src/core/timelineCompact';
+import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../../src/core/timelineCompact';
+import rawPositions from '../fixtures/synthetic/SRC-01-raw-positions.json?raw';
+import v1Copy from '../fixtures/synthetic/SRC-11-v1-copy.json?raw';
 import cutoffFixture from '../fixtures/synthetic/SRC-11-cutoff.json?raw';
 
 const fixtures = import.meta.glob<string>('../fixtures/synthetic/*.json', { query: '?raw', import: 'default', eager: true });
@@ -261,5 +263,44 @@ describe('parseTimeline reads a compact copy (SRC-01, SRC-05)', () => {
   it('a file without the marker is read as before', () => {
     const r = parseTimeline('f', JSON.stringify({ segmentIndex: [4], semanticSegments: [JSON.parse(SEG)] }));
     expect(r.ok && r.file.visits[0]!.origins).toEqual([{ fileId: 'f', segment: 0 }]);
+  });
+});
+
+describe('SRC-11 raw positions in the copy (D-54, design 0029)', () => {
+  it('keeps the positions SRC-01 keeps with their original indexes, and nothing else of rawSignals', () => {
+    const r = compact(rawPositions);
+    if (!r.ok) throw new Error(r.code);
+    const c = JSON.parse(r.text) as { version: number; signalIndex: number[]; rawSignals: { position: Record<string, unknown> }[] };
+    expect(c.version).toBe(2);
+    expect(c.signalIndex).toEqual([0, 1, 5, 8]); // the duplicate (5) is in the copy; parsing keeps the first
+    expect(r.positions).toBe(4);
+    for (const s of ['devicesRecords', 'probableActivities', 'altitudeMeters', 'activityRecord', 'wifiScan', 'CELL']) expect(r.text).not.toContain(s);
+    expect(Object.keys(c.rawSignals[0]!.position)).toEqual(['LatLng', 'timestamp', 'accuracyMeters', 'source', 'speedMetersPerSecond']);
+  });
+  it('a position before the cutoff is left out, and positions never make a file "all old"', () => {
+    const cut = Date.parse('2026-03-02T08:12:00Z');
+    const r = compact(rawPositions, cut);
+    if (!r.ok) throw new Error(r.code);
+    expect((JSON.parse(r.text) as { signalIndex: number[] }).signalIndex).toEqual([1, 8]);
+    const onlyOld = JSON.stringify({ semanticSegments: [JSON.parse(SEG)], rawSignals: JSON.parse(rawPositions).rawSignals });
+    expect(compact(onlyOld, Date.UTC(2030, 0, 1))).toEqual({ ok: false, code: 'TL_ALL_OLD' });
+  });
+  it('gives the same copy for any chunk size, and a repeated rawSignals key keeps the last', () => {
+    const whole = copyOf(rawPositions);
+    for (const size of [1, 5, 64]) expect(compact(rawPositions, -Infinity, size)).toMatchObject({ ok: true, text: whole });
+    const twice = rawPositions.replace('"rawSignals"', '"rawSignals": 7, "rawSignals"');
+    expect(copyOf(twice)).toBe(whole);
+    expect(parseTimeline('f', copyOf(rawPositions.replace('"rawSignals"', '"rawSignals": 7, "x"')))).toMatchObject({ ok: true });
+  });
+  it('upgradeCopy keeps the stored segments exactly and takes the positions of the new read', () => {
+    const stored = JSON.stringify(JSON.parse(v1Copy));
+    const up = upgradeCopy(stored, copyOf(rawPositions));
+    const o = JSON.parse(up) as Record<string, unknown>;
+    const s = JSON.parse(stored) as Record<string, unknown>;
+    expect(o.version).toBe(2);
+    expect(o.segmentIndex).toEqual(s.segmentIndex);
+    expect(o.semanticSegments).toEqual(s.semanticSegments);
+    expect(o.signalIndex).toEqual([0, 1, 5, 8]);
+    expect(parseTimeline('f', up)).toMatchObject({ ok: true });
   });
 });

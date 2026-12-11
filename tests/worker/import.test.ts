@@ -23,6 +23,8 @@ import truncated from '../fixtures/synthetic/SRC-10-truncated.json?raw';
 import unknown from '../fixtures/synthetic/SRC-10-unknown.txt?raw';
 import weekA from '../fixtures/synthetic/STO-09-week-a.json?raw';
 import weekB from '../fixtures/synthetic/STO-09-week-b.json?raw';
+import rawPositions from '../fixtures/synthetic/SRC-01-raw-positions.json?raw';
+import v1Copy from '../fixtures/synthetic/SRC-11-v1-copy.json?raw';
 import cutoff from '../fixtures/synthetic/SRC-11-cutoff.json?raw';
 import cutoffLater from '../fixtures/synthetic/SRC-11-cutoff-later.json?raw';
 import retention from '../fixtures/synthetic/SRC-08-retention.json';
@@ -266,6 +268,39 @@ describe('import action (SRC-10, STO-10)', () => {
     vault.exec({ sql: "UPDATE setting SET json = ? WHERE key = 'timeZone'", bind: [JSON.stringify('America/New_York')] });
     const r = await addSource(vault, 'c.json', blob(cutoff), Date.UTC(2026, 11, 15));
     expect(r).toMatchObject({ outcome: 'added', kind: 'timeline', dropped: 4, keptFrom: '2024-01-01' });
+  });
+
+  it('SRC-11, STO-01, STO-10 (D-54): re-importing the original of a version-1 copy adds the positions in place, once', async () => {
+    const sha = await digestHex(enc(rawPositions));
+    addRawSource(vault, { kind: 'timeline', fileName: 'p.json', sha256: sha, importedAt: 7, bytes: enc(JSON.stringify(JSON.parse(v1Copy))) });
+    const facts = (): { positions: unknown[]; track?: unknown } => JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'facts'") as string) as { positions: unknown[]; track?: unknown };
+    finishImport(vault, work, 5000);
+    expect(facts().positions).toEqual([]); // a version-1 copy still parses, with no positions
+    const itemsBefore = items(work);
+    const [before] = readRawSources(vault);
+
+    // A later cutoff (2024-01-01) would leave out the stored 2023 segment: the upgrade must keep it.
+    const r = await addSource(vault, 'again.json', blob(rawPositions), Date.UTC(2026, 11, 15));
+    expect(r).toMatchObject({ outcome: 'updated', kind: 'timeline', positions: 4, dropped: 0 });
+    const [after] = readRawSources(vault);
+    expect(readRawSources(vault)).toHaveLength(1);
+    expect([after!.id, after!.fileName, after!.importedAt, after!.sha256]).toEqual([before!.id, 'p.json', 7, sha]);
+    const was = JSON.parse(new TextDecoder().decode(before!.bytes)) as { segmentIndex: number[]; semanticSegments: unknown[] };
+    const now = JSON.parse(new TextDecoder().decode(after!.bytes)) as { version: number; segmentIndex: number[]; semanticSegments: unknown[]; signalIndex: number[] };
+    expect(now).toMatchObject({ version: 2, signalIndex: [0, 1, 5, 8] });
+    expect(now.segmentIndex).toEqual([0, 1, 2, 3, 4]);
+    expect(now.semanticSegments).toEqual(was.semanticSegments); // the 2023 segment stays
+
+    // STO-03: the byte length changed, so the working DB is stale and recomputes; the stored facts hold positions but no track.
+    finishImport(vault, work, 6000);
+    expect(facts().positions).toHaveLength(3);
+    expect(facts().track).toBeUndefined();
+    expect(meta('sources')).toBe(`${sha}:${after!.bytes.length}`);
+    expect(items(work)).toEqual(itemsBefore); // the positions built nothing
+
+    // A second re-import, or a version-2 copy, is already imported.
+    expect(await addSource(vault, 'again.json', blob(rawPositions), Date.UTC(2026, 11, 16))).toMatchObject({ outcome: 'already' });
+    expect([...readRawSources(vault)[0]!.bytes]).toEqual([...after!.bytes]);
   });
 
   it('SRC-01 existing files: a full file stored earlier computes as before, and as its compact copy', async () => {
