@@ -7,7 +7,7 @@ import { sameOutcome, supersededCandidates, type SourceFiles } from '../core/sup
 import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
-import { migrateVault, readExportState, readRawSources, supersedeRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
+import { forEachRawSource, migrateVault, readExportState, readRawSourceBytes, supersedeRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
 import { readComputedSources, readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
 import { buildTracks } from './days';
 import type { StorageStatus } from './protocol';
@@ -24,7 +24,7 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
 }
 
 interface Loaded {
-  files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, RawSource>; sources: string[];
+  files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, StoredSource>; sources: string[];
   given: PipelineInput['given']; answers: PipelineAnswers;
 }
 
@@ -49,33 +49,36 @@ export function parseSource(kind: SourceKind, sha256: string, text: string): Sou
   }
 }
 
-/** STO-03: a raw source as the working DB records it, `sha256:byteLength`, so SRC-11's position upgrade (same id, more bytes) counts as a change. */
-const sourceRecord = (s: Pick<RawSource, 'sha256' | 'bytes'>): string => `${s.sha256}:${s.bytes.length}`;
+/** A raw source without its bytes: load keeps only this, so a file's bytes are dropped once parsed (issue #166). */
+type StoredSource = Omit<RawSource, 'bytes'> & { byteLength: number };
 
-/** STO-01, STO-02: read every raw source (import order) and the vault. */
+/** STO-03: a raw source as the working DB records it, `sha256:byteLength`, so SRC-11's position upgrade (same id, more bytes) counts as a change. */
+const sourceRecord = (s: { sha256: string; byteLength: number }): string => `${s.sha256}:${s.byteLength}`;
+
+/** STO-01, STO-02: read every raw source (import order, one at a time) and the vault. */
 function load(vault: Database): Loaded {
   const timeline: TimelineFile[] = [];
   const doordash: DoorDashFile[] = [];
   const dashcam: DashcamFile[] = [];
   const sms: SmsFile[] = [];
   const rejected: RejectedSource[] = [];
-  const stored = new Map<string, RawSource>();
+  const stored = new Map<string, StoredSource>();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   // STO-01: import order; the file id is the SHA-256 (SRC-05); a rejected file is left out and listed.
-  for (const src of readRawSources(vault)) {
-    stored.set(src.sha256, src);
+  forEachRawSource(vault, ({ bytes, ...src }) => {
+    stored.set(src.sha256, { ...src, byteLength: bytes.length });
     const reject = (reason: string): void => { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason }); };
     let text: string;
-    try { text = decoder.decode(src.bytes); } catch { reject('The file is not valid UTF-8 text.'); continue; }
+    try { text = decoder.decode(bytes); } catch { reject('The file is not valid UTF-8 text.'); return; }
     const r = parseSource(src.kind, src.sha256, text);
-    if (!r.ok) { reject(r.reason); continue; }
+    if (!r.ok) { reject(r.reason); return; }
     switch (r.parsed.kind) {
       case 'timeline': timeline.push(r.parsed.file); break;
       case 'doordash': doordash.push(r.parsed.file); break;
       case 'dashcam': dashcam.push(r.parsed.file); break;
       case 'sms': sms.push(r.parsed.file); break;
     }
-  }
+  });
   // STO-02: answers in save order.
   const { answers, labels, flexMarks, timeZone } = readVaultInputs(vault);
   return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks }, answers };
@@ -110,7 +113,7 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
   // STO-09: each trim candidate's positions-only copy; one that is not cut or does not parse leaves its file whole.
   const cut = new Map<string, { bytes: Uint8Array; file: TimelineFile }>();
   for (const id of trim) {
-    const text = positionsOnlyCopy(new TextDecoder().decode(l.stored.get(id)!.bytes));
+    const text = positionsOnlyCopy(new TextDecoder().decode(readRawSourceBytes(vault, id)!));
     if (text === null) continue;
     const r = parseTimeline(id, text);
     if (r.ok) cut.set(id, { bytes: new TextEncoder().encode(text), file: r.file });
@@ -129,10 +132,10 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
     return { status: readStatus(vault, work), replaced: [], trimmed: [] };
   }
   // STO-03: without the removed files and with the trimmed files' new byte lengths.
-  const records = [...l.stored.values()].filter((s) => !remove.has(s.sha256)).map((s) => sourceRecord(cut.has(s.sha256) ? { sha256: s.sha256, bytes: cut.get(s.sha256)!.bytes } : s));
+  const records = [...l.stored.values()].filter((s) => !remove.has(s.sha256)).map((s) => sourceRecord(cut.has(s.sha256) ? { sha256: s.sha256, byteLength: cut.get(s.sha256)!.bytes.length } : s));
   writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof));
-  const byTime = (ids: Iterable<string>): RawSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
-  const summary = (r: RawSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
+  const byTime = (ids: Iterable<string>): StoredSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
+  const summary = (r: StoredSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
   const replaced = byTime(remove), trimmed = byTime(cut.keys());
   // STO-09: the working DB already holds the same outcome; a failed transaction leaves the files for the next import.
   try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.bytes }))); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [] }; }

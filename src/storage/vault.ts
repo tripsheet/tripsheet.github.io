@@ -78,10 +78,30 @@ export function replaceRawSourceBytes(db: Database, sha256: string, bytes: Uint8
 
 /** STO-01: import order, oldest first (SRC-07). */
 export function readRawSources(db: Database): RawSource[] {
-  return db.selectObjects('SELECT id, kind, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id').map((r) => ({
-    id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string,
-    importedAt: r.imported_at as number, bytes: r.bytes as Uint8Array,
-  }));
+  const out: RawSource[] = [];
+  forEachRawSource(db, (s) => { out.push(s); });
+  return out;
+}
+
+/**
+ * STO-01: each raw source in import order, one row in memory at a time (issue #166), so a recompute can parse a file and
+ * drop its bytes before reading the next. `fn` must not write to the vault.
+ */
+export function forEachRawSource(db: Database, fn: (s: RawSource) => void): void {
+  const st = db.prepare('SELECT id, kind, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id');
+  try {
+    while (st.step()) {
+      const r = st.get({});
+      fn({ id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string, importedAt: r.imported_at as number, bytes: r.bytes as Uint8Array });
+    }
+  } finally {
+    st.finalize();
+  }
+}
+
+/** STO-09: the stored bytes of one raw source, or null when none has this file id. */
+export function readRawSourceBytes(db: Database, sha256: string): Uint8Array | null {
+  return (db.selectValue('SELECT bytes FROM raw_source WHERE sha256 = ?', [sha256]) as Uint8Array | undefined) ?? null;
 }
 
 /**
