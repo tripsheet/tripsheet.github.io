@@ -20,6 +20,7 @@ const V1_COPY_HEAD = '{"format":"tripsheet-timeline","version":1,';
 const MSG_VAULT = 'This is a Tripsheet vault export or backup. Use "Import vault or backup" in the Storage section. Nothing was stored.';
 const MSG_NOT_UTF8 = 'The file is not valid UTF-8 text. Nothing was stored.';
 const MSG_UNKNOWN = 'Tripsheet does not recognize this file. It reads Google Timeline exports (JSON), DoorDash order exports (CSV), 70mai dashcam GPS files and DoorDash text-message exports (.sms). Nothing was stored.';
+const MSG_NOT_UPGRADED = 'Raw positions could not be added; the earlier copy is kept.';
 const MSG_UNREADABLE = 'The file could not be read. Nothing was stored.';
 const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline export', doordash: 'DoorDash export', dashcam: 'Dashcam file', sms: 'Text-message export' };
 
@@ -141,9 +142,8 @@ export async function addSource(
   if (typeof p === 'string') return refused(fileName, p);
   if ('already' in p) return { fileName: fileName === '' ? 'unnamed file' : fileName, outcome: 'already', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: p.keptFrom };
   const { kind, sha256 } = p;
-  let r: ReturnType<typeof parseSource>;
-  try { r = parseSource(kind, sha256, p.text); } catch { return refused(fileName, MSG_UNREADABLE); } // a thrown error may quote the file
-  if (!r.ok) return refused(fileName, `${KIND_NAME[kind]}: ${r.reason} Nothing was stored.`);
+  const r = readChecked(kind, sha256, p.text);
+  if (typeof r === 'string') return refused(fileName, r);
   // SRC-09: the copy without other senders when messages were left out.
   const stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
   const name = fileName === '' ? 'unnamed file' : fileName; // STO-07: the manifest needs a non-empty name
@@ -153,10 +153,14 @@ export async function addSource(
     const old = vault.selectValue('SELECT bytes FROM raw_source WHERE sha256 = ?', [sha256]) as Uint8Array | undefined;
     const oldText = old === undefined ? '' : new TextDecoder().decode(old);
     if (oldText.startsWith(V1_COPY_HEAD)) {
-      let upgraded: string, check: ReturnType<typeof parseSource>;
-      try { upgraded = upgradeCopy(oldText, p.text); check = parseSource(kind, sha256, upgraded); } catch { return refused(fileName, MSG_UNREADABLE); }
-      if (!check.ok) return refused(fileName, `${KIND_NAME[kind]}: ${check.reason} Nothing was stored.`);
-      replaceRawSourceBytes(vault, sha256, new TextEncoder().encode(upgraded));
+      // The earlier copy stays in use when the upgrade fails: the file counts as already imported, with a fixed notice (never the error's text).
+      const keep: SourceResult = { fileName: name, outcome: 'already', kind: 'timeline', warnings: [MSG_NOT_UPGRADED], moreWarnings: 0, dropped: 0, keptFrom: null };
+      let upgraded: string;
+      // The parse of the fresh text is out of scope here; the upgraded text is parsed once, whole (the stored copy is
+      // not re-validated otherwise, so a cheaper check would trust it blindly).
+      try { upgraded = upgradeCopy(oldText, p.text); } catch { return keep; }
+      if (typeof readChecked(kind, sha256, upgraded) === 'string') return keep;
+      try { replaceRawSourceBytes(vault, sha256, new TextEncoder().encode(upgraded)); } catch { return keep; }
       return { fileName: name, outcome: 'updated', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: null, positions: p.positions };
     }
   }
@@ -166,6 +170,17 @@ export async function addSource(
     // Nothing new was stored: the cutoff's counts would describe a file that is not this copy.
     dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? p.keptFrom : null,
   };
+}
+
+/**
+ * SRC-10: check a file with its kind's parser and keep only what the import needs, so the parsed file (the largest
+ * object of an import) is released as soon as this returns. A string is the refusal text.
+ */
+function readChecked(kind: SourceKind, sha256: string, text: string): { warnings: string[]; dropped: number; storedText: string | null } | string {
+  let r: ReturnType<typeof parseSource>;
+  try { r = parseSource(kind, sha256, text); } catch { return MSG_UNREADABLE; } // a thrown error may quote the file
+  if (!r.ok) return `${KIND_NAME[kind]}: ${r.reason} Nothing was stored.`;
+  return { warnings: r.warnings, dropped: r.dropped, storedText: r.storedText };
 }
 
 /** STO-10: one STO-09 run when the vault's files differ from the working DB's, then the summary. */

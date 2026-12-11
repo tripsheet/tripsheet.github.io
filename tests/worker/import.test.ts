@@ -303,6 +303,15 @@ describe('import action (SRC-10, STO-10)', () => {
     expect([...readRawSources(vault)[0]!.bytes]).toEqual([...after!.bytes]);
   });
 
+  it('SRC-11 failure path: an upgrade that fails validation keeps the version-1 copy and says so in fixed words', async () => {
+    const sha = await digestHex(enc(rawPositions));
+    const bad = enc('{"format":"tripsheet-timeline","version":1,"segmentIndex":[3],"semanticSegments":[]}');
+    addRawSource(vault, { kind: 'timeline', fileName: 'p.json', sha256: sha, importedAt: 7, bytes: bad });
+    const r = await addSource(vault, 'again.json', blob(rawPositions), Date.UTC(2026, 11, 15));
+    expect(r).toEqual({ fileName: 'again.json', outcome: 'already', kind: 'timeline', warnings: ['Raw positions could not be added; the earlier copy is kept.'], moreWarnings: 0, dropped: 0, keptFrom: null });
+    expect([...readRawSources(vault)[0]!.bytes]).toEqual([...bad]);
+  });
+
   it('SRC-01 existing files: a full file stored earlier computes as before, and as its compact copy', async () => {
     const full = await freshVault(), compact = await freshVault(), mixed = await freshVault(), allFull = await freshVault();
     const sha = await digestHex(enc(day)), shaB = await digestHex(enc(weekB));
