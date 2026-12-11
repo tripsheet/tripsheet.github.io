@@ -282,6 +282,21 @@ describe('raw positions (SRC-01, SRC-05, SRC-07, DIST-10; D-54)', () => {
     // DIST-11: the path points at 08:12:00 and 08:15:00 have a position within 60 s (08:12:00, 08:14:00) and add nothing; 08:18:00 stays.
     expect(m.track.map((p) => p.time)).toEqual([secs('08:10:30'), secs('08:12:00'), secs('08:14:00'), secs('08:18:00')]);
   });
+  it('SRC-07: positions never take a minute from path points outside every range (D-54)', () => {
+    const path = (id: string, hm: string) => read(id, JSON.stringify({ semanticSegments: [
+      vis('08:00', '08:10', 10),
+      { startTime: iso('09:00'), endTime: iso('09:05'), timelinePath: [{ point: ll(10.5), time: iso(`${hm}:00`) }] },
+    ] }));
+    const a = path('a', '09:01');
+    const pos = { position: { LatLng: ll(10.6), timestamp: iso('09:01:30'), accuracyMeters: 5, source: 'GPS' } };
+    const b = read('b', JSON.stringify({ semanticSegments: [vis('08:00', '08:10', 10)], rawSignals: [pos] }));
+    expect(a.points).toHaveLength(1);
+    expect(b.positions).toHaveLength(1);
+    const alone = mergeTimelines([a], NO_CHECK, []);
+    const both = mergeTimelines([a, b], NO_CHECK, []);
+    expect(both.points).toEqual(alone.points);
+    expect(both.points).toHaveLength(1);
+  });
   it('a version-1 copy has no positions and still parses; version 3 or a bad signalIndex is TL_BAD_COPY', () => {
     const v1 = JSON.stringify(JSON.parse(v1Copy));
     const r = read('c', v1);

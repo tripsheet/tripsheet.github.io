@@ -582,13 +582,15 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   activities.sort((a, b) => a.start - b.start);
 
   // Step 10: points from the owner of their time; elsewhere from the latest file with points in that minute.
-  const latest = new Map<number, string>();
-  // SRC-07 (D-54): raw positions follow the same owners as path points, so two files never interleave.
+  const pointsLatest = new Map<number, string>(), positionsLatest = new Map<number, string>();
   for (const f of list) {
-    for (const p of f.points) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
-    for (const p of f.positions) latest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+    for (const p of f.points) pointsLatest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
+    for (const p of f.positions) positionsLatest.set(Math.floor(p.time / MINUTE_MS), f.fileId);
   }
-  const ownerOfPoint = (t: number) => findRange(owners, t)?.owner ?? latest.get(Math.floor(t / MINUTE_MS));
+  const ownerOfPoint = (t: number) => findRange(owners, t)?.owner ?? pointsLatest.get(Math.floor(t / MINUTE_MS));
+  // SRC-07 (D-54): positions follow the owners of their time but never take a minute from path points,
+  // so they cannot change which points survive; outside every range, a minute with no points goes to the latest file with positions.
+  const ownerOfPosition = (t: number) => findRange(owners, t)?.owner ?? pointsLatest.get(Math.floor(t / MINUTE_MS)) ?? positionsLatest.get(Math.floor(t / MINUTE_MS));
   const points: PathPoint[] = [], droppedPoints: PathPoint[] = [];
   for (const f of list) {
     for (const p of f.points) if (ownerOfPoint(p.time) === f.fileId) points.push(p);
@@ -596,8 +598,8 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   }
   const positions: RawPosition[] = [], droppedPositions: RawPosition[] = [];
   for (const f of list) {
-    for (const p of f.positions) if (ownerOfPoint(p.time) === f.fileId) positions.push(p);
-    for (const p of f.droppedPositions) if (ownerOfPoint(p.time) === f.fileId) droppedPositions.push(p);
+    for (const p of f.positions) if (ownerOfPosition(p.time) === f.fileId) positions.push(p);
+    for (const p of f.droppedPositions) if (ownerOfPosition(p.time) === f.fileId) droppedPositions.push(p);
   }
   points.sort((a, b) => a.time - b.time);
   droppedPoints.sort((a, b) => a.time - b.time);

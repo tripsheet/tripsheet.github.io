@@ -197,7 +197,9 @@ DB stale and STO-10 recomputes. A failed recompute is retried at the next start,
 to the sources.
 
 **Merge (SRC-07).** Positions and dropped positions go to the owner of their time with the same
-`ownerOfPoint` as path points. The `latest` minute map takes both, so files never interleave.
+owners as path points. Outside every range, the latest-file-per-minute map for path points is built from
+path points only, as before; positions use it first and fall back to a map of their own, so positions never
+take a minute from path points and never change which points survive.
 
 **Track (DIST-11)**, `timelineTrack(points, positions)` in src/core/track.ts, two pointers,
 O(n + m):
@@ -271,6 +273,11 @@ enter only the joins (non-dashcam parts), exactly where path points did before.
 - **Re-import of a version-2 copy or of a full pre-0028 file.** `already`.
 - **Restore of a backup holding a version-1 copy.** It stays version 1. The user re-imports the
   original to add positions.
+- **Backup versus upgrade.** A backup taken before an upgrade counts as complete for the same file,
+  because files are compared by `sha256`, not `bytesSha256`; restoring it brings back the version-1
+  copy and the user re-imports the original to get positions. (Restore deletes the vault's raw sources
+  first, so a version-2 copy in the backup replaces a version-1 copy in the vault; the INSERT OR
+  IGNORE case, where the version-1 copy is kept, arises only on a repeated import.)
 - **Hand-edited copy** with a bad `signalIndex`, or version 3. `TL_BAD_COPY`; the file is listed as
   rejected (STO-01).
 - **STO-09.** A file whose positions own some time is "used" (supersede.ts reads their origins).
