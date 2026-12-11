@@ -4,6 +4,7 @@ import { NO_ANSWERS, PIPELINE_VERSION, runPipeline } from '../../src/core/pipeli
 import { parseDoorDash } from '../../src/core/doordash';
 import { checkTimeline, type Item } from '../../src/core/segment';
 import { parseTimeline } from '../../src/core/timeline';
+import { supersededCandidates } from '../../src/core/supersede';
 import { createTimelineCompactor, positionsOnlyCopy } from '../../src/core/timelineCompact';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
@@ -279,6 +280,11 @@ describe('recomputeAfterImport trims a file that adds only raw positions (STO-09
     addTwo(tlFile(1000, [pos]), tlFile(0, []));
     x.files.forEach((text, i) => addRawSource(vault, { kind: 'dashcam', fileName: `cam${i}.txt`, sha256: sha(String(3 + i)), importedAt: 3 + i, bytes: enc(text) }));
     const stored = rows();
+    // Not vacuous: the older file is a trim candidate, and the proof is what keeps it.
+    const parsed = stored.filter((r) => r.file_name.endsWith('.json')).map((r) => parseTimeline(r.sha256, new TextDecoder().decode(r.bytes)));
+    const files = parsed.map((r) => { if (!r.ok) throw new Error('parse'); return r.file; });
+    const cands = supersededCandidates({ timeline: files, doordash: [], dashcam: [], sms: [] }, runPipeline({ timeline: files, doordash: [], dashcam: [], sms: [], given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS }));
+    expect([...cands.trim]).toEqual([sha('1')]);
     const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([]);
     expect(trimmed).toEqual([]);
@@ -286,5 +292,21 @@ describe('recomputeAfterImport trims a file that adds only raw positions (STO-09
     const full = itemJson();
     recompute(vault, work, 3000);
     expect(itemJson()).toEqual(full);
+  });
+
+  it('a failed vault transaction keeps every file; the next start recomputes the same items', () => {
+    addTwo(copyOf(posOlder), copyOf(posNewer));
+    recompute(vault, work, 1000);
+    const before = itemJson();
+    const stored = rows();
+    vault.exec("CREATE TRIGGER t BEFORE UPDATE ON raw_source BEGIN SELECT RAISE(ABORT, 'x'); END;");
+    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    expect(replaced).toEqual([]);
+    expect(trimmed).toEqual([]);
+    expect(rows()).toEqual(stored);
+    expect(isStale(vault, work)).toBe(true);
+    startStorage(vault, work, 3000);
+    expect(itemJson()).toEqual(before);
+    expect(isStale(vault, work)).toBe(false);
   });
 });

@@ -84,6 +84,21 @@ describe('supersededCandidates (STO-09)', () => {
     const from = (id: string, d: number): number => full.facts.positions.filter((p) => p.origin.fileId === id && p.time >= day(d) && p.time < day(d + 1)).length;
     expect([from('a', 2), from('a', 3), from('b', 3), from('b', 4)]).toEqual([5, 0, 5, 5]);
     expect(supersededCandidates(i, full)).toEqual({ remove: new Set(), trim: new Set(['a']) });
+    // Miles regression (DIST-11): the day-2 drive is measured through the older file's positions; without them it is not covered.
+    const drive = (r: PipelineResult): { distance: { source: string; value: number; evidence: { rule: string }[] } | null } => {
+      const t = r.items.find((it) => it.kind === 'trip' && it.mode === 'drive' && it.start === Date.parse('2026-03-02T09:00:00Z'));
+      if (t?.kind !== 'trip') throw new Error('no day-2 drive');
+      return t as never;
+    };
+    const day2 = full.facts.positions.filter((p) => p.origin.fileId === 'a' && p.time < day(3)).map((p) => p.time);
+    expect(day2).toHaveLength(5);
+    const trackTimes = new Set(full.facts.track.map((p) => p.time));
+    for (const t of day2) expect(trackTimes.has(t)).toBe(true);
+    const covered = drive(full).distance!;
+    expect(covered.evidence[0]!.rule).toBe('DIST-11');
+    expect(covered.source).toBe('points');
+    const onlyB = drive(runPipeline(input({ timeline: [tl('b', posNewer)] }))).distance!;
+    expect(onlyB.evidence.map((e) => e.rule)).not.toContain('DIST-11');
   });
 
   it('DoorDash: an older subset is removed; the other way round nothing is', () => {
