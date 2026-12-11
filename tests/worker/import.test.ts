@@ -273,9 +273,8 @@ describe('import action (SRC-10, STO-10)', () => {
   it('SRC-11, STO-01, STO-10 (D-54): re-importing the original of a version-1 copy adds the positions in place, once', async () => {
     const sha = await digestHex(enc(rawPositions));
     addRawSource(vault, { kind: 'timeline', fileName: 'p.json', sha256: sha, importedAt: 7, bytes: enc(JSON.stringify(JSON.parse(v1Copy))) });
-    const facts = (): { positions: unknown[]; track?: unknown } => JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'facts'") as string) as { positions: unknown[]; track?: unknown };
+    const facts = (): { positions?: unknown[]; droppedPositions?: unknown[]; track?: unknown } => JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'facts'") as string) as { positions?: unknown[]; droppedPositions?: unknown[]; track?: unknown };
     finishImport(vault, work, 5000);
-    expect(facts().positions).toEqual([]); // a version-1 copy still parses, with no positions
     const itemsBefore = items(work);
     const [before] = readRawSources(vault);
 
@@ -291,10 +290,11 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(now.segmentIndex).toEqual([0, 1, 2, 3, 4]);
     expect(now.semanticSegments).toEqual(was.semanticSegments); // the 2023 segment stays
 
-    // STO-03: the byte length changed, so the working DB is stale and recomputes; the stored facts hold positions but no track.
+    // STO-03: the byte length changed, so the working DB is stale and recomputes; the stored facts hold neither the track nor the positions (rebuilt from the vault, STO-03).
     finishImport(vault, work, 6000);
-    expect(facts().positions).toHaveLength(3);
-    expect(facts().track).toBeUndefined();
+    expect(facts()).not.toHaveProperty('track');
+    expect(facts()).not.toHaveProperty('positions');
+    expect(facts()).not.toHaveProperty('droppedPositions');
     expect(meta('sources')).toBe(`${sha}:${after!.bytes.length}`);
     expect(items(work)).toEqual(itemsBefore); // the positions built nothing
 
