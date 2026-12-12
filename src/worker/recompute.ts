@@ -182,41 +182,51 @@ const VACUUM_MIN_FREE_BYTES = 32 * 1024 * 1024;
 /**
  * STO-12 (D-58 (1)): compress every `none` row, in import order, each in its own transaction (one autocommit UPDATE), so a
  * killed tab leaves every row whole, either `none` or `gzip`. A row whose pack fails stays `none`. `onProgress(done, total)`
- * is called before the first row and after each. Runs under STO-11's run mark, set by the caller.
+ * is called before the first row and after each. Runs under STO-11's run mark, set by the caller. Returns how many rows it compressed.
  */
-async function compressStored(vault: Database, onProgress: ((done: number, total: number) => void) | undefined): Promise<void> {
+async function compressStored(vault: Database, onProgress: ((done: number, total: number) => void) | undefined): Promise<number> {
   const ids = vault.selectValues("SELECT id FROM raw_source WHERE encoding = 'none' ORDER BY imported_at, id") as number[];
   onProgress?.(0, ids.length);
+  let compressed = 0;
   for (const [i, id] of ids.entries()) {
     const row = readRawSourceById(vault, id);
     if (row !== null && row.encoding === 'none') {
       try {
         const gz = await pack(row.bytes);
         vault.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip' WHERE id = ? AND encoding = 'none'", bind: [gz, id] });
+        compressed++;
       } catch { /* STO-12: the row stays plain, readable as before; the next start tries again */ }
     }
     onProgress?.(i + 1, ids.length);
   }
+  return compressed;
 }
 
 /** STO-12: whether the free pages are at least half of the vault file and at least 32 MiB. */
-function needsVacuum(vault: Database): boolean {
+export function needsVacuum(vault: Database, minFreeBytes = VACUUM_MIN_FREE_BYTES): boolean {
   const free = vault.selectValue('PRAGMA freelist_count') as number;
   const pages = vault.selectValue('PRAGMA page_count') as number;
   const pageSize = vault.selectValue('PRAGMA page_size') as number;
-  return free * 2 >= pages && free * pageSize >= VACUUM_MIN_FREE_BYTES;
+  return free * 2 >= pages && free * pageSize >= minFreeBytes;
 }
 
 /**
- * Startup: migrate the vault (STO-04); if the previous run was cut off, open without recomputing (STO-11, `runCutOff` in the
- * status); else compress the stored files and vacuum (STO-12, under STO-11's mark), then recompute when the stored pipeline
+ * Startup: migrate the vault (STO-04); if the previous run was cut off (a tab killed during a recompute, the pass or the vacuum), open
+ * without recomputing, compressing or vacuuming (STO-11, `runCutOff` in the status; "Recompute from scratch" clears it); else compress the stored files and vacuum (STO-12, under STO-11's mark), then recompute when the stored pipeline
  * version is missing or differs, or the sources differ (STO-03). Compressing changes no `size`, so it never makes the working DB stale.
  */
-export async function startStorage(vault: Database, work: Database, now: number, onMigrating?: (done: number, total: number) => void): Promise<StorageStatus> {
+export async function startStorage(
+  vault: Database, work: Database, now: number, onMigrating?: (done: number, total: number) => void, vacuumMinBytes = VACUUM_MIN_FREE_BYTES,
+): Promise<StorageStatus> {
   migrateVault(vault);
   if (runCutOff(work)) return readStatus(vault, work);
-  if (vault.selectValue("SELECT count(*) FROM raw_source WHERE encoding = 'none'") as number > 0) await guarded(work, now, () => compressStored(vault, onMigrating));
-  if (needsVacuum(vault)) await guarded(work, now, async () => { vault.exec('VACUUM'); });
+  let compressed = 0;
+  if (vault.selectValue("SELECT count(*) FROM raw_source WHERE encoding = 'none'") as number > 0) compressed = await guarded(work, now, () => compressStored(vault, onMigrating));
+  // STO-12: best effort, and only in a start whose pass compressed a row: a vacuum that kills the tab leaves STO-11's mark, so it is not retried
+  // at every start, and one that throws never blocks the STO-03 check below.
+  if (compressed > 0 && needsVacuum(vault, vacuumMinBytes)) {
+    try { await guarded(work, now, async () => { vault.exec('VACUUM'); }); } catch { /* the vault keeps its size; nothing else is affected */ }
+  }
   const stored = readComputedVersion(work);
   // STO-03: also when the recorded raw sources differ from the vault's (an import cut off between two files).
   if (stored === null || stored !== PIPELINE_VERSION || isStale(vault, work)) return recompute(vault, work, now);

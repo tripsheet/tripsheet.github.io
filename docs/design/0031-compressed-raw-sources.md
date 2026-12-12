@@ -82,7 +82,7 @@ edit: its bytes decompress to the same stored bytes".
 > made." Restore accepts the manifest with `"encoding": "gzip"` (entries compressed) or without it
 > (a backup made before design 0031: entries uncompressed). Each entry must give bytes, after
 > decompression for a gzip backup, whose SHA-256 is its `bytesSha256`; a gzip entry that does not
-> decompress, or passes 512 MiB decompressed, is refused. For a DoorDash or dashcam file, which is
+> decompress, or passes 512 MiB decompressed (the entries of one backup together: 2 GiB), is refused. For a DoorDash or dashcam file, which is
 > stored as the file itself, `bytesSha256` must equal `sha256`, so the entry provably gives back
 > the original file (SRC-05); an SMS or Timeline copy is proven against its `bytesSha256` (SRC-09,
 > SRC-11). Every restored row is stored `gzip`: entries of an older backup are compressed during
@@ -125,8 +125,9 @@ One new module, src/storage/gzip.ts (worker-side, Web APIs only, runs in Node):
 - `pack(bytes): Promise<Uint8Array>` — gzip through `CompressionStream`, then decompress the result
   as a stream and compare each chunk with `bytes` at its offset, and the total length. Throws on any
   difference.
-- `unpackText(row): Promise<string>` — `none`: today's fatal decode. `gzip`: blob stream →
-  `DecompressionStream` → `TextDecoderStream` (fatal) → the parts joined.
+- `unpackText(row): Promise<string>` — `none`: today's fatal decode. `gzip`: 16 KiB slices pulled into `DecompressionStream`
+  (not `Blob.stream()`), each chunk counted against `row.size` before it is decoded (fatal UTF-8), the parts joined; more than
+  `size`, or a different total, is an error.
 - `unpackDigest(gz, cap): Promise<{ sha256; size }>` — decompress as a stream into the incremental
   `Sha256` (src/storage/sha256.ts), counting bytes, stopping past `cap`. Nothing is kept.
 
@@ -162,9 +163,10 @@ never built whole on read.
 5. STO-03's check and recompute, as today.
 
 Crash-safety: each row update and the vacuum are atomic in SQLite's journal. A killed tab leaves a
-mix of `none` and `gzip` rows, both read correctly, and the next start continues. If the tab was
-killed by memory, STO-11's mark makes the next start skip the pass, the vacuum and the recompute,
-with STO-11's notice, so a file that is too big to compress can never lock the app out.
+mix of `none` and `gzip` rows, both read correctly, and STO-11's mark, so the next start skips the pass, the vacuum and the
+recompute and shows STO-11's notice; the pass goes on at the first start after "Recompute from scratch". A file that is too big
+to compress can therefore never lock the app out. The vacuum runs only in a start whose pass compressed at least one row, and is
+best effort: a vacuum that throws is skipped and the STO-03 check goes on.
 
 Memory of the pass: one row's bytes plus its compressed copy at a time. That is less than
 recompute needs for the same file (bytes plus text). Vacuum with `temp_store = MEMORY` builds its
@@ -176,7 +178,7 @@ compressed bytes, so the worker's memory and the file are several times smaller.
 
 **Restore.** `checkBackup` as today, plus: the manifest has exactly `{format, sources}` or exactly
 `{format, encoding: "gzip", sources}`; DoorDash and dashcam need `bytesSha256 = sha256`. Gzip
-entries: `unpackDigest(entry, 512 MiB)` must give `bytesSha256`; the size it counts becomes the
+entries: `unpackDigest(entry, min(512 MiB, what is left of 2 GiB))` must give `bytesSha256`; a plain entry of an older backup is refused past the same limits before it is hashed and packed; the size it counts becomes the
 row's `size`. Older entries: SHA-256 as today, then `pack`. Then the one transaction as today, all
 rows `gzip`. Restore never holds more decompressed bytes than one chunk.
 
@@ -185,7 +187,8 @@ import. The first start after the update does the whole vault once.
 
 ## 6. Edge cases
 
-- Tab killed between two rows of the pass: rows stay valid; next start continues (test).
+- Tab killed between two rows of the pass: rows stay valid, a mix of `none` and `gzip`; STO-11's mark is left, so the next start
+  shows STO-11's notice and does not repeat the pass, and the pass resumes at the first start after "Recompute from scratch" (test).
 - Tab killed while packing a huge row: STO-11 mark; next start skips the pass with the notice;
   "Recompute from scratch" clears the mark and the start after it tries again.
 - A row whose `pack` check fails: stays `none`, read as today; retried each start.
@@ -194,8 +197,8 @@ import. The first start after the update does the whole vault once.
   through `unpackText`; the upgraded copy is written `gzip`.
 - STO-09 trim of a `gzip` row: the record's byte length is the trimmed copy's `size`.
 - Corrupted `gzip` row in the vault: recompute lists it as rejected; backup refuses with its name.
-- Crafted backup: a gzip bomb stops at 512 MiB (no stored row can be larger and still parse, given
-  the engine's string limit); a truncated gzip is refused; a DoorDash entry with
+- Crafted backup: a gzip bomb stops at 512 MiB per entry and 2 GiB per backup, while it inflates (not the import limit of 128 MiB:
+  SRC-11's upgrade joins an old copy's segments with a new read's positions, so a row can pass 128 MiB); a truncated gzip is refused; a DoorDash entry with
   `bytesSha256 ≠ sha256` is refused; `"encoding"` with any other value, or extra keys, is refused.
 - Backup made before this change: restores, its entries compressed during the checks.
 - Backup made by this version opened by an older tab: its manifest has three keys, so the older

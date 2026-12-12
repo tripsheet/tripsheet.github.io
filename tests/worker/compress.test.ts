@@ -1,11 +1,13 @@
 // STO-12 (design 0031): compressed raw sources: the startup pass, reading mixed rows, damaged rows, backup and restore.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addSource } from '../../src/worker/import';
 import { checkBackup, makeBackup } from '../../src/storage/backup';
 import { pack, unpackText } from '../../src/storage/gzip';
-import { addRawSource, migrateVault, readRawSources } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, migrateVault } from '../../src/storage/vault';
+import { readRawSources } from '../helpers/rawSources';
 import { readZip, writeZip } from '../../src/storage/zip';
-import { MSG_DAMAGED, recompute, startStorage } from '../../src/worker/recompute';
+import { MSG_DAMAGED, needsVacuum, recompute, startStorage } from '../../src/worker/recompute';
 import { importFile } from '../../src/worker/transfer';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
@@ -94,6 +96,78 @@ describe('startup pass (STO-12, STO-11)', () => {
     const status = await startStorage(vault, work, 1000);
     expect(status.runCutOff).toBe(true);
     expect(encodings(vault)).toEqual(['none', 'none']);
+    // A cut-off pass is resumed by "Recompute from scratch" (it clears the mark); the start after it compresses every row.
+    await recompute(vault, work, 2000);
+    expect(encodings(vault)).toEqual(['none', 'none']);
+    const after = await startStorage(vault, work, 3000);
+    expect(after.runCutOff).toBe(false);
+    expect(encodings(vault)).toEqual(['gzip', 'gzip']);
+    expect(await texts(vault)).toEqual(BOTH);
+  });
+
+  it('STO-12 migration 3 keeps STO-03 fresh: a schema-2 vault with a working DB from before is compressed without a recompute', async () => {
+    // The old record is `sha256:length(bytes)`; for plain rows that is what the new record `sha256:size` gives.
+    addPlain(vault);
+    await recompute(vault, work, 1000);
+    const old = await memoryDb();
+    migrateVault(old, VAULT_MIGRATIONS.slice(0, 2));
+    old.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
+    for (const [kind, name, id, at, text] of [['timeline', 'day.json', sha('a'), 1, day], ['doordash', 'orders.csv', sha('b'), 2, orders]] as const) {
+      old.exec({ sql: 'INSERT INTO raw_source (kind, file_name, sha256, imported_at, bytes) VALUES (?, ?, ?, ?, ?)', bind: [kind, name, id, at, enc(text)] });
+    }
+    expect(work.selectValue("SELECT value FROM meta WHERE key = 'sources'")).toBe(`${sha('a')}:${enc(day).length},${sha('b')}:${enc(orders).length}`);
+    await startStorage(old, work, 2000);
+    expect(old.selectValue('PRAGMA user_version')).toBe(VAULT_MIGRATIONS.length);
+    expect(encodings(old)).toEqual(['gzip', 'gzip']);
+    expect(meta('computed_at')).toBe('1000');
+  });
+});
+
+describe('vacuum (STO-12)', () => {
+  // A large plain row of zeros: compressing it frees nearly every page of the vault.
+  const addBig = (v: Database): void => { addRawSource(v, { kind: 'dashcam', fileName: 'big.txt', sha256: sha('c'), importedAt: 3, bytes: new Uint8Array(2 * 1024 * 1024) }); }
+  const counting = (v: Database): { db: Database; vacuums: () => number } => {
+    let n = 0;
+    const db = new Proxy(v, { get(t, k) {
+      if (k === 'exec') return (a: unknown) => { if (a === 'VACUUM') { n++; throw new Error('vacuum failed'); } return (t.exec as (x: unknown) => unknown)(a); };
+      const x = (t as never)[k] as unknown;
+      return typeof x === 'function' ? (x as (...a: unknown[]) => unknown).bind(t) : x;
+    } });
+    return { db, vacuums: () => n };
+  };
+
+  it('STO-12 needsVacuum: free pages at least half of the file and at least the minimum', async () => {
+    expect(needsVacuum(vault, 0)).toBe(false); // no free pages
+    addPlain(vault); addBig(vault);
+    expect(needsVacuum(vault, 0)).toBe(false); // the big row is still in the file
+    await startStorage(vault, work, 1000, undefined, Number.MAX_SAFE_INTEGER); // compresses; the threshold keeps the vacuum off
+    expect(needsVacuum(vault, 0)).toBe(true);
+    expect(needsVacuum(vault, 1024 * 1024)).toBe(true);
+    expect(needsVacuum(vault, 1024 * 1024 * 1024)).toBe(false);
+  });
+
+  it('STO-12 a vacuum that throws is skipped: the STO-03 recompute still runs and no run mark stays', async () => {
+    addPlain(vault); addBig(vault);
+    const { db, vacuums } = counting(vault);
+    const status = await startStorage(db, work, 1000, undefined, 0);
+    expect(vacuums()).toBe(1);
+    expect(status.computedAt).toBe(1000);
+    expect(status.runCutOff).toBe(false);
+    expect(work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'run_started'")).toBe(0);
+    // A start whose pass compressed nothing does not try again, however many pages are free.
+    await startStorage(db, work, 2000, undefined, 0);
+    expect(vacuums()).toBe(1);
+  });
+});
+
+describe('import (STO-12)', () => {
+  it('STO-12 a failed compression check refuses the file and stores nothing', async () => {
+    state.failFor = () => true;
+    const r = await addSource(vault, 'orders.csv', new Blob([orders]), 1000);
+    expect(r).toEqual({ fileName: 'orders.csv', outcome: 'refused', reason: 'The file could not be read. Nothing was stored.' });
+    expect(vault.selectValue('SELECT count(*) FROM raw_source')).toBe(0);
+    state.failFor = null;
+    expect(await addSource(vault, 'orders.csv', new Blob([orders]), 1000)).toMatchObject({ outcome: 'added' });
   });
 });
 
@@ -181,9 +255,38 @@ describe('backup and restore (STO-07, STO-12)', () => {
       expect(target.vault.selectValue('SELECT count(*) FROM raw_source'), name).toBe(0);
     }
     expect(dd.kind).toBe('doordash');
-    // A bomb: the entry decompresses past the cap (passed small here).
-    const target = await fresh(false);
+    // A bomb: the entry decompresses past the cap (passed small here); checkBackup writes nothing, it takes no vault.
     await expect(checkBackup(s3, zip, 100)).rejects.toThrow(/damaged or was changed/);
-    expect(target.vault.selectValue('SELECT count(*) FROM raw_source')).toBe(0);
+    await expect(checkBackup(s3, zip)).resolves.toMatchObject({ sources: [{ size: enc(day).length }, { size: enc(orders).length }] });
+  });
+
+  // Six or seven sources of about 1000 bytes each, built straight into a vault (kind sms: checkBackup does not parse them).
+  const many = async (n: number): Promise<Uint8Array> => {
+    const rows = await fresh();
+    for (let i = 0; i < n; i++) {
+      const b = enc(`${i}`.repeat(1000));
+      addRawSource(rows.vault, { kind: 'sms', fileName: `f${i}`, sha256: await hex(enc(`id${i}`)), importedAt: i + 1, bytes: await pack(b), encoding: 'gzip', size: b.length });
+    }
+    return join(await makeBackup(rows.vault, NOW));
+  };
+
+  it('STO-07 the entries of one backup together may hold at most 4 times the cap, decompressed', async () => {
+    const cap = 1500;
+    await expect(checkBackup(s3, await many(5), cap)).resolves.toMatchObject({ sources: expect.any(Array) }); // 5000 of 6000
+    await expect(checkBackup(s3, await many(7), cap)).rejects.toThrow(/damaged or was changed/); // 7000 > 6000
+    await expect(checkBackup(s3, await many(2), 500)).rejects.toThrow(/damaged or was changed/); // one entry over the cap
+  });
+
+  it('STO-07 a plain entry of an older backup is held to the same limits before it is hashed', async () => {
+    const zip = await many(2);
+    const m = JSON.parse(new TextDecoder().decode(readZip(zip).find((e) => e.name === 'sources.json')!.data)) as { encoding?: string; sources: { sha256: string }[] };
+    const { encoding: _e, ...older } = m;
+    const plain = join(writeZip(readZip(zip).map((e) => {
+      if (e.name === 'sources.json') return { name: e.name, data: enc(JSON.stringify(older)) };
+      const i = m.sources.findIndex((x) => e.name === `sources/${x.sha256}`);
+      return i < 0 ? e : { name: e.name, data: enc(`${i}`.repeat(1000)) };
+    })));
+    await expect(checkBackup(s3, plain, 1500)).resolves.toMatchObject({ sources: expect.any(Array) });
+    await expect(checkBackup(s3, plain, 500)).rejects.toThrow(/damaged or was changed/);
   });
 });
