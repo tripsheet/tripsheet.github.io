@@ -115,6 +115,7 @@ describe('OUT-07 report-taxi-count', () => {
   it('counts taxi trips as a number; only the VEH-04 ones say no vehicle was in use', () => {
     const y = yr(rep([tr({ day: '2026-03-02', mode: 'taxi', rules: ['VEH-04'] }), tr({ day: '2026-03-02', mode: 'taxi', rules: ['SEG-12'] }), tr({ day: '2026-03-02', mode: 'taxi', rules: ['VEH-03'] }), tr({ day: '2026-03-02', mode: 'walk' })]), 2026);
     expect(y.taxi).toMatchObject({ count: 3, noVehicle: 1 });
+    expect(y.taxi.trips.every((t) => t.miles === 0)).toBe(true); // OUT-07: a count, never miles
     expect(y.drive.miles).toBe(0);
   });
 });

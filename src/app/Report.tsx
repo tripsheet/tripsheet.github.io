@@ -6,6 +6,7 @@ import type { OdometerReading } from '../core/vehicles';
 import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from '../worker/protocol';
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
 import { caseText, dateText, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
+import { PART_V } from './Setup';
 import './golden.css';
 import './report.css';
 
@@ -18,22 +19,22 @@ const yesNo = (v: 'yes' | 'no' | null): string => (v === 'yes' ? 'Yes' : v === '
 interface Ctx { index: ReportIndex; open: string | null; toggle: (id: string) => void; stale: () => void }
 
 /** OUT-06: a trace panel for one figure, 200 rows at a time. */
-function Trace({ ctx, id }: { ctx: Ctx; id: string }) {
+function Trace({ computedAt, stale, id }: { computedAt: number; stale: () => void; id: string }) {
   const [pages, setPages] = useState<{ head: TracePage; rows: TraceRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback((offset: number): void => {
-    getTrace(ctx.index.computedAt, id, offset).then((p) => {
-      if (p === null) { ctx.stale(); return; } // a recompute ran since the report was read
+    getTrace(computedAt, id, offset).then((p) => {
+      if (p === null) { stale(); return; } // a recompute ran since the report was read
       setPages((old) => ({ head: p, rows: offset === 0 || old === null ? p.rows : [...old.rows, ...p.rows] }));
     }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [ctx, id]);
+  }, [computedAt, stale, id]); // not `ctx`: it is new on every render, and a new `load` would refetch page one
   useEffect(() => { load(0); }, [load]);
   if (error !== null) return <p className="err">{error}</p>;
   if (pages === null) return <p>Loading the trips...</p>;
   const { head, rows } = pages;
   return (
     <div className="trace">
-      <p>{head.total === 0 ? 'No trips.' : `${plural(head.total, 'trip')}, ${mi(head.miles)} mi. ${head.byRule.map((r) => `${r.rule}: ${mi(r.miles)} mi`).join(' · ')}`}</p>
+      <p>{head.total === 0 ? 'No trips.' : id.endsWith('/taxi') ? `${plural(head.total, 'trip')} (OUT-07: a count, not miles).` : `${plural(head.total, 'trip')}, ${mi(head.miles)} mi. ${head.byRule.map((r) => `${r.rule}: ${mi(r.miles)} mi`).join(' · ')}`}</p>
       <ul className="rows">
         {rows.map((r) => (
           <li key={r.seq} className="row tracerow">
@@ -62,7 +63,7 @@ function Fig({ ctx, fig, text }: { ctx: Ctx; fig: FigureCount; text: ReactNode }
   return (
     <>
       <button type="button" className="num" aria-expanded={open} onClick={() => ctx.toggle(fig.id)}>{text}</button>
-      {open ? <Trace ctx={ctx} id={fig.id} /> : null}
+      {open ? <Trace computedAt={ctx.index.computedAt} stale={ctx.stale} id={fig.id} /> : null}
     </>
   );
 }
@@ -101,7 +102,8 @@ function PartV({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
                 {odo === key ? <Odometer row={r} index={ctx.index} /> : null}
                 {r.total.estimated.miles > 0 ? <span className="warn"> estimated <Fig ctx={ctx} fig={r.total.estimated} text={`${whole(Math.round(r.total.estimated.miles))} mi`} />{r.total.noReadings ? ' (no readings)' : ' (no reading at one end of the year)'}</span> : null}
               </li>
-              <li>Lines 34 to 36: {yesNo(r.vehicle.line34)} · {yesNo(r.vehicle.line35)} · {yesNo(r.vehicle.line36)}</li>
+              <li>Business-use share: {l33 > 0 ? percent(l30 / l33) : 'no total miles'} (line 30 ÷ line 33)</li>
+              {PART_V.map(([k, q], i) => <li key={k}>Line {34 + i}: {q} {yesNo(r.vehicle[k])}</li>)}
               {r.inReview.trips > 0 ? <li className="warn"><Fig ctx={ctx} fig={r.inReview} text={plural(r.inReview.trips, 'trip')} /> still in review ({mi(r.inReview.miles)} mi): their miles fall into line 32 <a href="#review">Review</a></li> : null}
             </ul>
             <p className="alt">Alternative (odometer-adjusted): line 30 <Fig ctx={ctx} fig={r.alternative.line30} text={`${whole(a30)} mi`} />, line 31 <Fig ctx={ctx} fig={r.alternative.line31} text={`${whole(a31)} mi`} />, line 32 {whole(r.alternative.line32)} mi{r.alternative.provisional ? ' (provisional)' : ''}</p>
@@ -136,7 +138,7 @@ function Alternative({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
     <section>
       <h2>Odometer-adjusted: an alternative; you and your tax preparer choose which to file</h2>
       <p>Business miles <Fig ctx={ctx} fig={y.adjusted.business} text={`${mi(y.adjusted.business.miles)} mi`} />, deduction {y.adjusted.dollars > 0 || y.deduction.noRate.trips === 0 ? usd(y.adjusted.dollars) : 'no dollar figure'}</p>
-      {y.adjusted.provisional ? <p className="warn">Provisional: {plural(checks, 'interval')} needs a check</p> : null}
+      {y.adjusted.provisional ? <p className="warn">Provisional: {plural(checks, 'interval')} {checks === 1 ? 'needs' : 'need'} a check</p> : null}
       {intervals.length === 0 ? <p className="note">No two readings of one vehicle bracket this year, so there is nothing to adjust.</p> : (
         <div className="scroll">
           <table>

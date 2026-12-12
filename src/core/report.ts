@@ -144,7 +144,7 @@ export function buildReport(input: ReportInput): Report {
       const a = acc(y);
       a.taxi.count++;
       if (it.evidence.some((e) => e.rule === 'VEH-04')) a.taxi.noVehicle++;
-      a.taxi.trips.push({ seq, rule: 'OUT-07', miles: (it.distance?.value ?? 0) / METERS_PER_MILE });
+      a.taxi.trips.push({ seq, rule: 'OUT-07', miles: 0 }); // OUT-07: a count, never miles
       return;
     }
     if (it.mode !== 'drive') return;
@@ -162,7 +162,7 @@ export function buildReport(input: ReportInput): Report {
     if ((DEDUCTIBLE as readonly string[]).includes(cat)) { c.kind = 'business'; c.rule = 'OUT-02'; }
     else if (cat === 'commute_accepted' && s.acceptedOrders) { c.kind = 'business'; c.rule = 'OUT-13'; c.fromCommute = true; } // OUT-13 first: counted once
     else if (COMMUTE.includes(cat)) {
-      const chain = it.chain ?? null;
+      const chain = it.chain;
       if (s.officeHome !== null && !s.officeLost && chain !== null && chain.straight && (chain.homes.length === 0 || chain.homes.includes(s.officeHome))) {
         c.kind = 'business'; c.rule = 'OUT-12'; c.fromCommute = true; // OUT-12 (a), (b), (c)
       } else c.kind = 'commute';
@@ -362,7 +362,7 @@ export function figuresOf(r: Report): Figure[] {
   const out: Figure[] = [];
   for (const y of r.years) {
     out.push(y.drive, y.driveInReview, y.inReview, y.business, y.fromCommute, ...Object.values(y.byCategory), y.commuting, y.deduction.noRate, y.share.unassignedAdded, y.adjusted.business);
-    out.push({ id: `${y.year}/taxi`, miles: y.taxi.trips.reduce((s, t) => s + t.miles, 0), trips: y.taxi.trips });
+    out.push({ id: `${y.year}/taxi`, miles: 0, trips: y.taxi.trips });
     for (const w of y.rows) out.push(w.drive, w.line30, w.fromCommute, w.line31, w.total.estimated, w.inReview, w.alternative.line30, w.alternative.line31);
     if (y.unassigned) out.push(y.unassigned.drive, y.unassigned.line30, y.unassigned.line31, y.unassigned.inReview);
   }

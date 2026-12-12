@@ -10,6 +10,7 @@ import { readAnswers, readVaultInputs, readYearSettings } from '../storage/vault
 import { computedAt, localDate, outputOf, readItems, readWorkDays } from './days';
 import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from './protocol';
 import { readQueue } from './queue';
+import { localParts } from './setup';
 
 const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01
 /** OUT-06: rows in one trace page. */
@@ -64,12 +65,6 @@ export function readReport(vault: Database, work: Database): ReportIndex {
   return { computedAt: at, timeZone: inputs.timeZone, vehicles, readings: [...input.readings], years, intervals: slim(report.intervals) as ReportIndex['intervals'], openReviews };
 }
 
-const hhmm = (ms: number, timeZone: string): string => {
-  const p: Record<string, string> = {};
-  for (const x of new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(ms)) p[x.type] = x.value;
-  return `${p.hour}:${p.minute}`;
-};
-
 /** OUT-06: one page of the trips behind a figure; null when a recompute ran since `computedAt` or the figure is gone. */
 export function readTrace(vault: Database, work: Database, req: { computedAt: number; figure: string; offset: number }): TracePage | null {
   if (computedAt(work) !== req.computedAt) return null;
@@ -77,8 +72,8 @@ export function readTrace(vault: Database, work: Database, req: { computedAt: nu
   const report: Report = buildReport(inputOf(vault, work, items));
   const figure = figuresOf(report).find((f) => f.id === req.figure);
   if (figure === undefined) return null;
-  const { timeZone } = readVaultInputs(vault);
-  const names = new Map(vehiclesOf(readVaultInputs(vault).vehicles.vehicles).map((v) => [v.id, v.name]));
+  const { timeZone, vehicles } = readVaultInputs(vault);
+  const names = new Map(vehiclesOf(vehicles.vehicles).map((v) => [v.id, v.name]));
   const days = readWorkDays(vault, work, items).days;
   const by = new Map<string, { rule: string; miles: number; trips: number }>();
   for (const t of figure.trips) {
@@ -90,7 +85,7 @@ export function readTrace(vault: Database, work: Database, req: { computedAt: nu
     const it = items[r.seq] as Trip;
     return {
       seq: r.seq, day: days.find((d) => r.seq >= d.first && r.seq <= d.last)?.key ?? null,
-      date: localDate(it.start, timeZone), time: hhmm(it.start, timeZone), mode: it.mode,
+      ...localParts(it.start, timeZone), mode: it.mode,
       vehicle: it.vehicle === null ? null : names.get(it.vehicle.value) ?? null, category: it.category?.value ?? null,
       miles: r.miles, rule: r.rule, factor: r.factor ?? null, rate: r.rate ?? null, dollars: r.rate === undefined ? null : r.miles * r.rate,
       open: it.reviews.map((x) => x.rule),
