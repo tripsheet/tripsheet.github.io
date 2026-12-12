@@ -148,6 +148,8 @@ export interface QueueIndex {
   /** The kinds this screen writes, newest first. */
   answers: StoredAnswer[];
   weeks: { week: string; monday: string; open: number }[];
+  /** Design 0033: the vehicles in save order, so "Your answers" can name the vehicle of a trip answer. */
+  vehicles: { id: string; name: string }[];
 }
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */

@@ -16,8 +16,8 @@ const CATEGORY_CHOICES = CATEGORIES.filter((c) => c !== 'unknown');
 const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi or ride-share'], ['other', 'another vehicle, or on foot']] as const;
 const when = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(ms);
 
-interface Value { start?: number; end?: number; category?: string; answer?: string; name?: string; kind?: string; lat?: number; lng?: number }
-function describe(a: StoredAnswer, timeZone: string): string {
+interface Value { vehicle?: string; start?: number; end?: number; category?: string; answer?: string; name?: string; kind?: string; lat?: number; lng?: number }
+function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
   const v = a.value as Value;
   const span = typeof v.start === 'number' && typeof v.end === 'number' ? `${when(v.start, timeZone)} to ${when(v.end, timeZone)}` : '';
   switch (a.kind) {
@@ -25,10 +25,20 @@ function describe(a: StoredAnswer, timeZone: string): string {
     case 'drives': return `Gap ${span}: ${DRIVE_CHOICES.find(([k]) => k === v.answer)?.[1] ?? ''}`;
     case 'stretches': return `Which file is right, ${span}: a file you chose`;
     case 'flexMarks': return `Flex block ${span}`;
+    case 'tripVehicles': { // VEH-03 (a): a vehicle's name is the user's text, shown as text
+      const who = v.vehicle === 'taxi' ? 'no car' : v.vehicle === 'other' ? 'another vehicle' : vehicles.find((x) => x.id === v.vehicle)?.name ?? 'a deleted vehicle';
+      return `Drives ${span}: ${who}`;
+    }
     case 'kept': return `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`; // REV-08
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
   }
+}
+
+/** VEH-03 (a): Undo removes a vehicle answer only; the dates it added stay. Null unless the answer names a vehicle the user has. */
+function keptNote(a: StoredAnswer, vehicles: readonly { id: string; name: string }[]): string | null {
+  const name = vehicles.find((x) => x.id === (a.value as Value).vehicle)?.name;
+  return name === undefined ? null : `Undo keeps the dates added to ${name}'s in-use periods; change them under Vehicles and settings.`;
 }
 
 export function ReviewQueue() {
@@ -102,17 +112,19 @@ export function ReviewQueue() {
                 </details>
                 <div className="bar">
                   {i.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => run([o], [])}>{o.label}</button>)}
-                  {i.undo.map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => run([], [{ kind: u.kind, key: u.key }])}>Undo my old answer: {describe(u, zone)}</button>)}
+                  {i.undo.map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => run([], [{ kind: u.kind, key: u.key }])}>Undo my old answer: {describe(u, zone, queue.vehicles)}</button>)}
+                  {i.rule === 'VEH-04' && i.seq === null ? <a href="#setup">Add a vehicle or an in-use period</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
                 </div>
-                {i.offers.length === 0 && i.undo.length === 0 ? <p>No answer is available for this question yet.</p> : null}
+                {i.undo.filter((u) => u.kind === 'tripVehicles').map((u) => keptNote(u, queue.vehicles)).map((t, k) => (t === null ? null : <p key={k}>{t}</p>))}
+                {i.offers.length === 0 && i.undo.length === 0 && !(i.rule === 'VEH-04' && i.seq === null) ? <p>No answer is available for this question yet.</p> : null}
               </li>
             ))}
           </ul>
           <h2>Your answers</h2>
           {answers.length === 0 ? <p>None yet.</p> : (
             <ul className="rows">
-              {answers.map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}
+              {answers.map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} vehicles={queue?.vehicles ?? []} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}
                 onChange={(value) => run([{ kind: a.kind, value }], [{ kind: a.kind, key: a.key }])} />)}
             </ul>
           )}
@@ -123,7 +135,7 @@ export function ReviewQueue() {
 }
 
 /** REV-05: undo for every kind; change for categories and drives, with the same range and a new choice. */
-function AnswerRow({ a, zone, busy, onUndo, onChange }: { a: StoredAnswer; zone: string; busy: boolean; onUndo: () => void; onChange: (value: unknown) => void }) {
+function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAnswer; zone: string; vehicles: readonly { id: string; name: string }[]; busy: boolean; onUndo: () => void; onChange: (value: unknown) => void }) {
   const v = a.value as Value;
   const choices: readonly (readonly [string, string])[] | null = a.kind === 'categories' ? CATEGORY_CHOICES.map((c) => [c, words(c)] as const) : a.kind === 'drives' ? DRIVE_CHOICES : null;
   const field = a.kind === 'categories' ? 'category' : 'answer';
@@ -131,9 +143,10 @@ function AnswerRow({ a, zone, busy, onUndo, onChange }: { a: StoredAnswer; zone:
   const [pick, setPick] = useState(current ?? '');
   return (
     <li className="row">
-      <p>{describe(a, zone)}</p>
+      <p>{describe(a, zone, vehicles)}</p>
       <div className="bar">
         <button type="button" disabled={busy} onClick={onUndo}>Undo</button>
+        {a.kind === 'tripVehicles' && keptNote(a, vehicles) !== null ? <span>{keptNote(a, vehicles)}</span> : null}
         {choices ? (
           <>
             <select aria-label="Change to" value={pick} onChange={(e) => setPick(e.target.value)}>

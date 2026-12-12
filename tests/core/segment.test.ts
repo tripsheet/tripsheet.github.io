@@ -432,7 +432,7 @@ describe('rule details', () => {
     expect(t.evidence.filter((e) => e.rule === 'SEG-12').map((e) => e.note)).toEqual(['the user answered the question about this drive']);
     const v = { id: 'a', name: 'Car', ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null };
     const periods = [{ id: 'p1', vehicle: 'a', first: '2026-01-01', last: '2026-01-02' }, { id: 'p2', vehicle: 'a', first: '2026-01-10', last: null }];
-    const r = assignVehicles(items, { vehicles: [v], periods, defaults: [] }, { timeZone: 'UTC', orderTimes: [], blocks: [] });
+    const r = assignVehicles(items, { vehicles: [v], periods, defaults: [] }, { timeZone: 'UTC', orderTimes: [], blocks: [], dashcam: [] });
     expect(trips(r.items)[0]).toMatchObject({ mode: 'drive' });
     expect(trips(r.items)[0]!.reviews.map((q) => q.rule)).toContain('VEH-04');
     expect(trips(run('SEG-12-edge-drive', 'straddling drive awaits'))[0]!.evidence.some((e) => e.rule === 'SEG-12' && e.note.startsWith('the user answered'))).toBe(false);

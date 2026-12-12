@@ -1,4 +1,5 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
+import type { ClockPeriod } from './dashcam';
 import { SEG12_ANSWERED, type Evidence, type Item, type Review, type Trip } from './segment';
 import { utcFromParts } from './time';
 
@@ -22,7 +23,10 @@ export interface VehicleInput { vehicles: readonly Vehicle[]; periods: readonly 
 /** VEH-01 (D-59): the car the app assumes while the user has entered no vehicle; stored once the user writes to it. */
 export const ASSUMED_CAR: Vehicle = { id: 'my-car', name: 'My car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null };
 /** VEH-01 (D-59): the stored vehicles, or the assumed car when there are none. */
-export const vehiclesOf = (stored: readonly Vehicle[]): readonly Vehicle[] => (stored.length > 0 ? stored : [ASSUMED_CAR]);
+export function vehiclesOf(stored: readonly Vehicle[]): readonly Vehicle[] {
+  const usable = stored.filter((v) => !RESERVED_VEHICLE_WORDS.includes(v.id)); // VEH-03 (a): an old vault may hold a record named like an answer word; it is not a vehicle
+  return usable.length > 0 ? usable : [ASSUMED_CAR];
+}
 /** VEH-01 (D-59): the vehicle in use on every date: the only vehicle, while no vehicle has an in-use period. */
 export function onlyCar(vehicles: readonly Vehicle[], periods: readonly VehiclePeriod[]): Vehicle | null {
   return vehicles.length === 1 && !periods.some((p) => p.vehicle === vehicles[0]!.id) ? vehicles[0]! : null;
@@ -165,6 +169,16 @@ export function overlapRanges(period: { id?: string; vehicle: string; first: Dat
   return out.map((r) => ({ first: dayText(r.from), last: r.to === Infinity ? null : dayText(r.to - 1), vehicles: r.vehicles, default: r.def }));
 }
 
+// ---- VEH-03 (a): trip vehicle answers (design 0033) ----
+/**
+ * VEH-03 (a), STO-02: the user's answer for the drives starting in `start` to `end` (epoch ms UTC, ends included).
+ * `vehicle` is a vehicle id, `taxi` ("no car") or `other`. `keptFacts` are REV-07's kept facts, `dashcam:<sha256>` each.
+ */
+export interface TripVehicleAnswer { start: number; end: number; vehicle: string; keptFacts?: string[] }
+/** VEH-03 (a): the two words an answer may use instead of a vehicle id; a vehicle record's id may not be one. */
+export const RESERVED_VEHICLE_WORDS: readonly string[] = ['taxi', 'other'];
+const isReserved = (v: string): boolean => RESERVED_VEHICLE_WORDS.includes(v);
+
 // ---- VEH-02 to VEH-04: the vehicle of each drive trip ----
 export interface VehicleContext {
   timeZone: string;
@@ -172,12 +186,13 @@ export interface VehicleContext {
   orderTimes: readonly number[];
   /** The Flex blocks' spans (SES-04). */
   blocks: readonly { start: number; end: number }[];
+  /** The dashcam periods a trip's parts point into; REV-07 (c) names the files of a run. */
+  dashcam: readonly ClockPeriod[];
 }
 
 const VEH_CONFIDENCE_ONE = 0.95; // VEH-03 b, and VEH-01's only car
 const VEH_CONFIDENCE_DEFAULT = 0.8; // VEH-03 c
 const TAXI_CONFIDENCE_CAP = 0.9; // VEH-04 a
-const HOW_TO_RESOLVE = 'Until per-trip answers exist, add or extend an in-use period, or set a default vehicle, on the Vehicles and settings screen.';
 const BULK_QUESTION = 'No vehicle entered for these dates: add a vehicle, or mark as no car';
 
 function dateOf(timeZone: string): (ms: number) => DateText {
@@ -188,25 +203,96 @@ function dateOf(timeZone: string): (ms: number) => DateText {
     return `${p.year}-${p.month}-${p.day}`;
   };
 }
-const covers = (r: { first: DateText; last: DateText | null }, d: DateText): boolean => r.first <= d && (r.last === null || d <= r.last);
+export const covers = (r: { first: DateText; last: DateText | null }, d: DateText): boolean => r.first <= d && (r.last === null || d <= r.last);
 const span = (r: { first: DateText; last: DateText | null }): string => `${r.first} to ${r.last ?? 'still in use'}`;
+const inRange = (a: { start: number; end: number }, t: number): boolean => a.start <= t && t <= a.end;
 
 /**
- * VEH-01 to VEH-04: sets the vehicle of each drive trip from the in-use periods and overlap defaults, on its local start
- * date (a date text, so the last day counts in full). It changes only fields of drive trips (mode, vehicle, confidence,
- * evidence, reviews) and never adds, removes or moves an item, so SEG-01 holds. With one vehicle and no period (VEH-01,
- * the assumed car when none is entered) every drive trip gets that vehicle. `reviews` are the two VEH-04 b bulk items.
- * VEH-03 a, the answers, is not built yet.
+ * SEG-12 (a), VEH-02 (design 0033, 5.3): whether a Google drive at the edge of camera time may ask, by its start. Always true
+ * under VEH-01's one car or while no vehicle has a period; otherwise true when a period of an existing vehicle covers the local date.
  */
-export function assignVehicles(items: Item[], input: VehicleInput | undefined, ctx: VehicleContext): { items: Item[]; reviews: Review[] } {
+export function vehicleGate(input: VehicleInput | undefined, timeZone: string): (t: number) => boolean {
+  const vehicles = vehiclesOf(input?.vehicles ?? []);
+  const ids = new Set(vehicles.map((v) => v.id));
+  const periods = (input?.periods ?? []).filter((p) => ids.has(p.vehicle));
+  if (onlyCar(vehicles, periods) !== null || periods.length === 0) return () => true;
+  const date = dateOf(timeZone);
+  return (t) => { const d = date(t); return periods.some((p) => covers(p, d)); };
+}
+
+/** VEH-03 (a): a drive trip as VEH-03 reads it: mode `drive`, or made `taxi` or `other` by VEH-03 or VEH-04 (told by its evidence). */
+export const isVehicleTrip = (t: Trip): boolean =>
+  t.mode === 'drive' || ((t.mode === 'taxi' || t.mode === 'other') && t.evidence.some((e) => e.rule === 'VEH-03' || e.rule === 'VEH-04'));
+
+/** VEH-03 (a), design 0033, 5.5: the local start dates, ascending, of the trips in `range` that VEH-03 reads as drive trips. */
+export function answerDates(trips: readonly Trip[], range: { start: number; end: number }, timeZone: string): DateText[] {
+  const date = dateOf(timeZone);
+  return [...new Set(trips.filter((t) => isVehicleTrip(t) && inRange(range, t.start)).map((t) => date(t.start)))].sort();
+}
+
+const nextDay = (d: DateText): DateText => dayText(dayNumber(d) + 1);
+const dayBefore = (d: DateText): DateText => dayText(dayNumber(d) - 1);
+
+/**
+ * VEH-03 (a), design 0033, 5.5: the vehicle's in-use periods after the dates are added: a period ending the day before (or
+ * starting the day after) a date grows to it, else a one-day period is added; consecutive dates chain. Returns only the
+ * changed or new periods. `dates` are ascending and unique; `newId` makes the id of a new period.
+ */
+export function extendPeriods(vehicle: string, dates: readonly DateText[], periods: readonly VehiclePeriod[], newId: () => string): VehiclePeriod[] {
+  const mine = periods.filter((p) => p.vehicle === vehicle).map((p) => ({ ...p }));
+  const changed = new Set<string>();
+  for (const d of dates) {
+    if (mine.some((p) => covers(p, d))) continue;
+    const after = mine.find((p) => p.last !== null && nextDay(p.last) === d);
+    const before = mine.find((p) => p.first === nextDay(d));
+    if (after !== undefined) { after.last = d; changed.add(after.id); }
+    else if (before !== undefined) { before.first = d; changed.add(before.id); }
+    else { const p = { id: newId(), vehicle, first: d, last: d }; mine.push(p); changed.add(p.id); }
+  }
+  return mine.filter((p) => changed.has(p.id));
+}
+
+/** The reasons of a VEH-04 exception, in the order the question lists them. */
+interface Why { camera: boolean; told: boolean; worked: boolean }
+const reasonsText = (w: Why): string => {
+  const l = [w.camera && 'the camera recorded a drive', w.told && 'you said a drive was your own car', w.worked && 'you worked that day'].filter((x): x is string => x !== false);
+  return l.length < 3 ? l.join(' and ') : `${l[0]}, ${l[1]} and ${l[2]}`;
+};
+
+/**
+ * VEH-01 to VEH-04: sets the vehicle of each drive trip from the answers (VEH-03 a), the in-use periods and the overlap
+ * defaults, on its local start date (a date text, so the last day counts in full). It changes only fields of drive trips
+ * (mode, vehicle, confidence, evidence, reviews) and never adds, removes or moves an item, so SEG-01 holds. With one
+ * vehicle and no period (VEH-01, the assumed car when none is entered) every drive trip gets that vehicle; answers still apply (D-60).
+ * `reviews` are the items with no carrier trip: the two VEH-04 b bulk items and VEH-03's lost answers.
+ */
+export function assignVehicles(items: Item[], input: VehicleInput | undefined, ctx: VehicleContext, answers: readonly TripVehicleAnswer[] = []): { items: Item[]; reviews: Review[] } {
   const vehicles = vehiclesOf(input?.vehicles ?? []);
   const byId = new Map(vehicles.map((v) => [v.id, v]));
   const periods = (input?.periods ?? []).filter((p) => byId.has(p.vehicle));
   const only = onlyCar(vehicles, periods);
-  if (only !== null) { // VEH-01: one car, in use on every date; no VEH-04 taxi and no vehicle review
-    const vehicle = { value: only.id, confidence: VEH_CONFIDENCE_ONE, evidence: [{ rule: 'VEH-01', note: `only one car: ${only.name}` }] };
-    return { items: items.map((it) => (it.kind === 'trip' && it.mode === 'drive' ? { ...it, vehicle } : it)), reviews: [] };
-  }
+  const note = (rule: string, text: string): Evidence => ({ rule, note: text });
+  const nameOf = (v: string): string => (v === 'taxi' ? 'no car' : v === 'other' ? 'another vehicle' : byId.get(v)?.name ?? 'a deleted vehicle');
+  // VEH-03 (a): an answer naming a vehicle that no longer exists is ignored for matching.
+  const order = new Map(answers.map((a, i) => [a, i]));
+  const validSet = new Set(answers.filter((a) => isReserved(a.vehicle) || byId.has(a.vehicle)));
+  const valid = answers.filter((a) => validSet.has(a));
+  const ignored = answers.filter((a) => !validSet.has(a));
+  /** VEH-03 (a): the latest valid answer whose range contains the instant (scan from the newest). */
+  const latest = (t: number): TripVehicleAnswer | undefined => { for (let i = valid.length - 1; i >= 0; i--) if (inRange(valid[i]!, t)) return valid[i]; return undefined; };
+  // The drive trips' starts, sorted once, so "does this answer contain a drive" is a binary search.
+  const starts = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').map((t) => t.start).sort((x, y) => x - y);
+  const containsDrive = (a: TripVehicleAnswer): boolean => { let lo = 0, hi = starts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m]! < a.start) lo = m + 1; else hi = m; } return lo < starts.length && starts[lo]! <= a.end; };
+  const lost = new Set(answers.filter((a) => !containsDrive(a)));
+  /** The answer that governs each drive trip (by item index), found once. */
+  const gov = new Map<number, TripVehicleAnswer>();
+  items.forEach((it, i) => { if (it.kind === 'trip' && it.mode === 'drive') { const g = latest(it.start); if (g !== undefined) gov.set(i, g); } });
+  const answerReview = (a: TripVehicleAnswer, question: string, extra: Partial<Review> = {}): Review =>
+    ({ rule: 'VEH-03', question, key: { start: a.start, end: a.end }, answer: a, ...extra });
+  // VEH-03 (a): a stored answer that matches no drive is shown once, with no carrier trip.
+  const lostReviews = answers.filter((a) => lost.has(a)).map((a) =>
+    answerReview(a, `Your vehicle answer for ${localText(a.start, ctx.timeZone)} to ${localText(a.end, ctx.timeZone)} no longer matches any drive.`));
+
   const date = dateOf(ctx.timeZone);
   const defaults = input?.defaults ?? [];
   const orderDays = new Set(ctx.orderTimes.map(date));
@@ -214,47 +300,115 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const lo = periods.reduce<DateText | null>((m, p) => (m === null || p.first < m ? p.first : m), null);
   const open = periods.some((p) => p.last === null);
   const hi = open ? null : periods.reduce<DateText | null>((m, p) => (m === null || p.last! > m ? p.last! : m), null);
-  const note = (rule: string, text: string): Evidence => ({ rule, note: text });
   const bulk: { before: Trip[]; after: Trip[] } = { before: [], after: [] };
+  /** VEH-04 exception trips by local date, for the per-day block (design 0033, 5.2). */
+  const exceptions = new Map<DateText, { at: number[]; why: Why }>();
 
-  const out = items.map((it): Item => {
+  const pass = items.map((it, idx): Item => {
     if (it.kind !== 'trip' || it.mode !== 'drive') return it;
     const d = date(it.start);
     const live = periods.filter((p) => covers(p, d));
     const ids = [...new Set(live.map((p) => p.vehicle))];
-    if (ids.length === 1) { // VEH-03 b
+    let t: Item; // the value without an answer (VEH-03 b to d, VEH-04)
+    let tag: 'exception' | 'before' | 'after' | null = null;
+    if (only !== null) { // VEH-01: one car, in use on every date; no VEH-04 taxi and no vehicle review. D-60: answers still apply below.
+      t = { ...it, vehicle: { value: only.id, confidence: VEH_CONFIDENCE_ONE, evidence: [note('VEH-01', `only one car: ${only.name}`)] } };
+    } else if (ids.length === 1) { // VEH-03 b
       const p = live[0]!;
-      return { ...it, vehicle: { value: p.vehicle, confidence: VEH_CONFIDENCE_ONE, evidence: [note('VEH-03', `${byId.get(p.vehicle)!.name} is the only vehicle in use on ${d} (period ${span(p)})`)] } };
-    }
-    if (ids.length > 1) {
+      t = { ...it, vehicle: { value: p.vehicle, confidence: VEH_CONFIDENCE_ONE, evidence: [note('VEH-03', `${byId.get(p.vehicle)!.name} is the only vehicle in use on ${d} (period ${span(p)})`)] } };
+    } else if (ids.length > 1) {
       const names = ids.map((id) => byId.get(id)!.name).join(', ');
       const def = defaults.filter((x) => covers(x, d)).at(-1);
       if (def !== undefined && ids.includes(def.vehicle)) { // VEH-03 c
-        return { ...it, vehicle: { value: def.vehicle, confidence: VEH_CONFIDENCE_DEFAULT, evidence: [note('VEH-03', `${names} were in use on ${d}; the default for these dates is ${byId.get(def.vehicle)!.name} (${span(def)})`)] } };
+        t = { ...it, vehicle: { value: def.vehicle, confidence: VEH_CONFIDENCE_DEFAULT, evidence: [note('VEH-03', `${names} were in use on ${d}; the default for these dates is ${byId.get(def.vehicle)!.name} (${span(def)})`)] } };
+      } else { // VEH-03 d: no default, so no guess.
+        const review: Review = { rule: 'VEH-03', question: 'Two or more of your vehicles were in use on this date. Which vehicle was this?', key: { start: it.start, end: it.end } };
+        t = { ...it, reviews: [...it.reviews, review], evidence: [...it.evidence, note('VEH-03', `${names} were in use on ${d} and no default covers it`)] };
       }
-      // VEH-03 d: no default, so no guess.
-      const review: Review = { rule: 'VEH-03', question: 'Two or more of your vehicles were in use on this date. Which vehicle was this?', key: { start: it.start, end: it.end } };
-      return { ...it, reviews: [...it.reviews, review], evidence: [...it.evidence, note('VEH-03', `${names} were in use on ${d} and no default covers it. ${HOW_TO_RESOLVE}`)] };
-    }
-    // VEH-04: no vehicle in use.
-    if (it.awaiting === 'SEG-12') return { ...it, evidence: [...it.evidence, note('VEH-04', 'VEH-04 waits for the SEG-12 answer')] };
-    if (lo !== null && d >= lo && (hi === null || d <= hi)) {
+    } else if (it.awaiting === 'SEG-12') { // VEH-04: no vehicle in use
+      t = { ...it, evidence: [...it.evidence, note('VEH-04', 'VEH-04 waits for the SEG-12 answer')] };
+    } else if (lo !== null && d >= lo && (hi === null || d <= hi)) {
       const camera = it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((e) => e.rule === 'SEG-13');
       // SEG-12: the user said this was their own car with the camera off; that is never silently turned into a taxi.
       const told = it.evidence.some((e) => e.rule === 'SEG-12' && e.note === SEG12_ANSWERED);
       const worked = orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
       if (camera || told || worked) {
-        const why = camera ? 'the camera recorded this drive' : told ? 'you said this was your own car' : 'you worked that day';
-        const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on this date, but ${why}. Which vehicle was this?`, key: { start: it.start, end: it.end } };
-        return { ...it, reviews: [...it.reviews, review], evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}. ${HOW_TO_RESOLVE}`)] };
+        tag = 'exception'; // VEH-04: the review is added after the answers, one block per date, below.
+        t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}`)] };
+      } else {
+        t = { ...it, mode: 'taxi', confidence: Math.min(it.confidence, TAXI_CONFIDENCE_CAP), evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}, so this was not your car`)] };
       }
-      return { ...it, mode: 'taxi', confidence: Math.min(it.confidence, TAXI_CONFIDENCE_CAP), evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}, so this was not your car`)] };
+    } else {
+      tag = lo === null || d < lo ? 'before' : 'after';
+      t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle entered for ${d}`)] };
     }
-    const t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle entered for ${d}`)] };
-    (lo === null || d < lo ? bulk.before : bulk.after).push(t);
+    // VEH-03 (a): the latest answer containing the start applies.
+    const a = gov.get(idx);
+    if (a !== undefined) {
+      const was = t.kind === 'trip' && t.vehicle !== null ? nameOf(t.vehicle.value) : t.kind === 'trip' && t.mode === 'taxi' ? 'no car' : 'a question';
+      const ev = [note('VEH-03', `your answer: ${nameOf(a.vehicle)}`), note('VEH-03', `without your answer: ${was}`)];
+      if (!isReserved(a.vehicle)) return { ...it, vehicle: { value: a.vehicle, confidence: 1, evidence: ev } };
+      return { ...it, mode: a.vehicle === 'taxi' ? 'taxi' : 'other', vehicle: null, evidence: [...it.evidence, ...ev] };
+    }
+    if (tag === 'before' || tag === 'after') bulk[tag].push(t as Trip);
+    else if (tag === 'exception') {
+      const g = exceptions.get(d) ?? { at: [], why: { camera: false, told: false, worked: false } };
+      g.at.push(idx);
+      g.why.camera ||= it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((x) => x.rule === 'SEG-13');
+      g.why.told ||= it.evidence.some((x) => x.rule === 'SEG-12' && x.note === SEG12_ANSWERED);
+      g.why.worked ||= orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
+      exceptions.set(d, g);
+    }
     return t;
   });
+  // VEH-04: one question per local date, on each of that date's exception trips (design 0033, 5.2).
+  const out = [...pass];
+  for (const [d, g] of exceptions) {
+    const first = pass[g.at[0]!]!, last = pass[g.at.at(-1)!]!;
+    const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on ${d}, but ${reasonsText(g.why)}. Which vehicle did you use for these drives?`, key: { start: first.start, end: last.end } };
+    for (const i of g.at) out[i] = { ...(pass[i] as Trip), reviews: [...(pass[i] as Trip).reviews, review] };
+  }
+  // VEH-04 b: the bulk items are built from the trips as they stand.
   const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
     .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: { start: l[0]!.start, end: l.at(-1)!.end } }));
-  return { items: out, reviews };
+
+  // VEH-03 (a): deleted vehicle (an ignored answer on a drive no later valid answer governs), then REV-07 (c).
+  const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once
+  const allFacts = new Map<TripVehicleAnswer, Set<string>>(); // and their union per answer
+  for (const [i, g] of gov) {
+    if (!isReserved(g.vehicle)) continue;
+    const f = dashcamFacts(items[i] as Trip, ctx.dashcam);
+    factsOf.set(i, f);
+    const u = allFacts.get(g) ?? new Set<string>();
+    f.forEach((x) => u.add(x));
+    allFacts.set(g, u);
+  }
+  const finish = out.map((it, i): Item => {
+    if (it.kind !== 'trip' || items[i]!.kind !== 'trip' || (items[i] as Trip).mode !== 'drive') return it;
+    const extra: Review[] = [];
+    const mine = gov.get(i);
+    for (const a of ignored) {
+      if (!inRange(a, it.start) || (mine !== undefined && order.get(mine)! > order.get(a)!)) continue; // a later valid answer governs
+      extra.push(answerReview(a, `You answered that these drives were in ${nameOf(a.vehicle)}, which you deleted. Which vehicle was it?`));
+    }
+    const facts = factsOf.get(i) ?? [];
+    if (mine !== undefined && facts.length > 0) {
+      const kept = new Set(mine.keptFacts ?? []);
+      if (facts.some((f) => !kept.has(f))) { // REV-07 (c), D-19, D-47 (3)
+        extra.push({ rule: 'REV-07', question: `You said ${nameOf(mine.vehicle)}, but the camera recorded these drives. Keep your answer?`, key: { start: mine.start, end: mine.end }, answer: mine, facts: [...allFacts.get(mine)!].sort() });
+      }
+    }
+    return extra.length === 0 ? it : { ...it, reviews: [...it.reviews, ...extra], evidence: [...it.evidence, ...(extra.some((r) => r.rule === 'REV-07') ? [note('REV-07', 'the camera recorded this drive (D-19)')] : [])] };
+  });
+  return { items: finish, reviews: [...reviews, ...lostReviews] };
+}
+
+/** REV-07 (c): the fact keys of the camera files a trip's dashcam parts read. */
+function dashcamFacts(t: Trip, periods: readonly ClockPeriod[]): string[] {
+  const ids = new Set<string>();
+  for (const p of t.parts) {
+    if (p.source !== 'dashcam') continue;
+    for (let i = p.first; i <= p.last; i++) { const f = periods[p.period]?.fixes[i]; if (f !== undefined) ids.add(`dashcam:${f.origin.fileId}`); }
+  }
+  return [...ids].sort();
 }

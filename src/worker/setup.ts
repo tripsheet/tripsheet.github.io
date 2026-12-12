@@ -6,7 +6,7 @@ import { HOME_MARGIN_MS, type HomeResult } from '../core/places';
 import { utcFromLocal } from '../core/time';
 import {
   ASSUMED_CAR, checkOdometerOrder, checkRange, checkReading, checkVehicle, isId, isReadingInstant, isRealDate, isSettingYear, localText, onlyCar,
-  overlapRanges, vehiclesOf, type OdometerReading, type OverlapDefault, type OverlapRange, type Vehicle, type VehiclePeriod,
+  overlapRanges, RESERVED_VEHICLE_WORDS, vehiclesOf, type OdometerReading, type OverlapDefault, type OverlapRange, type Vehicle, type VehiclePeriod,
 } from '../core/vehicles';
 import {
   deleteAnswer, deleteVehicle, putAnswer, putYearSetting, readAnswers, readVaultInputs, readYearSettings, type HomeOfficeSetting,
@@ -113,6 +113,7 @@ export async function applySetup(vault: Database, work: Database, now: number, n
       if (!isObject(v) || typeof v.name !== 'string' || !(v.ownership === 'owned' || v.ownership === 'rented') || !yesNo(v.line34) || !yesNo(v.line35) || !yesNo(v.line36)
         || !(v.inService === null || typeof v.inService === 'string') || (v.id !== undefined && typeof v.id !== 'string')) throw new Error(MSG_BAD);
       known(vehicles, v.id);
+      if (typeof v.id === 'string' && RESERVED_VEHICLE_WORDS.includes(v.id)) throw new Error(MSG_BAD); // VEH-03 (a): `taxi` and `other` name answers
       refuse(checkVehicle({ id: v.id, name: v.name, inService: v.inService }, vehicles));
       const record: Vehicle = { id: v.id ?? newId(), name: v.name.trim(), ownership: v.ownership, inService: v.inService, line34: v.line34, line35: v.line35, line36: v.line36 };
       // VEH-01 (D-59): a second vehicle ends "one car on every date", so the first car's dates are asked first.

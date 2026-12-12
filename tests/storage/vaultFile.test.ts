@@ -235,6 +235,8 @@ function fillVehicles(db: Database): void {
   putAnswer(db, 'vehicles', car('v2'));
   putAnswer(db, 'vehiclePeriods', { id: 'p1', vehicle: 'v1', first: '2026-01-01', last: null });
   putAnswer(db, 'overlapDefaults', { id: 'd1', vehicle: 'v1', first: '2026-02-01', last: '2026-02-28' });
+  putAnswer(db, 'tripVehicles', { start: 1000, end: 2000, vehicle: 'taxi', keptFacts: [`dashcam:${HEX}`] }); // VEH-03 (a), REV-07
+  putAnswer(db, 'tripVehicles', { start: 3000, end: 4000, vehicle: 'gone-car' }); // names no vehicle of the file: the deleted-vehicle state is valid
   putAnswer(db, 'odometer', reading('r1', 'v1', 1000, 100));
   putAnswer(db, 'odometer', reading('r2', 'v1', 2000, 100.5));
   db.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?), (?, ?), (?, ?)', bind: [
@@ -272,6 +274,12 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     ['a record id of 101 characters', (t) => { const row = t.answer.find((r) => r.key === 'p1')!; const id = 'x'.repeat(101); row.key = id; row.json = JSON.stringify({ ...JSON.parse(row.json), id }); }, /shape is wrong/],
     ['two vehicles with the same trimmed name', (t) => edit(t, 'v2', { name: ' Car v1 ' }), /another vehicle has the same name/],
     ['a setting year outside 1900 to 2100', (t) => { t.setting.push({ key: 'acceptedOrders/1800', json: '{"on":true}' }); }, /newer version/],
+    ['a trip answer with a vehicle that is not a word or an id', (t) => edit(t, '1000/2000', { vehicle: '' }), /shape is wrong/],
+    ['a trip answer with a bad fact key', (t) => edit(t, '1000/2000', { keptFacts: ['dashcam:XYZ'] }), /shape is wrong/],
+    ['a trip answer with a repeated fact', (t) => edit(t, '1000/2000', { keptFacts: [`dashcam:${HEX}`, `dashcam:${HEX}`] }), /shape is wrong/],
+    ['a trip answer with 501 facts', (t) => edit(t, '1000/2000', { keptFacts: Array.from({ length: 501 }, (_, i) => `dashcam:${i.toString(16).padStart(64, '0')}`) }), /shape is wrong/],
+    ['a trip answer with an extra field', (t) => edit(t, '1000/2000', { more: 1 }), /shape is wrong/],
+    ['a vehicle whose id is taxi', (t) => { const row = t.answer.find((r) => r.key === 'v2')!; row.key = 'taxi'; row.json = JSON.stringify({ ...JSON.parse(row.json), id: 'taxi' }); }, /shape is wrong/],
     ['a dangling vehicle id on a period', (t) => edit(t, 'p1', { vehicle: 'gone' }), /answer \d+: names no vehicle/],
     ['a dangling vehicle id on a reading', (t) => edit(t, 'r1', { vehicle: 'gone' }), /names no vehicle/],
     ['a period whose first day is after its last', (t) => edit(t, 'd1', { first: '2026-03-01' }), /first day is after its last day/],
@@ -289,6 +297,20 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     expect(() => doImport(target, text, NOW, true)).toThrow(ImportError);
     expect(() => doImport(target, text, NOW, true)).toThrow(message);
     expect(dump(target)).toEqual(before);
+  });
+  it('round trips trip answers, including one that names a missing vehicle (VEH-03)', async () => {
+    fillVehicles(vault);
+    const first = exportVault(vault, NOW);
+    const target = await fresh();
+    doImport(target, first);
+    expect(readVaultInputs(target).answers.tripVehicles).toEqual([
+      { start: 1000, end: 2000, vehicle: 'taxi', keptFacts: [`dashcam:${HEX}`] }, { start: 3000, end: 4000, vehicle: 'gone-car' }]);
+    expect(exportVault(target, NOW)).toBe(first);
+  });
+  it('refuses more than 10000 trip vehicle answers', () => {
+    const text = mutateFile((t) => { for (let i = 0; i < 10_000; i++) t.answer.push({ kind: 'tripVehicles', key: `${10 + i}/${10 + i}`, json: JSON.stringify({ start: 10 + i, end: 10 + i, vehicle: 'taxi' }) }); });
+    vault.exec('DELETE FROM answer; DELETE FROM setting');
+    expect(() => doImport(vault, text, NOW, true)).toThrow(/more than 10000 trip vehicle answers/);
   });
   it('accepts equal readings', () => {
     const text = mutateFile((t) => edit(t, 'r2', { miles: 100 }));
