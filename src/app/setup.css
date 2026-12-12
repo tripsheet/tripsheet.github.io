@@ -1,0 +1,11 @@
+/* Vehicles and settings (design 0032): one column, 44 px targets. */
+.setup { max-width: 640px; }
+.setup input, .setup select, .setup button { min-height: 44px; font: inherit; padding: 0 0.75rem; box-sizing: border-box; }
+.setup input[type='checkbox'] { min-height: 24px; min-width: 24px; vertical-align: middle; }
+.setup .form { display: flex; flex-direction: column; gap: 0.75rem; margin: 0.5rem 0; }
+.setup .form label { display: flex; flex-direction: column; gap: 0.25rem; }
+.setup .card { border: 1px solid #ccc; border-radius: 6px; padding: 0.5rem 0.75rem; margin-bottom: 1rem; }
+.setup .note { font-size: 0.875rem; color: #444; margin-top: 0; }
+.setup button[aria-pressed='true'] { background: #1565c0; color: #fff; border: 1px solid #0d47a1; }
+.setup .homemap { height: 40vh; background: #e8e8e8; margin-bottom: 0.5rem; }
+.setup .homemap > div { height: 100%; }
