@@ -70,6 +70,8 @@ export interface ReportIndex {
   /** 0 when nothing was computed yet. */
   computedAt: number; timeZone: string;
   vehicles: { id: string; name: string }[];
+  /** The readings, so a total can name the ones it used. */
+  readings: OdometerReading[];
   years: ReportYearIndex[];
   intervals: Slim<Interval>[];
   /** Open review items by the local year of their start. */

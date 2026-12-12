@@ -51,16 +51,17 @@ export function readReport(vault: Database, work: Database): ReportIndex {
   const at = computedAt(work);
   const inputs = readVaultInputs(vault);
   const vehicles = vehiclesOf(inputs.vehicles.vehicles).map((v) => ({ id: v.id, name: v.name }));
-  if (at === null) return { computedAt: 0, timeZone: inputs.timeZone, vehicles, years: [], intervals: [], openReviews: {} };
+  if (at === null) return { computedAt: 0, timeZone: inputs.timeZone, vehicles, readings: [], years: [], intervals: [], openReviews: {} };
   const items = readItems(work);
-  const report = buildReport(inputOf(vault, work, items));
+  const input = inputOf(vault, work, items);
+  const report = buildReport(input);
   const openReviews: Record<number, number> = {};
   for (const q of readQueue(vault, work).items) { // REV-05: every open item, by the year of its start
     const y = Number(localDate(q.key.start, inputs.timeZone).slice(0, 4));
     openReviews[y] = (openReviews[y] ?? 0) + 1;
   }
   const years = report.years.map((y): ReportYearIndex => ({ ...(slim({ ...y, taxi: undefined }) as Omit<ReportYearIndex, 'taxi'>), taxi: { count: y.taxi.count, noVehicle: y.taxi.noVehicle, id: `${y.year}/taxi` } }));
-  return { computedAt: at, timeZone: inputs.timeZone, vehicles, years, intervals: slim(report.intervals) as ReportIndex['intervals'], openReviews };
+  return { computedAt: at, timeZone: inputs.timeZone, vehicles, readings: [...input.readings], years, intervals: slim(report.intervals) as ReportIndex['intervals'], openReviews };
 }
 
 const hhmm = (ms: number, timeZone: string): string => {
