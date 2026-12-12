@@ -276,6 +276,8 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     ['a setting year outside 1900 to 2100', (t) => { t.setting.push({ key: 'acceptedOrders/1800', json: '{"on":true}' }); }, /newer version/],
     ['a trip answer with a vehicle that is not a word or an id', (t) => edit(t, '1000/2000', { vehicle: '' }), /shape is wrong/],
     ['a trip answer with a bad fact key', (t) => edit(t, '1000/2000', { keptFacts: ['dashcam:XYZ'] }), /shape is wrong/],
+    ['a trip answer with a repeated fact', (t) => edit(t, '1000/2000', { keptFacts: [`dashcam:${HEX}`, `dashcam:${HEX}`] }), /shape is wrong/],
+    ['a trip answer with 501 facts', (t) => edit(t, '1000/2000', { keptFacts: Array.from({ length: 501 }, (_, i) => `dashcam:${i.toString(16).padStart(64, '0')}`) }), /shape is wrong/],
     ['a trip answer with an extra field', (t) => edit(t, '1000/2000', { more: 1 }), /shape is wrong/],
     ['a vehicle whose id is taxi', (t) => { const row = t.answer.find((r) => r.key === 'v2')!; row.key = 'taxi'; row.json = JSON.stringify({ ...JSON.parse(row.json), id: 'taxi' }); }, /shape is wrong/],
     ['a dangling vehicle id on a period', (t) => edit(t, 'p1', { vehicle: 'gone' }), /answer \d+: names no vehicle/],
@@ -304,6 +306,11 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     expect(readVaultInputs(target).answers.tripVehicles).toEqual([
       { start: 1000, end: 2000, vehicle: 'taxi', keptFacts: [`dashcam:${HEX}`] }, { start: 3000, end: 4000, vehicle: 'gone-car' }]);
     expect(exportVault(target, NOW)).toBe(first);
+  });
+  it('refuses more than 10000 trip vehicle answers', () => {
+    const text = mutateFile((t) => { for (let i = 0; i < 10_000; i++) t.answer.push({ kind: 'tripVehicles', key: `${10 + i}/${10 + i}`, json: JSON.stringify({ start: 10 + i, end: 10 + i, vehicle: 'taxi' }) }); });
+    vault.exec('DELETE FROM answer; DELETE FROM setting');
+    expect(() => doImport(vault, text, NOW, true)).toThrow(/more than 10000 trip vehicle answers/);
   });
   it('accepts equal readings', () => {
     const text = mutateFile((t) => edit(t, 'r2', { miles: 100 }));

@@ -158,12 +158,21 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
   return parts.map(String).join('/');
 }
 
+/** VEH-03 (a): at most this many trip vehicle answers; the worker and the vault import both refuse more. */
+export const MAX_TRIP_VEHICLE_ANSWERS = 10_000;
+
 /** STO-02: the same kind and key replaces the earlier answer and takes a new, larger seq. */
 export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): void {
   db.exec({
     sql: 'INSERT OR REPLACE INTO answer (kind, key, json) VALUES (?, ?, ?)',
     bind: [kind, answerKey(kind, answer), JSON.stringify(answer)],
   });
+}
+
+/** STO-02: change the json of a stored row in place, keeping its seq (REV-07 Keep must not reorder answers). Returns whether the row existed. */
+export function updateAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): boolean {
+  db.exec({ sql: 'UPDATE answer SET json = ? WHERE kind = ? AND key = ?', bind: [JSON.stringify(answer), kind, answerKey(kind, answer)] });
+  return db.changes() === 1;
 }
 
 /** REV-05: undo. Removing a row that is not there is not an error. */
