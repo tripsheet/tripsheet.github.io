@@ -69,7 +69,8 @@ coordinator:
    one you take:
    - an issue labeled `bug` with `P0` or `P1`, highest priority first;
    - an open Dependabot PR: reviewer and security-auditor (D-08), then merge or close it;
-   - the oldest other open issue not labeled `needs-decision`.
+   - the next issue in the current phase's order in docs/ROADMAP.md, when the phase has one;
+   - else the oldest other open issue not labeled `needs-decision`.
 3. **Nothing left:** check the current phase's gate in docs/ROADMAP.md. If it passed, file the next
    phase's issues; otherwise tell Kirill what it is waiting for.
 
