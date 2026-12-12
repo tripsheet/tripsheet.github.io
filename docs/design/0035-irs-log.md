@@ -141,7 +141,7 @@ checks the table covers `DEDUCTIBLE` and `COMMUTE`.
 - UTF-8 with a byte order mark (so spreadsheets read accented store names), CRLF line ends.
 - RFC 4180: a cell holding a comma, a double quote, CR or LF is quoted, quotes doubled.
 - Formula neutralization, on every cell before quoting: a cell starting with `=`, `+`, `-`, `@`,
-  tab or CR gets a leading `'`. Store names and labels are the only free text; dates and miles are
+  (also after leading white space), tab, CR or LF gets a leading `'`. Store names and labels are the only free text; dates and miles are
   ours, but the same function handles every cell.
 - Miles: one decimal, no thousands separator (`1234.5`).
 - File name `tripsheet-irs-log-<year>.csv`, saved through the existing Blob + object URL helper in

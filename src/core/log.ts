@@ -101,9 +101,9 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
   };
 }
 
-/** Design 0035 5.4: a cell a spreadsheet would run as a formula gets a leading quote; then RFC 4180 quoting. */
+/** Design 0035 5.4: a cell a spreadsheet would run as a formula (also after leading spaces or a line break) gets a leading quote; then RFC 4180 quoting. */
 export function csvCell(text: string): string {
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  const safe = /^(\s*[=+\-@]|[\t\r\n])/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

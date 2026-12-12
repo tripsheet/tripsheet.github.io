@@ -125,6 +125,8 @@ describe('OUT-05 logCsv (design 0035 5.4)', () => {
     expect(csvCell('\rx')).toBe('"\'\rx"');
     expect(csvCell('Pizza, Pasta & "More"')).toBe('"Pizza, Pasta & ""More"""');
     expect(csvCell('Two\nlines')).toBe('"Two\nlines"');
+    expect(csvCell('  =1+1')).toBe("'  =1+1");
+    expect(csvCell('\n=1+1')).toBe('"\'\n=1+1"');
     expect(csvCell("Joe's Diner")).toBe("Joe's Diner");
     expect(logCsv([row('=1+1')]).split('\r\n')[1]).toBe("2026-03-06,'=1+1,Drive to DoorDash pickup,2.3");
   });
