@@ -4,16 +4,17 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches } from '../core/classify';
 import { CATEGORIES, type Category } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
+import { answerDates, checkRange, covers, extendPeriods, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
-import { deleteAnswer, putAnswer, readAnswers, readSourceNames, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
+import { answerKey, deleteAnswer, putAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 import { computedAt, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
 import type { Offer, QueueIndex, QueueItem, StorageStatus, StoredAnswer, WorkDaySummary } from './protocol';
 import { recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
-const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept'];
+const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles'];
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
@@ -21,6 +22,8 @@ const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12'
 /** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
 const NOT_OFFERED: readonly Category[] = ['unknown'];
 const HOME_RADIUS_METERS = 150; // LOC-01
+/** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
+const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07']);
 const label = (c: string): string => c.replaceAll('_', ' ');
 
 export interface QueueInput {
@@ -28,6 +31,8 @@ export interface QueueInput {
   items: readonly Item[]; others: readonly Review[]; homeEvidence: readonly Evidence[];
   days: readonly WorkDaySummary[]; weeks: readonly { week: string; monday: string; keys: string[] }[];
   stored: readonly StoredRow[]; sources: ReadonlyMap<string, { fileName: string; importedAt: number }>;
+  /** VEH-03, VEH-04: the vehicles in save order and their in-use periods, for the vehicle offers. */
+  vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[];
 }
 
 /** The "Why" lines of an item, as the day view shows them. */
@@ -63,6 +68,26 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
     return { offers: [yes, kept], approve: yes }; // REV-06: the suggested mark
   }
   switch (r.rule) {
+    case 'VEH-03': case 'VEH-04': case 'REV-07': {
+      // REV-05, REV-06 (design 0033, 5.4): no item here has a default, so none has `approve`.
+      const pick = (v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { ...range, vehicle: v.id } });
+      const noCar: Offer = { label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { ...range, vehicle: 'taxi' } };
+      const other: Offer = { label: 'Another vehicle, or on foot', kind: 'tripVehicles', value: { ...range, vehicle: 'other' } };
+      if (r.rule === 'VEH-04') {
+        if (carrier === null) return { offers: [{ label: 'Mark all as no car', kind: 'tripVehicles', value: { ...range, vehicle: 'taxi' } }], approve: null }; // the link to #setup is the page's
+        return { offers: [...input.vehicles.map(pick), noCar, other], approve: null };
+      }
+      if (r.rule === 'REV-07') {
+        if (r.answer === undefined) return none;
+        const kept: Offer = { label: 'Keep my answer', kind: 'tripVehicles', value: { ...r.answer, keptFacts: [...new Set([...(r.answer.keptFacts ?? []), ...(r.facts ?? [])])].sort() } };
+        return { offers: [kept, ...input.vehicles.map(pick), r.answer.vehicle === 'taxi' ? other : noCar], approve: null };
+      }
+      if (r.answer !== undefined) return carrier === null ? none : { offers: [...input.vehicles.map(pick), noCar, other], approve: null }; // deleted vehicle; lost: Undo only
+      // VEH-03 d: the vehicles in use that date, then no car and other.
+      const date = carrier?.kind === 'trip' ? localDate(carrier.start, input.timeZone) : null;
+      const live = input.vehicles.filter((v) => input.periods.some((p) => p.vehicle === v.id && date !== null && covers(p, date)));
+      return { offers: [...(live.length > 0 ? live : input.vehicles).map(pick), noCar, other], approve: null };
+    }
     case 'SEG-12':
       return { offers: [
         { label: 'My own car, camera off', kind: 'drives', value: { ...range, answer: 'own_car' } },
@@ -106,15 +131,24 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq);
-    const undo = r.rule !== 'CLS-13' ? [] : lost
+    const undo = r.answer !== undefined // VEH-03, REV-07: the stored answer the item is about
+      ? input.stored.filter((s) => s.kind === 'tripVehicles' && s.key === answerKey('tripVehicles', r.answer as TripVehicleAnswer))
+        .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
+      : r.rule !== 'CLS-13' ? [] : lost
       .filter((s) => { const v = s.value as { start: number; end: number }; return v.start < r.key.end && v.end > r.key.start; })
       .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
+    // Design 0033, 5.4: a block or answer item sits on several trips with one key (as SRC-07 does); the first carrier shows it.
+    if (ONE_PER_KEY.has(r.rule) && queue.some((q) => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end)) return;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence, ...offersOf(r, carrier, input), undo });
   };
-  items.forEach((it, seq) => { for (const r of it.reviews) add(r, seq, evidenceOf(it)); });
-  // VEH-04 b (design 0032): no per-trip answer exists yet, so the item says how to resolve it.
-  const vehicleHint = [{ rule: 'VEH-04', note: 'Add or extend an in-use period on the Vehicles and settings screen.' }];
-  for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : r.rule.startsWith('VEH-') ? vehicleHint : []);
+  items.forEach((it, seq) => {
+    for (const r of it.reviews) {
+      // REV-07 (c): name the camera files by the names the user imported them under.
+      const files = (r.facts ?? []).map((f) => ({ rule: 'REV-07', note: `camera file: ${input.sources.get(f.slice('dashcam:'.length))?.fileName ?? f}` }));
+      add(r, seq, [...evidenceOf(it), ...files]);
+    }
+  });
+  for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : []);
   queue.sort((a, b) => a.key.start - b.key.start || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
 
   const answers = input.stored.filter((s) => WRITTEN.includes(s.kind)).map((s): StoredAnswer => {
@@ -124,19 +158,21 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const open = new Map<string, number>();
   for (const q of queue) if (q.day !== null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
   const weeks = input.weeks.map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
-  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks };
+  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })) };
 }
 
 /** The queue of the working DB and the vault; empty when the working DB was never written. */
 export function readQueue(vault: Database, work: Database): QueueIndex {
   const items = readItems(work);
   const index = readWorkDays(vault, work, items);
-  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [] };
+  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [] };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
+  const veh = readVaultInputs(vault).vehicles;
   return buildQueue({
     computedAt: index.computedAt, timeZone: index.timeZone, items, others: otherReviews(work),
     homeEvidence: homes.filter((h) => h.source === 'night_visits').flatMap((h) => h.evidence),
     days: index.days, weeks: index.weeks, stored: readAnswers(vault, WRITTEN), sources: readSourceNames(vault),
+    vehicles: veh.vehicles, periods: veh.periods,
   });
 }
 
@@ -170,7 +206,28 @@ export async function applyAnswer(
     if (!isObject(r) || !written(r.kind) || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
     return { kind: r.kind, key: r.key };
   });
+  // VEH-03 (a), design 0033, 5.5: an answer naming a vehicle puts that vehicle in use on the dates of the drives it covers.
+  // Checked first, so a refusal writes nothing; written in the transaction below.
+  const periodPuts: VehiclePeriod[] = [];
+  const named = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer).filter((a) => a.vehicle !== 'taxi' && a.vehicle !== 'other');
+  if (named.length > 0) {
+    const inputs = readVaultInputs(vault);
+    const trips = readItems(work).filter((it) => it.kind === 'trip');
+    const periods = [...inputs.vehicles.periods];
+    for (const a of named) {
+      if (!inputs.vehicles.vehicles.some((v) => v.id === a.vehicle)) throw new Error('This vehicle no longer exists.');
+      const changed = extendPeriods(a.vehicle, answerDates(trips, a, inputs.timeZone), periods, newId);
+      for (const p of changed) {
+        const bad = checkRange(p, inputs.vehicles.vehicles); // the setup write check
+        if (bad !== null) throw new Error(bad);
+        const at = periods.findIndex((x) => x.id === p.id);
+        if (at >= 0) periods[at] = p; else periods.push(p);
+        periodPuts.push(p);
+      }
+    }
+  }
   vault.transaction(() => {
+    for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
     for (const r of remove) deleteAnswer(vault, r.kind, r.key);
     // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
     // never an answer that still matches another trip; all deletes run before any put.
