@@ -1,5 +1,6 @@
 // DoorDash CSV importer and union of overlapping exports (design 0009).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
+import { utcFromParts } from './time';
 
 const DAY_NS = 24 * 3_600_000 * 1_000_000;
 const DELIVERED = 'Order Delivered';
@@ -75,11 +76,8 @@ function parseStamp(v: string): Stamp | null {
   const m = TIME_RE.exec(v.trim());
   if (!m) return null;
   const [y, mo, d, h, mi, sec] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number) as [number, number, number, number, number, number];
-  if (mo < 1 || mo > 12 || h > 23 || mi > 59 || sec > 59) return null;
-  const base = Date.UTC(y, mo - 1, d, h, mi, sec);
-  // Impossible dates (Feb 30) roll over in Date.UTC; compare the components back.
-  const back = new Date(base);
-  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  const base = utcFromParts(y, mo, d, h, mi, sec);
+  if (base === null) return null;
   const frac = (m[7] ?? '').padEnd(9, '0');
   return {
     ms: base + Number(frac.slice(0, 3)),
