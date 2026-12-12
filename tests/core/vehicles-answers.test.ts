@@ -23,7 +23,7 @@ const stop = (start: number, end: number): Stop => ({
 });
 const trip = (start: number, end: number, o: Partial<Trip> = {}): Trip => ({
   kind: 'trip', start, end, mode: 'drive', parts: [], activities: [], route: null, awaiting: null, carryInMeters: 0, offerAt: null,
-  distance: { value: 1000, confidence: 1, evidence: [], source: 'activity' }, category: null, vehicle: null, confidence: 0.95, evidence: [], reviews: [], ...o,
+  distance: { value: 1000, confidence: 1, evidence: [], source: 'activity' }, category: null, chain: null, vehicle: null, confidence: 0.95, evidence: [], reviews: [], ...o,
 });
 function timeline(starts: string[], o: (i: number) => Partial<Trip> = () => ({})): Item[] {
   const out: Item[] = [stop(ms(starts[0]!) - 3_600_000, ms(starts[0]!))];

@@ -18,7 +18,7 @@ const stop = (start: number, end: number): Stop => ({
 });
 const trip = (start: number, end: number, o: Partial<Trip> = {}): Trip => ({
   kind: 'trip', start, end, mode: 'drive', parts: [], activities: [], route: null, awaiting: null, carryInMeters: 0, offerAt: null,
-  distance: { value: 1000, confidence: 1, evidence: [], source: 'activity' }, category: null, vehicle: null, confidence: 0.95, evidence: [], reviews: [], ...o,
+  distance: { value: 1000, confidence: 1, evidence: [], source: 'activity' }, category: null, chain: null, vehicle: null, confidence: 0.95, evidence: [], reviews: [], ...o,
 });
 /** One trip per local start time, stops between, so the timeline alternates (SEG-01). */
 function timeline(starts: string[], o: (i: number) => Partial<Trip> = () => ({})): Item[] {
@@ -186,7 +186,7 @@ describe('runPipeline with vehicles', () => {
   const none = runPipeline({ ...base, given });
   const strip = (items: Item[]) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
 
-  it('is version 13', () => { expect(PIPELINE_VERSION).toBe(13); });
+  it('is version 14', () => { expect(PIPELINE_VERSION).toBe(14); });
   it('empty vehicles give the assumed car, which only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [], periods: [], defaults: [] } } });
     expect(r).toEqual(none);

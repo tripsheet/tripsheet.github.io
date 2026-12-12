@@ -1,0 +1,18 @@
+{
+ "rule": "OUT-12",
+ "cases": [
+  {
+   "name": "home straight to the first pickup",
+   "places": [{ "kind": "home", "id": "home", "at": [0, 0] }],
+   "orders": [{ "pickup": 25, "delivery": 50 }],
+   "google": [
+    { "visit": [0, 10], "at": [0, 0] },
+    { "drive": [10, 20], "from": [0, 0], "to": [4000, 0] },
+    { "visit": [20, 35], "at": [4000, 0] },
+    { "drive": [35, 42], "from": [4000, 0], "to": [6000, 0] },
+    { "visit": [42, 60], "at": [6000, 0] }
+   ],
+   "categories": ["commute_to_dash", "delivery"]
+  }
+ ]
+}

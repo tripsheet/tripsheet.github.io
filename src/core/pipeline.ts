@@ -16,7 +16,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 13;
+export const PIPELINE_VERSION = 14;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {

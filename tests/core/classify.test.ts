@@ -6,7 +6,7 @@ import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 import type { PinCircle, Venue } from '../../src/core/venues';
 
 interface Case extends DayScenario { name: string }
-const files = import.meta.glob('../fixtures/synthetic/{CLS,FLX,CAN,REV}-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases: Case[] }>;
+const files = import.meta.glob('../fixtures/synthetic/{CLS,FLX,CAN,REV,OUT}-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases: Case[] }>;
 const fixture = (file: string, name: string): Case => files[`../fixtures/synthetic/${file}.json`]!.cases.find((c) => c.name.startsWith(name))!;
 
 const CLASSIFY_RULES = /^(CLS|FLX|CAN|REV)-/;
@@ -239,5 +239,27 @@ describe('CAN-01 with a store of several places (VEN-01, D-51, issue #161)', () 
     const r = reviewsWith([place(0, 2000, 0), place(1, 2000, 320)]);
     expect(r.map((x) => x.rule)).toEqual(['CAN-01']);
     expect(r[0]!.question).toContain('near Taco with');
+  });
+});
+
+describe('OUT-12 chain-shape: what classify records on each drive trip (design 0034)', () => {
+  it('home straight to the first pickup: straight, with the home id; the delivery after it is straight with no home', () => {
+    const items = run('OUT-12-chain-shape', 'home straight');
+    expect(drive(items, 0).chain).toEqual({ straight: true, homes: ['home'] });
+    expect(drive(items, 1).chain).toEqual({ straight: true, homes: [] });
+  });
+  it('home, an errand, the first pickup: not straight, both trips carry the home', () => {
+    const items = run('CLS-01-commute-chain', 'home errand');
+    expect(drive(items, 0).chain).toEqual({ straight: false, homes: ['home'] });
+    expect(drive(items, 1).chain).toEqual({ straight: false, homes: ['home'] });
+  });
+  it('an offer point on the way does not break the chain', () => {
+    const { input } = pipeline(fixture('CLS-01-commute-chain', 'home errand'));
+    const items = classify({ ...input, items: input.items.map((it, i) => (i === 2 && it.kind === 'stop' ? { ...it, offerPoint: true } : it)) });
+    expect(drive(items, 0).chain).toEqual({ straight: true, homes: ['home'] });
+  });
+  it('a chain that begins at the start of the data (no anchor before it) is not straight', () => {
+    const items = run('CLS-01-commute-chain', 'from a store, not home');
+    expect(drive(items, 0).chain).toEqual({ straight: false, homes: [] });
   });
 });
