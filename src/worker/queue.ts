@@ -8,7 +8,7 @@ import { answerDates, checkRange, covers, extendPeriods, type TripVehicleAnswer,
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
-import { answerKey, deleteAnswer, putAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
+import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 import { computedAt, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
 import type { Offer, QueueIndex, QueueItem, StorageStatus, StoredAnswer, WorkDaySummary } from './protocol';
 import { recompute } from './recompute';
@@ -128,6 +128,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
   // CLS-13: the stored category answers that match no drive trip; only these are offered for Undo.
   const lost = lostAnswers(input.stored, items);
   const queue: QueueItem[] = [];
+  const seen = new Set<string>();
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq);
@@ -138,7 +139,9 @@ export function buildQueue(input: QueueInput): QueueIndex {
       .filter((s) => { const v = s.value as { start: number; end: number }; return v.start < r.key.end && v.end > r.key.start; })
       .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
     // Design 0033, 5.4: a block or answer item sits on several trips with one key (as SRC-07 does); the first carrier shows it.
-    if (ONE_PER_KEY.has(r.rule) && queue.some((q) => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end)) return;
+    // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
+    const once = `${r.rule}/${r.key.start}/${r.key.end}/${r.answer === undefined ? 'q' : 'a'}`;
+    if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence, ...offersOf(r, carrier, input), undo });
   };
   items.forEach((it, seq) => {
@@ -181,6 +184,7 @@ const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
 const MAX_NAME_CHARS = 200;
+const MAX_ANSWER_MS = 400 * 86_400_000; // VEH-03 (a): one vehicle answer covers at most 400 days
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
@@ -209,6 +213,13 @@ export async function applyAnswer(
   // VEH-03 (a), design 0033, 5.5: an answer naming a vehicle puts that vehicle in use on the dates of the drives it covers.
   // Checked first, so a refusal writes nothing; written in the transaction below.
   const periodPuts: VehiclePeriod[] = [];
+  const tripPuts = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer);
+  if (tripPuts.some((a) => a.end - a.start > MAX_ANSWER_MS)) throw new Error('A vehicle answer can cover at most 400 days.');
+  if (tripPuts.length > 0) { // VEH-03 (a): a cap on the rows, so the vault stays within the import limit
+    const stored = new Set(readAnswers(vault, ['tripVehicles']).map((s) => s.key));
+    const added = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)).filter((k) => !stored.has(k)));
+    if (stored.size + added.size > MAX_TRIP_VEHICLE_ANSWERS) throw new Error('Too many vehicle answers are stored. Undo some first.');
+  }
   const named = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer).filter((a) => a.vehicle !== 'taxi' && a.vehicle !== 'other');
   if (named.length > 0) {
     const inputs = readVaultInputs(vault);
@@ -240,7 +251,13 @@ export async function applyAnswer(
         if (cats.some((p) => v.start < p.end && v.end > p.start && (answerMatches(p, v) || lost.has(s.key)))) deleteAnswer(vault, 'categories', s.key);
       }
     }
-    for (const p of put) putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
+    const storedTrip = new Map(readAnswers(vault, ['tripVehicles']).map((r) => [r.key, r.value as TripVehicleAnswer]));
+    for (const p of put) {
+      // REV-07 Keep: the same range and vehicle with kept facts only adds facts; it is updated in place, so the answer keeps its save order (VEH-03 a).
+      const a = p.value as unknown as TripVehicleAnswer;
+      if (p.kind === 'tripVehicles' && a.keptFacts !== undefined && storedTrip.get(answerKey('tripVehicles', a))?.vehicle === a.vehicle && updateAnswer(vault, 'tripVehicles', a)) continue;
+      putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
+    }
   });
   try {
     return await recompute(vault, work, now);

@@ -35,6 +35,12 @@ function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: st
   }
 }
 
+/** VEH-03 (a): Undo removes a vehicle answer only; the dates it added stay. Null unless the answer names a vehicle the user has. */
+function keptNote(a: StoredAnswer, vehicles: readonly { id: string; name: string }[]): string | null {
+  const name = vehicles.find((x) => x.id === (a.value as Value).vehicle)?.name;
+  return name === undefined ? null : `Undo keeps the dates added to ${name}'s in-use periods; change them under Vehicles and settings.`;
+}
+
 export function ReviewQueue() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [queue, setQueue] = useState<QueueIndex | null>(null);
@@ -110,7 +116,7 @@ export function ReviewQueue() {
                   {i.rule === 'VEH-04' && i.seq === null ? <a href="#setup">Add a vehicle or an in-use period</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
                 </div>
-                {i.undo.some((u) => u.kind === 'tripVehicles') ? <p>Undo keeps the dates added to a vehicle's in-use periods; change them under Vehicles and settings.</p> : null}
+                {i.undo.filter((u) => u.kind === 'tripVehicles').map((u) => keptNote(u, queue.vehicles)).map((t, k) => (t === null ? null : <p key={k}>{t}</p>))}
                 {i.offers.length === 0 && i.undo.length === 0 && !(i.rule === 'VEH-04' && i.seq === null) ? <p>No answer is available for this question yet.</p> : null}
               </li>
             ))}
@@ -140,7 +146,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
       <p>{describe(a, zone, vehicles)}</p>
       <div className="bar">
         <button type="button" disabled={busy} onClick={onUndo}>Undo</button>
-        {a.kind === 'tripVehicles' ? <span>Undo keeps the dates added to a vehicle's in-use periods; change them under Vehicles and settings.</span> : null}
+        {a.kind === 'tripVehicles' && keptNote(a, vehicles) !== null ? <span>{keptNote(a, vehicles)}</span> : null}
         {choices ? (
           <>
             <select aria-label="Change to" value={pick} onChange={(e) => setPick(e.target.value)}>

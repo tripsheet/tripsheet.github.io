@@ -54,6 +54,12 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     expect(byQ('lost').undo).toHaveLength(1);
     expect(q.answers).toHaveLength(2);
   });
+  it('a deleted-vehicle item is not dropped behind a Which vehicle question with the same range', () => {
+    const a = { start: T0, end: T0 + H, vehicle: 'gone' };
+    const d: Review = { rule: 'VEH-03', question: 'which', key: { start: a.start, end: a.end } };
+    const del: Review = { rule: 'VEH-03', question: 'deleted', key: { start: a.start, end: a.end }, answer: a };
+    expect(buildQueue(input([stopAt(0), trip(0, [d, del])])).items.map((i) => i.question)).toEqual(['which', 'deleted']);
+  });
   it('REV-07 offers Keep (same row, kept facts joined), the vehicles, the other of no car and other; names the file', () => {
     const f1 = `dashcam:${'a'.repeat(64)}`, f2 = `dashcam:${'b'.repeat(64)}`;
     const a = { start: T0, end: T0 + H, vehicle: 'taxi', keptFacts: [f1] };
@@ -107,7 +113,43 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     expect(rows()).toEqual(before);
   });
 
-  it('no car and other store no period; Undo removes the answer and the added date stays', async () => {
+  it('a vehicle answer, then Undo: the answer goes and the added date stays a period', async () => {
+    const t = drive();
+    let q = readQueue(vault, work);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'a' } }], remove: [] });
+    q = readQueue(vault, work);
+    await applyAnswer(vault, work, 3000, newId, { computedAt: q.computedAt, put: [], remove: [{ kind: 'tripVehicles', key: q.answers[0]!.key }] });
+    expect(readAnswers(vault, ['tripVehicles'])).toEqual([]);
+    expect(readAnswers(vault, ['vehiclePeriods']).map((r) => r.value)).toContainEqual({ id: 'p1', vehicle: 'a', first: '2026-03-01', last: '2026-03-02' });
+    expect(drive()).toMatchObject({ mode: 'drive', vehicle: { value: 'a' } }); // the period now covers the date (VEH-03 b)
+  });
+
+  it('REV-07 Keep updates the facts in place: a newer overlapping answer stays in force', async () => {
+    const t = drive();
+    const F = `dashcam:${'c'.repeat(64)}`;
+    putAnswer(vault, 'tripVehicles', { start: t.start - H, end: t.end + H, vehicle: 'taxi' }); // older, wider
+    putAnswer(vault, 'tripVehicles', { start: t.start, end: t.end, vehicle: 'a' }); // newer, per trip
+    const q = readQueue(vault, work);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start - H, end: t.end + H, vehicle: 'taxi', keptFacts: [F] } }], remove: [] });
+    const rows = readAnswers(vault, ['tripVehicles']).reverse().map((r) => r.value);
+    expect(rows).toEqual([{ start: t.start - H, end: t.end + H, vehicle: 'taxi', keptFacts: [F] }, { start: t.start, end: t.end, vehicle: 'a' }]);
+    expect(drive()).toMatchObject({ vehicle: { value: 'a' } });
+  });
+
+  it('refuses an answer over more than 400 days, and one past the row cap, and writes nothing', async () => {
+    const before = rows();
+    const q = readQueue(vault, work);
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: 0, end: 401 * 86_400_000, vehicle: 'taxi' } }], remove: [] }))
+      .rejects.toThrow('A vehicle answer can cover at most 400 days.');
+    for (let i = 0; i < 10_000; i++) vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('tripVehicles', ?, ?)", bind: [`${i}/${i}`, JSON.stringify({ start: i, end: i, vehicle: 'taxi' })] });
+    const full = rows();
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: 20_000, end: 20_000, vehicle: 'taxi' } }], remove: [] }))
+      .rejects.toThrow('Too many vehicle answers');
+    expect(rows()).toEqual(full);
+    expect(full.length).toBe(before.length + 10_000);
+  });
+
+  it('other adds no period; Undo of it brings back the computed taxi', async () => {
     const t = drive();
     let q = readQueue(vault, work);
     await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'other' } }], remove: [] });
