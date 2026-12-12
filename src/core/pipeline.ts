@@ -8,6 +8,7 @@ import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, typ
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
+import { assignVehicles, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
@@ -15,7 +16,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 10;
+export const PIPELINE_VERSION = 11;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -38,7 +39,8 @@ export interface PipelineInput {
   dashcam: readonly DashcamFile[];
   /** SRC-09: DoorDash's texts, read by readSmsFile; [] when there are none. */
   sms: readonly SmsFile[];
-  given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[] };
+  /** `vehicles`: VEH-01 to VEH-04; absent or empty means no vehicles (golden runs). */
+  given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[]; vehicles?: VehicleInput };
   answers: PipelineAnswers;
 }
 export interface PipelineResult {
@@ -51,6 +53,8 @@ export interface PipelineResult {
   positionDays: DayRange[];
   /** EVT-08, CAN-06: paired offers, the information texts and their map markers. */
   offers: Offer[]; info: DoorDashText[]; markers: OfferMarker[];
+  /** VEH-04 b: the bulk review items (no carrier trip). */
+  vehicleReviews: Review[];
 }
 
 /** REV-08: a `kept` answer matches an item of its rule by start and end within 2 min and position within 200 m. */
@@ -87,12 +91,14 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 6. SES-01 spans, which SEG-05 reads.
   const spans = buildSessions(orders, [], places, []).map((s) => ({ start: s.start, end: s.end }));
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
-  const { items: built, ...rest } = buildTimeline({
+  const { items: timelineItems, ...rest } = buildTimeline({
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     answers: { drives: answers.drives, halts: answers.halts }, venues: answers.venues,
   });
   // 8. Flex blocks and the full sessions (SES-02 to SES-04).
-  const blocks = flexBlocks(built, given.flexMarks);
+  const blocks = flexBlocks(timelineItems, given.flexMarks);
+  // 8a. VEH-02 to VEH-04: the vehicle of each drive trip; after the blocks, which VEH-04 reads, before SES-02 and classify.
+  const { items: built, reviews: vehicleReviews } = assignVehicles(timelineItems, given.vehicles, { timeZone: given.timeZone, orderTimes: eventTimes, blocks });
   const sessions = buildSessions(orders, built, places, blocks);
   // 8b. DoorDash's texts: pair offers with orders and place the offer points (EVT-08); sessions never read them.
   const { offers, info } = pairOffers(orders, mergeSms(input.sms));
@@ -112,5 +118,5 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   });
   const registry = { ...rest.registry, reviews: rest.registry.reviews.filter((r) => !isKept(r, answers.kept)) }; // VEN-04
   return { items, timeline: { ...rest, registry }, home, sessions, blocks: placed.blocks, dashcam, facts,
-    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist) };
+    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews };
 }

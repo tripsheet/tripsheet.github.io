@@ -1,4 +1,5 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
+import type { Evidence, Item, Review, Trip } from './segment';
 import { utcFromParts } from './time';
 
 /** A local calendar date `YYYY-MM-DD` (OUT-08's time zone). */
@@ -140,4 +141,88 @@ export function overlapRanges(period: { id?: string; vehicle: string; first: Dat
     // VEH-03 c reads the latest default containing the date; one that names no covering vehicle is no default.
     return { first, last, vehicles: r.vehicles, default: covering && r.vehicles.includes(covering.vehicle) ? covering.vehicle : null };
   });
+}
+
+// ---- VEH-02 to VEH-04: the vehicle of each drive trip ----
+export interface VehicleContext {
+  timeZone: string;
+  /** Every DoorDash order event (SRC-04), epoch ms. */
+  orderTimes: readonly number[];
+  /** The Flex blocks' spans (SES-04). */
+  blocks: readonly { start: number; end: number }[];
+}
+
+const VEH_CONFIDENCE_ONE = 0.95; // VEH-03 b
+const VEH_CONFIDENCE_DEFAULT = 0.8; // VEH-03 c
+const TAXI_CONFIDENCE_CAP = 0.9; // VEH-04 a
+const HOW_TO_RESOLVE = 'Until per-trip answers exist, add or extend an in-use period, or set a default vehicle, on the Vehicles and settings screen.';
+const BULK_QUESTION = 'No vehicle entered for these dates: add a vehicle, or mark as no car';
+
+function dateOf(timeZone: string): (ms: number) => DateText {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  return (ms) => {
+    const p: Record<string, string> = {};
+    for (const x of f.formatToParts(ms)) p[x.type] = x.value;
+    return `${p.year}-${p.month}-${p.day}`;
+  };
+}
+const covers = (r: { first: DateText; last: DateText | null }, d: DateText): boolean => r.first <= d && (r.last === null || d <= r.last);
+const span = (r: { first: DateText; last: DateText | null }): string => `${r.first} to ${r.last ?? 'still in use'}`;
+
+/**
+ * VEH-02, VEH-03 (b to d), VEH-04: sets the vehicle of each drive trip from the in-use periods and overlap defaults,
+ * on its local start date (a date text, so the last day counts in full). It changes only fields of drive trips (mode,
+ * vehicle, confidence, evidence, reviews) and never adds, removes or moves an item, so SEG-01 holds. With no vehicles
+ * (VEH-01) the items come back as given. `reviews` are the two VEH-04 b bulk items. VEH-03 a, the answers, is not built yet.
+ */
+export function assignVehicles(items: Item[], input: VehicleInput | undefined, ctx: VehicleContext): { items: Item[]; reviews: Review[] } {
+  if (input === undefined || input.vehicles.length === 0) return { items, reviews: [] };
+  const date = dateOf(ctx.timeZone);
+  const byId = new Map(input.vehicles.map((v) => [v.id, v]));
+  const periods = input.periods.filter((p) => byId.has(p.vehicle));
+  const orderDays = new Set(ctx.orderTimes.map(date));
+  const blockDays = ctx.blocks.map((b) => ({ first: date(b.start), last: date(b.end) }));
+  const lo = periods.reduce<DateText | null>((m, p) => (m === null || p.first < m ? p.first : m), null);
+  const open = periods.some((p) => p.last === null);
+  const hi = open ? null : periods.reduce<DateText | null>((m, p) => (m === null || p.last! > m ? p.last! : m), null);
+  const note = (rule: string, text: string): Evidence => ({ rule, note: text });
+  const bulk: { before: Trip[]; after: Trip[] } = { before: [], after: [] };
+
+  const out = items.map((it): Item => {
+    if (it.kind !== 'trip' || it.mode !== 'drive') return it;
+    const d = date(it.start);
+    const live = periods.filter((p) => covers(p, d));
+    const ids = [...new Set(live.map((p) => p.vehicle))];
+    if (ids.length === 1) { // VEH-03 b
+      const p = live[0]!;
+      return { ...it, vehicle: { value: p.vehicle, confidence: VEH_CONFIDENCE_ONE, evidence: [note('VEH-03', `${byId.get(p.vehicle)!.name} is the only vehicle in use on ${d} (period ${span(p)})`)] } };
+    }
+    if (ids.length > 1) {
+      const names = ids.map((id) => byId.get(id)!.name).join(', ');
+      const def = input.defaults.filter((x) => covers(x, d)).at(-1);
+      if (def !== undefined && ids.includes(def.vehicle)) { // VEH-03 c
+        return { ...it, vehicle: { value: def.vehicle, confidence: VEH_CONFIDENCE_DEFAULT, evidence: [note('VEH-03', `${names} were in use on ${d}; the default for these dates is ${byId.get(def.vehicle)!.name} (${span(def)})`)] } };
+      }
+      // VEH-03 d: no default, so no guess.
+      const review: Review = { rule: 'VEH-03', question: 'Two or more of your vehicles were in use on this date. Which vehicle was this?', key: { start: it.start, end: it.end } };
+      return { ...it, reviews: [...it.reviews, review], evidence: [...it.evidence, note('VEH-03', `${names} were in use on ${d} and no default covers it. ${HOW_TO_RESOLVE}`)] };
+    }
+    // VEH-04: no vehicle in use.
+    if (it.awaiting === 'SEG-12') return { ...it, evidence: [...it.evidence, note('VEH-04', 'VEH-04 waits for the SEG-12 answer')] };
+    if (lo !== null && d >= lo && (hi === null || d <= hi)) {
+      const camera = it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((e) => e.rule === 'SEG-13');
+      const worked = orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
+      if (camera || worked) {
+        const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on this date, but ${camera ? 'the camera recorded this drive' : 'you worked that day'}. Which vehicle was this?`, key: { start: it.start, end: it.end } };
+        return { ...it, reviews: [...it.reviews, review], evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}. ${HOW_TO_RESOLVE}`)] };
+      }
+      return { ...it, mode: 'taxi', confidence: Math.min(it.confidence, TAXI_CONFIDENCE_CAP), evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}, so this was not your car`)] };
+    }
+    const t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle entered for ${d}`)] };
+    (lo === null || d < lo ? bulk.before : bulk.after).push(t);
+    return t;
+  });
+  const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
+    .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: { start: l[0]!.start, end: l.at(-1)!.end } }));
+  return { items: out, reviews };
 }
