@@ -2,9 +2,11 @@
 import type { RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
+import type { LatLng } from '../core/geo';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
+import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
 import type { DayRange } from '../core/timeline';
-import type { AnswerKind, SourceKind } from '../storage/vault';
+import type { AnswerKind, HomeOfficeSetting, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { ReplacedSource } from './recompute';
@@ -50,7 +52,40 @@ export type StorageRequest = { id: number } & (
   | { type: 'workDay'; computedAt: number; first: number; last: number }
   /** Design 0027 (REV-05, REV-06): the open review items, and answers: one vault transaction, then the full recompute. */
   | { type: 'queue' }
-  | { type: 'answer'; computedAt: number; put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] });
+  | { type: 'answer'; computedAt: number; put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] }
+  /** Design 0032: the vehicles and settings screen's data, and one change to it. */
+  | { type: 'setup' }
+  | { type: 'setupWrite'; op: SetupOp });
+
+// ---- Vehicles and settings (design 0032; VEH-01 to VEH-06, OUT-12, OUT-13) ----
+export type { OverlapRange };
+/** What the page may send; the worker checks every field again. A missing `id` makes a new record. */
+export type SetupOp =
+  | { op: 'vehicle'; vehicle: { id?: string; name: string; ownership: 'owned' | 'rented'; inService: string | null; line34: 'yes' | 'no' | null; line35: 'yes' | 'no' | null; line36: 'yes' | 'no' | null } }
+  | { op: 'deleteVehicle'; id: string }
+  /** `defaults`: null asks the worker to check for overlaps first; a list (possibly empty, "Not now") stores them with the period. */
+  | { op: 'period'; period: { id?: string; vehicle: string; first: string; last: string | null }; defaults: { first: string; last: string | null; vehicle: string }[] | null }
+  | { op: 'deletePeriod'; id: string }
+  | { op: 'deleteDefault'; id: string }
+  | { op: 'reading'; reading: { id?: string; vehicle: string; date: string; time: string; miles: number; source: OdometerReading['source']; note: string } }
+  | { op: 'deleteReading'; id: string }
+  | { op: 'homeOffice'; year: number; on: boolean; office: LatLng | null }
+  | { op: 'acceptedOrders'; year: number; on: boolean };
+/** OUT-12: a home the user can pick as the office. */
+export interface SetupHome { position: LatLng; name: string; /** A night home still waiting for its LOC-01 answer: never preselected. */ waiting: boolean }
+/** A stored reading with its time in the vault's time zone, for the form and the list. */
+export interface SetupReading extends OdometerReading { date: string; time: string; text: string }
+export interface SetupIndex {
+  timeZone: string;
+  vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[]; readings: SetupReading[];
+  /** Local years of the data and of stored settings, newest first. */
+  years: number[];
+  homeOffice: Record<number, HomeOfficeSetting>;
+  acceptedOrders: Record<number, boolean>;
+  /** OUT-12: per year with "yes", whether a home lies within 150 m of the stored position. */
+  officeFound: Record<number, boolean>;
+  homes: SetupHome[];
+}
 
 // ---- Day view (design 0026; OUT-11, OUT-08) ----
 export type { TrackPiece };
@@ -148,5 +183,8 @@ export type StorageReply =
   /** `null`: a recompute ran since the index was read. */
   | { id: number; ok: true; status: StorageStatus; day: WorkDayDetail | null }
   | { id: number; ok: true; status: StorageStatus; queue: QueueIndex }
+  | { id: number; ok: true; status: StorageStatus; setup: SetupIndex }
+  /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
+  | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** `status`: the state after a failure that kept a change (STO-07: restored, but recompute failed). */
   | { id: number; ok: false; error: string; status?: StorageStatus };

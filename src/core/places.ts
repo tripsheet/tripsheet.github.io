@@ -22,7 +22,7 @@ const REATTACH_METERS = 350;
 const STATION_MIN_RADIUS_METERS = 120;
 const STATION_MATCH_MARGIN_METERS = 150;
 /** LOC-01 (issue #85): a Google home is a home from its first HOME visit to its last, this margin added on each side. */
-const HOME_MARGIN_MS = 30 * 24 * HOUR_MS;
+export const HOME_MARGIN_MS = 30 * 24 * HOUR_MS;
 const HOME_VISIT_CONFIDENCE = 0.9;
 const HOME_NIGHT_CONFIDENCE = 0.7;
 const HOME_LABEL_CONFIDENCE = 1;
