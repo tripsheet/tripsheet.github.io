@@ -19,6 +19,14 @@ describe('vault schema (STO-04)', () => {
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
   });
 
+  it('STO-12 migration 3: schema-2 rows become `none` with size their length', () => {
+    migrateVault(db, VAULT_MIGRATIONS.slice(0, 2));
+    db.exec({ sql: "INSERT INTO raw_source (kind, file_name, sha256, imported_at, bytes) VALUES ('sms', 'a', ?, 1, ?)", bind: ['a'.repeat(64), new Uint8Array([1, 2, 3])] });
+    migrateVault(db);
+    expect(db.selectObjects('SELECT encoding, size FROM raw_source')).toEqual([{ encoding: 'none', size: 3 }]);
+    expect(() => db.exec("UPDATE raw_source SET encoding = 'zstd'")).toThrow();
+  });
+
   it('STO-04 failing step: the version stays at the last good one and nothing of the failed step exists', () => {
     const toy = ['CREATE TABLE a (x INTEGER)', 'CREATE TABLE b (x INTEGER); THIS IS NOT SQL'];
     expect(() => migrateVault(db, toy)).toThrow();

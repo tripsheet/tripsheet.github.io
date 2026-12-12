@@ -61,7 +61,7 @@ function writeSynthetic(others: unknown[] = []): Item[] {
 }
 
 describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
-  it('offers exactly the answers each rule defines; approve only where it is defined and the computed category counts', () => {
+  it('offers exactly the answers each rule defines; approve only where it is defined and the computed category counts', async () => {
     addRawSource(vault, { kind: 'timeline', fileName: 'phone.json', sha256: ID_A, importedAt: Date.UTC(2026, 0, 2), bytes: new Uint8Array([1]) });
     writeSynthetic([{ rule: 'LOC-01', question: 'home?', key: { start: at(5, 20), end: at(5, 21), position: { lat: 41, lng: -91 } } }]);
     const q = readQueue(vault, work);
@@ -109,7 +109,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(loc.offers.map((o) => o.kind)).toEqual(['labels', 'notHome']);
   });
 
-  it('bulk approve covers only approve-eligible items: SEG-09, FLX-03, SEG-12, SRC-07 and LOC-01 stay', () => {
+  it('bulk approve covers only approve-eligible items: SEG-09, FLX-03, SEG-12, SRC-07 and LOC-01 stay', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     const approved = q.items.filter((i) => i.approve !== null).map((i) => i.rule);
@@ -117,7 +117,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(q.items.map((i) => i.rule)).toContain('SEG-09');
   });
 
-  it('items know their work day; weekly open counts add up to the open items', () => {
+  it('items know their work day; weekly open counts add up to the open items', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     expect(q.items.map((i) => [i.rule, i.day])).toEqual([
@@ -130,7 +130,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(readWorkDays(vault, work).weeks[0]!.reviews).toBe(10);
   });
 
-  it('D-27, REV-05: trips with an open item are not clear, and a CLS-13 item offers category answers and the lost answer to undo (CLS-13, D-52)', () => {
+  it('D-27, REV-05: trips with an open item are not clear, and a CLS-13 item offers category answers and the lost answer to undo (CLS-13, D-52)', async () => {
     writeSynthetic();
     expect(readItems(work).filter(clearDrive).map((t) => t.start)).toEqual([at(5, 18)]);
     const m = 60_000;
@@ -158,80 +158,80 @@ let nextId = 0;
 const newId = (): string => `id-${++nextId}`;
 
 describe('REV-05 answers through the worker path (design 0027, section 5)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'a'.repeat(64), importedAt: 1, bytes: enc(day) });
     addRawSource(vault, { kind: 'doordash', fileName: 'orders.csv', sha256: 'b'.repeat(64), importedAt: 2, bytes: enc(orders) });
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
   });
   const cls09 = () => readQueue(vault, work).items.find((i) => i.rule === 'CLS-09')!;
 
-  it('main path: the answer is stored, the recompute removes the item and the trip counts; undo brings it back', () => {
+  it('main path: the answer is stored, the recompute removes the item and the trip counts; undo brings it back', async () => {
     const item = cls09();
     expect(item.offers.length).toBe(13);
     expect(item.approve).toBeNull();
     const before = readQueue(vault, work);
     const personal = item.offers.find((o) => (o.value as { category: string }).category === 'personal')!;
 
-    applyAnswer(vault, work, 2000, newId, { computedAt: before.computedAt, put: [{ kind: personal.kind, value: personal.value }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: before.computedAt, put: [{ kind: personal.kind, value: personal.value }], remove: [] });
     const after = readQueue(vault, work);
     expect(after.items.some((i) => i.rule === 'CLS-09')).toBe(false);
     expect(after.computedAt).toBe(2000);
     expect(after.answers).toMatchObject([{ kind: 'categories', value: { category: 'personal' } }]);
     expect(readWorkDays(vault, work).days[0]!.totals.byCategory.personal).toBeGreaterThan(0);
 
-    applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [], remove: [{ kind: 'categories', key: after.answers[0]!.key }] });
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [], remove: [{ kind: 'categories', key: after.answers[0]!.key }] });
     expect(cls09().rule).toBe('CLS-09');
     expect(readQueue(vault, work).answers).toEqual([]);
   });
 
-  it('Change replaces the answer: one row remains', () => {
+  it('Change replaces the answer: one row remains', async () => {
     const first = cls09().offers[0]!;
     const q = readQueue(vault, work);
-    applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: first.kind, value: first.value }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: first.kind, value: first.value }], remove: [] });
     const row = readQueue(vault, work).answers[0]!;
     const other = { ...(first.value as object), category: 'personal' };
-    applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'categories', value: other }], remove: [{ kind: 'categories', key: row.key }] });
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'categories', value: other }], remove: [{ kind: 'categories', key: row.key }] });
     expect(readQueue(vault, work).answers).toMatchObject([{ value: { category: 'personal' } }]);
   });
 
-  it('STO-02: the answer survives a recompute after a PIPELINE_VERSION change', () => {
+  it('STO-02: the answer survives a recompute after a PIPELINE_VERSION change', async () => {
     const o = cls09().offers[0]!;
-    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: o.kind, value: o.value }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: o.kind, value: o.value }], remove: [] });
     work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" });
-    startStorage(vault, work, 3000);
+    await startStorage(vault, work, 3000);
     expect(readQueue(vault, work).answers).toHaveLength(1);
     expect(open()).toBe(0);
   });
 
-  it('failure path: a stale computedAt or a wrong shape writes nothing and does not recompute', () => {
+  it('failure path: a stale computedAt or a wrong shape writes nothing and does not recompute', async () => {
     const o = cls09().offers[0]!;
     const rows = (): unknown => vault.selectObjects('SELECT * FROM answer');
-    const bad = (req: Parameters<typeof applyAnswer>[4], msg: RegExp): void => {
-      expect(() => applyAnswer(vault, work, 9999, newId, req)).toThrow(msg);
+    const bad = async (req: Parameters<typeof applyAnswer>[4], msg: RegExp): Promise<void> => {
+      await expect(applyAnswer(vault, work, 9999, newId, req)).rejects.toThrow(msg);
       expect(rows()).toEqual([]);
       expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('1000');
     };
-    bad({ computedAt: 999, put: [{ kind: o.kind, value: o.value }], remove: [] }, new RegExp(MSG_CHANGED.replace('.', '\\.')));
-    bad({ computedAt: 1000, put: [{ kind: 'categories', value: { start: 1, end: 2, category: 'nonsense' } }], remove: [] }, /wrong shape/);
-    bad({ computedAt: 1000, put: [{ kind: 'categories', value: { ...(o.value as object), extra: 1 } }], remove: [] }, /wrong shape/);
-    bad({ computedAt: 1000, put: [{ kind: 'gas', value: {} }], remove: [] }, /not one this screen/);
-    bad({ computedAt: 1000, put: [o, { kind: 'drives', value: 5 }], remove: [] }, /not one this screen/);
-    bad({ computedAt: 1000, put: [], remove: [{ kind: 'categories', key: 5 }] }, /can remove/);
-    bad({ computedAt: 1000, put: [{ kind: 'labels', value: { kind: 'home', name: 'x'.repeat(201), center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] }, /wrong shape/);
+    await bad({ computedAt: 999, put: [{ kind: o.kind, value: o.value }], remove: [] }, new RegExp(MSG_CHANGED.replace('.', '\\.')));
+    await bad({ computedAt: 1000, put: [{ kind: 'categories', value: { start: 1, end: 2, category: 'nonsense' } }], remove: [] }, /wrong shape/);
+    await bad({ computedAt: 1000, put: [{ kind: 'categories', value: { ...(o.value as object), extra: 1 } }], remove: [] }, /wrong shape/);
+    await bad({ computedAt: 1000, put: [{ kind: 'gas', value: {} }], remove: [] }, /not one this screen/);
+    await bad({ computedAt: 1000, put: [o, { kind: 'drives', value: 5 }], remove: [] }, /not one this screen/);
+    await bad({ computedAt: 1000, put: [], remove: [{ kind: 'categories', key: 5 }] }, /can remove/);
+    await bad({ computedAt: 1000, put: [{ kind: 'labels', value: { kind: 'home', name: 'x'.repeat(201), center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] }, /wrong shape/);
   });
 
-  it('REV-06: bulk approve stores every approve in one request and recomputes once', () => {
+  it('REV-06: bulk approve stores every approve in one request and recomputes once', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     const approves = q.items.flatMap((i) => (i.approve ? [i.approve] : []));
     expect(approves).toHaveLength(4);
     const put = [...approves, approves[0]!].map((a) => ({ kind: a.kind, value: a.value })); // the same trip asked twice
-    applyAnswer(vault, work, 7000, newId, { computedAt: q.computedAt, put, remove: [] });
+    await applyAnswer(vault, work, 7000, newId, { computedAt: q.computedAt, put, remove: [] });
     expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(4);
     expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('7000');
   });
 
-  it('CLS-13 (D-52): a category put replaces the answer of its own trip and lost overlapping ones, never one that still matches another trip', () => {
+  it('CLS-13 (D-52): a category put replaces the answer of its own trip and lost overlapping ones, never one that still matches another trip', async () => {
     const o = cls09().offers.find((x) => (x.value as { category: string }).category === 'personal')!;
     const { start, end } = o.value as { start: number; end: number };
     const m = 60_000;
@@ -240,44 +240,44 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     putAnswer(vault, 'categories', { start: start + 5 * m, end: end - 5 * m, category: 'refuel' }); // overlaps, matches no drive (lost): replaced
     putAnswer(vault, 'categories', { start: end + 3_600_000, end: end + 7_200_000, category: 'delivery' }); // elsewhere: stays
     putAnswer(vault, 'flexMarks', { start, end }); // another kind: stays
-    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: o.kind, value: o.value }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: o.kind, value: o.value }], remove: [] });
     expect(cats()).toEqual(['delivery', 'personal']);
     expect(vault.selectValue("SELECT count(*) FROM answer WHERE kind = 'flexMarks'")).toBe(1);
     // Two overlapping puts in one request: every delete runs before any put, so both are stored.
     const other = { start: start + 6 * m, end: end - 6 * m, category: 'personal' };
-    applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [o, { kind: 'categories', value: other }], remove: [] });
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [o, { kind: 'categories', value: other }], remove: [] });
     expect(cats()).toEqual(['delivery', 'personal', 'personal']);
     // A refused request deletes nothing.
     const bad = { kind: 'categories', value: { start, end, category: 'nonsense' } };
-    expect(() => applyAnswer(vault, work, 4000, newId, { computedAt: 3000, put: [o, bad], remove: [] })).toThrow(/wrong shape/);
+    await expect(applyAnswer(vault, work, 4000, newId, { computedAt: 3000, put: [o, bad], remove: [] })).rejects.toThrow(/wrong shape/);
     expect(cats()).toHaveLength(3);
   });
 
-  it('CLS-13 (D-52): a stored answer that still matches a drive survives a put over another range that overlaps it', () => {
+  it('CLS-13 (D-52): a stored answer that still matches a drive survives a put over another range that overlaps it', async () => {
     const o = cls09().offers.find((x) => (x.value as { category: string }).category === 'personal')!;
     const { start } = o.value as { start: number };
     const m = 60_000;
     putAnswer(vault, 'categories', { ...(o.value as object), category: 'delivery' } as never); // matches the drive, so it is not lost
     // A put ending inside that drive but starting 10 min before it: it matches no trip of its own and overlaps the stored answer.
     const adjacent = { start: start - 10 * m, end: start + 5 * m, category: 'personal' };
-    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: 'categories', value: adjacent }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: 'categories', value: adjacent }], remove: [] });
     expect(vault.selectObjects("SELECT json FROM answer WHERE kind = 'categories' ORDER BY seq").map((r) => JSON.parse(r.json as string).category)).toEqual(['delivery', 'personal']);
   });
 
-  it('REV-08: a kept answer is stored by the worker with its source-fact key, and a bad one writes nothing', () => {
+  it('REV-08: a kept answer is stored by the worker with its source-fact key, and a bad one writes nothing', async () => {
     const value = { rule: 'CAN-05', start: 1000, end: 2000 };
-    applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: 'kept', value }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: 1000, put: [{ kind: 'kept', value }], remove: [] });
     expect(vault.selectValue("SELECT key FROM answer WHERE kind = 'kept'")).toBe('CAN-05/1000/2000');
     expect(readQueue(vault, work).answers).toMatchObject([{ kind: 'kept', value }]);
-    expect(() => applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'kept', value: { ...value, rule: 'CLS-09' } }], remove: [] })).toThrow(/wrong shape/);
+    await expect(applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'kept', value: { ...value, rule: 'CLS-09' } }], remove: [] })).rejects.toThrow(/wrong shape/);
     expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(1);
-    applyAnswer(vault, work, 4000, newId, { computedAt: 2000, put: [], remove: [{ kind: 'kept', key: 'CAN-05/1000/2000' }] });
+    await applyAnswer(vault, work, 4000, newId, { computedAt: 2000, put: [], remove: [{ kind: 'kept', key: 'CAN-05/1000/2000' }] });
     expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(0);
   });
 
-  it('LOC-01: a home label gets its id in the worker', () => {
+  it('LOC-01: a home label gets its id in the worker', async () => {
     const q = readQueue(vault, work);
-    applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'labels', value: { kind: 'home', name: 'Home', center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'labels', value: { kind: 'home', name: 'Home', center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] });
     expect(vault.selectValue("SELECT key FROM answer WHERE kind = 'labels'")).toMatch(/^id-\d+$/);
   });
 });

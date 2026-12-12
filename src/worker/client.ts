@@ -6,7 +6,8 @@ import { MAX_ZIP_BYTES } from '../storage/zip';
 import type { ImportSummary, QueueIndex, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
-  | { kind: 'starting' }
+  /** `compressing`: STO-12's startup pass, rows done of total. */
+  | { kind: 'starting'; compressing?: { done: number; total: number } }
   | { kind: 'busy' }
   | { kind: 'ready'; status: StorageStatus; error?: string }
   | { kind: 'failed'; error: string };
@@ -31,6 +32,7 @@ function start(): void {
     const m = e.data;
     if ('type' in m) {
       if (m.type === 'busy') set({ kind: 'busy' });
+      else if (m.type === 'migrating') set({ kind: 'starting', compressing: { done: m.done, total: m.total } });
       else if (m.type === 'progress') progressOf.get(m.id)?.(m.read, m.size);
       else if (m.type === 'ready') set(m.error === undefined ? { kind: 'ready', status: m.status } : { kind: 'ready', status: m.status, error: m.error });
       else set({ kind: 'failed', error: m.error });

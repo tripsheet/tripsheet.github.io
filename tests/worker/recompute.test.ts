@@ -6,6 +6,7 @@ import { checkTimeline, type Item } from '../../src/core/segment';
 import { parseTimeline } from '../../src/core/timeline';
 import { supersededCandidates } from '../../src/core/supersede';
 import { createTimelineCompactor, positionsOnlyCopy } from '../../src/core/timelineCompact';
+import { unpackText } from '../../src/storage/gzip';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { runCutOff, startRun, writeWork } from '../../src/storage/work';
 import { makeBackup } from '../../src/storage/backup';
@@ -43,21 +44,21 @@ const storedItems = (): Item[] => work.selectValues('SELECT json FROM item ORDER
 const meta = (k: string): string | undefined => work.selectValue('SELECT value FROM meta WHERE key = ?', [k]) as string | undefined;
 
 describe('recompute (STO-01 to STO-03)', () => {
-  it('STO-02 answer survives recompute: the answered trip is personal, also after a version change', () => {
+  it('STO-02 answer survives recompute: the answered trip is personal, also after a version change', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     const trip = storedItems().find((i) => i.kind === 'trip' && i.mode === 'drive');
     if (!trip) throw new Error('fixture has no drive trip');
     putAnswer(vault, 'categories', { start: trip.start, end: trip.end, category: 'personal' });
     const answerRow = vault.selectObjects('SELECT * FROM answer');
 
-    recompute(vault, work, 2000);
+    await recompute(vault, work, 2000);
     const after = storedItems().find((i) => i.kind === 'trip' && i.start === trip.start);
     expect(after?.kind === 'trip' && after.category).toMatchObject({ value: 'personal', confidence: 1 });
     expect(after?.kind === 'trip' && after.category?.evidence.map((e) => e.rule)).toContain('CLS-13');
 
     work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" });
-    startStorage(vault, work, 3000);
+    await startStorage(vault, work, 3000);
     expect(meta('computed_at')).toBe('3000');
     expect(meta('pipeline_version')).toBe(String(PIPELINE_VERSION));
     const again = storedItems().find((i) => i.kind === 'trip' && i.start === trip.start);
@@ -66,70 +67,70 @@ describe('recompute (STO-01 to STO-03)', () => {
     expect(checkTimeline(storedItems())).toEqual([]);
   });
 
-  it('STO-03 current version: startStorage does not recompute', () => {
+  it('STO-03 current version: startStorage does not recompute', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
-    startStorage(vault, work, 2000);
+    await startStorage(vault, work, 1000);
+    await startStorage(vault, work, 2000);
     expect(meta('computed_at')).toBe('1000');
   });
 
-  it('STO-03 reset drops everything: a stray table is gone and the version is current', () => {
+  it('STO-03 reset drops everything: a stray table is gone and the version is current', async () => {
     work.exec("CREATE TABLE stray (x INTEGER); CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('pipeline_version', '0')");
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     expect(work.selectValues("SELECT name FROM sqlite_master WHERE name = 'stray'")).toEqual([]);
     expect(meta('pipeline_version')).toBe(String(PIPELINE_VERSION));
   });
 
-  it('STO-03 empty vault: zero items and the meta are written', () => {
-    const status = startStorage(vault, work, 1000);
+  it('STO-03 empty vault: zero items and the meta are written', async () => {
+    const status = await startStorage(vault, work, 1000);
     expect(storedItems()).toEqual([]);
     expect(status).toMatchObject({ stops: 0, trips: 0, rawSources: 0, computedVersion: PIPELINE_VERSION, computedAt: 1000 });
   });
 
-  it('STO-03 failed run keeps the previous working DB', () => {
+  it('STO-03 failed run keeps the previous working DB', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     // A label answer that is not a label makes the pipeline throw.
     vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('labels', 'x', ?)", bind: [JSON.stringify({ id: 'x', kind: 'home' })] });
-    expect(() => recompute(vault, work, 2000)).toThrow();
+    await expect(recompute(vault, work, 2000)).rejects.toThrow();
     expect(meta('computed_at')).toBe('1000');
     expect(storedItems().length).toBeGreaterThan(0);
   });
 
-  it('STO-11 a run that throws leaves no cut-off mark, so the next start recomputes as usual', () => {
+  it('STO-11 a run that throws leaves no cut-off mark, so the next start recomputes as usual', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('labels', 'x', ?)", bind: [JSON.stringify({ id: 'x', kind: 'home' })] });
-    expect(() => recompute(vault, work, 2000)).toThrow();
+    await expect(recompute(vault, work, 2000)).rejects.toThrow();
     expect(runCutOff(work)).toBe(false);
   });
 
-  it('STO-11 a cut-off run is not restarted at startup; Recompute from scratch clears the mark', () => {
+  it('STO-11 a cut-off run is not restarted at startup; Recompute from scratch clears the mark', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" }); // stale: startup would recompute
     startRun(work, 2000); // the tab was killed here, before the run ended
-    expect(startStorage(vault, work, 3000).runCutOff).toBe(true);
-    expect(startStorage(vault, work, 4000).runCutOff).toBe(true); // also at every later start
+    expect((await startStorage(vault, work, 3000)).runCutOff).toBe(true);
+    expect((await startStorage(vault, work, 4000)).runCutOff).toBe(true); // also at every later start
     expect(meta('computed_at')).toBe('1000');
-    expect(recompute(vault, work, 5000).runCutOff).toBe(false);
-    startStorage(vault, work, 6000);
+    expect((await recompute(vault, work, 5000)).runCutOff).toBe(false);
+    await startStorage(vault, work, 6000);
     expect(meta('computed_at')).toBe('5000');
   });
 
-  it('STO-01 rejected file: listed with the reason, the other files still run', () => {
+  it('STO-01 rejected file: listed with the reason, the other files still run', async () => {
     addFixtures();
     addRawSource(vault, { kind: 'timeline', fileName: 'bad.json', sha256: sha('c'), importedAt: 3, bytes: enc('not json') });
-    const status = startStorage(vault, work, 1000);
+    const status = await startStorage(vault, work, 1000);
     expect(status.rejected).toBe(1);
     const list = JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'rejected'") as string);
     expect(list).toEqual([{ sha256: sha('c'), fileName: 'bad.json', reason: 'The file is not valid JSON.' }]);
     expect(status.trips).toBeGreaterThan(0);
   });
 
-  it('round trip: stored items deep-equal the pipeline items', () => {
+  it('round trip: stored items deep-equal the pipeline items', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     const t = parseTimeline(TL, day);
     const d = parseDoorDash(DD, orders);
     if (!t.ok || !d.ok) throw new Error('fixture does not parse');
@@ -140,9 +141,9 @@ describe('recompute (STO-01 to STO-03)', () => {
     expect(storedItems()).toEqual(direct.items);
   });
 
-  it('STO-03 write fails after the drops: the previous tables, items and computed_at are intact', () => {
+  it('STO-03 write fails after the drops: the previous tables, items and computed_at are intact', async () => {
     addFixtures();
-    startStorage(vault, work, 1000);
+    await startStorage(vault, work, 1000);
     const before = storedItems();
     const t = parseTimeline(TL, day);
     if (!t.ok) throw new Error('fixture does not parse');
@@ -158,10 +159,11 @@ describe('recompute (STO-01 to STO-03)', () => {
     expect(work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).toEqual(['item', 'meta', 'output', 'track']);
   });
 
-  it('STO-01 not UTF-8: a file that does not decode is listed with a fixed reason and the rest run', () => {
+  it('STO-01 not UTF-8: a file that does not decode is listed with a fixed reason and the rest run', async () => {
     addFixtures();
     addRawSource(vault, { kind: 'doordash', fileName: 'bin.csv', sha256: sha('d'), importedAt: 3, bytes: Uint8Array.of(0xff, 0xfe, 0x00, 0x80) });
-    const status = startStorage(vault, work, 1000);
+    // A plain row, read as before STO-12 (a startup pass would compress it first; see the damaged-row test).
+    const status = await recompute(vault, work, 1000);
     expect(status.rejected).toBe(1);
     expect(JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'rejected'") as string)).toEqual([
       { sha256: sha('d'), fileName: 'bin.csv', reason: 'The file is not valid UTF-8 text.' },
@@ -179,19 +181,19 @@ describe('recomputeAfterImport (STO-09)', () => {
   const itemJson = (): unknown[] => work.selectValues('SELECT json FROM item ORDER BY seq');
   const rawCount = (): number => vault.selectValue('SELECT count(*) FROM raw_source') as number;
 
-  it('STO-09 the older export is removed, the result is the one with both files, and a plain recompute agrees', () => {
+  it('STO-09 the older export is removed, the result is the one with both files, and a plain recompute agrees', async () => {
     addWeeks();
-    recompute(vault, work, 1000);
+    await recompute(vault, work, 1000);
     const before = storedItems();
     expect(before.length).toBeGreaterThan(0);
 
-    const { status, replaced } = recomputeAfterImport(vault, work, 2000);
+    const { status, replaced } = await recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([{ kind: 'timeline', fileName: 'week-a.json', importedAt: 1 }]);
     expect(rawCount()).toBe(1);
     expect(status.rawSources).toBe(1);
     expect(noOrigins(storedItems())).toEqual(noOrigins(before));
     const written = itemJson();
-    recompute(vault, work, 3000);
+    await recompute(vault, work, 3000);
     expect(itemJson()).toEqual(written);
   });
 
@@ -211,21 +213,21 @@ describe('recomputeAfterImport (STO-09)', () => {
       if (!parseDashcam('x', text).ok) throw new Error('dashcam scenario');
       addRawSource(vault, { kind: 'dashcam', fileName: `cam${i}.txt`, sha256: sha(String(3 + i)), importedAt: 3 + i, bytes: enc(text) });
     });
-    const { replaced } = recomputeAfterImport(vault, work, 2000);
+    const { replaced } = await recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([]);
     expect(rawCount()).toBe(2 + x.files.length);
     const full = itemJson();
-    recompute(vault, work, 3000);
+    await recompute(vault, work, 3000);
     expect(itemJson()).toEqual(full);
     expect(meta('computed_at')).toBe('3000');
   });
 
   it('STO-09 startup, plain recompute and restore never remove a file', async () => {
     addWeeks();
-    recompute(vault, work, 1000);
+    await recompute(vault, work, 1000);
     expect(rawCount()).toBe(2);
     work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" });
-    startStorage(vault, work, 2000);
+    await startStorage(vault, work, 2000);
     expect(rawCount()).toBe(2);
 
     const zip = (await makeBackup(vault, 5)).reduce((a, p) => { const o = new Uint8Array(a.length + p.length); o.set(a); o.set(p, a.length); return o; }, new Uint8Array());
@@ -247,22 +249,25 @@ describe('recomputeAfterImport trims a file that adds only raw positions (STO-09
     addRawSource(vault, { kind: 'timeline', fileName: 'june.json', sha256: sha('1'), importedAt: 1, bytes: enc(older) });
     addRawSource(vault, { kind: 'timeline', fileName: 'july.json', sha256: sha('2'), importedAt: 2, bytes: enc(newer) });
   };
-  const rows = (): { sha256: string; id: number; file_name: string; imported_at: number; bytes: Uint8Array }[] =>
-    vault.selectObjects('SELECT id, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id') as never;
+  const rows = (): { sha256: string; id: number; file_name: string; imported_at: number; encoding: 'none' | 'gzip'; size: number; bytes: Uint8Array }[] =>
+    vault.selectObjects('SELECT id, file_name, sha256, imported_at, encoding, size, bytes FROM raw_source ORDER BY imported_at, id') as never;
   const itemJson = (): unknown[] => work.selectValues('SELECT json FROM item ORDER BY seq');
 
-  it('the older row becomes a positions-only copy with the same id, name, sha256 and import time; the outcome is the same', () => {
+  it('the older row becomes a positions-only copy with the same id, name, sha256 and import time; the outcome is the same', async () => {
     addTwo(copyOf(posOlder), copyOf(posNewer));
-    recompute(vault, work, 1000);
+    await recompute(vault, work, 1000);
     const before = itemJson();
     const [old] = rows();
-    const { status, replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    const { status, replaced, trimmed } = await recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([]);
     expect(trimmed).toEqual([{ kind: 'timeline', fileName: 'june.json', importedAt: 1 }]);
     const [now, newer] = rows();
-    expect({ ...now!, bytes: 0 }).toEqual({ ...old!, bytes: 0 });
-    const text = new TextDecoder().decode(now!.bytes);
-    expect(text).toBe(positionsOnlyCopy(new TextDecoder().decode(old!.bytes)));
+    expect({ ...now!, bytes: 0, encoding: 0, size: 0 }).toEqual({ ...old!, bytes: 0, encoding: 0, size: 0 });
+    // STO-12: the cut copy is written gzip, with its own uncompressed size.
+    expect(now!.encoding).toBe('gzip');
+    const text = await unpackText(now!);
+    expect(now!.size).toBe(enc(text).length);
+    expect(text).toBe(positionsOnlyCopy(await unpackText(old!)));
     expect(newer!.bytes).toEqual(rows()[1]!.bytes);
     const parsed = parseTimeline(sha('1'), text);
     if (!parsed.ok) throw new Error('trimmed copy does not parse');
@@ -271,23 +276,23 @@ describe('recomputeAfterImport trims a file that adds only raw positions (STO-09
     expect(isStale(vault, work)).toBe(false);
     expect(status.rawSources).toBe(2);
     // A plain recompute agrees, and a second import trims nothing more.
-    recompute(vault, work, 3000);
+    await recompute(vault, work, 3000);
     expect(itemJson()).toEqual(before);
-    expect(recomputeAfterImport(vault, work, 4000)).toMatchObject({ replaced: [], trimmed: [] });
+    expect(await recomputeAfterImport(vault, work, 4000)).toMatchObject({ replaced: [], trimmed: [] });
   });
 
-  it('a positions-only file whose positions a newer file also holds is removed', () => {
+  it('a positions-only file whose positions a newer file also holds is removed', async () => {
     const cut = positionsOnlyCopy(copyOf(posNewer));
     if (cut === null) throw new Error('no cut');
     addTwo(cut, copyOf(posNewer));
-    recompute(vault, work, 1000);
-    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    await recompute(vault, work, 1000);
+    const { replaced, trimmed } = await recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([{ kind: 'timeline', fileName: 'june.json', importedAt: 1 }]);
     expect(trimmed).toEqual([]);
     expect(rows().map((r) => r.file_name)).toEqual(['july.json']);
   });
 
-  it('a proof that differs keeps both files byte for byte', () => {
+  it('a proof that differs keeps both files byte for byte', async () => {
     // As the STO-09 proof-fails test: the older file owns nothing but its path points carry SRC-06 c clock votes. It also holds
     // one raw position, so it is a trim candidate; cutting it would drop the votes and change the outcome.
     const x = expand(fewVotes);
@@ -302,31 +307,31 @@ describe('recomputeAfterImport trims a file that adds only raw positions (STO-09
     x.files.forEach((text, i) => addRawSource(vault, { kind: 'dashcam', fileName: `cam${i}.txt`, sha256: sha(String(3 + i)), importedAt: 3 + i, bytes: enc(text) }));
     const stored = rows();
     // Not vacuous: the older file is a trim candidate, and the proof is what keeps it.
-    const parsed = stored.filter((r) => r.file_name.endsWith('.json')).map((r) => parseTimeline(r.sha256, new TextDecoder().decode(r.bytes)));
+    const parsed = stored.filter((r) => r.file_name.endsWith('.json')).map((r) => parseTimeline(r.sha256, new TextDecoder().decode(r.bytes))); // plain rows here
     const files = parsed.map((r) => { if (!r.ok) throw new Error('parse'); return r.file; });
     const cands = supersededCandidates({ timeline: files, doordash: [], dashcam: [], sms: [] }, runPipeline({ timeline: files, doordash: [], dashcam: [], sms: [], given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS }));
     expect([...cands.trim]).toEqual([sha('1')]);
-    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    const { replaced, trimmed } = await recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([]);
     expect(trimmed).toEqual([]);
     expect(rows()).toEqual(stored);
     const full = itemJson();
-    recompute(vault, work, 3000);
+    await recompute(vault, work, 3000);
     expect(itemJson()).toEqual(full);
   });
 
-  it('a failed vault transaction keeps every file; the next start recomputes the same items', () => {
+  it('a failed vault transaction keeps every file; the next start recomputes the same items', async () => {
     addTwo(copyOf(posOlder), copyOf(posNewer));
-    recompute(vault, work, 1000);
+    await recompute(vault, work, 1000);
     const before = itemJson();
     const stored = rows();
     vault.exec("CREATE TRIGGER t BEFORE UPDATE ON raw_source BEGIN SELECT RAISE(ABORT, 'x'); END;");
-    const { replaced, trimmed } = recomputeAfterImport(vault, work, 2000);
+    const { replaced, trimmed } = await recomputeAfterImport(vault, work, 2000);
     expect(replaced).toEqual([]);
     expect(trimmed).toEqual([]);
     expect(rows()).toEqual(stored);
     expect(isStale(vault, work)).toBe(true);
-    startStorage(vault, work, 3000);
+    await startStorage(vault, work, 3000);
     expect(itemJson()).toEqual(before);
     expect(isStale(vault, work)).toBe(false);
   });

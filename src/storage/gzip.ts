@@ -6,7 +6,7 @@ import { Sha256 } from './sha256';
 /** STO-12: a stored row as the readers get it: `bytes` is gzip when `encoding` is `gzip`. */
 export interface Packed { encoding: 'none' | 'gzip'; bytes: Uint8Array }
 
-type Transform = { writable: WritableStream<BufferSource>; readable: ReadableStream<Uint8Array> };
+type Transform = { writable: WritableStream<Uint8Array>; readable: ReadableStream<Uint8Array> };
 // A stream over the bytes; a Blob keeps the chunking to the engine.
 const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> => new Blob([bytes as BlobPart]).stream() as ReadableStream<Uint8Array>;
 
@@ -36,7 +36,7 @@ export async function pack(bytes: Uint8Array): Promise<Uint8Array> {
   let total = 0;
   const reading = each(cs.readable, (c) => { chunks.push(c); total += c.length; });
   const writer = cs.writable.getWriter();
-  await Promise.all([writer.write(bytes as BufferSource).then(() => writer.close()), reading]);
+  await Promise.all([writer.write(bytes).then(() => writer.close()), reading]);
   const gz = new Uint8Array(total);
   let at = 0;
   for (const c of chunks) { gz.set(c, at); at += c.length; }

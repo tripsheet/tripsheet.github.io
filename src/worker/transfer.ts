@@ -29,7 +29,7 @@ export async function importFile(
     : importVaultFile(vault, loadVaultFile(sqlite3, bytes), now, replace);
   if (confirm !== null) return { confirm };
   try {
-    return { status: recompute(vault, work, now) };
+    return { status: await recompute(vault, work, now) };
   } catch (e) {
     throw new RecomputeAfterImportError(`The file was imported, but recomputing failed: ${e instanceof Error ? e.message : String(e)}`, readStatus(vault, work));
   }

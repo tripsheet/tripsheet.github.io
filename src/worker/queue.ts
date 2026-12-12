@@ -149,10 +149,10 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * REV-05, REV-06, STO-02, STO-03: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
  * each `remove` and the category answers a new one overlaps, store each `put` in one vault transaction, then run the full recompute. `newId` makes a label's id.
  */
-export function applyAnswer(
+export async function applyAnswer(
   vault: Database, work: Database, now: number, newId: () => string,
   req: { computedAt: unknown; put: unknown; remove: unknown },
-): StorageStatus {
+): Promise<StorageStatus> {
   if (!Number.isSafeInteger(req.computedAt) || computedAt(work) !== req.computedAt) throw new Error(MSG_CHANGED);
   if (!Array.isArray(req.put) || !Array.isArray(req.remove) || req.put.length + req.remove.length > MAX_CHANGES
     || JSON.stringify([req.put, req.remove]).length > MAX_REQUEST_CHARS) throw new Error('Not a list of answers.');
@@ -184,7 +184,7 @@ export function applyAnswer(
     for (const p of put) putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
   });
   try {
-    return recompute(vault, work, now);
+    return await recompute(vault, work, now);
   } catch (e) {
     throw new Error(`Your answer was saved, but recomputing failed: ${e instanceof Error ? e.message : String(e)}`);
   }

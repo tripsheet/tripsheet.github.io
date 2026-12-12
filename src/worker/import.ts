@@ -6,8 +6,9 @@ import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
 import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
+import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
-import { addRawSource, readVaultInputs, replaceRawSourceBytes, type SourceKind } from '../storage/vault';
+import { addRawSource, readRawSource, readVaultInputs, replaceRawSourceBytes, type SourceKind } from '../storage/vault';
 import { readWorkStatus, type RejectedSource } from '../storage/work';
 import type { ImportSummary, SourceResult } from './protocol';
 import { isStale, parseSource, readStatus, recomputeAfterImport, type ReplacedSource } from './recompute';
@@ -147,11 +148,19 @@ export async function addSource(
   // SRC-09: the copy without other senders when messages were left out.
   const stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
   const name = fileName === '' ? 'unnamed file' : fileName; // STO-07: the manifest needs a non-empty name
-  const added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: stored });
+  // STO-12: a new file is stored gzip, packed only when its id is not stored yet; a failed pack stores nothing.
+  let added = false;
+  if (!isStored(vault, sha256)) {
+    let gz: Uint8Array;
+    try { gz = await pack(stored); } catch { return refused(fileName, MSG_UNREADABLE); }
+    added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: gz, encoding: 'gzip', size: stored.length });
+  }
   if (!added && kind === 'timeline' && p.positions > 0) {
     // SRC-11, STO-01 (D-54): a stored version-1 copy gets the raw positions of this read, in place; nothing else changes.
-    const old = vault.selectValue('SELECT bytes FROM raw_source WHERE sha256 = ?', [sha256]) as Uint8Array | undefined;
-    const oldText = old === undefined ? '' : new TextDecoder().decode(old);
+    // STO-12: the earlier copy is read through unpackText, whether it is `gzip` or a `none` row from before the startup pass.
+    const old = readRawSource(vault, sha256);
+    let oldText = '';
+    try { if (old !== null) oldText = await unpackText(old); } catch { /* unreadable: not a version-1 copy; nothing changes */ }
     if (oldText.startsWith(V1_COPY_HEAD)) {
       // The earlier copy stays in use when the upgrade fails: the file counts as already imported, with a fixed notice (never the error's text).
       const keep: SourceResult = { fileName: name, outcome: 'already', kind: 'timeline', warnings: [MSG_NOT_UPGRADED], moreWarnings: 0, dropped: 0, keptFrom: null };
@@ -160,7 +169,10 @@ export async function addSource(
       // not re-validated otherwise, so a cheaper check would trust it blindly).
       try { upgraded = upgradeCopy(oldText, p.text); } catch { return keep; }
       if (typeof readChecked(kind, sha256, upgraded) === 'string') return keep;
-      try { replaceRawSourceBytes(vault, sha256, new TextEncoder().encode(upgraded)); } catch { return keep; }
+      try {
+        const bytes = new TextEncoder().encode(upgraded);
+        replaceRawSourceBytes(vault, sha256, await pack(bytes), bytes.length);
+      } catch { return keep; }
       return { fileName: name, outcome: 'updated', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: null, positions: p.positions };
     }
   }
@@ -184,11 +196,11 @@ function readChecked(kind: SourceKind, sha256: string, text: string): { warnings
 }
 
 /** STO-10: one STO-09 run when the vault's files differ from the working DB's, then the summary. */
-export function finishImport(vault: Database, work: Database, now: number): ImportSummary {
+export async function finishImport(vault: Database, work: Database, now: number): Promise<ImportSummary> {
   let replaced: ReplacedSource[] = [], trimmed: ReplacedSource[] = [];
   if (isStale(vault, work)) {
     try {
-      ({ replaced, trimmed } = recomputeAfterImport(vault, work, now));
+      ({ replaced, trimmed } = await recomputeAfterImport(vault, work, now));
     } catch (e) {
       throw new RecomputeAfterImportError(e instanceof Error ? e.message : String(e), readStatus(vault, work));
     }
