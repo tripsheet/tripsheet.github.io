@@ -616,3 +616,31 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   // DIST-11: the track the DIST rules measure through.
   return { visits, activities, points, droppedPoints, positions, droppedPositions, track: timelineTrack(points, positions), stretches: kept };
 }
+
+// ---- Coverage (STO-10, D-57) ----
+/** A run of consecutive local dates, both ends included, as YYYY-MM-DD. */
+export interface DayRange { first: string; last: string }
+/** Since the 1970s every time zone's offset, and every change of it, falls on a quarter hour of UTC. */
+const QUARTER_HOUR_MS = 15 * 60_000;
+const nextDate = (d: string): string => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * STO-10 (D-57): the local dates on which kept raw positions exist, as runs of consecutive dates; a date with no
+ * position splits the run. One local date per UTC quarter hour is exact (QUARTER_HOUR_MS) and keeps it cheap.
+ */
+export function positionDays(positions: readonly TimedPoint[], timeZone: string): DayRange[] {
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const quarters = new Set(positions.map((p) => Math.floor(p.time / QUARTER_HOUR_MS)));
+  const dates = [...new Set([...quarters].map((q) => {
+    const parts = format.formatToParts(q * QUARTER_HOUR_MS);
+    const part = (type: string): string => parts.find((x) => x.type === type)!.value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  }))].sort();
+  const ranges: DayRange[] = [];
+  for (const d of dates) {
+    const last = ranges.at(-1);
+    if (last !== undefined && nextDate(last.last) === d) last.last = d;
+    else ranges.push({ first: d, last: d });
+  }
+  return ranges;
+}

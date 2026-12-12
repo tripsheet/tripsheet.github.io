@@ -367,11 +367,11 @@ Values to check there:
 
 No change to segment*.ts, sms.ts or classify.ts. That is the point: they keep `facts.points`.
 
-## 8. Open questions
+## 8. Questions answered by Kirill (D-57)
 
-None blocking; the design is correct whichever answer comes.
+Answered in issue #180: Q1 option (c), Q2 option (a).
 
-- **Q1 (later).** Positions cover only the last ~31 days of an export. Should the import screen
+- **Q1 (answered: c).** Positions cover only the last ~31 days of an export. Should the import screen
   remind the user to export Timeline at least monthly, as SRC-08 does for the dashcam? It is a
   new user-visible reminder, so Kirill decides.
   - (a) No reminder.
@@ -379,7 +379,7 @@ None blocking; the design is correct whichever answer comes.
   - (c) Only a line in the import summary showing the dates the positions cover.
   - Recommendation: (c) now (information only, no nagging); (b) if golden data shows the miles gain
     is large.
-- **Q2 (later).** A SEG-06 lost-movement drive or a SEG-03 gap drive fully covered by positions
+- **Q2 (answered: a).** A SEG-06 lost-movement drive or a SEG-03 gap drive fully covered by positions
   still carries its DIST-06 review "route unknown", though its distance now runs through the
   positions. Should such coverage close that review?
   - (a) Keep the review, as now: it also asks whether the drive was real.

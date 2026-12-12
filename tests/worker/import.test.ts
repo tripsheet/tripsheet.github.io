@@ -76,6 +76,7 @@ describe('import action (SRC-10, STO-10)', () => {
     if (!dd.ok) throw new Error('fixture');
     expect(s.orders).toBe(mergeDoorDash([dd.file]).length);
     expect(s.range).toEqual({ first: '2026-03-02', last: '2026-03-02' });
+    expect(s.positionDays).toEqual([]); // STO-10 (D-57): this export has no raw positions
     expect(meta('sources')).toBe(readRawSources(vault).map((x) => `${x.sha256}:${x.bytes.length}`).join(','));
   });
 
@@ -134,6 +135,11 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(again).toMatchObject({ outcome: 'already' });
     expect(readRawSources(vault).map((r) => r.fileName)).toEqual(['june.json', 'july.json']);
     expect(readRawSources(vault)[0]!.bytes).toEqual(trimmedBytes);
+  });
+
+  it('STO-10 (D-57): the summary gives the dates the kept raw positions cover', async () => {
+    await act(['p.json', rawPositions]);
+    expect(finishImport(vault, work, 5000).positionDays).toEqual([{ first: '2026-03-02', last: '2026-03-02' }]);
   });
 
   it('D-39: orders with no location data are listed with their days', async () => {
