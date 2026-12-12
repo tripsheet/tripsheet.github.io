@@ -7,12 +7,12 @@ import { parseTimeline } from '../../src/core/timeline';
 import { supersededCandidates } from '../../src/core/supersede';
 import { createTimelineCompactor, positionsOnlyCopy } from '../../src/core/timelineCompact';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
-import { writeWork } from '../../src/storage/work';
+import { runCutOff, startRun, writeWork } from '../../src/storage/work';
 import { makeBackup } from '../../src/storage/backup';
 import { parseDashcam } from '../../src/core/dashcam';
 import { expand } from '../helpers/dashcamScenario';
 import { importFile } from '../../src/worker/transfer';
-import { isStale, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
+import { MSG_RUN_CUT_OFF, isStale, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -94,6 +94,28 @@ describe('recompute (STO-01 to STO-03)', () => {
     expect(() => recompute(vault, work, 2000)).toThrow();
     expect(meta('computed_at')).toBe('1000');
     expect(storedItems().length).toBeGreaterThan(0);
+  });
+
+  it('STO-11 a run that throws leaves no cut-off mark, so the next start recomputes as usual', () => {
+    addFixtures();
+    startStorage(vault, work, 1000);
+    vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('labels', 'x', ?)", bind: [JSON.stringify({ id: 'x', kind: 'home' })] });
+    expect(() => recompute(vault, work, 2000)).toThrow();
+    expect(runCutOff(work)).toBe(false);
+  });
+
+  it('STO-11 a cut-off run is not restarted at startup; Recompute from scratch clears the mark', () => {
+    addFixtures();
+    startStorage(vault, work, 1000);
+    work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" }); // stale: startup would recompute
+    startRun(work, 2000); // the tab was killed here, before the run ended
+    expect(() => startStorage(vault, work, 3000)).toThrow(MSG_RUN_CUT_OFF);
+    expect(() => startStorage(vault, work, 4000)).toThrow(MSG_RUN_CUT_OFF); // also at every later start
+    expect(meta('computed_at')).toBe('1000');
+    recompute(vault, work, 5000);
+    expect(runCutOff(work)).toBe(false);
+    startStorage(vault, work, 6000);
+    expect(meta('computed_at')).toBe('5000');
   });
 
   it('STO-01 rejected file: listed with the reason, the other files still run', () => {
