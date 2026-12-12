@@ -124,7 +124,7 @@ first pickup or a commute to a first pickup all get the store.
 | `flex` | OUT-02 | Amazon Flex |
 | `refuel` | OUT-02 | Refuel during deliveries |
 | `cancelled_order` | OUT-02 | Drive to DoorDash pickup (order cancelled) |
-| `between_gigs` | OUT-02 | 8 Q1 (recommended: "Between DoorDash and Amazon Flex") |
+| `between_gigs` | OUT-02 | Between orders (8 Q1 a, Kirill's answer) |
 | `commute_to_dash` | OUT-12 | Drive to first DoorDash pickup |
 | `commute_from_dash` | OUT-12 | Drive back after DoorDash deliveries |
 | `commute_to_flex` | OUT-12 | Drive to Amazon Flex block |
@@ -211,9 +211,8 @@ Manual: on the phone, open the log, print to PDF, download the CSV and open it i
 
 **Q1 (needs Kirill): two names OUT-05 and LOC-06 do not give.**
 
-(a) The purpose of a `between_gigs` trip (DoorDash to a Flex block or back). Options:
-one text "Between DoorDash and Amazon Flex" (recommended), or two by direction ("Drive from
-DoorDash to Amazon Flex block", "Drive from Amazon Flex block to DoorDash pickup").
+(a) The purpose of a `between_gigs` trip (DoorDash to a Flex block or back). **Answered by Kirill
+2026-12-12: "Between orders".** No gig-specific wording, so other gig apps need no new texts.
 
 (b) The destination of a business trip that ends at a stop with no order event, no home and no
 label: a between-orders waiting spot, a stop with an order in hand, or a Flex block stop. Options:

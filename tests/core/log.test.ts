@@ -108,6 +108,12 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     expect(log.rows.map((r) => r.rule)).toEqual(['OUT-02', 'OUT-02', 'OUT-02', 'OUT-12', 'OUT-13']);
   });
 
+  it('OUT-05: a between_gigs trip is "Between orders" (design 0035 Q1 a)', () => {
+    at('2026-06-01');
+    const { log } = logOf([stop({ event: 'delivery' }), trip({ cat: 'between_gigs' }), stop({ kind: 'place', place: 'label:fx' })]);
+    expect(log.rows.map(view)).toEqual([['Flex station', 'label', 'Between orders']]);
+  });
+
   it('OUT-05: every category that can reach the business figure has a purpose', () => {
     for (const c of [...DEDUCTIBLE, ...COMMUTE]) expect(PURPOSE[c], c).toBeTruthy();
   });

@@ -31,8 +31,8 @@ export interface Log {
 
 /**
  * OUT-05: the business purpose of a log row, in plain words, by category. Commute categories reach the log only
- * through OUT-12 or OUT-13. `between_gigs` and the unnamed destinations below wait for Kirill (design 0035 Q1):
- * the recommended texts until he answers.
+ * through OUT-12 or OUT-13. The unnamed destinations below wait for Kirill (design 0035 Q1 b): the recommended
+ * texts until he answers.
  */
 export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
   to_pickup: 'Drive to DoorDash pickup',
@@ -41,7 +41,7 @@ export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
   flex: 'Amazon Flex',
   refuel: 'Refuel during deliveries',
   cancelled_order: 'Drive to DoorDash pickup (order cancelled)',
-  between_gigs: 'Between DoorDash and Amazon Flex',
+  between_gigs: 'Between orders', // Kirill, 2026-12-12 (design 0035 Q1 a): no gig-specific wording
   commute_to_dash: 'Drive to first DoorDash pickup',
   commute_from_dash: 'Drive back after DoorDash deliveries',
   commute_to_flex: 'Drive to Amazon Flex block',
