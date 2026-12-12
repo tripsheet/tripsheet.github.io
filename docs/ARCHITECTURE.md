@@ -37,12 +37,12 @@ Folders appear when the first code needs them; do not create empty structure ahe
 
 | Layer | Holds | On a new pipeline version |
 | --- | --- | --- |
-| Raw sources | Imported files as they are, except a Timeline export, stored as a compact copy from the cutoff year on, and a texts file with other senders (D-53, D-45); an older file that adds nothing is removed after an import (STO-09) | Kept; parsed again |
+| Raw sources | Imported files as they are, except a Timeline export, stored as a compact copy from the cutoff year on, and a texts file with other senders (D-53, D-45), kept gzip-compressed (D-58, STO-12); an older file that adds nothing is removed after an import (STO-09) | Kept; parsed again |
 | Vault | User labels for places, geocoding and venue lookup cache, venue registry, answers to review questions, Amazon Flex marks, vehicles with in-use periods, odometer readings, settings | Kept; versioned schema with migrations |
 | Working DB | Stops, trips, attached order events, classifications, review queue, report tables | Dropped and rebuilt from raw sources and the vault |
 
 - Files (design 0020): `/vault.sqlite3` holds the vault and the raw sources (rows with the bytes as
-  imported, or a compact copy for Timeline, STO-01); `/work.sqlite3` holds the working DB. Both live in one `opfs-sahpool` pool and are
+  imported, or a compact copy for Timeline, gzip-compressed; STO-01, STO-12); `/work.sqlite3` holds the working DB. Both live in one `opfs-sahpool` pool and are
   opened only by the storage worker; the page talks to it through typed messages (src/worker/protocol.ts).
 - `PIPELINE_VERSION` is a constant in src/core/pipeline.ts. When the stored version differs, the app drops the working
   DB and recomputes. A "Recompute from scratch" button does the same on demand (STO-03).
@@ -50,7 +50,7 @@ Folders appear when the first code needs them; do not create empty structure ahe
 - User answers are keyed to source facts (an order ID, a time window plus place), not to IDs of computed
   stops, so they survive recomputation (STO-02).
 - Vault export is one small JSON file of an allowlist of vault tables (STO-05); a full backup is a
-  store-only zip of that file and the raw sources (STO-07). Either one imports back, checked as
+  store-only zip of that file and the raw sources' compressed bytes (STO-07). Either one imports back, checked as
   untrusted input and applied in one transaction, then the working DB is recomputed (STO-06, STO-07;
   design 0021). API keys are stored separately, never in `/vault.sqlite3`, so they are never exported.
 - The app asks for persistent storage (`navigator.storage.persist()`, on the main thread once storage
@@ -117,8 +117,7 @@ request; if previews become important, add a workflow for them in a separate tas
 
 - Browser data belongs to one browser on one device; moving between phone and laptop goes through
   export and import.
-- A full backup or restore holds every raw source's bytes in the worker's memory once, as recompute
-  does; a backup cannot pass 4 GiB (no zip64).
+- A full backup or restore holds every raw source's compressed bytes in the worker's memory once; a backup cannot pass 4 GiB (no zip64).
 - `opfs-sahpool` allows one connection at a time, so the app runs in a single tab: the storage worker
   holds the Web Lock `tripsheet-storage`; a second tab shows a message and opens when the first closes
   (design 0020). The golden review screen does not use the worker.
