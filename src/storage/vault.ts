@@ -98,9 +98,6 @@ export function listRawSources(db: Database): RawSourceInfo[] {
   return db.selectObjects(`${INFO} ORDER BY imported_at, id`).map(toInfo);
 }
 
-/** STO-01: every row with its stored bytes, in import order; small vaults and tests only (a recompute reads row by row). */
-export const readRawSources = (db: Database): RawSource[] => listRawSources(db).map((i) => readRawSourceById(db, i.id)!);
-
 /** STO-01, STO-12: one row's stored bytes by id, or null when it is gone. */
 export function readRawSourceById(db: Database, id: number): RawSource | null {
   const r = db.selectObject(`SELECT id, kind, file_name, sha256, imported_at, encoding, size, bytes FROM raw_source WHERE id = ?`, [id]);

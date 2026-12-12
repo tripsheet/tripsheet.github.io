@@ -7,7 +7,11 @@ import { loadVaultFile, needsConfirm, replaceVault, vaultJson, type ImportConfir
 import { readZip, writeZip } from './zip';
 
 const SOURCES_FORMAT = 'tripsheet-sources';
-/** STO-07: a gzip entry that passes this many bytes decompressed is refused (a bomb); no stored row that still parses is larger. */
+/**
+ * STO-07, STO-12: an entry that passes this many bytes decompressed is refused (a bomb). Not MAX_SOURCE_BYTES (128 MiB): SRC-11's
+ * upgrade joins an old copy's segments (up to 128 MiB) with a new read's positions (up to 128 MiB), so a stored row can pass it.
+ * A whole backup may hold 4 times this (`checkBackup`).
+ */
 export const MAX_SOURCE_BYTES_DECOMPRESSED = 512 * 1024 * 1024;
 const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms'];
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -68,6 +72,7 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
   const gzip = m.encoding === 'gzip';
   const seen = new Set<string>();
   const sources: CheckedBackup['sources'] = [];
+  let total = 0; // STO-07: decompressed bytes over all entries, bounded by 4 caps
   for (const [i, raw] of (m.sources as unknown[]).entries()) {
     const at = `source ${i + 1}`;
     const s = raw as Record<string, unknown> | null;
@@ -89,12 +94,16 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
     // STO-07: a DoorDash or dashcam file is stored as the file itself, so its stored bytes' hash is its id (SRC-05).
     if ((s.kind === 'doordash' || s.kind === 'dashcam') && s.bytesSha256 !== s.sha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
     if (gzip) {
-      // STO-12: streamed, nothing kept; the counted size becomes the row's `size`.
+      // STO-12: streamed, nothing kept; the counted size becomes the row's `size`. The entry may use what is left of the total.
       let r: { sha256: string; size: number };
-      try { r = await unpackDigest(s.bytes, cap); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be decompressed`); }
+      try { r = await unpackDigest(s.bytes, Math.min(cap, 4 * cap - total)); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be decompressed within the size limit`); }
       if (r.sha256 !== s.bytesSha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
       s.size = r.size;
+      total += r.size;
     } else {
+      // The same limits for a plain entry, before it is hashed and packed.
+      if (s.bytes.length > cap || total + s.bytes.length > 4 * cap) throw bad(`source ${i + 1}: too large`);
+      total += s.bytes.length;
       if ((await digestHex(s.bytes)) !== s.bytesSha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
       s.size = s.bytes.length;
       try { s.bytes = await pack(s.bytes); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be compressed`); }

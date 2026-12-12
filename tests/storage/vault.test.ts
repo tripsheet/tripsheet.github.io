@@ -1,6 +1,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readRawSources, readVaultInputs } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readVaultInputs } from '../../src/storage/vault';
+import { readRawSources } from '../helpers/rawSources';
 import { memoryDb } from '../helpers/memoryDb';
 
 const tables = (db: Database): string[] =>
