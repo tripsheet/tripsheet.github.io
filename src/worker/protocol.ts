@@ -61,7 +61,8 @@ export type StorageRequest = { id: number } & (
 export type { OverlapRange };
 /** What the page may send; the worker checks every field again. A missing `id` makes a new record. */
 export type SetupOp =
-  | { op: 'vehicle'; vehicle: { id?: string; name: string; ownership: 'owned' | 'rented'; inService: string | null; line34: 'yes' | 'no' | null; line35: 'yes' | 'no' | null; line36: 'yes' | 'no' | null } }
+  /** `firstPeriod`: the only vehicle's in-use period, answering the FirstCarQuestion when a second vehicle is added (VEH-01, D-59). */
+  | { op: 'vehicle'; vehicle: { id?: string; name: string; ownership: 'owned' | 'rented'; inService: string | null; line34: 'yes' | 'no' | null; line35: 'yes' | 'no' | null; line36: 'yes' | 'no' | null }; firstPeriod?: { first: string; last: string | null } | null }
   | { op: 'deleteVehicle'; id: string }
   /** `defaults`: null asks the worker to check for overlaps first; a list (possibly empty, "Not now") stores them with the period. */
   | { op: 'period'; period: { id?: string; vehicle: string; first: string; last: string | null }; defaults: { first: string; last: string | null; vehicle: string }[] | null }
@@ -71,13 +72,16 @@ export type SetupOp =
   | { op: 'deleteReading'; id: string }
   | { op: 'homeOffice'; year: number; on: boolean; office: LatLng | null }
   | { op: 'acceptedOrders'; year: number; on: boolean };
+/** VEH-01 (D-59): a second vehicle was sent while the only one has no period; nothing was written. `first`: the first date with data. */
+export interface FirstCarQuestion { vehicle: string; name: string; first: string | null }
 /** OUT-12: a home the user can pick as the office. */
 export interface SetupHome { position: LatLng; name: string; /** A night home still waiting for its LOC-01 answer: never preselected. */ waiting: boolean }
 /** A stored reading with its time in the vault's time zone, for the form and the list. */
 export interface SetupReading extends OdometerReading { date: string; time: string; text: string }
 export interface SetupIndex {
   timeZone: string;
-  vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[]; readings: SetupReading[];
+  /** With no vehicle stored, the assumed car alone (VEH-01), and `assumed` is true. */
+  vehicles: readonly Vehicle[]; assumed: boolean; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[]; readings: SetupReading[];
   /** Local years of the data and of stored settings, newest first. */
   years: number[];
   homeOffice: Record<number, HomeOfficeSetting>;
@@ -186,5 +190,7 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; setup: SetupIndex }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
+  /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */
+  | { id: number; ok: true; status: StorageStatus; firstCar: FirstCarQuestion }
   /** `status`: the state after a failure that kept a change (STO-07: restored, but recompute failed). */
   | { id: number; ok: false; error: string; status?: StorageStatus };

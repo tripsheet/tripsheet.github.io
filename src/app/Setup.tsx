@@ -3,16 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LatLng } from '../core/geo';
 import type { OdometerReading, OverlapDefault, Vehicle, VehiclePeriod } from '../core/vehicles';
-import type { OverlapRange, SetupHome, SetupIndex, SetupOp, SetupReading } from '../worker/protocol';
+import type { FirstCarQuestion, OverlapRange, SetupHome, SetupIndex, SetupOp, SetupReading } from '../worker/protocol';
 import { getSetup, watchStorage, writeSetup, type StorageState } from '../worker/client';
 import MapView, { type MapData } from './MapView'; // MapView loads maplibre-gl lazily
 import './golden.css';
 import './setup.css';
 
-/** null: saved; a string: the refusal's message; a list: the period overlaps and needs defaults (VEH-02). */
-type Save = (op: SetupOp) => Promise<string | OverlapRange[] | null>;
+/**
+ * null: saved; a string: the refusal's message; a list: the period overlaps and needs defaults (VEH-02); a question: the
+ * first car's dates are needed before a second vehicle (VEH-01).
+ */
+type SaveResult = string | OverlapRange[] | FirstCarQuestion | null;
+type Save = (op: SetupOp) => Promise<SaveResult>;
 type YesNo = 'yes' | 'no' | null;
-const msg = (r: string | OverlapRange[] | null): string | null => (typeof r === 'string' ? r : null);
+const msg = (r: SaveResult): string | null => (typeof r === 'string' ? r : null);
 
 const PART_V: [keyof Pick<Vehicle, 'line34' | 'line35' | 'line36'>, string][] = [
   ['line34', 'Was the vehicle available for personal use during off-duty hours?'],
@@ -42,6 +46,7 @@ export function Setup() {
     try {
       const r = await writeSetup(op);
       if ('overlap' in r) return r.overlap;
+      if ('firstCar' in r) return r.firstCar;
       setSetup(r.setup);
       return null;
     } catch (e) {
@@ -62,7 +67,7 @@ export function Setup() {
       {setup ? (
         <>
           <h2>Vehicles</h2>
-          {setup.vehicles.length === 0 ? <p>Add your vehicles to get per-vehicle totals. Until then, no trip is assigned to a vehicle.</p> : null}
+          {setup.assumed ? <p>Tripsheet assumes every drive was in one car. Rename it and fill it in below; add another vehicle only if you drove more than one.</p> : null}
           {setup.vehicles.map((v) => (
             <VehicleCard key={v.id} v={v} setup={setup} busy={busy} save={save} />
           ))}
@@ -108,7 +113,7 @@ function VehicleCard({ v, setup, busy, save }: { v: Vehicle; setup: SetupIndex; 
           <ul>{PART_V.map(([k, q]) => <li key={k}>{q} {yesNoText(v[k])}</li>)}</ul>
           <div className="bar">
             <button type="button" disabled={busy} onClick={() => setEditing(true)}>Edit</button>
-            <button type="button" disabled={busy} onClick={remove}>Delete</button>
+            {setup.assumed ? null : <button type="button" disabled={busy} onClick={remove}>Delete</button>}
           </div>
           {error !== null ? <p className="err">{error}</p> : null}
         </>
@@ -127,13 +132,17 @@ function VehicleForm({ v, onDone, save, busy }: { v?: Vehicle; onDone: () => voi
   const [inService, setInService] = useState(v?.inService ?? '');
   const [lines, setLines] = useState<Record<'line34' | 'line35' | 'line36', YesNo>>({ line34: v?.line34 ?? null, line35: v?.line35 ?? null, line36: v?.line36 ?? null });
   const [error, setError] = useState<string | null>(null);
-  const submit = (): void => {
-    void save({ op: 'vehicle', vehicle: { ...(v ? { id: v.id } : {}), name, ownership, inService: inService === '' ? null : inService, ...lines } }).then((r) => {
-      if (typeof r === 'string') setError(r); else onDone();
+  const [firstCar, setFirstCar] = useState<FirstCarQuestion | null>(null);
+  const send = (firstPeriod: { first: string; last: string | null } | null): void => {
+    void save({ op: 'vehicle', vehicle: { ...(v ? { id: v.id } : {}), name, ownership, inService: inService === '' ? null : inService, ...lines }, firstPeriod }).then((r) => {
+      if (typeof r === 'string') setError(r);
+      else if (r !== null && !Array.isArray(r)) { setFirstCar(r); setError(null); } // VEH-01: nothing was written; ask for the first car's dates
+      else onDone();
     });
   };
+  if (firstCar !== null) return <FirstCarForm q={firstCar} error={error} busy={busy} onSend={send} onCancel={onDone} />;
   return (
-    <form className="form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className="form" onSubmit={(e) => { e.preventDefault(); send(null); }}>
       <label>Name <input type="text" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       <label>Owned or rented
         <select value={ownership} onChange={(e) => setOwnership(e.target.value as Vehicle['ownership'])}>
@@ -157,13 +166,35 @@ function VehicleForm({ v, onDone, save, busy }: { v?: Vehicle; onDone: () => voi
   );
 }
 
+/** VEH-01 (D-59): the only car's in-use period, asked before a second vehicle is saved. */
+function FirstCarForm({ q, error, busy, onSend, onCancel }: { q: FirstCarQuestion; error: string | null; busy: boolean; onSend: (p: { first: string; last: string | null }) => void; onCancel: () => void }) {
+  const [first, setFirst] = useState(q.first ?? '');
+  const [open, setOpen] = useState(true);
+  const [last, setLast] = useState('');
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); onSend({ first, last: open ? null : last }); }}>
+      <p>Until now every drive was counted in {q.name}. When was {q.name} in use?</p>
+      <label>First day <input type="date" value={first} onChange={(e) => setFirst(e.target.value)} /></label>
+      <label><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} /> Still in use</label>
+      {open ? null : <label>Last day <input type="date" value={last} onChange={(e) => setLast(e.target.value)} /></label>}
+      {error !== null ? <p className="err">{error}</p> : null}
+      <div className="bar">
+        <button type="submit" disabled={busy}>Save both vehicles</button>
+        <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 // ---- In-use periods (VEH-02) ----
 function Periods({ vehicle, periods, busy, save, setup }: { vehicle: Vehicle; periods: VehiclePeriod[]; busy: boolean; save: Save; setup: SetupIndex }) {
   const [editing, setEditing] = useState<VehiclePeriod | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
     <>
-      {periods.length === 0 ? <p>No period yet. Trips are assigned to a vehicle only inside its periods.</p> : null}
+      {periods.length === 0 ? (
+        <p>{setup.vehicles.length === 1 ? 'No period needed: while this is your only vehicle, it is in use on every date.' : 'No period yet. Trips are assigned to a vehicle only inside its periods.'}</p>
+      ) : null}
       <ul className="rows">
         {periods.map((p) => (
           <li key={p.id} className="row">
@@ -198,7 +229,7 @@ function PeriodForm({ vehicle, period, onDone, save, busy, setup }: { vehicle: V
     void save({ op: 'period', period: { ...(period ? { id: period.id } : {}), vehicle: vehicle.id, first, last: open ? null : last }, defaults }).then((r) => {
       if (r === null) onDone();
       else if (typeof r === 'string') setError(r);
-      else { setOverlap(r); setPicks(r.map((x) => x.default)); setError(null); } // VEH-02: nothing was written; ask for the defaults
+      else if (Array.isArray(r)) { setOverlap(r); setPicks(r.map((x) => x.default)); setError(null); } // VEH-02: nothing was written; ask for the defaults
     });
   };
   const names = new Map(setup.vehicles.map((x) => [x.id, x.name]));

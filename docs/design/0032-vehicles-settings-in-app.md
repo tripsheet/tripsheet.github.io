@@ -84,8 +84,8 @@ row and takes a new `seq`, so an edited default becomes the latest.
 
 - `PipelineInput.given.vehicles: { vehicles, periods, defaults }`, each in `seq` order. Readings
   and the two settings are not pipeline input: they only feed reports.
-- `Trip.vehicle: Inferred<string> | null` (vehicle id; null for non-drives, with no vehicles,
-  and for "Unassigned" drives).
+- `Trip.vehicle: Inferred<string> | null` (vehicle id; null for non-drives and for "Unassigned"
+  drives; with no vehicle entered, the assumed car `my-car`, VEH-01, D-59).
 - `PipelineResult.vehicleReviews: Review[]` for the two VEH-04 b bulk items (no carrier trip);
   the worker's `otherReviews` (src/worker/days.ts:210) lists them.
 - `PIPELINE_VERSION` 10 → 11.
@@ -150,7 +150,9 @@ Runs once per pipeline, after `flexBlocks` (src/core/pipeline.ts:95), on the bui
 changes only fields of drive trips (`mode`, `vehicle`, `confidence`, `evidence`, `reviews`); it
 never adds, removes or moves an item, so SEG-01 holds by construction.
 
-1. No vehicles: return the items unchanged, no reviews (VEH-01).
+1. One car (VEH-01, D-59): with no vehicle, the assumed car `my-car`, "My car". While exactly one
+   vehicle exists and no period names it, every drive trip gets it, 0.95, evidence VEH-01 "only
+   one car: <name>"; steps 2 to 4 are skipped and there are no reviews.
 2. For each drive trip, its local start date `d` (one `Intl` formatter, compared as
    `YYYY-MM-DD` strings, so the last day counts in full: fixes v1's bug).
 3. Vehicles with a period covering `d` (VEH-02):
@@ -171,8 +173,8 @@ never adds, removes or moves an item, so SEG-01 holds by construction.
      VEH-04 with the date. The trip keeps its measured distance for reference (CLS-11);
    - outside the span: the trip stays a drive with `vehicle` null and joins the bulk item of its
      side: one review before the span and one after, keyed from the first to the last such trip,
-     "No vehicle entered for these dates: add a vehicle, or mark as no car". With vehicles but
-     no periods, all drives are "before".
+     "No vehicle entered for these dates: add a vehicle, or mark as no car". With two or more
+     vehicles but no periods, all drives are "before".
 
 Until the follow-up, the screen notes on these items how to resolve them without a per-trip
 answer: add or extend a period, or set a default (VEH-03 d, VEH-04). The queue already shows an
@@ -234,8 +236,14 @@ React text node; nothing uses `innerHTML` (CLAUDE.md rule 7).
   during off-duty hours?", 35 "Was the vehicle used primarily by a more than 5% owner or related
   person?", 36 "Is another vehicle available for personal use?"). Under it: in-use periods (first
   day, last day or "Still in use") and odometer readings (date, time, miles, source, note), each
-  with Edit and Delete. "Add vehicle" at the end. With no vehicle: "Add your vehicles to get
-  per-vehicle totals. Until then, no trip is assigned to a vehicle."
+  with Edit and Delete. "Add vehicle" at the end. With no vehicle stored, the card shows the
+  assumed "My car" (D-59) with no Delete, under "Tripsheet assumes every drive was in one car.
+  Rename it and fill it in below; add another vehicle only if you drove more than one." A rename,
+  a Part V answer, a reading or a period stores it in the same transaction. Its periods list says
+  "No period needed: while this is your only vehicle, it is in use on every date." Adding a second
+  vehicle while the only one has no period returns the question (nothing written); the form then
+  asks "When was <name> in use?" (first day prefilled with the first date with data, still in use
+  or a last day) and sends the vehicle again with `firstPeriod`, saved with it in one transaction.
 - **Default vehicle on shared dates**: the stored defaults, each with Delete.
 - **Tax-year settings**: per year two questions, each with the note RULES.md gives, default No:
   - "Is your home your principal place of business (a qualifying home office)?" Note: "You and
@@ -277,7 +285,8 @@ Synthetic data built in the tests (invented numbers only).
 Main path: add a car with one period, see a non-gig drive outside it become `taxi`. Critical
 failure path: a decreasing reading never reaches the vault, by the screen or by an import.
 
-Golden impact: none. Golden runs give no vehicles, so VEH does nothing; the Car column stays not
+Golden impact: none. Golden runs give no vehicles, so every drive gets the assumed car (D-59), which
+changes no mode, distance or category; the Car column stays not
 compared (src/core/golden-compare.ts:189) until the private fixtures carry vehicles.
 
 ## 8. Open questions

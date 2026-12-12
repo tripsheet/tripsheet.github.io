@@ -139,7 +139,7 @@ export interface Trip {
   distance: Distance | null;
   /** CLS-01 to CLS-14: null from the builder; classify sets it on drive trips (design 0015). */
   category: Inferred<Category> | null;
-  /** VEH-03: the vehicle id of a drive trip; null for other modes, with no vehicles (VEH-01) and for "Unassigned" drives. Set by assignVehicles. */
+  /** VEH-03: the vehicle id of a drive trip; null for other modes and for "Unassigned" drives; with no vehicle entered, the assumed car (VEH-01). Set by assignVehicles. */
   vehicle: Inferred<string> | null;
   confidence: number; evidence: Evidence[]; reviews: Review[];
 }

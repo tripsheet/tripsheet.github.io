@@ -1,9 +1,9 @@
-// VEH-02 to VEH-04 (design 0032) on invented items; every case checks SEG-01 against the run without vehicles.
+// VEH-01 to VEH-04 (design 0032, D-59) on invented items; every case checks SEG-01 against the run without vehicles.
 import { describe, expect, it } from 'vitest';
 import { parseTimeline } from '../../src/core/timeline';
 import { NO_ANSWERS, PIPELINE_VERSION, runPipeline } from '../../src/core/pipeline';
 import { checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
-import { assignVehicles, type OverlapDefault, type Vehicle, type VehicleInput, type VehiclePeriod } from '../../src/core/vehicles';
+import { ASSUMED_CAR, assignVehicles, type OverlapDefault, type Vehicle, type VehicleInput, type VehiclePeriod } from '../../src/core/vehicles';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 
 const NY = 'America/New_York';
@@ -33,14 +33,34 @@ const run = (items: Item[], v: VehicleInput | undefined, ctx: { orderTimes?: num
   assignVehicles(items, v, { timeZone: NY, orderTimes: ctx.orderTimes ?? [], blocks: ctx.blocks ?? [] });
 const trips = (items: Item[]): Trip[] => items.filter((i): i is Trip => i.kind === 'trip');
 
-describe('VEH-01 no vehicles', () => {
-  it('returns the items as they are and no reviews', () => {
-    const items = timeline(['2026-03-03T15:00:00Z']);
-    for (const v of [undefined, { vehicles: [], periods: [period('p', 'a', '2026-01-01', null)], defaults: [] }]) {
-      const r = run(items, v);
-      expect(r.items).toEqual(items);
+describe('VEH-01 one car (D-59)', () => {
+  // A dashcam trip, a trip on an order day and a trip awaiting SEG-12: none of them is asked about or made taxi.
+  const parts = [{ source: 'dashcam' as const, start: 0, end: 1, period: 0, first: 0, last: 1 }];
+  const items = timeline(['2026-03-03T15:00:00Z', '2026-03-04T15:00:00Z', '2026-07-01T15:00:00Z'], (i) => (i === 0 ? { parts } : i === 2 ? { awaiting: 'SEG-12' } : {}));
+  const ctx = { orderTimes: [ms('2026-03-04T20:00:00Z')] };
+  it('no vehicle entered: every drive trip gets the assumed car, none becomes taxi, no review', () => {
+    for (const v of [undefined, { vehicles: [], periods: [period('p', 'a', '2026-01-01', '2026-01-02')], defaults: [] }]) {
+      const r = run(items, v, ctx);
+      expect(shape(r.items)).toEqual(shape(items));
+      expect(trips(r.items).map((t) => [t.mode, t.vehicle?.value, t.reviews.length])).toEqual([['drive', 'my-car', 0], ['drive', 'my-car', 0], ['drive', 'my-car', 0]]);
+      expect(trips(r.items)[0]!.vehicle).toEqual({ value: ASSUMED_CAR.id, confidence: 0.95, evidence: [{ rule: 'VEH-01', note: 'only one car: My car' }] });
       expect(r.reviews).toEqual([]);
     }
+  });
+  it('one entered vehicle without a period is in use on every date', () => {
+    const r = run(items, { vehicles: [car('a')], periods: [], defaults: [] }, ctx);
+    expect(trips(r.items).map((t) => [t.mode, t.vehicle?.value])).toEqual([['drive', 'a'], ['drive', 'a'], ['drive', 'a']]);
+    expect(r.reviews).toEqual([]);
+  });
+  it('walks and other trips get no vehicle', () => {
+    const r = run(timeline(['2026-03-03T15:00:00Z'], () => ({ mode: 'walk' })), undefined);
+    expect(trips(r.items)[0]!.vehicle).toBeNull();
+  });
+  it('a second vehicle with the first car\'s open period keeps every trip on the first car until the new car has a period', () => {
+    const v: VehicleInput = { vehicles: [car('a'), car('b')], periods: [period('p1', 'a', '2026-03-03', null)], defaults: [] };
+    const r = run(items, v, ctx);
+    expect(trips(r.items).map((t) => [t.mode, t.vehicle?.value])).toEqual([['drive', 'a'], ['drive', 'a'], ['drive', 'a']]);
+    expect(r.reviews).toEqual([]);
   });
 });
 
@@ -151,8 +171,8 @@ describe('VEH-04: veh-no-vehicle-day', () => {
     const open: VehicleInput = { vehicles: [car('a')], periods: [period('p1', 'a', '2026-03-01', null)], defaults: [] };
     expect(run(timeline(['2026-03-20T15:00:00Z']), open).reviews).toEqual([]);
   });
-  it('with a vehicle but no periods every drive is "before"', () => {
-    const r = run(timeline(['2026-03-20T15:00:00Z', '2026-03-21T15:00:00Z']), { vehicles: [car('a')], periods: [], defaults: [] });
+  it('with two vehicles and no periods every drive is "before"', () => {
+    const r = run(timeline(['2026-03-20T15:00:00Z', '2026-03-21T15:00:00Z']), { vehicles: [car('a'), car('b')], periods: [], defaults: [] });
     expect(r.reviews).toHaveLength(1);
     expect(trips(r.items).every((t) => t.mode === 'drive' && t.vehicle === null)).toBe(true);
   });
@@ -166,12 +186,14 @@ describe('runPipeline with vehicles', () => {
   const none = runPipeline({ ...base, given });
   const strip = (items: Item[]) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
 
-  it('is version 11', () => { expect(PIPELINE_VERSION).toBe(11); });
-  it('empty vehicles give today\'s output', () => {
+  it('is version 12', () => { expect(PIPELINE_VERSION).toBe(12); });
+  it('empty vehicles give the assumed car, which only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [], periods: [], defaults: [] } } });
     expect(r).toEqual(none);
     expect(none.vehicleReviews).toEqual([]);
-    expect(trips(none.items).every((x) => x.vehicle === null)).toBe(true);
+    const drives = trips(none.items).filter((x) => x.mode === 'drive');
+    expect(drives.length).toBeGreaterThan(0);
+    expect(drives.every((x) => x.vehicle?.value === ASSUMED_CAR.id)).toBe(true);
   });
   it('a covering period only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [car('a')], periods: [period('p', 'a', '2026-03-02', '2026-03-02')], defaults: [] } } });

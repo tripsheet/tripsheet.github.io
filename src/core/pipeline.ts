@@ -16,7 +16,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 11;
+export const PIPELINE_VERSION = 12;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -39,7 +39,7 @@ export interface PipelineInput {
   dashcam: readonly DashcamFile[];
   /** SRC-09: DoorDash's texts, read by readSmsFile; [] when there are none. */
   sms: readonly SmsFile[];
-  /** `vehicles`: VEH-01 to VEH-04; absent or empty means no vehicles (golden runs). */
+  /** `vehicles`: VEH-01 to VEH-04; absent or empty means the assumed car alone (VEH-01; golden runs). */
   given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[]; vehicles?: VehicleInput };
   answers: PipelineAnswers;
 }
