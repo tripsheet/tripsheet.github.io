@@ -85,8 +85,8 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T3.4 | Applying a place label must not retype stops that have orders | SEG-10 |
 | T3.5 | Removing a short walk must keep the timeline connected through user-locked stops | Dropped: no removal passes (SEG-01); answers are keyed to source facts (CLS-13) |
 | T3.6, T3.7, T3.8 | API input checks, SQLite foreign keys, one import at a time | T3.6, T3.7 not applicable: v1 Flask/SQLite server. T3.8: STO-10 (one import action at a time; the worker runs requests one after another) |
-| T4.1 | CSV export in local time; unclassified drives included and marked | OUT-05, OUT-08 |
-| T4.2 | PDF export over a date range | OUT-01, OUT-05 |
+| T4.1 | CSV export in local time; unclassified drives included and marked | OUT-05, OUT-08 (design 0035: local dates; trips in review are left out and counted next to the log, D-27) |
+| T4.2 | PDF export over a date range | OUT-01, OUT-05 (design 0035: a tax year, printed to PDF by the browser, D-61) |
 | T4.3, T4.4 | Timeline pagination; caching store lookups during import | Not applicable: v1 server performance |
 | T4.5 | Warn when one CSV row yields duplicate events | EVT-04, SRC-05 |
 | T4.6 | Coordinates without the degree sign | SRC-02 |
