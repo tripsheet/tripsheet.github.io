@@ -1,4 +1,4 @@
-// The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-61): view, print to PDF, CSV.
+// The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62): view, print to PDF, CSV.
 // Destinations are store names and labels (file or user text): rendered as React text only (CLAUDE.md rule 7).
 import { useCallback, useEffect, useState } from 'react';
 import { logCsv } from '../core/log';

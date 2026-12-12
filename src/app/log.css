@@ -1,4 +1,4 @@
-/* The IRS log (design 0035, D-61): readable on a phone, clean when printed to PDF. */
+/* The IRS log (design 0035, D-62): readable on a phone, clean when printed to PDF. */
 .log .bar button { min-height: 44px; margin-right: 0.5rem; }
 .log td.num, .log th.num { text-align: right; white-space: nowrap; }
 .log table.rowsTable { width: 100%; margin-bottom: 1rem; }

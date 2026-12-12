@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RATES } from '../../src/core/report';
+import { rateOn } from '../../src/core/report';
 import { caseText, noRateText, noticesOf, rateLine, usd } from '../../src/app/reportText';
 import type { FigureCount, ReportYearIndex } from '../../src/worker/protocol';
 
@@ -8,9 +8,9 @@ const year = (o: Partial<ReportYearIndex> = {}): ReportYearIndex => ({ year: 202
 
 describe('report words (design 0034, 5.8)', () => {
   it('OUT-04: a rate line reads like the design', () => {
-    expect(rateLine({ rate: RATES[1]!, miles: 1000, dollars: 725 })).toBe('Jan 1 – Jun 30: 1,000.0 mi × $0.725 = $725.00');
-    expect(rateLine({ rate: RATES[0]!, miles: 10, dollars: 7 })).toBe('Jan 1 – Dec 31: 10.0 mi × $0.70 = $7.00');
-    expect(noRateText(2024)).toBe('No IRS rate in the table for 2024');
+    expect(rateLine({ rate: rateOn('2026-03-01')!, miles: 1000, dollars: 725 })).toBe('Jan 1 – Jun 30: 1,000.0 mi × $0.725 = $725.00');
+    expect(rateLine({ rate: rateOn('2025-03-01')!, miles: 10, dollars: 7 })).toBe('Jan 1 – Dec 31: 10.0 mi × $0.70 = $7.00');
+    expect(noRateText(2027)).toBe('No IRS rate in the table for 2027');
     expect(usd(-1234.5)).toBe('-$1,234.50');
   });
   it('REV-05, D-24, D-38, OUT-12: the notices, only when they apply', () => {

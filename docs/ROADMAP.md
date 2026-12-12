@@ -47,23 +47,19 @@ difference; the starting values were checked in design 0016 and RULES.md.
 - [ ] Amazon Flex bulk marking (D-09)
 - [ ] PWA install and offline use
 
-Order of the remaining work (agreed with Kirill 2026-12-12): dependencies first, then what the full-cycle
-check needs, then what does not change the figures.
+Order of the remaining work (agreed with Kirill 2026-12-12, updated the same day after #77, #180, #179,
+#149, #191, #193 and #150 were merged): what changes the figures first, then the outputs built on them, then
+what does not change the figures.
 
-1. #77 one shared UTC date-time check (small leftover from phase 2)
-2. #180 import summary: the dates Timeline raw positions cover
-3. #179 raw sources stored compressed, before years of dashcam data are loaded
-4. #149 vehicles, odometer readings and per-year settings (reports depend on it)
-5. #120 DoorDash order texts in the app (needs #149's per-year setting)
-6. #152 Amazon Flex bulk marking
-7. #133 contradicted answers in review, then #169 dashcam clock periods in review
-8. #50 the GPS outlier filter checked on golden data (leftover from phase 2; affects miles)
-9. #193 one assumed car when no vehicle is entered (Kirill, 2026-12-12: before the reports)
-10. #150 report screen
-11. #151 IRS mileage log, CSV and PDF (built on #150)
-12. #198 odometer intervals in review and the "explained" answer (split from #150)
-13. #178 removing old history
-14. #153 PWA install and offline use
+1. #152 Amazon Flex bulk marking (without it Flex drives are not business miles)
+2. #120 DoorDash order texts in the app (uses #149's per-year setting)
+3. #196 "not my car" from the day view
+4. #50 the GPS outlier filter checked on golden data (leftover from phase 2; affects miles)
+5. #133 contradicted answers in review, then #169 dashcam clock periods in review
+6. #151 IRS mileage log, CSV and PDF (built on #150)
+7. #198 odometer intervals in review and the "explained" answer
+8. #178 removing old history
+9. #153 PWA install and offline use
 
 Until #19 (phase 4), trips whose distance or existence is in doubt stay in review (D-52), so they are not in
 the IRS log during the gate's full-cycle check.

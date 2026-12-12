@@ -61,17 +61,18 @@ function traceHolds(r: Report): void {
 }
 
 describe('OUT-04 report-rate-split-2026', () => {
-  it('the rate follows the local date, not the UTC date; 2024 has no dollars (Q1)', () => {
-    const r = rep([tr({ day: '2026-06-30', time: '23:30', mi: 100 }), tr({ day: '2026-07-01', time: '00:30', mi: 100 }), tr({ day: '2025-03-01', mi: 100 }), tr({ day: '2024-05-01', mi: 100 })]);
+  it('the rate follows the local date, not the UTC date; 2024 at $0.67 (D-61); a year the table lacks has no dollars', () => {
+    const r = rep([tr({ day: '2026-06-30', time: '23:30', mi: 100 }), tr({ day: '2026-07-01', time: '00:30', mi: 100 }), tr({ day: '2025-03-01', mi: 100 }), tr({ day: '2024-05-01', mi: 100 }), tr({ day: '2027-02-01', mi: 100 })]);
     const y = yr(r, 2026);
     expect(y.deduction.parts.map((p) => [p.rate.perMile, p.miles, p.dollars])).toEqual([[0.725, 100, 72.5], [0.76, 100, 76]]);
     expect(y.deduction.dollars).toBeCloseTo(148.5, 6);
     expect(yr(r, 2025).deduction.parts.map((p) => [p.rate.perMile, p.dollars])).toEqual([[0.70, 70]]);
-    const old = yr(r, 2024);
-    expect(old.business.miles).toBeCloseTo(100, 6);
-    expect(old.deduction).toMatchObject({ parts: [], dollars: 0 });
-    expect(old.deduction.noRate.miles).toBeCloseTo(100, 6);
-    expect(rateOn('2024-05-01')).toBeNull();
+    expect(yr(r, 2024).deduction.parts.map((p) => [p.rate.perMile, p.dollars])).toEqual([[0.67, 67]]);
+    const late = yr(r, 2027);
+    expect(late.business.miles).toBeCloseTo(100, 6);
+    expect(late.deduction).toMatchObject({ parts: [], dollars: 0 });
+    expect(late.deduction.noRate.miles).toBeCloseTo(100, 6);
+    expect(rateOn('2027-02-01')).toBeNull();
     traceHolds(r);
   });
 });

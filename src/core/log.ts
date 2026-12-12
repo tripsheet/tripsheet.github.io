@@ -1,4 +1,4 @@
-// The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-61). Pure.
+// The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62). Pure.
 // Names and stores are file or user text: the log keeps them as plain strings, and `logCsv` neutralizes formulas.
 import { storeOf } from './doordash';
 import type { Category } from './golden';

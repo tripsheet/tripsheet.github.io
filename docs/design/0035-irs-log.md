@@ -16,7 +16,7 @@ T6.65 records that v1's exports counted trips still in review as final. D-27 rep
 behaviors: trips in review never enter the log, and the app shows how many there are next to it.
 
 Kirill's answer on the issue (2026-12-12): the PDF comes from the browser's print dialog ("Save as
-PDF") on a print-styled view. No library, no new dependency (D-08). Recorded as D-61.
+PDF") on a print-styled view. No library, no new dependency (D-08). Recorded as D-62.
 
 The LOC-06 reverse geocoder (Nominatim) does not exist yet: no client, no CSP host. LOC-06
 already says what the log shows until a lookup succeeds, so this design names destinations from
@@ -45,7 +45,7 @@ No rule changes meaning. Readings added to RULES.md, marked "design 0035":
 - **LOC-06**: the order in which a row's destination is chosen (5.2), the destination of a
   `cancelled_order` trip (the store CLS-07 matched), and the names used while no lookup exists.
 
-New decision: **D-61** (PDF through the print dialog).
+New decision: **D-62** (PDF through the print dialog).
 
 ## 4. Data
 
