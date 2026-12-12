@@ -5,14 +5,14 @@ import { haversineMeters, type LatLng } from '../core/geo';
 import { HOME_MARGIN_MS, type HomeResult } from '../core/places';
 import { utcFromLocal } from '../core/time';
 import {
-  checkOdometerOrder, checkRange, checkReading, checkVehicle, isId, isReadingInstant, isRealDate, isSettingYear, localText, overlapRanges,
-  type OdometerReading, type OverlapDefault, type OverlapRange, type Vehicle, type VehiclePeriod,
+  ASSUMED_CAR, checkOdometerOrder, checkRange, checkReading, checkVehicle, isId, isReadingInstant, isRealDate, isSettingYear, localText, onlyCar,
+  overlapRanges, vehiclesOf, type OdometerReading, type OverlapDefault, type OverlapRange, type Vehicle, type VehiclePeriod,
 } from '../core/vehicles';
 import {
   deleteAnswer, deleteVehicle, putAnswer, putYearSetting, readAnswers, readVaultInputs, readYearSettings, type HomeOfficeSetting,
 } from '../storage/vault';
 import { computedAt, localDate, outputOf } from './days';
-import type { SetupHome, SetupIndex, SetupOp, StorageStatus } from './protocol';
+import type { FirstCarQuestion, SetupHome, SetupIndex, SetupOp, StorageStatus } from './protocol';
 import { readStatus, recompute } from './recompute';
 
 const HOME_RADIUS_METERS = 150; // LOC-01, OUT-12
@@ -41,7 +41,17 @@ function readHomes(work: Database, timeZone: string): SetupHome[] {
   }));
 }
 
-/** The screen's data: stored records, the tax years, the homes, and whether each "yes" office still lies at a home. */
+/** VEH-01 (D-59): the local date of the first item, the first date with data; null before the first compute. */
+function firstDataDate(work: Database, timeZone: string): string | null {
+  if (computedAt(work) === null) return null;
+  const r = work.selectObject('SELECT min(start_ms) AS a FROM item');
+  return typeof r?.a === 'number' ? localDate(r.a, timeZone) : null;
+}
+
+/**
+ * The screen's data: stored records (the assumed car when no vehicle is stored, VEH-01), the tax years, the homes, and
+ * whether each "yes" office still lies at a home.
+ */
 export function readSetup(vault: Database, work: Database): SetupIndex {
   const inputs = readVaultInputs(vault);
   const timeZone = inputs.timeZone;
@@ -64,14 +74,14 @@ export function readSetup(vault: Database, work: Database): SetupIndex {
     if (s.on) officeFound[y] = homes.some((h) => haversineMeters(h.position, s.office) <= HOME_RADIUS_METERS);
   }
   return {
-    timeZone, vehicles: inputs.vehicles.vehicles, periods: inputs.vehicles.periods, defaults: inputs.vehicles.defaults, readings,
+    timeZone, vehicles: vehiclesOf(inputs.vehicles.vehicles), assumed: inputs.vehicles.vehicles.length === 0, periods: inputs.vehicles.periods, defaults: inputs.vehicles.defaults, readings,
     years: [...years].sort((a, b) => b - a),
     homeOffice: Object.fromEntries(homeOffice), acceptedOrders: Object.fromEntries([...accepted].map(([y, s]) => [y, s.on])),
     officeFound, homes,
   };
 }
 
-export type SetupReply = { status: StorageStatus; setup: SetupIndex } | { status: StorageStatus; overlap: OverlapRange[] };
+export type SetupReply = { status: StorageStatus; setup: SetupIndex } | { status: StorageStatus; overlap: OverlapRange[] } | { status: StorageStatus; firstCar: FirstCarQuestion };
 
 const MSG_BAD = 'Not a change this screen can save.';
 const MSG_GONE = 'This record no longer exists.';
@@ -80,13 +90,18 @@ const yesNo = (v: unknown): v is 'yes' | 'no' | null => v === null || v === 'yes
 /**
  * Checks the request (VEH-05, VEH-06; refusals write nothing), writes it in one vault transaction, and recomputes after a
  * vehicle, period or default write (STO-03). A period that overlaps another vehicle's, sent without `defaults`, writes
- * nothing and returns the ranges (VEH-02). `newId` makes a record's id.
+ * nothing and returns the ranges (VEH-02). A second vehicle added while the only one has no period, sent without
+ * `firstPeriod`, writes nothing and returns the question (VEH-01, D-59). The assumed car is stored with the first write
+ * that names it. `newId` makes a record's id.
  */
 export async function applySetup(vault: Database, work: Database, now: number, newId: () => string, req: { op: unknown }): Promise<SetupReply> {
   const op = req.op;
   if (!isObject(op) || JSON.stringify(op).length > MAX_REQUEST_CHARS) throw new Error(MSG_BAD);
   const input = readVaultInputs(vault);
-  const { vehicles, periods, defaults } = input.vehicles;
+  const { periods, defaults } = input.vehicles;
+  const assumed = input.vehicles.vehicles.length === 0;
+  const vehicles = vehiclesOf(input.vehicles.vehicles);
+  const keepAssumed = (): void => { if (assumed) putAnswer(vault, 'vehicles', ASSUMED_CAR); }; // VEH-01: inside the write's transaction
   const idOf = (v: unknown): string => { if (!isId(v)) throw new Error(MSG_BAD); return v; };
   const known = (list: readonly { id: string }[], id: string | undefined): void => { if (id !== undefined && !list.some((x) => x.id === id)) throw new Error(MSG_GONE); };
   const refuse = (m: string | null): void => { if (m !== null) throw new Error(m); };
@@ -100,13 +115,28 @@ export async function applySetup(vault: Database, work: Database, now: number, n
       known(vehicles, v.id);
       refuse(checkVehicle({ id: v.id, name: v.name, inService: v.inService }, vehicles));
       const record: Vehicle = { id: v.id ?? newId(), name: v.name.trim(), ownership: v.ownership, inService: v.inService, line34: v.line34, line35: v.line35, line36: v.line36 };
-      vault.transaction(() => putAnswer(vault, 'vehicles', record));
+      // VEH-01 (D-59): a second vehicle ends "one car on every date", so the first car's dates are asked first.
+      const only = v.id === undefined ? onlyCar(vehicles, periods) : null;
+      let first: VehiclePeriod | null = null;
+      if (only !== null) {
+        const fp = op.firstPeriod;
+        if (fp === undefined || fp === null) return { status: readStatus(vault, work), firstCar: { vehicle: only.id, name: only.name, first: firstDataDate(work, input.timeZone) } };
+        if (!isObject(fp) || typeof fp.first !== 'string' || (fp.last !== null && typeof fp.last !== 'string')) throw new Error(MSG_BAD);
+        refuse(checkRange({ vehicle: only.id, first: fp.first, last: fp.last }, vehicles));
+        first = { id: newId(), vehicle: only.id, first: fp.first, last: fp.last };
+      } else if (op.firstPeriod !== undefined && op.firstPeriod !== null) throw new Error(MSG_BAD);
+      vault.transaction(() => {
+        keepAssumed();
+        if (first !== null) putAnswer(vault, 'vehiclePeriods', first);
+        putAnswer(vault, 'vehicles', record);
+      });
       recomputes = true;
       break;
     }
     case 'deleteVehicle': {
       const id = idOf(op.id);
       known(vehicles, id);
+      if (assumed) throw new Error('My car is assumed while no vehicle is entered. Edit it instead.'); // VEH-01: nothing stored to delete
       deleteVehicle(vault, id);
       recomputes = true;
       break;
@@ -130,6 +160,7 @@ export async function applySetup(vault: Database, work: Database, now: number, n
         if (range.default !== d.vehicle) picked.push({ id: newId(), vehicle: d.vehicle, first: d.first, last: d.last });
       }
       vault.transaction(() => {
+        keepAssumed();
         putAnswer(vault, 'vehiclePeriods', record);
         for (const d of picked) putAnswer(vault, 'overlapDefaults', d); // a later default wins where defaults overlap (VEH-02)
       });
@@ -155,7 +186,7 @@ export async function applySetup(vault: Database, work: Database, now: number, n
       if (!isReadingInstant(at)) throw new Error('Enter a date between 1900 and 2100.');
       const record: OdometerReading = { id: r.id ?? newId(), vehicle: r.vehicle, at, miles: r.miles as number, source: r.source as OdometerReading['source'], note: r.note as string };
       refuse(checkOdometerOrder(record, stored, vehicles.find((x) => x.id === r.vehicle)!.name, input.timeZone)); // VEH-06
-      vault.transaction(() => putAnswer(vault, 'odometer', record));
+      vault.transaction(() => { keepAssumed(); putAnswer(vault, 'odometer', record); });
       break;
     }
     case 'deleteReading': {

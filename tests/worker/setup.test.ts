@@ -21,6 +21,9 @@ const trips = (): Trip[] => work.selectValues('SELECT json FROM item ORDER BY se
 const write = (op: SetupOp, now = 5000): Promise<SetupReply> => applySetup(vault, work, now, newId, { op });
 const setup = (r: SetupReply) => { if (!('setup' in r)) throw new Error('no setup'); return r.setup; };
 const car = { name: 'Civic', ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null };
+/** VEH-01: the first vehicle is the assumed car, renamed. */
+const mine = { ...car, id: 'my-car' };
+const openFrom = (first: string) => ({ first, last: null });
 
 beforeEach(async () => {
   n = 0;
@@ -34,7 +37,7 @@ beforeEach(async () => {
 
 describe('vehicles and settings writes (design 0032)', () => {
   it('a period write recomputes, and a plain drive outside the periods comes back taxi (VEH-04)', async () => {
-    const v = setup(await write({ op: 'vehicle', vehicle: car }, 2000)).vehicles[0]!;
+    const v = setup(await write({ op: 'vehicle', vehicle: mine }, 2000)).vehicles[0]!;
     expect(computed()).toBe('2000');
     await write({ op: 'period', period: { vehicle: v.id, first: '2026-03-01', last: '2026-03-01' }, defaults: null }, 3000);
     expect(trips().find((t) => t.mode !== 'walk')!.mode).toBe('drive'); // after the span: stays a drive, bulk item
@@ -47,7 +50,7 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('a reading or a setting write leaves computedAt unchanged', async () => {
-    const v = setup(await write({ op: 'vehicle', vehicle: car }, 2000)).vehicles[0]!;
+    const v = setup(await write({ op: 'vehicle', vehicle: mine }, 2000)).vehicles[0]!;
     await write({ op: 'reading', reading: { vehicle: v.id, date: '2026-03-03', time: '14:15', miles: 100, source: 'manual', note: '' } }, 3000);
     await write({ op: 'acceptedOrders', year: 2026, on: true }, 3100);
     await write({ op: 'homeOffice', year: 2026, on: false, office: null }, 3200);
@@ -59,7 +62,7 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('VEH-06: a decreasing reading is refused with a message and the vault is unchanged', async () => {
-    const v = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    const v = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
     await write({ op: 'reading', reading: { vehicle: v.id, date: '2026-03-03', time: '14:15', miles: 100, source: 'manual', note: '' } });
     const before = answers();
     await expect(write({ op: 'reading', reading: { vehicle: v.id, date: '2026-03-04', time: '09:00', miles: 99.5, source: 'photo', note: '' } }))
@@ -72,7 +75,7 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('editing a reading by its id does not conflict with its own old value', async () => {
-    const v = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    const v = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
     const r = setup(await write({ op: 'reading', reading: { vehicle: v.id, date: '2026-03-03', time: '14:15', miles: 100, source: 'manual', note: '' } })).readings[0]!;
     const e = setup(await write({ op: 'reading', reading: { id: r.id, vehicle: v.id, date: '2026-03-03', time: '14:15', miles: 90, source: 'manual', note: 'fixed' } }));
     expect(e.readings).toHaveLength(1);
@@ -80,9 +83,8 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('a period overlapping another vehicle writes nothing and returns the ranges; with the picks it stores them', async () => {
-    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
-    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental', ownership: 'rented' } })).vehicles[1]!;
-    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
+    const a = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental', ownership: 'rented' }, firstPeriod: openFrom('2026-01-01') })).vehicles[1]!;
     const before = answers();
     const r = await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-01', last: '2026-03-10' }, defaults: null });
     expect(r).toMatchObject({ overlap: [{ first: '2026-03-01', last: '2026-03-10', vehicles: [a.id, b.id].sort(), default: null }] });
@@ -97,8 +99,8 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('refuses a name already used, a period with first after last, and a time in the spring-forward gap', async () => {
-    const v = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
-    await expect(write({ op: 'vehicle', vehicle: car })).rejects.toThrow('Another vehicle already has this name.');
+    const v = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
+    await expect(write({ op: 'vehicle', vehicle: car, firstPeriod: openFrom('2026-01-01') })).rejects.toThrow('Another vehicle already has this name.');
     await expect(write({ op: 'period', period: { vehicle: v.id, first: '2026-03-05', last: '2026-03-01' }, defaults: null })).rejects.toThrow('The last day cannot be before the first day.');
     vault.exec({ sql: "UPDATE setting SET json = ? WHERE key = 'timeZone'", bind: [JSON.stringify('America/New_York')] });
     await expect(write({ op: 'reading', reading: { vehicle: v.id, date: '2026-03-08', time: '02:30', miles: 1, source: 'manual', note: '' } })).rejects.toThrow('This time does not exist on that date (clocks moved forward).');
@@ -106,13 +108,13 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('deleting a vehicle removes its periods, readings and defaults and recomputes', async () => {
-    const a = setup(await write({ op: 'vehicle', vehicle: car }, 2000)).vehicles[0]!;
+    const a = setup(await write({ op: 'vehicle', vehicle: mine }, 2000)).vehicles[0]!;
     await write({ op: 'period', period: { vehicle: a.id, first: '2026-03-02', last: null }, defaults: null });
     await write({ op: 'reading', reading: { vehicle: a.id, date: '2026-03-03', time: '10:00', miles: 5, source: 'manual', note: '' } });
     const s = setup(await write({ op: 'deleteVehicle', id: a.id }, 6000));
-    expect([s.vehicles, s.periods, s.defaults, s.readings]).toEqual([[], [], [], []]);
+    expect([s.vehicles.map((v) => v.name), s.assumed, s.periods, s.defaults, s.readings]).toEqual([['My car'], true, [], [], []]);
     expect(computed()).toBe('6000');
-    expect(trips().every((t) => t.vehicle === null)).toBe(true);
+    expect(trips().filter((t) => t.mode === 'drive').every((t) => t.vehicle?.value === 'my-car')).toBe(true); // VEH-01: the assumed car again
   });
 
   it('OUT-12: the office must be one of the homes; a stored office with no home near it is flagged', async () => {
@@ -131,9 +133,8 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('VEH-02: saving an edited period with the preselected picks adds no default, so a later one still wins', async () => {
-    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
-    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental', ownership: 'rented' } })).vehicles[1]!;
-    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
+    const a = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental', ownership: 'rented' }, firstPeriod: openFrom('2026-01-01') })).vehicles[1]!;
     await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-01', last: '2026-03-31' }, defaults: [{ first: '2026-03-01', last: '2026-03-31', vehicle: a.id }] });
     await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-10', last: '2026-03-14' }, defaults: [{ first: '2026-03-10', last: '2026-03-14', vehicle: b.id }] });
     const first = readSetup(vault, work).periods.find((p) => p.vehicle === b.id && p.first === '2026-03-01')!;
@@ -153,10 +154,9 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('VEH-02: picks for a range the worker did not name, or for a vehicle outside the range, are refused and nothing is written', async () => {
-    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
-    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' } })).vehicles[1]!;
+    const a = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' }, firstPeriod: openFrom('2026-01-01') })).vehicles[1]!;
     const c = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Third' } })).vehicles[2]!;
-    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
     const before = answers();
     const p = { vehicle: b.id, first: '2026-03-01', last: '2026-03-10' };
     await expect(write({ op: 'period', period: p, defaults: [{ first: '2026-03-02', last: '2026-03-10', vehicle: b.id }] })).rejects.toThrow(/Not a change/);
@@ -165,9 +165,8 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('deleting a vehicle that has a default removes the default too', async () => {
-    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
-    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' } })).vehicles[1]!;
-    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
+    const a = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' }, firstPeriod: openFrom('2026-01-01') })).vehicles[1]!;
     await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-01', last: '2026-03-10' }, defaults: [{ first: '2026-03-01', last: '2026-03-10', vehicle: b.id }] });
     const s = setup(await write({ op: 'deleteVehicle', id: b.id }));
     expect(s.defaults).toEqual([]);
@@ -175,7 +174,45 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('a reading date outside 1900 to 2100 is refused', async () => {
-    const v = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    const v = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
     await expect(write({ op: 'reading', reading: { vehicle: v.id, date: '2500-01-01', time: '10:00', miles: 1, source: 'manual', note: '' } })).rejects.toThrow(/between 1900 and 2100/);
+  });
+});
+
+describe('VEH-01: one car assumed while no vehicle is entered (D-59)', () => {
+  const drives = (): Trip[] => trips().filter((t) => t.mode === 'drive');
+  it('no vehicle: the screen shows My car, every drive is on it, and no vehicle review appears', () => {
+    const s = readSetup(vault, work);
+    expect([s.assumed, s.vehicles.map((v) => [v.id, v.name])]).toEqual([true, [['my-car', 'My car']]]);
+    expect(drives().length).toBeGreaterThan(0);
+    expect(drives().every((t) => t.vehicle?.value === 'my-car' && t.vehicle.evidence[0]!.rule === 'VEH-01')).toBe(true);
+    expect(otherReviews(work).filter((r) => r.rule.startsWith('VEH-'))).toEqual([]);
+    expect(answers()).toEqual([]); // nothing stored yet
+  });
+
+  it('a reading or Part V answers for My car store it; it cannot be deleted while assumed', async () => {
+    await expect(write({ op: 'deleteVehicle', id: 'my-car' })).rejects.toThrow(/assumed/);
+    const r = setup(await write({ op: 'reading', reading: { vehicle: 'my-car', date: '2026-03-03', time: '10:00', miles: 5, source: 'manual', note: '' } }));
+    expect([r.assumed, r.vehicles.map((v) => v.name), r.readings.map((x) => x.miles)]).toEqual([false, ['My car'], [5]]);
+    const e = setup(await write({ op: 'vehicle', vehicle: { ...car, id: 'my-car', name: 'Camry', line34: 'yes' } }));
+    expect(e.vehicles).toMatchObject([{ id: 'my-car', name: 'Camry', line34: 'yes' }]);
+    expect(e.periods).toEqual([]);
+    expect(drives().every((t) => t.vehicle?.value === 'my-car')).toBe(true);
+  });
+
+  it('a second vehicle first asks for the first car\'s dates and writes nothing; the answer stores both, and the trips stay on the first car', async () => {
+    const asked = await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' } }, 2000);
+    expect(asked).toMatchObject({ firstCar: { vehicle: 'my-car', name: 'My car', first: '2026-03-02' } });
+    expect(answers()).toEqual([]);
+    expect(computed()).toBe('1000');
+    await expect(write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' }, firstPeriod: { first: '2026-03-05', last: '2026-03-01' } })).rejects.toThrow(/cannot be before/);
+    expect(answers()).toEqual([]);
+    const s = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' }, firstPeriod: { first: '2026-03-02', last: null } }, 3000));
+    expect(s.vehicles.map((v) => v.name)).toEqual(['My car', 'Rental']);
+    expect(s.periods).toMatchObject([{ vehicle: 'my-car', first: '2026-03-02', last: null }]);
+    expect(computed()).toBe('3000');
+    expect(drives().every((t) => t.vehicle?.value === 'my-car' && t.vehicle.evidence[0]!.rule === 'VEH-03')).toBe(true);
+    // A third vehicle asks nothing: the first car already has a period.
+    expect(setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Third' } })).vehicles).toHaveLength(3);
   });
 });

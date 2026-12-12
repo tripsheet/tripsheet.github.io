@@ -94,8 +94,12 @@ Core gets these as plain arrays; the time zone comes in as a setting, as for OUT
 Vehicle coverage runs right after event attachment (pipeline step 3), before sessions and
 classification, because VEH-04 can turn a drive into `taxi`, and taxi trips get no category.
 
-1. **No vehicles defined**: skip everything below. Trips have no vehicle; the report shows "Add
-   your vehicles" instead of Part V rows (v1's "hidden until used").
+1. **One car** (VEH-01, D-59, issue #193): with no vehicle entered the app assumes one car, "My
+   car". While exactly one vehicle exists and it has no in-use period, every drive trip gets it
+   (evidence VEH-01, "only one car") and everything below is skipped: nothing becomes `taxi` and
+   no vehicle review appears. The report shows its Part V row. Adding a second vehicle first asks
+   for this car's in-use period. (Before D-59: with no vehicles, skip everything below; trips had no
+   vehicle and the report showed "Add your vehicles".)
 2. **Vehicle per drive trip** (VEH-03), by the trip's start time: user answer → the one vehicle
    whose period covers it → in an overlap of different vehicles, the latest overlap default →
    otherwise review "Which vehicle?" with no default.

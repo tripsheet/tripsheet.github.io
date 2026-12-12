@@ -19,6 +19,15 @@ export interface OdometerReading { id: string; vehicle: string; at: number; mile
 /** The pipeline's vehicle input, each list in save order, latest last (STO-02). */
 export interface VehicleInput { vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[] }
 
+/** VEH-01 (D-59): the car the app assumes while the user has entered no vehicle; stored once the user writes to it. */
+export const ASSUMED_CAR: Vehicle = { id: 'my-car', name: 'My car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null };
+/** VEH-01 (D-59): the stored vehicles, or the assumed car when there are none. */
+export const vehiclesOf = (stored: readonly Vehicle[]): readonly Vehicle[] => (stored.length > 0 ? stored : [ASSUMED_CAR]);
+/** VEH-01 (D-59): the vehicle in use on every date: the only vehicle, while no vehicle has an in-use period. */
+export function onlyCar(vehicles: readonly Vehicle[], periods: readonly VehiclePeriod[]): Vehicle | null {
+  return vehicles.length === 1 && !periods.some((p) => p.vehicle === vehicles[0]!.id) ? vehicles[0]! : null;
+}
+
 export const MAX_VEHICLE_NAME = 200;
 export const MAX_NOTE = 500;
 const MAX_MILES = 10_000_000;
@@ -165,7 +174,7 @@ export interface VehicleContext {
   blocks: readonly { start: number; end: number }[];
 }
 
-const VEH_CONFIDENCE_ONE = 0.95; // VEH-03 b
+const VEH_CONFIDENCE_ONE = 0.95; // VEH-03 b, and VEH-01's only car
 const VEH_CONFIDENCE_DEFAULT = 0.8; // VEH-03 c
 const TAXI_CONFIDENCE_CAP = 0.9; // VEH-04 a
 const HOW_TO_RESOLVE = 'Until per-trip answers exist, add or extend an in-use period, or set a default vehicle, on the Vehicles and settings screen.';
@@ -183,16 +192,23 @@ const covers = (r: { first: DateText; last: DateText | null }, d: DateText): boo
 const span = (r: { first: DateText; last: DateText | null }): string => `${r.first} to ${r.last ?? 'still in use'}`;
 
 /**
- * VEH-02, VEH-03 (b to d), VEH-04: sets the vehicle of each drive trip from the in-use periods and overlap defaults,
- * on its local start date (a date text, so the last day counts in full). It changes only fields of drive trips (mode,
- * vehicle, confidence, evidence, reviews) and never adds, removes or moves an item, so SEG-01 holds. With no vehicles
- * (VEH-01) the items come back as given. `reviews` are the two VEH-04 b bulk items. VEH-03 a, the answers, is not built yet.
+ * VEH-01 to VEH-04: sets the vehicle of each drive trip from the in-use periods and overlap defaults, on its local start
+ * date (a date text, so the last day counts in full). It changes only fields of drive trips (mode, vehicle, confidence,
+ * evidence, reviews) and never adds, removes or moves an item, so SEG-01 holds. With one vehicle and no period (VEH-01,
+ * the assumed car when none is entered) every drive trip gets that vehicle. `reviews` are the two VEH-04 b bulk items.
+ * VEH-03 a, the answers, is not built yet.
  */
 export function assignVehicles(items: Item[], input: VehicleInput | undefined, ctx: VehicleContext): { items: Item[]; reviews: Review[] } {
-  if (input === undefined || input.vehicles.length === 0) return { items, reviews: [] };
+  const vehicles = vehiclesOf(input?.vehicles ?? []);
+  const byId = new Map(vehicles.map((v) => [v.id, v]));
+  const periods = (input?.periods ?? []).filter((p) => byId.has(p.vehicle));
+  const only = onlyCar(vehicles, periods);
+  if (only !== null) { // VEH-01: one car, in use on every date; no VEH-04 taxi and no vehicle review
+    const vehicle = { value: only.id, confidence: VEH_CONFIDENCE_ONE, evidence: [{ rule: 'VEH-01', note: `only one car: ${only.name}` }] };
+    return { items: items.map((it) => (it.kind === 'trip' && it.mode === 'drive' ? { ...it, vehicle } : it)), reviews: [] };
+  }
   const date = dateOf(ctx.timeZone);
-  const byId = new Map(input.vehicles.map((v) => [v.id, v]));
-  const periods = input.periods.filter((p) => byId.has(p.vehicle));
+  const defaults = input?.defaults ?? [];
   const orderDays = new Set(ctx.orderTimes.map(date));
   const blockDays = ctx.blocks.map((b) => ({ first: date(b.start), last: date(b.end) }));
   const lo = periods.reduce<DateText | null>((m, p) => (m === null || p.first < m ? p.first : m), null);
@@ -212,7 +228,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     }
     if (ids.length > 1) {
       const names = ids.map((id) => byId.get(id)!.name).join(', ');
-      const def = input.defaults.filter((x) => covers(x, d)).at(-1);
+      const def = defaults.filter((x) => covers(x, d)).at(-1);
       if (def !== undefined && ids.includes(def.vehicle)) { // VEH-03 c
         return { ...it, vehicle: { value: def.vehicle, confidence: VEH_CONFIDENCE_DEFAULT, evidence: [note('VEH-03', `${names} were in use on ${d}; the default for these dates is ${byId.get(def.vehicle)!.name} (${span(def)})`)] } };
       }

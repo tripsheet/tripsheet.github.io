@@ -3,7 +3,7 @@ import type { AnswerKind } from '../storage/vault';
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { ImportSummary, OverlapRange, QueueIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
+import type { FirstCarQuestion, ImportSummary, OverlapRange, QueueIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
   /** `compressing`: STO-12's startup pass, rows done of total. */
@@ -18,7 +18,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; overlap?: OverlapRange[] }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number) => void>();
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
@@ -43,7 +43,7 @@ function start(): void {
     progressOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -95,9 +95,13 @@ export const getSetup = (): Promise<SetupIndex> => request({ type: 'setup' }).th
   if (!r.setup) throw new Error('No answer from storage.');
   return r.setup;
 });
-/** One change: the new state, or the overlap ranges when a period needs defaults first (VEH-02). Refusals reject with the message. */
-export const writeSetup = (op: SetupOp): Promise<{ setup: SetupIndex } | { overlap: OverlapRange[] }> => request({ type: 'setupWrite', op }).then((r) => {
+/**
+ * One change: the new state, the overlap ranges when a period needs defaults first (VEH-02), or the first car's question
+ * when a second vehicle needs it (VEH-01). Refusals reject with the message.
+ */
+export const writeSetup = (op: SetupOp): Promise<{ setup: SetupIndex } | { overlap: OverlapRange[] } | { firstCar: FirstCarQuestion }> => request({ type: 'setupWrite', op }).then((r) => {
   if (r.overlap) return { overlap: r.overlap };
+  if (r.firstCar) return { firstCar: r.firstCar };
   if (!r.setup) throw new Error('No answer from storage.');
   return { setup: r.setup };
 });
