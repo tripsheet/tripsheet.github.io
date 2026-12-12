@@ -67,6 +67,15 @@ export function storeMatchMeters(v: Pick<Venue, 'radius'>): number {
   return Math.max(v.radius, MATCH_MIN_RADIUS_METERS) + MATCH_MARGIN_METERS;
 }
 
+/**
+ * CLS-07, LOC-06: the stores whose circle holds a point, nearest first. Each place of a store is its own circle
+ * (VEN-01, D-51), and so is each pin (design 0024); a store is listed once, at its nearest circle.
+ */
+export function venuesNear(registry: Pick<Registry, 'venues' | 'pins'>, p: LatLng): { store: string; meters: number }[] {
+  return [...registry.venues, ...registry.pins].flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; })
+    .sort((a, b) => a.meters - b.meters).filter((c, i, all) => all.findIndex((x) => x.store === c.store) === i);
+}
+
 export function buildRegistry(
   obs: readonly PickupObservation[], manual: readonly ManualVenue[], homes: readonly Pick<KnownPlace, 'center' | 'reach' | 'from' | 'until'>[],
 ): Registry {

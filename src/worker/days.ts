@@ -5,7 +5,8 @@ import type { Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive } from '../core/report';
 import { pointsIn } from '../core/track';
-import type { OrderEvent } from '../core/doordash';
+import { storeOf, type OrderEvent } from '../core/doordash';
+import { isoWeek } from '../core/time';
 import type { PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
@@ -118,18 +119,6 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
   });
 }
 
-/** OUT-08: the ISO week (Monday start) of a `YYYY-MM-DD` date. */
-function isoWeek(date: string): { week: string; monday: string } {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const day = new Date(Date.UTC(y, m - 1, d));
-  const dow = (day.getUTCDay() + 6) % 7; // Monday = 0
-  const monday = new Date(day.getTime() - dow * 86_400_000);
-  const thursday = new Date(monday.getTime() + 3 * 86_400_000);
-  const jan1 = Date.UTC(thursday.getUTCFullYear(), 0, 1);
-  const n = Math.floor((thursday.getTime() - jan1) / (7 * 86_400_000)) + 1;
-  return { week: `${thursday.getUTCFullYear()}-W${String(n).padStart(2, '0')}`, monday: monday.toISOString().slice(0, 10) };
-}
-
 /** OUT-08: a week holds the work days whose date falls in it; totals are the sums of the days'. */
 export function weeks(days: readonly WorkDaySummary[]): WeekSummary[] {
   const by = new Map<string, WeekSummary>();
@@ -142,14 +131,6 @@ export function weeks(days: readonly WorkDaySummary[]): WeekSummary[] {
     addTotals(s.totals, d.totals);
   }
   return [...by.values()].sort((a, b) => (a.monday < b.monday ? -1 : a.monday > b.monday ? 1 : 0));
-}
-
-// ---- SRC-04: the store of an order ----
-/** SRC-04: an order id is `pickupKey|deliveryKey|store`; the keys have no `|`, so the store is the rest. */
-export function storeOf(orderId: string): string {
-  const a = orderId.indexOf('|');
-  const b = a < 0 ? -1 : orderId.indexOf('|', a + 1);
-  return b < 0 ? '' : orderId.slice(b + 1);
 }
 
 // ---- STO-03: tracks ----

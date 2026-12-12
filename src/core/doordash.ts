@@ -187,3 +187,10 @@ export function orderEvents(orders: readonly Order[]): OrderEvent[] {
   ]);
   return events.sort((a, b) => a.time - b.time || (a.kind === b.kind ? 0 : a.kind === 'pickup' ? -1 : 1));
 }
+
+/** SRC-04: an order id is `pickupKey|deliveryKey|store`; the keys have no `|`, so the store is the rest. */
+export function storeOf(orderId: string): string {
+  const a = orderId.indexOf('|');
+  const b = a < 0 ? -1 : orderId.indexOf('|', a + 1);
+  return b < 0 ? '' : orderId.slice(b + 1);
+}

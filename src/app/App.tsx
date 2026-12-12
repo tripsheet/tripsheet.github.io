@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExportBanner } from './ExportBanner';
 import { GoldenReview } from './GoldenReview';
+import { Log, logYearOf } from './Log';
 import { Report } from './Report';
 import { ReviewQueue } from './ReviewQueue';
 import { Setup } from './Setup';
@@ -14,8 +15,9 @@ export function App() {
   const [review, setReview] = useState(() => window.location.hash === '#review');
   const [setup, setSetup] = useState(() => window.location.hash === '#setup');
   const [report, setReport] = useState(() => window.location.hash === '#report');
+  const [logYear, setLogYear] = useState(() => logYearOf(window.location.hash));
   useEffect(() => {
-    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); };
+    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); setLogYear(logYearOf(window.location.hash)); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -24,6 +26,7 @@ export function App() {
   if (review) return <ReviewQueue />;
   if (setup) return <Setup />;
   if (report) return <Report />;
+  if (logYear !== null) return <Log key={logYear} year={logYear} />;
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 640, margin: '3rem auto', padding: '0 1rem', lineHeight: 1.5 }}>
       <ExportBanner />
