@@ -3,6 +3,7 @@
 import { haversineMeters, type LatLng } from './geo';
 import type { Activity } from './timeline';
 import { dropOutliers, type TimedPoint } from './track';
+import { utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
 const SECOND_MS = 1000;
@@ -102,11 +103,8 @@ function parseClip(name: string): number | null {
   const m = CLIP_RE.exec(name);
   if (!m) return null;
   const [y, mo, d, h, mi, s] = m.slice(1).map(Number) as [number, number, number, number, number, number];
-  if (h > 23 || mi > 59 || s > 59) return null;
-  const ms = Date.UTC(y, mo - 1, d, h, mi, s);
-  const back = new Date(ms);
-  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
-  return ms / SECOND_MS;
+  const ms = utcFromParts(y, mo, d, h, mi, s);
+  return ms === null ? null : ms / SECOND_MS;
 }
 
 /** SRC-06 a: reads one A line (13 fields) or returns null. */

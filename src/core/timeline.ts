@@ -2,6 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end).
 import { haversineMeters, parseTimelineLatLng, type LatLng } from './geo';
 import { dropOutliers, timelineTrack, type TimedPoint } from './track';
+import { utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0008, section 5) ----
 const MINUTE_MS = 60_000;
@@ -106,11 +107,9 @@ export function parseTime(v: unknown): number | null {
   const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number) as [number, number, number, number, number, number];
   const oh = m[9] === undefined ? 0 : Number(m[9]);
   const om = m[10] === undefined ? 0 : Number(m[10]);
-  if (mo < 1 || mo > 12 || h > 23 || mi > 59 || s > 59 || oh > 23 || om > 59) return null;
-  const base = Date.UTC(y, mo - 1, d, h, mi, s);
-  // Impossible dates (Feb 30) roll over in Date.UTC; compare the components back.
-  const back = new Date(base);
-  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  if (oh > 23 || om > 59) return null;
+  const base = utcFromParts(y, mo, d, h, mi, s);
+  if (base === null) return null;
   const ms = m[7] === undefined ? 0 : Number(m[7].slice(0, 3).padEnd(3, '0'));
   const offset = m[8] === undefined ? 0 : (m[8] === '-' ? -1 : 1) * (oh * 60 + om) * MINUTE_MS;
   return base + ms - offset;

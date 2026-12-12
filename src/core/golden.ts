@@ -1,5 +1,6 @@
 // Golden day review (design 0003): draft file validation, answers state and export.
 // Pure: no DOM, storage or clock. Dates and the draft's SHA-256 come in as arguments.
+import { utcFromParts } from './time';
 
 export const CATEGORIES = [
   'to_pickup', 'delivery', 'between_orders', 'commute_to_dash', 'commute_from_dash', 'personal',
@@ -58,10 +59,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isTime = (v: unknown): v is string => {
   if (typeof v !== 'string' || !TIME_RE.test(v)) return false;
   const [y, mo, d, h, mi, sec, oh, om] = v.match(/\d+/g)!.map(Number) as [number, number, number, number, number, number, number, number];
-  if (h > 23 || mi > 59 || sec > 59 || oh > 23 || om > 59) return false;
-  // Impossible dates (Feb 30) roll over in Date.UTC; compare the components back.
-  const t = new Date(Date.UTC(y, mo - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+  return oh <= 23 && om <= 59 && utcFromParts(y, mo, d, h, mi, sec) !== null;
 };
 const isCoord = (lat: unknown, lng: unknown) =>
   typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) &&
