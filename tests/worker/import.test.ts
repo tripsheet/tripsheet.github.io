@@ -4,7 +4,9 @@ import { parseDoorDash, mergeDoorDash } from '../../src/core/doordash';
 import { checkTimeline, type Item } from '../../src/core/segment';
 import { MSG_TOO_LARGE } from '../../src/storage/importError';
 import { digestHex, makeBackup } from '../../src/storage/backup';
-import { addRawSource, migrateVault, readRawSources } from '../../src/storage/vault';
+import { unpackText } from '../../src/storage/gzip';
+import { addRawSource, migrateVault } from '../../src/storage/vault';
+import { readRawSources } from '../helpers/rawSources';
 import { readZip } from '../../src/storage/zip';
 import { exportVault } from '../../src/storage/vaultFile';
 import { sqlite } from '../helpers/memoryDb';
@@ -41,7 +43,7 @@ beforeEach(async () => {
   work = await memoryDb();
   migrateVault(vault);
   vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
-  startStorage(vault, work, 1);
+  await startStorage(vault, work, 1);
   clock = 1000;
 });
 /** STO-10: one import action; each file gets a later import time. */
@@ -60,13 +62,13 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(smsResult.outcome === 'added' && smsResult.dropped).toBe(1);
     // SRC-09: the stored bytes are the copy, the id is the original's hash.
     const row = readRawSources(vault).find((s) => s.kind === 'sms')!;
-    expect(new TextDecoder().decode(row.bytes)).not.toBe(sms);
+    expect(await unpackText(row)).not.toBe(sms);
     expect(row.sha256).toBe(await digestHex(enc(sms))); // SRC-05: of the original bytes
     const [again] = await act(['d2.sms', sms]);
     expect(again).toMatchObject({ outcome: 'already', kind: 'sms' });
     expect(readRawSources(vault).filter((s) => s.kind === 'sms')).toHaveLength(1);
 
-    const s = finishImport(vault, work, 5000);
+    const s = await finishImport(vault, work, 5000);
     expect(s.stored).toEqual({ timeline: 1, doordash: 1, dashcam: 1, sms: 1 });
     const items = work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
     expect(checkTimeline(items)).toEqual([]); // SEG-01
@@ -77,7 +79,7 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(s.orders).toBe(mergeDoorDash([dd.file]).length);
     expect(s.range).toEqual({ first: '2026-03-02', last: '2026-03-02' });
     expect(s.positionDays).toEqual([]); // STO-10 (D-57): this export has no raw positions
-    expect(meta('sources')).toBe(readRawSources(vault).map((x) => `${x.sha256}:${x.bytes.length}`).join(','));
+    expect(meta('sources')).toBe(readRawSources(vault).map((x) => `${x.sha256}:${x.size}`).join(','));
   });
 
   it('SRC-10 failure path: refused files are not stored and do not block the others', async () => {
@@ -87,18 +89,18 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(r[1]).toMatchObject({ reason: expect.stringContaining('does not recognize') });
     expect(r[2]).toMatchObject({ reason: expect.stringContaining('Dashcam file:') });
     expect(readRawSources(vault)).toHaveLength(1);
-    const s = finishImport(vault, work, 5000);
+    const s = await finishImport(vault, work, 5000);
     expect(s.stored).toEqual({ timeline: 0, doordash: 1, dashcam: 0, sms: 0 });
     expect(s.orders).toBe(3);
   });
 
   it('STO-01 re-import: already imported, one row, no recompute', async () => {
     await act(['o.csv', orders]);
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     const [again] = await act(['copy.csv', orders]);
     expect(again).toMatchObject({ outcome: 'already', kind: 'doordash' });
     expect(readRawSources(vault)).toHaveLength(1);
-    finishImport(vault, work, 9000);
+    await finishImport(vault, work, 9000);
     expect(meta('computed_at')).toBe('5000');
   });
 
@@ -115,36 +117,36 @@ describe('import action (SRC-10, STO-10)', () => {
 
   it('STO-09 through STO-10: a newer file in the next action replaces the older one', async () => {
     await act(['a.json', weekA]);
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     await act(['b.json', weekB]);
-    const s = finishImport(vault, work, 6000);
+    const s = await finishImport(vault, work, 6000);
     expect(s.replaced.map((r) => r.fileName)).toEqual(['a.json']);
     expect(readRawSources(vault).map((r) => r.fileName)).toEqual(['b.json']);
   });
 
   it('STO-09, SRC-11 (issue #183): an older export that adds only positions is trimmed and listed; re-importing its original is "already imported"', async () => {
     await act(['june.json', posOlder]);
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     await act(['july.json', posNewer]);
-    const s = finishImport(vault, work, 6000);
+    const s = await finishImport(vault, work, 6000);
     expect(s.replaced).toEqual([]);
     expect(s.trimmed.map((r) => r.fileName)).toEqual(['june.json']);
-    const trimmedBytes = readRawSources(vault)[0]!.bytes;
-    expect(JSON.parse(new TextDecoder().decode(trimmedBytes))).toMatchObject({ segmentIndex: [], semanticSegments: [] });
+    const trimmedText = await unpackText(readRawSources(vault)[0]!);
+    expect(JSON.parse(trimmedText)).toMatchObject({ segmentIndex: [], semanticSegments: [] });
     const [again] = await act(['june-again.json', posOlder]);
     expect(again).toMatchObject({ outcome: 'already' });
     expect(readRawSources(vault).map((r) => r.fileName)).toEqual(['june.json', 'july.json']);
-    expect(readRawSources(vault)[0]!.bytes).toEqual(trimmedBytes);
+    expect(await unpackText(readRawSources(vault)[0]!)).toBe(trimmedText);
   });
 
   it('STO-10 (D-57): the summary gives the dates the kept raw positions cover', async () => {
     await act(['p.json', rawPositions]);
-    expect(finishImport(vault, work, 5000).positionDays).toEqual([{ first: '2026-03-02', last: '2026-03-02' }]);
+    expect((await finishImport(vault, work, 5000)).positionDays).toEqual([{ first: '2026-03-02', last: '2026-03-02' }]);
   });
 
   it('D-39: orders with no location data are listed with their days', async () => {
     await act(['o.csv', orders]);
-    const s = finishImport(vault, work, 5000);
+    const s = await finishImport(vault, work, 5000);
     expect(s.outsideData).toEqual({ orders: s.orders, days: ['2026-03-02'] });
     expect(s.orders).toBe(3);
   });
@@ -160,23 +162,23 @@ describe('import action (SRC-10, STO-10)', () => {
     const tl = JSON.stringify({ semanticSegments: [...retention.drives.map((d) => drive(d.start, d.end)), path] });
     await act(['tl.json', tl], ...x.files.map((f, i): [string, string] => [`g${i}.txt`, f]));
     const newest = Date.parse('2026-03-06T14:59:59Z');
-    const s = finishImport(vault, work, newest + 31 * 86_400_000);
+    const s = await finishImport(vault, work, newest + 31 * 86_400_000);
     expect(s.dashcam.remind).toBe(true);
     expect(s.dashcam.daysWithoutDashcam).toEqual(['2026-03-04']);
   });
 
   it('STO-03 startup: stored files without a run are computed once', async () => {
     await act(['o.csv', orders]);
-    startStorage(vault, work, 7000);
+    await startStorage(vault, work, 7000);
     expect(meta('computed_at')).toBe('7000');
-    startStorage(vault, work, 8000);
+    await startStorage(vault, work, 8000);
     expect(meta('computed_at')).toBe('7000');
   });
 
-  it('STO-03: a working DB without the sources record counts as stale', () => {
+  it('STO-03: a working DB without the sources record counts as stale', async () => {
     addRawSource(vault, { kind: 'doordash', fileName: 'o.csv', sha256: 'a'.repeat(64), importedAt: 1, bytes: enc(orders) });
     work.exec("DELETE FROM meta WHERE key = 'sources'");
-    startStorage(vault, work, 9000);
+    await startStorage(vault, work, 9000);
     expect(meta('computed_at')).toBe('9000');
   });
 
@@ -185,11 +187,11 @@ describe('import action (SRC-10, STO-10)', () => {
     const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
       + '2026-03-03 02:50:00,2026-03-03 03:10:00,2026-03-03 03:40:00,Test Cafe,1,900,Order Delivered\n'; // 19:10 on 2 March in Los Angeles
     await act(['o.csv', csv]);
-    expect(finishImport(vault, work, 5000).outsideData.days).toEqual(['2026-03-02']);
+    expect((await finishImport(vault, work, 5000)).outsideData.days).toEqual(['2026-03-02']);
     // The Timeline day moved to 03:00-05:30 UTC on 3 March: 19:00-21:30 on 2 March in Los Angeles.
     const shifted = day.replace(/2026-03-02T(\d\d)/g, (_m, h: string) => `2026-03-03T${String(Number(h) - 5).padStart(2, '0')}`);
     await act(['t.json', shifted]);
-    const s = finishImport(vault, work, 6000);
+    const s = await finishImport(vault, work, 6000);
     expect(s.timeZone).toBe('America/Los_Angeles');
     expect(s.range).toEqual({ first: '2026-03-02', last: '2026-03-02' });
   });
@@ -205,11 +207,11 @@ describe('import action (SRC-10, STO-10)', () => {
 
   it('STO-10 failed run: RecomputeAfterImportError, the file stays, computed_at is unchanged', async () => {
     await act(['o.csv', orders]);
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     await act(['day.json', day]);
     // A label answer that is not a label makes the pipeline throw.
     vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('labels', 'x', ?)", bind: [JSON.stringify({ id: 'x', kind: 'home' })] });
-    expect(() => finishImport(vault, work, 6000)).toThrow(RecomputeAfterImportError);
+    await expect(finishImport(vault, work, 6000)).rejects.toThrow(RecomputeAfterImportError);
     expect(readRawSources(vault)).toHaveLength(2);
     expect(meta('computed_at')).toBe('5000');
   });
@@ -220,7 +222,7 @@ describe('import action (SRC-10, STO-10)', () => {
     migrateVault(v);
     v.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify(zone)] });
     const w = await memoryDb();
-    startStorage(v, w, 1);
+    await startStorage(v, w, 1);
     return { vault: v, work: w };
   };
   const items = (w: Database): string[] => w.selectValues('SELECT json FROM item ORDER BY seq') as string[];
@@ -230,8 +232,11 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(r).toMatchObject({ outcome: 'added', kind: 'timeline', dropped: 0, keptFrom: '1967-01-01' });
     const row = readRawSources(vault)[0]!;
     expect(row.sha256).toBe(await digestHex(enc(day)));
-    expect(row.bytes.length).not.toBe(enc(day).length);
-    expect(JSON.parse(new TextDecoder().decode(row.bytes))).toMatchObject({ format: 'tripsheet-timeline', version: 2 });
+    // STO-12: stored gzip, `size` is the stored copy's length uncompressed.
+    expect(row.encoding).toBe('gzip');
+    expect(row.size).not.toBe(enc(day).length);
+    expect(row.size).toBe(enc(await unpackText(row)).length);
+    expect(JSON.parse(await unpackText(row))).toMatchObject({ format: 'tripsheet-timeline', version: 2 });
     expect(await act(['t2.json', day])).toMatchObject([{ outcome: 'already' }]);
   });
 
@@ -243,14 +248,14 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(r).toMatchObject({ outcome: 'added', kind: 'timeline', keptFrom: '1967-01-01' });
     const [a] = readRawSources(vault), [b] = readRawSources(other.vault);
     expect(a!.sha256).toBe(b!.sha256);
-    expect([...a!.bytes]).toEqual([...b!.bytes]);
+    expect(await unpackText(a!)).toBe(await unpackText(b!));
     expect(seen.at(-1)).toBe(100);
     // The same, with the file arriving in many small stream chunks.
     const one = await freshVault();
     const chunky = { size: enc(day).length, slice: (a: number, b: number) => blob(enc(day).slice(a, b)), stream: () => new ReadableStream<Uint8Array>({
       start(c) { const all = enc(day); for (let i = 0; i < all.length; i += 5) c.enqueue(all.slice(i, i + 5)); c.close(); } }) } as unknown as Blob;
     await addSource(one.vault, 'a.json', chunky, 1000, 10);
-    expect([...readRawSources(one.vault)[0]!.bytes]).toEqual([...b!.bytes]);
+    expect(await unpackText(readRawSources(one.vault)[0]!)).toBe(await unpackText(b!));
     expect(readRawSources(one.vault)[0]!.sha256).toBe(b!.sha256);
   });
 
@@ -269,14 +274,14 @@ describe('import action (SRC-10, STO-10)', () => {
   it('SRC-11 re-import on a later date is already imported and leaves the first copy', async () => {
     const [first] = await act(['t.json', day]);
     expect(first!.outcome).toBe('added');
-    const before = [...readRawSources(vault)[0]!.bytes];
+    const before = await unpackText(readRawSources(vault)[0]!);
     const later = await addSource(vault, 't.json', blob(day), Date.UTC(2031, 5, 1));
     expect(later).toMatchObject({ outcome: 'already', keptFrom: '2028-01-01' });
     // Not added: no cutoff line for a file that stores nothing now.
     const same = await addSource(vault, 't.json', blob(day), Date.UTC(2026, 5, 1));
     expect(same).toMatchObject({ outcome: 'already', dropped: 0, keptFrom: null });
     expect(readRawSources(vault)).toHaveLength(1);
-    expect([...readRawSources(vault)[0]!.bytes]).toEqual(before);
+    expect(await unpackText(readRawSources(vault)[0]!)).toBe(before);
   });
 
   it('SRC-11 failure path: a file all older than the cutoff is refused with the date and nothing is stored', async () => {
@@ -297,7 +302,7 @@ describe('import action (SRC-10, STO-10)', () => {
     const sha = await digestHex(enc(rawPositions));
     addRawSource(vault, { kind: 'timeline', fileName: 'p.json', sha256: sha, importedAt: 7, bytes: enc(JSON.stringify(JSON.parse(v1Copy))) });
     const facts = (): { positions?: unknown[]; droppedPositions?: unknown[]; track?: unknown } => JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'facts'") as string) as { positions?: unknown[]; droppedPositions?: unknown[]; track?: unknown };
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     const itemsBefore = items(work);
     const [before] = readRawSources(vault);
 
@@ -307,23 +312,24 @@ describe('import action (SRC-10, STO-10)', () => {
     const [after] = readRawSources(vault);
     expect(readRawSources(vault)).toHaveLength(1);
     expect([after!.id, after!.fileName, after!.importedAt, after!.sha256]).toEqual([before!.id, 'p.json', 7, sha]);
-    const was = JSON.parse(new TextDecoder().decode(before!.bytes)) as { segmentIndex: number[]; semanticSegments: unknown[] };
-    const now = JSON.parse(new TextDecoder().decode(after!.bytes)) as { version: number; segmentIndex: number[]; semanticSegments: unknown[]; signalIndex: number[] };
+    const was = JSON.parse(await unpackText(before!)) as { segmentIndex: number[]; semanticSegments: unknown[] };
+    const now = JSON.parse(await unpackText(after!)) as { version: number; segmentIndex: number[]; semanticSegments: unknown[]; signalIndex: number[] };
     expect(now).toMatchObject({ version: 2, signalIndex: [0, 1, 5, 8] });
     expect(now.segmentIndex).toEqual([0, 1, 2, 3, 4]);
     expect(now.semanticSegments).toEqual(was.semanticSegments); // the 2023 segment stays
 
     // STO-03: the byte length changed, so the working DB is stale and recomputes; the stored facts hold neither the track nor the positions (rebuilt from the vault, STO-03).
-    finishImport(vault, work, 6000);
+    await finishImport(vault, work, 6000);
     expect(facts()).not.toHaveProperty('track');
     expect(facts()).not.toHaveProperty('positions');
     expect(facts()).not.toHaveProperty('droppedPositions');
-    expect(meta('sources')).toBe(`${sha}:${after!.bytes.length}`);
+    expect(meta('sources')).toBe(`${sha}:${after!.size}`);
     expect(items(work)).toEqual(itemsBefore); // the positions built nothing
 
     // A second re-import, or a version-2 copy, is already imported.
     expect(await addSource(vault, 'again.json', blob(rawPositions), Date.UTC(2026, 11, 16))).toMatchObject({ outcome: 'already' });
-    expect([...readRawSources(vault)[0]!.bytes]).toEqual([...after!.bytes]);
+    expect(await unpackText(readRawSources(vault)[0]!)).toBe(await unpackText(after!));
+    expect(readRawSources(vault)[0]!.encoding).toBe('gzip'); // STO-12: the upgraded copy is written gzip
   });
 
   it('SRC-11 failure path: an upgrade that fails validation keeps the version-1 copy and says so in fixed words', async () => {
@@ -333,15 +339,16 @@ describe('import action (SRC-10, STO-10)', () => {
     const r = await addSource(vault, 'again.json', blob(rawPositions), Date.UTC(2026, 11, 15));
     expect(r).toEqual({ fileName: 'again.json', outcome: 'already', kind: 'timeline', warnings: ['Raw positions could not be added; the earlier copy is kept.'], moreWarnings: 0, dropped: 0, keptFrom: null });
     expect([...readRawSources(vault)[0]!.bytes]).toEqual([...bad]);
+    expect(readRawSources(vault)[0]!.encoding).toBe('none');
   });
 
   it('SRC-01 existing files: a full file stored earlier computes as before, and as its compact copy', async () => {
     const full = await freshVault(), compact = await freshVault(), mixed = await freshVault(), allFull = await freshVault();
     const sha = await digestHex(enc(day)), shaB = await digestHex(enc(weekB));
     addRawSource(full.vault, { kind: 'timeline', fileName: 'd.json', sha256: sha, importedAt: 1, bytes: enc(day) });
-    recompute(full.vault, full.work, 10);
+    await recompute(full.vault, full.work, 10);
     await addSource(compact.vault, 'd.json', blob(day), 1);
-    recompute(compact.vault, compact.work, 10);
+    await recompute(compact.vault, compact.work, 10);
     expect(items(compact.work)).toEqual(items(full.work));
     expect(items(full.work).length).toBeGreaterThan(0);
     // One full row and one compact row of different files equal two full rows.
@@ -349,19 +356,19 @@ describe('import action (SRC-10, STO-10)', () => {
     await addSource(mixed.vault, 'b.json', blob(weekB), 2);
     addRawSource(allFull.vault, { kind: 'timeline', fileName: 'd.json', sha256: sha, importedAt: 1, bytes: enc(day) });
     addRawSource(allFull.vault, { kind: 'timeline', fileName: 'b.json', sha256: shaB, importedAt: 2, bytes: enc(weekB) });
-    recompute(mixed.vault, mixed.work, 10);
-    recompute(allFull.vault, allFull.work, 10);
+    await recompute(mixed.vault, mixed.work, 10);
+    await recompute(allFull.vault, allFull.work, 10);
     expect(items(mixed.work)).toEqual(items(allFull.work));
   });
 
   it('STO-09 with SRC-11: an older copy that holds years a newer file left out stays', async () => {
     vault.exec({ sql: "UPDATE setting SET json = ? WHERE key = 'timeZone'", bind: [JSON.stringify('America/New_York')] });
     await addSource(vault, 'old.json', blob(cutoff), Date.UTC(2025, 5, 1));
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     const itemsBefore = items(work);
     expect(itemsBefore.some((j) => JSON.parse(j).start < Date.parse('2024-01-01T00:00:00-05:00'))).toBe(true);
     await addSource(vault, 'new.json', blob(cutoffLater), Date.UTC(2026, 11, 15));
-    const s = finishImport(vault, work, 6000);
+    const s = await finishImport(vault, work, 6000);
     expect(s.replaced).toEqual([]);
     expect(readRawSources(vault).map((x) => x.fileName)).toEqual(['old.json', 'new.json']);
     expect(items(work).some((j) => JSON.parse(j).start < Date.parse('2024-01-01T00:00:00-05:00'))).toBe(true);
@@ -369,7 +376,7 @@ describe('import action (SRC-10, STO-10)', () => {
 
   it('STO-07 backup round trip: a compact Timeline row has its own bytesSha256 and restores', async () => {
     await act(['t.json', day]);
-    finishImport(vault, work, 5000);
+    await finishImport(vault, work, 5000);
     const parts = await makeBackup(vault, 6000);
     const zip = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let o = 0;

@@ -43,6 +43,10 @@ export const VAULT_MIGRATIONS: readonly string[] = [
    CREATE TRIGGER setting_changed_insert AFTER INSERT ON setting BEGIN UPDATE export_state SET changed = 1; END;
    CREATE TRIGGER setting_changed_update AFTER UPDATE ON setting BEGIN UPDATE export_state SET changed = 1; END;
    CREATE TRIGGER setting_changed_delete AFTER DELETE ON setting BEGIN UPDATE export_state SET changed = 1; END;`,
+  // STO-12: how a row's bytes are stored and their uncompressed length. Existing rows are plain; the startup pass compresses them.
+  `ALTER TABLE raw_source ADD COLUMN encoding TEXT NOT NULL DEFAULT 'none' CHECK (encoding IN ('none', 'gzip'));
+   ALTER TABLE raw_source ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+   UPDATE raw_source SET size = length(bytes);`,
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -60,58 +64,60 @@ export function migrateVault(db: Database, migrations: readonly string[] = VAULT
 
 // ---- STO-01: raw sources ----
 export type SourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms';
-export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; bytes: Uint8Array }
+export type SourceEncoding = 'none' | 'gzip';
+/** STO-12: `bytes` is the row as stored (gzip-compressed for `gzip`); `size` is the length of the stored bytes uncompressed. */
+export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; encoding: SourceEncoding; size: number; bytes: Uint8Array }
+/** A raw source without its bytes: what recompute lists before reading the rows one by one (STO-11). */
+export type RawSourceInfo = Omit<RawSource, 'bytes'>;
 
-/** STO-01: one row per file; a SHA-256 already stored is ignored, so its import order stays the first one's. Returns whether a row was added. */
-export function addRawSource(db: Database, s: Omit<RawSource, 'id'>): boolean {
+/**
+ * STO-01: one row per file; a SHA-256 already stored is ignored, so its import order stays the first one's. Returns whether a row
+ * was added. STO-12: `encoding` and `size` default to `none` and the bytes' length.
+ */
+export function addRawSource(db: Database, s: Omit<RawSource, 'id' | 'encoding' | 'size'> & { encoding?: SourceEncoding; size?: number }): boolean {
   db.exec({
-    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes) VALUES (?, ?, ?, ?, ?)',
-    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes],
+    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes, encoding, size) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes, s.encoding ?? 'none', s.size ?? s.bytes.length],
   });
   return db.changes() === 1;
 }
 
-/** STO-01, SRC-11: the one edit of a stored raw source: a version-1 Timeline copy gets its raw positions added in place (D-54). */
-export function replaceRawSourceBytes(db: Database, sha256: string, bytes: Uint8Array): void {
-  db.exec({ sql: 'UPDATE raw_source SET bytes = ? WHERE sha256 = ?', bind: [bytes, sha256] });
+/** STO-01, SRC-11, STO-12: the one edit of a stored raw source: a version-1 Timeline copy gets its raw positions added in place (D-54). `gz` is the new copy compressed, `size` its length. */
+export function replaceRawSourceBytes(db: Database, sha256: string, gz: Uint8Array, size: number): void {
+  db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ? WHERE sha256 = ?", bind: [gz, size, sha256] });
 }
 
-/** STO-01: import order, oldest first (SRC-07). */
-export function readRawSources(db: Database): RawSource[] {
-  const out: RawSource[] = [];
-  forEachRawSource(db, (s) => { out.push(s); });
-  return out;
+const INFO = 'SELECT id, kind, file_name, sha256, imported_at, encoding, size FROM raw_source';
+const toInfo = (r: Record<string, unknown>): RawSourceInfo => ({
+  id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string,
+  importedAt: r.imported_at as number, encoding: r.encoding as SourceEncoding, size: r.size as number,
+});
+
+/** STO-01, STO-11: every raw source in import order (SRC-07) without its bytes; read each by id, so no statement stays open across an await. */
+export function listRawSources(db: Database): RawSourceInfo[] {
+  return db.selectObjects(`${INFO} ORDER BY imported_at, id`).map(toInfo);
 }
 
-/**
- * STO-01: each raw source in import order, one row in memory at a time (issue #166), so a recompute can parse a file and
- * drop its bytes before reading the next. `fn` must not write to the vault.
- */
-export function forEachRawSource(db: Database, fn: (s: RawSource) => void): void {
-  const st = db.prepare('SELECT id, kind, file_name, sha256, imported_at, bytes FROM raw_source ORDER BY imported_at, id');
-  try {
-    while (st.step()) {
-      const r = st.get({});
-      fn({ id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string, importedAt: r.imported_at as number, bytes: r.bytes as Uint8Array });
-    }
-  } finally {
-    st.finalize();
-  }
+/** STO-01, STO-12: one row's stored bytes by id, or null when it is gone. */
+export function readRawSourceById(db: Database, id: number): RawSource | null {
+  const r = db.selectObject(`SELECT id, kind, file_name, sha256, imported_at, encoding, size, bytes FROM raw_source WHERE id = ?`, [id]);
+  return r === undefined ? null : { ...toInfo(r), bytes: r.bytes as Uint8Array };
 }
 
-/** STO-09: the stored bytes of one raw source, or null when none has this file id. */
-export function readRawSourceBytes(db: Database, sha256: string): Uint8Array | null {
-  return (db.selectValue('SELECT bytes FROM raw_source WHERE sha256 = ?', [sha256]) as Uint8Array | undefined) ?? null;
+/** STO-09: one raw source by file id, with its bytes, or null when none has this file id. */
+export function readRawSource(db: Database, sha256: string): RawSource | null {
+  const id = db.selectValue('SELECT id FROM raw_source WHERE sha256 = ?', [sha256]) as number | undefined;
+  return id === undefined ? null : readRawSourceById(db, id);
 }
 
 /**
- * STO-09 (D-55): in one vault transaction, delete the superseded files and replace the bytes of the trimmed ones (each row
+ * STO-09 (D-55), STO-12: in one vault transaction, delete the superseded files and replace the bytes of the trimmed ones (each row
  * keeps its id, name, file id, import time and order); the only code that removes or cuts a raw source besides a restore.
  */
-export function supersedeRawSources(db: Database, removed: readonly string[], trimmed: readonly { sha256: string; bytes: Uint8Array }[]): void {
+export function supersedeRawSources(db: Database, removed: readonly string[], trimmed: readonly { sha256: string; bytes: Uint8Array; size: number }[]): void {
   db.transaction(() => {
     for (const sha256 of removed) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
-    for (const t of trimmed) replaceRawSourceBytes(db, t.sha256, t.bytes);
+    for (const t of trimmed) replaceRawSourceBytes(db, t.sha256, t.bytes, t.size);
   });
 }
 

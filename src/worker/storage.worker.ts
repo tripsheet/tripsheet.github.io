@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   }
   // STO-03: if only the startup recompute fails, storage still opens, so the panel keeps its Recompute button.
   try {
-    scope.postMessage({ type: 'ready', status: startStorage(vault, work, Date.now()) });
+    scope.postMessage({ type: 'ready', status: await startStorage(vault, work, Date.now(), (done, total) => scope.postMessage({ type: 'migrating', done, total })) });
   } catch (e) {
     scope.postMessage({ type: 'ready', status: readStatus(vault, work), error: message(e) });
   }
@@ -59,7 +59,7 @@ async function main(): Promise<void> {
       const now = Date.now();
       switch (req.type) {
         case 'recompute':
-          scope.postMessage({ id, ok: true, status: recompute(vault, work, now) });
+          scope.postMessage({ id, ok: true, status: await recompute(vault, work, now) });
           break;
         case 'exportVault': {
           const bytes = new TextEncoder().encode(exportVault(vault, now));
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
           break;
         }
         case 'finishImport': {
-          const summary = finishImport(vault, work, now);
+          const summary = await finishImport(vault, work, now);
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), summary });
           break;
         }
@@ -102,7 +102,7 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), queue: readQueue(vault, work) });
           break;
         case 'answer':
-          scope.postMessage({ id, ok: true, status: applyAnswer(vault, work, now, () => crypto.randomUUID(), req) });
+          scope.postMessage({ id, ok: true, status: await applyAnswer(vault, work, now, () => crypto.randomUUID(), req) });
           break;
       }
     } catch (e) {

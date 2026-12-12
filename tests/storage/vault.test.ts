@@ -1,6 +1,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readRawSources, readVaultInputs } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readVaultInputs } from '../../src/storage/vault';
+import { readRawSources } from '../helpers/rawSources';
 import { memoryDb } from '../helpers/memoryDb';
 
 const tables = (db: Database): string[] =>
@@ -17,6 +18,14 @@ describe('vault schema (STO-04)', () => {
     expect(tables(db)).toEqual(['answer', 'export_state', 'raw_source', 'setting']);
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
+  });
+
+  it('STO-12 migration 3: schema-2 rows become `none` with size their length', () => {
+    migrateVault(db, VAULT_MIGRATIONS.slice(0, 2));
+    db.exec({ sql: "INSERT INTO raw_source (kind, file_name, sha256, imported_at, bytes) VALUES ('sms', 'a', ?, 1, ?)", bind: ['a'.repeat(64), new Uint8Array([1, 2, 3])] });
+    migrateVault(db);
+    expect(db.selectObjects('SELECT encoding, size FROM raw_source')).toEqual([{ encoding: 'none', size: 3 }]);
+    expect(() => db.exec("UPDATE raw_source SET encoding = 'zstd'")).toThrow();
   });
 
   it('STO-04 failing step: the version stays at the last good one and nothing of the failed step exists', () => {

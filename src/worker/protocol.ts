@@ -35,7 +35,9 @@ export type WorkerEvent =
   | { type: 'ready'; status: StorageStatus; error?: string }
   | { type: 'failed'; error: string }
   /** STO-10: the share of a large file read so far; `id` is the addSource request. */
-  | { type: 'progress'; id: number; read: number; size: number };
+  | { type: 'progress'; id: number; read: number; size: number }
+  /** STO-12: the startup pass that compresses stored files, `done` of `total` rows. */
+  | { type: 'migrating'; done: number; total: number };
 
 export type StorageRequest = { id: number } & (
   | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }

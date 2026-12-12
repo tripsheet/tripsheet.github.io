@@ -73,7 +73,7 @@ export function StoragePanel() {
   return (
     <section aria-label="Storage">
       <h2>Storage</h2>
-      {state.kind === 'starting' && <p>Opening storage…</p>}
+      {state.kind === 'starting' && <p>{state.compressing === undefined ? 'Opening storage…' : `Compressing stored files: ${state.compressing.done} of ${state.compressing.total}`}</p>}
       {state.kind === 'busy' && (
         <p>
           Tripsheet is already open in another tab or window. Its data can be used in one tab at a time. Close the
