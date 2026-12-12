@@ -1,0 +1,121 @@
+// VEH-03 (a), VEH-04, REV-07 (c) in the review queue (design 0033): offers, one item per key, and the answer write.
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Item, Review, Trip } from '../../src/core/segment';
+import type { Vehicle } from '../../src/core/vehicles';
+import { addRawSource, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
+import { buildQueue, applyAnswer, readQueue, type QueueInput } from '../../src/worker/queue';
+import { recompute } from '../../src/worker/recompute';
+import { memoryDb } from '../helpers/memoryDb';
+import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw'; // one drive on 2026-03-02 (UTC)
+
+const car = (id: string): Vehicle => ({ id, name: `Car ${id}`, ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
+const H = 3_600_000;
+const T0 = Date.UTC(2026, 2, 5);
+const trip = (i: number, reviews: Review[]): Item => ({
+  kind: 'trip', start: T0 + i * 2 * H, end: T0 + i * 2 * H + H, mode: 'drive', parts: [], awaiting: null, category: null, vehicle: null,
+  distance: { value: 1000, confidence: 1, evidence: [], source: 'line' }, reviews, confidence: 1, evidence: [],
+}) as unknown as Item;
+const stopAt = (i: number): Item => ({ kind: 'stop', start: T0 + i * 2 * H - H, end: T0 + i * 2 * H, reviews: [], evidence: [], type: { evidence: [] }, position: { evidence: [] } }) as unknown as Item;
+
+describe('design 0033, 5.4: offers and one item per key', () => {
+  const input = (items: Item[], extra: Partial<QueueInput> = {}): QueueInput => ({
+    computedAt: 1, timeZone: 'UTC', items, others: [], homeEvidence: [],
+    days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
+    weeks: [], stored: [], sources: new Map(), vehicles: [car('a'), car('b')],
+    periods: [{ id: 'p', vehicle: 'a', first: '2026-03-05', last: '2026-03-05' }], ...extra,
+  });
+  const block: Review = { rule: 'VEH-04', question: 'block', key: { start: T0, end: T0 + 5 * H } };
+  const labels = (o: { label: string }[]): string[] => o.map((x) => x.label);
+
+  it('a block on two trips is one queue item with all vehicles, no car and other, and no approve', () => {
+    const q = buildQueue(input([stopAt(0), trip(0, [block]), stopAt(1), trip(1, [block])]));
+    expect(q.items).toHaveLength(1);
+    expect(q.items[0]).toMatchObject({ rule: 'VEH-04', seq: 1, approve: null });
+    expect(labels(q.items[0]!.offers)).toEqual(['Car a', 'Car b', 'No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+    expect(q.items[0]!.offers[0]!.value).toEqual({ ...block.key, vehicle: 'a' });
+    expect(q.vehicles).toEqual([{ id: 'a', name: 'Car a' }, { id: 'b', name: 'Car b' }]);
+  });
+  it('VEH-03 d offers the vehicles in use that date, then no car and other', () => {
+    const d: Review = { rule: 'VEH-03', question: 'which', key: { start: T0, end: T0 + H } };
+    const q = buildQueue(input([stopAt(0), trip(0, [d])]));
+    expect(labels(q.items[0]!.offers)).toEqual(['Car a', 'No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+  });
+  it('a deleted-vehicle item offers vehicles and Undo; a lost item offers Undo only; neither has approve', () => {
+    const a = { start: T0, end: T0 + H, vehicle: 'gone' };
+    const l = { start: T0 + 20 * H, end: T0 + 21 * H, vehicle: 'taxi' };
+    const stored = [a, l].map((v) => ({ kind: 'tripVehicles' as const, key: `${v.start}/${v.end}`, value: v }));
+    const deleted: Review = { rule: 'VEH-03', question: 'deleted', key: { start: a.start, end: a.end }, answer: a };
+    const q = buildQueue(input([stopAt(0), trip(0, [deleted])], { stored, others: [{ rule: 'VEH-03', question: 'lost', key: { start: l.start, end: l.end }, answer: l }] }));
+    const byQ = (s: string) => q.items.find((i) => i.question === s)!;
+    expect(labels(byQ('deleted').offers)).toEqual(['Car a', 'Car b', 'No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+    expect(byQ('deleted').undo).toHaveLength(1);
+    expect(byQ('lost')).toMatchObject({ offers: [], approve: null });
+    expect(byQ('lost').undo).toHaveLength(1);
+    expect(q.answers).toHaveLength(2);
+  });
+  it('REV-07 offers Keep (same row, kept facts joined), the vehicles, the other of no car and other; names the file', () => {
+    const f1 = `dashcam:${'a'.repeat(64)}`, f2 = `dashcam:${'b'.repeat(64)}`;
+    const a = { start: T0, end: T0 + H, vehicle: 'taxi', keptFacts: [f1] };
+    const r: Review = { rule: 'REV-07', question: 'keep?', key: { start: a.start, end: a.end }, answer: a, facts: [f1, f2] };
+    const sources = new Map([['b'.repeat(64), { fileName: 'cam.csv', importedAt: 1 }]]);
+    const q = buildQueue(input([stopAt(0), trip(0, [r])], { sources, stored: [{ kind: 'tripVehicles', key: `${a.start}/${a.end}`, value: a }] }));
+    const i = q.items[0]!;
+    expect(labels(i.offers)).toEqual(['Keep my answer', 'Car a', 'Car b', 'Another vehicle, or on foot']);
+    expect(i.offers[0]!.value).toEqual({ ...a, keptFacts: [f1, f2] });
+    expect(i.approve).toBeNull();
+    expect(i.evidence.some((e) => e.note === 'camera file: cam.csv')).toBe(true);
+    expect(i.undo).toHaveLength(1);
+  });
+});
+
+describe('design 0033, 5.5: the answer write extends the periods', () => {
+  let vault: Database, work: Database, n = 0;
+  const newId = (): string => `id-${++n}`;
+  const rows = (): unknown[] => vault.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq');
+  const drive = (): Trip => (work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item)
+    .find((i): i is Trip => i.kind === 'trip' && i.mode !== 'walk'))!;
+  beforeEach(async () => {
+    n = 0;
+    vault = await memoryDb(); work = await memoryDb();
+    migrateVault(vault);
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
+    addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'a'.repeat(64), importedAt: 1, bytes: new TextEncoder().encode(day) });
+    putAnswer(vault, 'vehicles', car('a'));
+    putAnswer(vault, 'vehicles', car('b'));
+    putAnswer(vault, 'vehiclePeriods', { id: 'p1', vehicle: 'a', first: '2026-03-01', last: '2026-03-01' });
+    putAnswer(vault, 'vehiclePeriods', { id: 'p2', vehicle: 'b', first: '2026-03-10', last: null });
+    await recompute(vault, work, 1000);
+  });
+
+  it('a vehicle answer stores the answer and the extended period together, and the trip comes back with that vehicle', async () => {
+    const t = drive();
+    expect(t.mode).toBe('taxi'); // inside the span, no vehicle in use that date (VEH-04 a)
+    const q = readQueue(vault, work);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'a' } }], remove: [] });
+    expect(readAnswers(vault, ['vehiclePeriods']).map((r) => r.value)).toContainEqual({ id: 'p1', vehicle: 'a', first: '2026-03-01', last: '2026-03-02' });
+    expect(readAnswers(vault, ['tripVehicles'])).toHaveLength(1);
+    expect(drive()).toMatchObject({ mode: 'drive', vehicle: { value: 'a', confidence: 1 } });
+  });
+
+  it('a put naming a deleted vehicle writes nothing', async () => {
+    const t = drive();
+    const before = rows();
+    const q = readQueue(vault, work);
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'zzz' } }], remove: [] }))
+      .rejects.toThrow('This vehicle no longer exists.');
+    expect(rows()).toEqual(before);
+  });
+
+  it('no car and other store no period; Undo removes the answer and the added date stays', async () => {
+    const t = drive();
+    let q = readQueue(vault, work);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'other' } }], remove: [] });
+    expect(readAnswers(vault, ['vehiclePeriods'])).toHaveLength(2);
+    expect(drive().mode).toBe('other');
+    q = readQueue(vault, work);
+    expect(q.answers.map((a) => a.kind)).toEqual(['tripVehicles']);
+    await applyAnswer(vault, work, 3000, newId, { computedAt: q.computedAt, put: [], remove: [{ kind: 'tripVehicles', key: q.answers[0]!.key }] });
+    expect(drive().mode).toBe('taxi');
+  });
+});
