@@ -1,17 +1,21 @@
 // Full backup and restore (design 0021; STO-07): a store-only zip of the vault export and the raw sources.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { ImportError, damaged } from './importError';
-import { addRawSource, markExported, readRawSources, type SourceKind } from './vault';
+import { pack, unpackDigest } from './gzip';
+import { addRawSource, listRawSources, markExported, readRawSourceById, type SourceKind } from './vault';
 import { loadVaultFile, needsConfirm, replaceVault, vaultJson, type ImportConfirm } from './vaultFile';
 import { readZip, writeZip } from './zip';
 
 const SOURCES_FORMAT = 'tripsheet-sources';
+/** STO-07: a gzip entry that passes this many bytes decompressed is refused (a bomb); no stored row that still parses is larger. */
+export const MAX_SOURCE_BYTES_DECOMPRESSED = 512 * 1024 * 1024;
 const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms'];
 const HEX64 = /^[0-9a-f]{64}$/;
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; bytesSha256: string; importedAt: number }
-export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array })[]; temp: Database }
+/** `bytes` is the row's gzip bytes (STO-12), `size` the stored bytes' length uncompressed. */
+export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array; size: number })[]; temp: Database }
 
 export const digestHex = async (bytes: Uint8Array): Promise<string> => {
   const d = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
@@ -19,25 +23,35 @@ export const digestHex = async (bytes: Uint8Array): Promise<string> => {
 };
 
 /**
- * STO-07: the vault export, the manifest in import order and each source's bytes. The vault is marked exported
- * (STO-08) only after the zip was built, so a refused backup does not mark it.
+ * STO-07, STO-12: the vault export, the manifest in import order and each source's gzip bytes (a `none` row is compressed
+ * for the backup). Each row is read and decompressed as a stream one at a time to get `bytesSha256`; a row that does not
+ * decompress stops the backup. The vault is marked exported (STO-08) only after the zip was built, so a refused backup does not mark it.
  */
 export async function makeBackup(vault: Database, now: number): Promise<Uint8Array[]> {
-  const sources = readRawSources(vault);
   const rows: ManifestSource[] = [];
+  const entries: { name: string; data: Uint8Array }[] = [];
   // `bytesSha256`: SMS keeps a filtered copy whose hash is not the file id (SRC-09), so the two are stored apart.
-  for (const s of sources) rows.push({ kind: s.kind, fileName: s.fileName, sha256: s.sha256, bytesSha256: await digestHex(s.bytes), importedAt: s.importedAt });
+  for (const info of listRawSources(vault)) {
+    const row = readRawSourceById(vault, info.id)!;
+    let gz: Uint8Array, bytesSha256: string;
+    try {
+      gz = row.encoding === 'gzip' ? row.bytes : await pack(row.bytes);
+      bytesSha256 = (await unpackDigest(gz, MAX_SOURCE_BYTES_DECOMPRESSED)).sha256;
+    } catch { throw new Error(`The stored copy of ${info.fileName} is damaged; no backup was made.`); }
+    rows.push({ kind: info.kind, fileName: info.fileName, sha256: info.sha256, bytesSha256, importedAt: info.importedAt });
+    entries.push({ name: `sources/${info.sha256}`, data: gz });
+  }
   const parts = writeZip([
     { name: 'vault.json', data: enc(vaultJson(vault, now)) },
-    { name: 'sources.json', data: enc(JSON.stringify({ format: SOURCES_FORMAT, sources: rows })) },
-    ...sources.map((s) => ({ name: `sources/${s.sha256}`, data: s.bytes })),
+    { name: 'sources.json', data: enc(JSON.stringify({ format: SOURCES_FORMAT, encoding: 'gzip', sources: rows })) },
+    ...entries,
   ]);
   markExported(vault, now);
   return parts;
 }
 
 /** STO-07 steps 1 to 4: the zip, the manifest, every SHA-256, and vault.json as in STO-06. Writes nothing. */
-export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Promise<CheckedBackup> {
+export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap = MAX_SOURCE_BYTES_DECOMPRESSED): Promise<CheckedBackup> {
   const bad = (what: string): ImportError => new ImportError(damaged(what));
   const entries = new Map(readZip(bytes).map((e) => [e.name, e.data]));
   const vaultJson = entries.get('vault.json');
@@ -45,10 +59,13 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Pr
   if (!vaultJson || !manifestBytes) throw bad('backup: a part is missing');
   let manifest: unknown;
   try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes)); } catch { throw bad('sources.json: not JSON'); }
-  const m = manifest as { format?: unknown; sources?: unknown } | null;
-  if (typeof m !== 'object' || m === null || Array.isArray(m) || Object.keys(m).length !== 2 || m.format !== SOURCES_FORMAT || !Array.isArray(m.sources)) {
+  const m = manifest as { format?: unknown; encoding?: unknown; sources?: unknown } | null;
+  // STO-07: `{format, sources}` (a backup made before design 0031: plain entries) or `{format, encoding: "gzip", sources}`.
+  if (typeof m !== 'object' || m === null || Array.isArray(m) || m.format !== SOURCES_FORMAT || !Array.isArray(m.sources)
+    || (Object.keys(m).length !== 2 && !(Object.keys(m).length === 3 && m.encoding === 'gzip'))) {
     throw bad('sources.json: shape');
   }
+  const gzip = m.encoding === 'gzip';
   const seen = new Set<string>();
   const sources: CheckedBackup['sources'] = [];
   for (const [i, raw] of (m.sources as unknown[]).entries()) {
@@ -65,11 +82,23 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array): Pr
     seen.add(s.sha256);
     const data = entries.get(`sources/${s.sha256}`);
     if (!data) throw bad(`${at}: its bytes are missing`);
-    sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, bytesSha256: s.bytesSha256, importedAt: s.importedAt, bytes: data });
+    sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, bytesSha256: s.bytesSha256, importedAt: s.importedAt, bytes: data, size: 0 });
   }
   if (entries.size !== 2 + sources.length) throw bad('backup: an unexpected part');
   for (const [i, s] of sources.entries()) {
-    if ((await digestHex(s.bytes)) !== s.bytesSha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
+    // STO-07: a DoorDash or dashcam file is stored as the file itself, so its stored bytes' hash is its id (SRC-05).
+    if ((s.kind === 'doordash' || s.kind === 'dashcam') && s.bytesSha256 !== s.sha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
+    if (gzip) {
+      // STO-12: streamed, nothing kept; the counted size becomes the row's `size`.
+      let r: { sha256: string; size: number };
+      try { r = await unpackDigest(s.bytes, cap); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be decompressed`); }
+      if (r.sha256 !== s.bytesSha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
+      s.size = r.size;
+    } else {
+      if ((await digestHex(s.bytes)) !== s.bytesSha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
+      s.size = s.bytes.length;
+      try { s.bytes = await pack(s.bytes); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be compressed`); }
+    }
   }
   return { sources, temp: loadVaultFile(sqlite3, vaultJson) };
 }
@@ -83,7 +112,7 @@ export function restoreBackup(vault: Database, checked: CheckedBackup, now: numb
       // The restore replaces raw sources too (Q1).
       vault.exec('DELETE FROM raw_source');
       // STO-01: insert in manifest order with the original import times, so the import order is kept.
-      for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes });
+      for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes, encoding: 'gzip', size: s.size });
       replaceVault(vault, checked.temp, now);
       return null;
     });

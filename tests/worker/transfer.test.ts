@@ -1,6 +1,7 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { checkTimeline, type Item } from '../../src/core/segment';
+import { pack, unpackText } from '../../src/storage/gzip';
 import { addRawSource, migrateVault, putAnswer, readExportState, readRawSources } from '../../src/storage/vault';
 import { readZip, writeZip } from '../../src/storage/zip';
 import { recompute, startStorage } from '../../src/worker/recompute';
@@ -40,7 +41,7 @@ beforeEach(async () => {
   const a = enc(day), b = enc(orders);
   addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: await hex(a), importedAt: 10, bytes: a });
   addRawSource(vault, { kind: 'doordash', fileName: 'orders.csv', sha256: await hex(b), importedAt: 20, bytes: b });
-  startStorage(vault, work, 1000);
+  await startStorage(vault, work, 1000);
   const trip = items(work).find((i) => i.kind === 'trip' && i.mode === 'drive');
   if (!trip) throw new Error('fixture has no drive trip');
   putAnswer(vault, 'categories', { start: trip.start, end: trip.end, category: 'personal' });
@@ -58,7 +59,7 @@ describe('full backup and restore (STO-07)', () => {
     expect(rows(target.vault)).toEqual(rows(vault));
     expect(target.vault.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')).toEqual(vault.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq'));
     // Recomputed from the restored vault: the working DB was written and equals the original run with the answer applied.
-    recompute(vault, work, NOW); // the original, now with the answer applied
+    await recompute(vault, work, NOW); // the original, now with the answer applied
     expect(items(target.work)).toEqual(items(work));
     expect(items(target.work).length).toBeGreaterThan(0);
     expect(checkTimeline(items(target.work))).toEqual([]);
@@ -126,9 +127,11 @@ describe('full backup and restore (STO-07)', () => {
     await importFile(target.vault, target.work, s3, zip, NOW);
     const sms = readRawSources(target.vault).find((r) => r.kind === 'sms')!;
     expect(sms.sha256).toBe('c'.repeat(64));
-    expect(new TextDecoder().decode(sms.bytes)).toBe('filtered copy');
+    expect(await unpackText(sms)).toBe('filtered copy');
+    expect(sms).toMatchObject({ encoding: 'gzip', size: stored.length });
 
-    const tampered = join(writeZip(readZip(zip).map((e) => (e.name === `sources/${'c'.repeat(64)}` ? { name: e.name, data: enc('other') } : e))));
+    const other = await pack(enc('other'));
+    const tampered = join(writeZip(readZip(zip).map((e) => (e.name === `sources/${'c'.repeat(64)}` ? { name: e.name, data: other } : e))));
     const t2 = await fresh();
     await expect(importFile(t2.vault, t2.work, s3, tampered, NOW)).rejects.toThrow(/SHA-256 does not match/);
     expect(t2.vault.selectValue('SELECT count(*) FROM raw_source')).toBe(0);
