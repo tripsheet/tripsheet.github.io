@@ -63,13 +63,16 @@ check needs, then what does not change the figures.
 11. #178 removing old history
 12. #153 PWA install and offline use
 
+Until #19 (phase 4), trips whose distance or existence is in doubt stay in review (D-52), so they are not in
+the IRS log during the gate's full-cycle check.
+
 **Gate:** Kirill runs the full cycle on his own data in the browser.
 
 ## Phase 4 — Maps and AI
 
 - [ ] Shared external-service client with rate limits and cache
 - [ ] Road distance on request (#19; design 0004, D-32), deferred here: it needs the shared client
-- [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill with #23
+- [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33)
 - [ ] Candidate venues for unexplained stops; venue lookup
 - [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (D-06)
 
