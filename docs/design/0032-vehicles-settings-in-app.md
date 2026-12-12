@@ -163,9 +163,9 @@ never adds, removes or moves an item, so SEG-01 holds by construction.
    - a trip awaiting SEG-12 stays as it is, evidence "VEH-04 waits for the SEG-12 answer". Its
      question already offers own car, taxi or other; applying SEG-12's period gate now would
      swap an answerable question for one with no buttons. The gate comes with the answers;
-   - inside the span, the trip has a dashcam part (SEG-11) or SEG-13 evidence, or `d` has a
+   - inside the span, the trip has a dashcam part (SEG-11), SEG-13 evidence or a SEG-12 "my own car" answer (its evidence "the user answered the question about this drive"), or `d` has a
      DoorDash order event or overlaps a Flex block: a review on the trip, VEH-04, "No vehicle
-     was in use on this date, but <the camera recorded this drive | you worked that day>. Which
+     was in use on this date, but <the camera recorded this drive | you said this was your own car | you worked that day>. Which
      vehicle was this?", no default;
    - inside the span otherwise: `mode` becomes `taxi`, confidence min(current, 0.9), evidence
      VEH-04 with the date. The trip keeps its measured distance for reference (CLS-11);

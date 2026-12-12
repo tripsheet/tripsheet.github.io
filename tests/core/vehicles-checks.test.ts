@@ -54,8 +54,8 @@ describe('VEH-06 order', () => {
   });
   it('checks a whole list for an import', () => {
     expect(readingsConflict([{ vehicle: 'a', at: 1, miles: 5 }, { vehicle: 'a', at: 2, miles: 5 }, { vehicle: 'b', at: 1, miles: 1 }])).toBeNull();
-    expect(readingsConflict([{ vehicle: 'a', at: 1, miles: 5 }, { vehicle: 'a', at: 2, miles: 4 }])).toBe('order');
-    expect(readingsConflict([{ vehicle: 'a', at: 1, miles: 5 }, { vehicle: 'a', at: 1, miles: 5 }])).toBe('same');
+    expect(readingsConflict([{ vehicle: 'a', at: 1, miles: 5 }, { vehicle: 'a', at: 2, miles: 4 }])).toEqual({ kind: 'order', index: 1 });
+    expect(readingsConflict([{ vehicle: 'a', at: 1, miles: 5 }, { vehicle: 'a', at: 1, miles: 5 }])).toEqual({ kind: 'same', index: 1 });
   });
 });
 
@@ -97,6 +97,17 @@ describe('VEH-02 overlapRanges', () => {
       { first: '2026-03-01', last: '2026-03-09', vehicles: ['a', 'c'], default: 'a' },
       { first: '2026-03-10', last: '2026-03-31', vehicles: ['a', 'b', 'c'], default: 'b' },
       { first: '2026-04-01', last: '2026-04-15', vehicles: ['b', 'c'], default: null },
+    ]);
+  });
+  it('a default whose edges fall inside the period cuts the range, so each range has one default', () => {
+    const stored = [period('p1', 'a', '2026-01-01', null)];
+    const defaults: OverlapDefault[] = [
+      { id: 'd1', vehicle: 'a', first: '2026-03-01', last: '2026-03-31' }, { id: 'd2', vehicle: 'b', first: '2026-03-10', last: '2026-03-14' },
+    ];
+    expect(overlapRanges({ id: 'p2', vehicle: 'b', first: '2026-03-01', last: '2026-03-30' }, stored, defaults)).toEqual([
+      { first: '2026-03-01', last: '2026-03-09', vehicles: ['a', 'b'], default: 'a' },
+      { first: '2026-03-10', last: '2026-03-14', vehicles: ['a', 'b'], default: 'b' },
+      { first: '2026-03-15', last: '2026-03-30', vehicles: ['a', 'b'], default: 'a' },
     ]);
   });
   it('an open new period over an open one gives an open range', () => {

@@ -1,5 +1,6 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { assignVehicles } from '../../src/core/vehicles';
 import type { Item, Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault } from '../../src/storage/vault';
 import { otherReviews } from '../../src/worker/days';
@@ -127,5 +128,54 @@ describe('vehicles and settings writes (design 0032)', () => {
     setHome(home(30, 40));
     expect(readSetup(vault, work).officeFound[2026]).toBe(false);
     await expect(write({ op: 'acceptedOrders', year: 26, on: true })).rejects.toThrow(/Not a change/);
+  });
+
+  it('VEH-02: saving an edited period with the preselected picks adds no default, so a later one still wins', async () => {
+    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental', ownership: 'rented' } })).vehicles[1]!;
+    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
+    await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-01', last: '2026-03-31' }, defaults: [{ first: '2026-03-01', last: '2026-03-31', vehicle: a.id }] });
+    await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-10', last: '2026-03-14' }, defaults: [{ first: '2026-03-10', last: '2026-03-14', vehicle: b.id }] });
+    const first = readSetup(vault, work).periods.find((p) => p.vehicle === b.id && p.first === '2026-03-01')!;
+    const edit = { vehicle: b.id, id: first.id, first: '2026-03-01', last: '2026-03-30' };
+    const asked = await write({ op: 'period', period: edit, defaults: null });
+    if (!('overlap' in asked)) throw new Error('expected ranges');
+    expect(asked.overlap.map((r) => r.default)).toEqual([a.id, b.id, a.id]);
+    const before = readSetup(vault, work).defaults.length;
+    const s = setup(await write({ op: 'period', period: edit, defaults: asked.overlap.map((r) => ({ first: r.first, last: r.last, vehicle: r.default! })) }));
+    expect(s.defaults).toHaveLength(before);
+    const noon = Date.UTC(2026, 2, 12, 12);
+    const items = [
+      { kind: 'trip', start: noon, end: noon + 600_000, mode: 'drive', parts: [], evidence: [], reviews: [], confidence: 1, awaiting: null },
+    ] as unknown as Item[];
+    const out = assignVehicles(items, { vehicles: s.vehicles, periods: s.periods, defaults: s.defaults }, { timeZone: 'UTC', orderTimes: [], blocks: [] });
+    expect((out.items[0] as Trip).vehicle?.value).toBe(b.id);
+  });
+
+  it('VEH-02: picks for a range the worker did not name, or for a vehicle outside the range, are refused and nothing is written', async () => {
+    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' } })).vehicles[1]!;
+    const c = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Third' } })).vehicles[2]!;
+    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
+    const before = answers();
+    const p = { vehicle: b.id, first: '2026-03-01', last: '2026-03-10' };
+    await expect(write({ op: 'period', period: p, defaults: [{ first: '2026-03-02', last: '2026-03-10', vehicle: b.id }] })).rejects.toThrow(/Not a change/);
+    await expect(write({ op: 'period', period: p, defaults: [{ first: '2026-03-01', last: '2026-03-10', vehicle: c.id }] })).rejects.toThrow(/Not a change/);
+    expect(answers()).toEqual(before);
+  });
+
+  it('deleting a vehicle that has a default removes the default too', async () => {
+    const a = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' } })).vehicles[1]!;
+    await write({ op: 'period', period: { vehicle: a.id, first: '2026-01-01', last: null }, defaults: null });
+    await write({ op: 'period', period: { vehicle: b.id, first: '2026-03-01', last: '2026-03-10' }, defaults: [{ first: '2026-03-01', last: '2026-03-10', vehicle: b.id }] });
+    const s = setup(await write({ op: 'deleteVehicle', id: b.id }));
+    expect(s.defaults).toEqual([]);
+    expect(s.periods.map((p) => p.vehicle)).toEqual([a.id]);
+  });
+
+  it('a reading date outside 1900 to 2100 is refused', async () => {
+    const v = setup(await write({ op: 'vehicle', vehicle: car })).vehicles[0]!;
+    await expect(write({ op: 'reading', reading: { vehicle: v.id, date: '2500-01-01', time: '10:00', miles: 1, source: 'manual', note: '' } })).rejects.toThrow(/between 1900 and 2100/);
   });
 });

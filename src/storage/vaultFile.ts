@@ -2,7 +2,7 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES } from '../core/pipeline';
-import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, checkMiles, isRealDate, readingsConflict } from '../core/vehicles';
+import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, checkMiles, isId, isReadingInstant, isRealDate, isSettingYear, readingsConflict } from '../core/vehicles';
 import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
@@ -84,11 +84,11 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position']) && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position)), // REV-08
   // Design 0032, STO-02: vehicle records keyed by their own id.
   vehicles: (a) => sameKeys(a, ['id', 'name', 'ownership', 'inService', 'line34', 'line35', 'line36'])
-    && str(a.id) && str(a.name) && a.name.trim().length >= 1 && a.name.length <= MAX_VEHICLE_NAME && oneOf(a.ownership, ['owned', 'rented'])
+    && isId(a.id) && str(a.name) && a.name.trim().length >= 1 && a.name.length <= MAX_VEHICLE_NAME && oneOf(a.ownership, ['owned', 'rented'])
     && (a.inService === null || isRealDate(a.inService)) && [a.line34, a.line35, a.line36].every((l) => l === null || oneOf(l, ['yes', 'no'])),
-  vehiclePeriods: (a) => sameKeys(a, ['id', 'vehicle', 'first', 'last']) && str(a.id) && str(a.vehicle) && isRealDate(a.first) && (a.last === null || isRealDate(a.last)),
-  overlapDefaults: (a) => sameKeys(a, ['id', 'vehicle', 'first', 'last']) && str(a.id) && str(a.vehicle) && isRealDate(a.first) && (a.last === null || isRealDate(a.last)),
-  odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && str(a.id) && str(a.vehicle) && int(a.at)
+  vehiclePeriods: (a) => sameKeys(a, ['id', 'vehicle', 'first', 'last']) && isId(a.id) && isId(a.vehicle) && isRealDate(a.first) && (a.last === null || isRealDate(a.last)),
+  overlapDefaults: (a) => sameKeys(a, ['id', 'vehicle', 'first', 'last']) && isId(a.id) && isId(a.vehicle) && isRealDate(a.first) && (a.last === null || isRealDate(a.last)),
+  odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };
 
@@ -99,6 +99,8 @@ const validTimeZone = (v: unknown): boolean => {
 /** OUT-12, OUT-13 (design 0032): the value check of a setting key, or null for a key this version does not know. */
 function settingCheck(key: string): ((v: unknown) => boolean) | null {
   if (key === 'timeZone') return validTimeZone;
+  const yearOk = /^(?:homeOffice|acceptedOrders)\/(\d{4})$/.exec(key);
+  if (yearOk !== null && !isSettingYear(Number(yearOk[1]))) return null; // OUT-12, OUT-13: the worker's year range
   if (/^homeOffice\/\d{4}$/.test(key)) {
     return (v) => isObject(v) && (sameKeys(v, ['on']) ? v.on === false : sameKeys(v, ['on', 'office']) && v.on === true && pos(v.office));
   }
@@ -165,7 +167,8 @@ export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array): Databa
 function checkRows(temp: Database): void {
   const rows = temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq');
   const vehicleIds = new Set<string>();
-  const readings: { vehicle: string; at: number; miles: number }[] = [];
+  const readings: { vehicle: string; at: number; miles: number; row: number }[] = [];
+  const names = new Set<string>();
   rows.forEach((r, i) => {
     const at = `answer ${i + 1}`;
     const kind = r.kind as string;
@@ -175,7 +178,12 @@ function checkRows(temp: Database): void {
     try { value = JSON.parse(r.json as string); } catch { throw new ImportError(damaged(`${at}: its text is not JSON`)); }
     if (!isObject(value) || !SHAPES[kind as AnswerKind](value)) throw new ImportError(damaged(`${at}: its shape is wrong`));
     if (answerKey(kind as AnswerKind, value as never) !== r.key) throw new ImportError(damaged(`${at}: its key does not match its contents`));
-    if (kind === 'vehicles') vehicleIds.add(value.id as string);
+    if (kind === 'vehicles') {
+      vehicleIds.add(value.id as string);
+      const name = (value.name as string).trim();
+      if (names.has(name)) throw new ImportError(damaged(`${at}: another vehicle has the same name`)); // VEH-01
+      names.add(name);
+    }
   });
   // Design 0032: the references and orders of the vehicle records, in row order, after every row passed its own checks.
   rows.forEach((r, i) => {
@@ -185,11 +193,13 @@ function checkRows(temp: Database): void {
     const v = JSON.parse(r.json as string) as { vehicle: string; first?: string; last?: string | null; at?: number; miles?: number };
     if (!vehicleIds.has(v.vehicle)) throw new ImportError(damaged(`${at}: names no vehicle`));
     if (kind !== 'odometer' && v.last !== null && v.first! > v.last!) throw new ImportError(damaged(`${at}: its first day is after its last day`));
-    if (kind === 'odometer') readings.push({ vehicle: v.vehicle, at: v.at!, miles: v.miles! });
+    if (kind === 'odometer') readings.push({ vehicle: v.vehicle, at: v.at!, miles: v.miles!, row: i + 1 });
   });
   const conflict = readingsConflict(readings); // VEH-06: one failure refuses the whole file
-  if (conflict === 'same') throw new ImportError(damaged('odometer: two readings at the same time (VEH-06)'));
-  if (conflict === 'order') throw new ImportError(damaged('odometer: reading out of order (VEH-06)'));
+  if (conflict !== null) {
+    const at = `answer ${readings[conflict.index]!.row}`;
+    throw new ImportError(damaged(conflict.kind === 'same' ? `${at}: two readings at the same time (VEH-06)` : `${at}: odometer reading out of order (VEH-06)`));
+  }
   temp.selectObjects('SELECT key, json FROM setting ORDER BY key').forEach((r, i) => {
     const at = `setting ${i + 1}`;
     const check = settingCheck(r.key as string);

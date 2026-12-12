@@ -22,6 +22,14 @@ export interface VehicleInput { vehicles: readonly Vehicle[]; periods: readonly 
 export const MAX_VEHICLE_NAME = 200;
 export const MAX_NOTE = 500;
 const MAX_MILES = 10_000_000;
+export const MAX_ID = 100;
+/** A record's id: 1 to 100 characters (the worker makes UUIDs). */
+export const isId = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= MAX_ID;
+/** OUT-12, OUT-13: the tax years a setting may name; one range for the worker and the vault import. */
+export const isSettingYear = (y: unknown): y is number => typeof y === 'number' && Number.isInteger(y) && y >= 1900 && y <= 2100;
+const AT_MIN = Date.UTC(1900, 0, 1), AT_MAX = Date.UTC(2101, 0, 1);
+/** VEH-05: a reading's instant is a real one, between the years 1900 and 2100. */
+export const isReadingInstant = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= AT_MIN && v < AT_MAX;
 
 export function isRealDate(s: unknown): s is DateText {
   if (typeof s !== 'string') return false;
@@ -72,37 +80,45 @@ export function localText(ms: number, timeZone: string): string {
 }
 const milesText = (m: number): string => m.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
+interface Timed { at: number; miles: number }
 /**
- * VEH-06: the new reading against the vehicle's stored ones, by time. `stored` may hold the reading being edited
- * (same id); it is dropped first. Equal values pass.
+ * VEH-06: by time, one vehicle's readings never decrease and no two share an instant. The first problem, with the
+ * reading that comes later in time (`later`, its index in the input) and the one before it. Equal values pass.
  */
-export function checkOdometerOrder(r: OdometerReading, stored: readonly OdometerReading[], vehicleName: string, timeZone: string): string | null {
-  const others = stored.filter((s) => s.vehicle === r.vehicle && s.id !== r.id).sort((a, b) => a.at - b.at);
-  const same = others.find((s) => s.at === r.at);
-  if (same) return `Not saved: ${vehicleName} already has a reading at ${localText(same.at, timeZone)} (${milesText(same.miles)} mi).`;
-  const before = others.filter((s) => s.at < r.at).at(-1);
-  if (before && before.miles > r.miles) {
-    return `Not saved: the odometer cannot go down. The reading at ${localText(before.at, timeZone)} shows ${milesText(before.miles)} mi, more than this one.`;
-  }
-  const after = others.find((s) => s.at > r.at);
-  if (after && after.miles < r.miles) {
-    return `Not saved: the odometer cannot go down. The later reading at ${localText(after.at, timeZone)} shows ${milesText(after.miles)} mi, less than this one.`;
+function firstConflict<T extends Timed>(list: readonly T[]): { kind: 'same' | 'order'; index: number; later: T; earlier: T } | null {
+  const sorted = list.map((r, index) => ({ r, index })).sort((x, y) => x.r.at - y.r.at || x.index - y.index);
+  for (let i = 1; i < sorted.length; i++) {
+    const earlier = sorted[i - 1]!, later = sorted[i]!;
+    if (later.r.at === earlier.r.at) return { kind: 'same', index: later.index, later: later.r, earlier: earlier.r };
+    if (later.r.miles < earlier.r.miles) return { kind: 'order', index: later.index, later: later.r, earlier: earlier.r };
   }
   return null;
 }
 
-/** VEH-06 for a whole list (vault import): the first problem of any vehicle's readings, or null. */
-export function readingsConflict(readings: readonly { vehicle: string; at: number; miles: number }[]): 'same' | 'order' | null {
-  const by = new Map<string, { at: number; miles: number }[]>();
-  for (const r of readings) by.set(r.vehicle, [...(by.get(r.vehicle) ?? []), r]);
+/**
+ * VEH-06: the new reading against the vehicle's stored ones, by time. `stored` may hold the reading being edited
+ * (same id); it is dropped first.
+ */
+export function checkOdometerOrder(r: OdometerReading, stored: readonly OdometerReading[], vehicleName: string, timeZone: string): string | null {
+  const c = firstConflict([...stored.filter((s) => s.vehicle === r.vehicle && s.id !== r.id), r]);
+  if (c === null) return null;
+  const other = c.later === r ? c.earlier : c.later;
+  if (c.kind === 'same') return `Not saved: ${vehicleName} already has a reading at ${localText(other.at, timeZone)} (${milesText(other.miles)} mi).`;
+  return c.later === r
+    ? `Not saved: the odometer cannot go down. The reading at ${localText(other.at, timeZone)} shows ${milesText(other.miles)} mi, more than this one.`
+    : `Not saved: the odometer cannot go down. The later reading at ${localText(other.at, timeZone)} shows ${milesText(other.miles)} mi, less than this one.`;
+}
+
+/** VEH-06 for a whole list (vault import): the first problem of any vehicle's readings, with the input index of the offending row, or null. */
+export function readingsConflict(readings: readonly { vehicle: string; at: number; miles: number }[]): { kind: 'same' | 'order'; index: number } | null {
+  const by = new Map<string, { r: Timed; index: number }[]>();
+  readings.forEach((r, index) => by.set(r.vehicle, [...(by.get(r.vehicle) ?? []), { r, index }]));
+  let first: { kind: 'same' | 'order'; index: number } | null = null;
   for (const list of by.values()) {
-    list.sort((a, b) => a.at - b.at);
-    for (let i = 1; i < list.length; i++) {
-      if (list[i]!.at === list[i - 1]!.at) return 'same';
-      if (list[i]!.miles < list[i - 1]!.miles) return 'order';
-    }
+    const c = firstConflict(list.map((x) => ({ ...x.r, index: x.index })));
+    if (c !== null && (first === null || c.later.index < first.index)) first = { kind: c.kind, index: c.later.index };
   }
-  return null;
+  return first;
 }
 
 // ---- VEH-02: overlap ranges ----
@@ -115,32 +131,29 @@ const dayText = (n: number): DateText => new Date(n * DAY_MS).toISOString().slic
 /**
  * VEH-02: the maximal date ranges inside `period` where periods of two or more different vehicles, `period`'s own
  * among them, cover each date; each range has a constant set of vehicles. `periods` are the stored ones; the one with
- * `period`'s id is left out. `defaults` are in save order, latest last. Periods of one vehicle never make an overlap.
+ * `period`'s id is left out. `defaults` are in save order, latest last; a range also ends where the default in force changes. Periods of one vehicle never make an overlap.
  */
 export function overlapRanges(period: { id?: string; vehicle: string; first: DateText; last: DateText | null }, periods: readonly VehiclePeriod[], defaults: readonly OverlapDefault[]): OverlapRange[] {
   const others = periods.filter((p) => p.id !== period.id && p.vehicle !== period.vehicle);
   const lo = dayNumber(period.first), hi = period.last === null ? Infinity : dayNumber(period.last) + 1; // hi is exclusive
   const cuts = new Set<number>([lo, hi]);
-  for (const p of others) {
-    for (const c of [dayNumber(p.first), p.last === null ? Infinity : dayNumber(p.last) + 1]) if (c > lo && c < hi) cuts.add(c);
-  }
+  const bounds = [...others, ...defaults].flatMap((p) => [dayNumber(p.first), p.last === null ? Infinity : dayNumber(p.last) + 1]);
+  for (const c of bounds) if (c > lo && c < hi) cuts.add(c); // a default's edges cut too, so each range has one default
   const sorted = [...cuts].sort((a, b) => a - b);
-  const out: { from: number; to: number; vehicles: string[] }[] = [];
+  const out: { from: number; to: number; vehicles: string[]; def: string | null }[] = [];
   for (let i = 0; i + 1 < sorted.length; i++) {
     const from = sorted[i]!, to = sorted[i + 1]!;
     const vehicles = [...new Set(others.filter((p) => dayNumber(p.first) <= from && (p.last === null || dayNumber(p.last) + 1 > from)).map((p) => p.vehicle))].sort();
     if (vehicles.length === 0) continue;
     const set = [period.vehicle, ...vehicles].sort();
-    const prev = out.at(-1);
-    if (prev && prev.to === from && prev.vehicles.join('/') === set.join('/')) prev.to = to;
-    else out.push({ from, to, vehicles: set });
-  }
-  return out.map((r) => {
-    const first = dayText(r.from), last = r.to === Infinity ? null : dayText(r.to - 1);
-    const covering = defaults.filter((d) => d.first <= first && (d.last === null || (last !== null && d.last >= last))).at(-1);
     // VEH-03 c reads the latest default containing the date; one that names no covering vehicle is no default.
-    return { first, last, vehicles: r.vehicles, default: covering && r.vehicles.includes(covering.vehicle) ? covering.vehicle : null };
-  });
+    const latest = defaults.filter((d) => dayNumber(d.first) <= from && (d.last === null || dayNumber(d.last) + 1 > from)).at(-1);
+    const def = latest !== undefined && set.includes(latest.vehicle) ? latest.vehicle : null;
+    const prev = out.at(-1);
+    if (prev && prev.to === from && prev.vehicles.join('/') === set.join('/') && prev.def === def) prev.to = to;
+    else out.push({ from, to, vehicles: set, def });
+  }
+  return out.map((r) => ({ first: dayText(r.from), last: r.to === Infinity ? null : dayText(r.to - 1), vehicles: r.vehicles, default: r.def }));
 }
 
 // ---- VEH-02 to VEH-04: the vehicle of each drive trip ----
@@ -211,9 +224,12 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     if (it.awaiting === 'SEG-12') return { ...it, evidence: [...it.evidence, note('VEH-04', 'VEH-04 waits for the SEG-12 answer')] };
     if (lo !== null && d >= lo && (hi === null || d <= hi)) {
       const camera = it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((e) => e.rule === 'SEG-13');
+      // SEG-12: the user said this was their own car with the camera off; that is never silently turned into a taxi.
+      const told = it.evidence.some((e) => e.rule === 'SEG-12' && e.note === 'the user answered the question about this drive');
       const worked = orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
-      if (camera || worked) {
-        const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on this date, but ${camera ? 'the camera recorded this drive' : 'you worked that day'}. Which vehicle was this?`, key: { start: it.start, end: it.end } };
+      if (camera || told || worked) {
+        const why = camera ? 'the camera recorded this drive' : told ? 'you said this was your own car' : 'you worked that day';
+        const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on this date, but ${why}. Which vehicle was this?`, key: { start: it.start, end: it.end } };
         return { ...it, reviews: [...it.reviews, review], evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}. ${HOW_TO_RESOLVE}`)] };
       }
       return { ...it, mode: 'taxi', confidence: Math.min(it.confidence, TAXI_CONFIDENCE_CAP), evidence: [...it.evidence, note('VEH-04', `no vehicle was in use on ${d}, so this was not your car`)] };

@@ -265,8 +265,13 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     row.json = JSON.stringify({ ...JSON.parse(row.json), ...to });
   };
   const cases: [string, (t: Parameters<Parameters<typeof mutateFile>[0]>[0]) => void, RegExp][] = [
-    ['a decreasing reading (VEH-06)', (t) => edit(t, 'r2', { miles: 50 }), /reading out of order \(VEH-06\)/],
+    ['a decreasing reading (VEH-06)', (t) => edit(t, 'r2', { miles: 50 }), /answer \d+: odometer reading out of order \(VEH-06\)/],
     ['two readings at one instant (VEH-06)', (t) => edit(t, 'r2', { at: 1000 }), /two readings at the same time \(VEH-06\)/],
+    ['a reading instant outside 1900 to 2100', (t) => edit(t, 'r1', { at: 9e15 }), /shape is wrong/],
+    ['an empty record id', (t) => { const row = t.answer.find((r) => r.key === 'p1')!; row.key = ''; row.json = JSON.stringify({ ...JSON.parse(row.json), id: '' }); }, /shape is wrong/],
+    ['a record id of 101 characters', (t) => { const row = t.answer.find((r) => r.key === 'p1')!; const id = 'x'.repeat(101); row.key = id; row.json = JSON.stringify({ ...JSON.parse(row.json), id }); }, /shape is wrong/],
+    ['two vehicles with the same trimmed name', (t) => edit(t, 'v2', { name: ' Car v1 ' }), /another vehicle has the same name/],
+    ['a setting year outside 1900 to 2100', (t) => { t.setting.push({ key: 'acceptedOrders/1800', json: '{"on":true}' }); }, /newer version/],
     ['a dangling vehicle id on a period', (t) => edit(t, 'p1', { vehicle: 'gone' }), /answer \d+: names no vehicle/],
     ['a dangling vehicle id on a reading', (t) => edit(t, 'r1', { vehicle: 'gone' }), /names no vehicle/],
     ['a period whose first day is after its last', (t) => edit(t, 'd1', { first: '2026-03-01' }), /first day is after its last day/],

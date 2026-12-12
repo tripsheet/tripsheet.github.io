@@ -81,6 +81,19 @@ describe('VEH-02, VEH-03 c and d: veh-overlap-default', () => {
   });
 });
 
+describe('VEH-03 c: a default for a vehicle not in use that day', () => {
+  it('goes to review: the latest containing default names a vehicle that does not cover the date', () => {
+    const v: VehicleInput = {
+      vehicles: [car('a'), car('b'), car('c')],
+      periods: [period('p1', 'a', '2026-03-01', null), period('p2', 'b', '2026-03-01', null)],
+      defaults: [dflt('d1', 'a', '2026-03-01', null), dflt('d2', 'c', '2026-03-05', '2026-03-10')],
+    };
+    const t = trips(run(timeline(['2026-03-07T15:00:00Z']), v).items)[0]!;
+    expect(t.vehicle).toBeNull();
+    expect(t.reviews[0]!.rule).toBe('VEH-03');
+  });
+});
+
 describe('VEH-04: veh-no-vehicle-day', () => {
   const v: VehicleInput = { vehicles: [car('a')], periods: [period('p1', 'a', '2026-03-01', '2026-03-02'), period('p2', 'a', '2026-03-10', '2026-03-12')], defaults: [] };
   it('inside the declared span a plain drive becomes taxi and keeps its distance', () => {
@@ -107,6 +120,17 @@ describe('VEH-04: veh-no-vehicle-day', () => {
       ['No vehicle was in use on this date, but you worked that day. Which vehicle was this?'],
     ]);
     expect(r.reviews).toEqual([]);
+  });
+  it('a drive the user answered as their own car goes to review, never silently to taxi (SEG-12)', () => {
+    const answered = [{ rule: 'SEG-12', note: 'the user answered the question about this drive' }];
+    const t = trips(run(timeline(['2026-03-05T15:00:00Z'], () => ({ evidence: answered })), v).items)[0]!;
+    expect(t.mode).toBe('drive');
+    expect(t.reviews.map((q) => q.question)).toEqual(['No vehicle was in use on this date, but you said this was your own car. Which vehicle was this?']);
+  });
+  it('a Flex block that crosses midnight covers the second day too', () => {
+    const items = timeline(['2026-03-06T15:00:00Z']);
+    const r = run(items, v, { blocks: [{ start: ms('2026-03-06T03:00:00Z'), end: ms('2026-03-06T06:00:00Z') }] });
+    expect(trips(r.items)[0]!.reviews[0]!.question).toMatch(/you worked that day/);
   });
   it('a trip awaiting SEG-12 stays as it is, with the reason', () => {
     const t = trips(run(timeline(['2026-03-05T15:00:00Z'], () => ({ awaiting: 'SEG-12' })), v).items)[0]!;
