@@ -47,11 +47,32 @@ difference; the starting values were checked in design 0016 and RULES.md.
 - [ ] Amazon Flex bulk marking (D-09)
 - [ ] PWA install and offline use
 
+Order of the remaining work (agreed with Kirill 2026-12-12): dependencies first, then what the full-cycle
+check needs, then what does not change the figures.
+
+1. #77 one shared UTC date-time check (small leftover from phase 2)
+2. #180 import summary: the dates Timeline raw positions cover
+3. #179 raw sources stored compressed, before years of dashcam data are loaded
+4. #149 vehicles, odometer readings and per-year settings (reports depend on it)
+5. #120 DoorDash order texts in the app (needs #149's per-year setting)
+6. #152 Amazon Flex bulk marking
+7. #133 contradicted answers in review, then #169 dashcam clock periods in review
+8. #50 the GPS outlier filter checked on golden data (leftover from phase 2; affects miles)
+9. #150 report screen
+10. #151 IRS mileage log, CSV and PDF (built on #150)
+11. #178 removing old history
+12. #153 PWA install and offline use
+
+Until #19 (phase 4), trips whose distance or existence is in doubt stay in review (D-52), so they are not in
+the IRS log during the gate's full-cycle check.
+
 **Gate:** Kirill runs the full cycle on his own data in the browser.
 
 ## Phase 4 — Maps and AI
 
 - [ ] Shared external-service client with rate limits and cache
+- [ ] Road distance on request (#19; design 0004, D-32), deferred here: it needs the shared client
+- [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33)
 - [ ] Candidate venues for unexplained stops; venue lookup
 - [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (D-06)
 
