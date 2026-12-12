@@ -1,5 +1,5 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
-import type { Evidence, Item, Review, Trip } from './segment';
+import { SEG12_ANSWERED, type Evidence, type Item, type Review, type Trip } from './segment';
 import { utcFromParts } from './time';
 
 /** A local calendar date `YYYY-MM-DD` (OUT-08's time zone). */
@@ -225,7 +225,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     if (lo !== null && d >= lo && (hi === null || d <= hi)) {
       const camera = it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((e) => e.rule === 'SEG-13');
       // SEG-12: the user said this was their own car with the camera off; that is never silently turned into a taxi.
-      const told = it.evidence.some((e) => e.rule === 'SEG-12' && e.note === 'the user answered the question about this drive');
+      const told = it.evidence.some((e) => e.rule === 'SEG-12' && e.note === SEG12_ANSWERED);
       const worked = orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
       if (camera || told || worked) {
         const why = camera ? 'the camera recorded this drive' : told ? 'you said this was your own car' : 'you worked that day';
