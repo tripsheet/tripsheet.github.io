@@ -112,7 +112,9 @@ export function buildQueue(input: QueueInput): QueueIndex {
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence, ...offersOf(r, carrier, input), undo });
   };
   items.forEach((it, seq) => { for (const r of it.reviews) add(r, seq, evidenceOf(it)); });
-  for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : []);
+  // VEH-04 b (design 0032): no per-trip answer exists yet, so the item says how to resolve it.
+  const vehicleHint = [{ rule: 'VEH-04', note: 'Add or extend an in-use period on the Vehicles and settings screen.' }];
+  for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : r.rule.startsWith('VEH-') ? vehicleHint : []);
   queue.sort((a, b) => a.key.start - b.key.start || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
 
   const answers = input.stored.filter((s) => WRITTEN.includes(s.kind)).map((s): StoredAnswer => {

@@ -11,3 +11,32 @@ export function utcFromParts(y: number, mo: number, d: number, h = 0, mi = 0, s 
   if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
   return ms;
 }
+
+const localFormats = new Map<string, Intl.DateTimeFormat>();
+/** Milliseconds to add to a UTC instant to get the wall clock of `timeZone` read as if it were UTC. */
+function offsetAt(ms: number, timeZone: string): number {
+  let f = localFormats.get(timeZone);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    localFormats.set(timeZone, f);
+  }
+  const p: Record<string, number> = {};
+  for (const x of f.formatToParts(ms)) if (x.type !== 'literal') p[x.type] = Number(x.value);
+  return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * VEH-05: the UTC instant of a local calendar date `YYYY-MM-DD` and time `HH:MM` in a time zone. Null when the
+ * date or time is not real, or when the time does not exist (the hour clocks move forward over). A time that
+ * occurs twice (clocks move back) takes the earlier instant.
+ */
+export function utcFromLocal(date: string, time: string, timeZone: string): number | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), t = /^(\d{2}):(\d{2})$/.exec(time);
+  if (d === null || t === null) return null;
+  const wall = utcFromParts(Number(d[1]), Number(d[2]), Number(d[3]), Number(t[1]), Number(t[2]));
+  if (wall === null) return null;
+  const DAY = 86_400_000;
+  const offsets = new Set([offsetAt(wall - DAY, timeZone), offsetAt(wall + DAY, timeZone)]);
+  const found = [...offsets].map((o) => wall - o).filter((u) => offsetAt(u, timeZone) === wall - u);
+  return found.length === 0 ? null : Math.min(...found);
+}

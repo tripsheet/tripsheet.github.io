@@ -3,6 +3,8 @@ import type { OrderEvent } from './doordash';
 import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
+/** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
+export const SEG12_ANSWERED = 'the user answered the question about this drive';
 import { dist02Applies, googleMeters, pointsIn } from './track';
 
 const MINUTE_MS = 60_000;
@@ -327,7 +329,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
   return {
     kind: 'trip', start, end, mode, src: 'google', parts: [{ source: 'timeline', start, end }], activities: [],
-    route: mode === 'drive' && !viaPoints ? 'DIST-06' : null, awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, confidence: REVIEW_CONFIDENCE,
+    route: mode === 'drive' && !viaPoints ? 'DIST-06' : null, awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
     evidence: [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(haversineMeters(from, to))} m apart`)],
     reviews: [{ rule: 'SEG-03', question: 'The timeline has a gap here. Was there a drive, a stop or nothing?', key: { start, end } }],
     from, to, noMode: false, lost: false, meters: null,
@@ -366,6 +368,8 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
 interface ActC {
   kind: 'act'; idx: number; start: number; end: number; from: LatLng; to: LatLng;
   mode: WTrip['mode']; noMode: boolean; lost: boolean; meters: number | null; prio: number; awaiting: boolean;
+  /** SEG-12: the user answered "my own car, camera off" for this drive. */
+  ownCar: boolean;
 }
 interface VisC { kind: 'visit'; idx: number; start: number; end: number; pos: LatLng; prio: number }
 type Cand = ActC | VisC;
@@ -411,7 +415,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const c: ActC = {
       kind: 'act', idx, start: s, end: e, from: a.from, to: a.to, mode, noMode: a.mode === null, lost: false,
       meters: whole ? googleMeters(a, facts.points, a.from, a.to) : null,
-      prio: drive ? 3 : 1, awaiting: drive && spec.awaiting.has(idx) && !ans,
+      prio: drive ? 3 : 1, awaiting: drive && spec.awaiting.has(idx) && !ans, ownCar: ans?.answer === 'own_car',
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);
@@ -434,7 +438,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (facts.visits.some((v) => v.start <= p.time && v.end >= q.time)) continue;
     let covered = p.time; // visits cover [p.time, covered) without a hole
     for (const v of [...facts.visits].sort((x, y) => x.start - y.start)) if (v.start <= covered && v.end > covered) covered = v.end;
-    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: covered < q.time ? 1 : 3, awaiting: false });
+    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: covered < q.time ? 1 : 3, awaiting: false, ownCar: false });
   }
 
   // SEG-02: at each instant a Google drive wins over a visit and a visit over other movement and lost movement.
@@ -459,11 +463,13 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const stopFor = (t: number, pos: LatLng, why: string) => mkStop({ start: t, end: t, pos, source: 'timeline_activity', visit: null, synthetic: true, why });
   const tripOf = (c: ActC, start: number, end: number): WTrip => ({
     kind: 'trip', start, end, mode: c.mode, src: 'google', parts: [{ source: 'timeline', start, end }],
-    activities: c.idx >= 0 ? [c.idx] : [], route: c.lost ? 'DIST-06' : null, awaiting: c.awaiting ? 'SEG-12' : null, carryInMeters: 0, offerAt: null, distance: null, category: null,
+    activities: c.idx >= 0 ? [c.idx] : [], route: c.lost ? 'DIST-06' : null, awaiting: c.awaiting ? 'SEG-12' : null, carryInMeters: 0, offerAt: null, distance: null, category: null, vehicle: null,
     confidence: c.lost || c.awaiting ? REVIEW_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
     reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
   });
+  // SEG-12: the one place that records an own-car answer; VEH-04 reads it so such a drive is never silently taxi.
+  const withAnswer = (t: WTrip, c: ActC): WTrip => { if (c.ownCar) t.evidence.push(ev('SEG-12', SEG12_ANSWERED)); return t; };
   for (const p of pieces) {
     const c = p.c;
     if (c.kind === 'visit') {
@@ -476,7 +482,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
       seq.push(mkStop({ start: p.start, end: p.end, pos: c.pos, source: 'timeline_visit', visit: c.idx, synthetic: false, why: 'the Google visit' }));
       continue;
     }
-    const trip = tripOf(c, p.start, p.end);
+    const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
     if (c.awaiting) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: c.start, end: c.end } });
     const last = seq[seq.length - 1];

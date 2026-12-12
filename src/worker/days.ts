@@ -210,6 +210,7 @@ export const computedAt = (work: Database): number | null => {
 export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<HomeResult>(work, 'home')?.reviews ?? []),
   ...(outputOf<{ registry: { reviews: Review[] } }>(work, 'timeline')?.registry.reviews ?? []),
+  ...(outputOf<Review[]>(work, 'vehicleReviews') ?? []), // VEH-04 b
 ];
 
 /** Every stored item in order. */

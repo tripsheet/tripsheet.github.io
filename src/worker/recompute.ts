@@ -91,8 +91,8 @@ async function load(vault: Database): Promise<Loaded> {
     }
   }
   // STO-02: answers in save order.
-  const { answers, labels, flexMarks, timeZone } = readVaultInputs(vault);
-  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks }, answers };
+  const { answers, labels, flexMarks, timeZone, vehicles } = readVaultInputs(vault);
+  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks, vehicles }, answers };
 }
 
 /** STO-03, STO-12: the vault's raw sources in import order, as the working DB records them (`size` is uncompressed). */

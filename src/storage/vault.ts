@@ -9,6 +9,7 @@ import type { GasYes, PlaceLabel } from '../core/places';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
 import type { ManualVenue } from '../core/venues';
+import type { OdometerReading, OverlapDefault, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
 
 /** STO-04: append only; never edit a step once merged. Step i takes the vault from version i to i + 1. */
 export const VAULT_MIGRATIONS: readonly string[] = [
@@ -127,10 +128,13 @@ export interface AnswerTypes {
   categories: CategoryAnswer; drives: DriveAnswer; halts: HaltAnswer; stretches: StretchAnswer; gas: GasYes;
   flexMarks: TimeRange; clock: ClockAnswer; notHome: LatLng; venues: ManualVenue; labels: PlaceLabel;
   kept: KeptAnswer;
+  // Design 0032: vehicle records are answer rows keyed by their own id (STO-02).
+  vehicles: Vehicle; vehiclePeriods: VehiclePeriod; overlapDefaults: OverlapDefault; odometer: OdometerReading;
 }
 export type AnswerKind = keyof AnswerTypes;
 export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels', 'kept',
+  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer',
 ]);
 
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
@@ -144,6 +148,7 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
       case 'notHome': { const p = a as LatLng; return [p.lat, p.lng]; }
       case 'venues': { const v = a as ManualVenue; return [v.store]; } // VEN-07: one manual position per store, so a moved venue replaces the old one
       case 'labels': return [(a as PlaceLabel).id];
+      case 'vehicles': case 'vehiclePeriods': case 'overlapDefaults': case 'odometer': return [(a as { id: string }).id]; // STO-02, design 0032
       case 'kept': { const k = a as KeptAnswer; return [k.rule, k.start, k.end, ...(k.position ? [k.position.lat, k.position.lng] : [])]; } // REV-08
     }
     throw new Error(`unknown answer kind ${String(kind)}`);
@@ -182,6 +187,8 @@ export const DEFAULT_TIME_ZONE = 'America/New_York';
 
 export interface VaultInputs {
   answers: PipelineAnswers; labels: PlaceLabel[]; flexMarks: TimeRange[]; timeZone: string;
+  /** VEH-01 to VEH-04: each list in save order, latest last. Odometer readings are not pipeline input. */
+  vehicles: VehicleInput;
 }
 
 /** STO-02: every kind in save order, latest last. */
@@ -203,8 +210,46 @@ export function readVaultInputs(db: Database): VaultInputs {
       halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'), kept: of('kept'),
     },
     labels: of('labels'), flexMarks: of('flexMarks'),
+    vehicles: { vehicles: of('vehicles'), periods: of('vehiclePeriods'), defaults: of('overlapDefaults') },
     timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),
   };
+}
+
+/**
+ * VEH-01, STO-02: delete a vehicle with its in-use periods, odometer readings and overlap defaults, in one vault
+ * transaction (design 0032, 5.2). Returns how many of each were deleted.
+ */
+export function deleteVehicle(db: Database, id: string): { periods: number; readings: number } {
+  return db.transaction(() => {
+    const gone = (kind: AnswerKind): number => {
+      db.exec({ sql: 'DELETE FROM answer WHERE kind = ? AND json_extract(json, \'$.vehicle\') = ?', bind: [kind, id] });
+      return db.changes();
+    };
+    const periods = gone('vehiclePeriods');
+    const readings = gone('odometer');
+    gone('overlapDefaults');
+    deleteAnswer(db, 'vehicles', id);
+    return { periods, readings };
+  });
+}
+
+// ---- OUT-12, OUT-13: per-year settings ----
+/** OUT-12: "yes" carries the picked home's position. */
+export type HomeOfficeSetting = { on: false } | { on: true; office: LatLng };
+export interface SettingTypes { homeOffice: HomeOfficeSetting; acceptedOrders: { on: boolean } }
+export const yearKey = (name: keyof SettingTypes, year: number): string => `${name}/${year}`;
+
+/** Every stored value of one per-year setting, by year. */
+export function readYearSettings<K extends keyof SettingTypes>(db: Database, name: K): Map<number, SettingTypes[K]> {
+  const out = new Map<number, SettingTypes[K]>();
+  for (const r of db.selectObjects('SELECT key, json FROM setting WHERE key LIKE ?', [`${name}/%`])) {
+    out.set(Number((r.key as string).slice(name.length + 1)), JSON.parse(r.json as string) as SettingTypes[K]);
+  }
+  return out;
+}
+
+export function putYearSetting<K extends keyof SettingTypes>(db: Database, name: K, year: number, value: SettingTypes[K]): void {
+  db.exec({ sql: 'INSERT OR REPLACE INTO setting (key, json) VALUES (?, ?)', bind: [yearKey(name, year), JSON.stringify(value)] });
 }
 
 // ---- STO-08: export state ----
