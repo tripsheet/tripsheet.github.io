@@ -71,13 +71,13 @@ export function readReport(vault: Database, work: Database): ReportIndex {
 export function readLog(vault: Database, work: Database, year: number): LogPage {
   const at = computedAt(work);
   const inputs = readVaultInputs(vault);
-  if (at === null) return { computedAt: 0, timeZone: inputs.timeZone, log: null };
+  if (at === null) return { computedAt: 0, log: null };
   const items = readItems(work);
   const y = buildReport(inputOf(vault, work, items)).years.find((r) => r.year === year);
-  if (y === undefined) return { computedAt: at, timeZone: inputs.timeZone, log: null };
+  if (y === undefined) return { computedAt: at, log: null };
   const registry = outputOf<{ registry: Registry }>(work, 'timeline')?.registry ?? { venues: [], pins: [] };
   const labels = new Map(inputs.labels.map((l) => [`label:${l.id}`, l.name])); // LOC-06: KnownPlace ids of labels (places.ts)
-  return { computedAt: at, timeZone: inputs.timeZone, log: buildLog(y, items, { labels, registry }, inputs.timeZone) };
+  return { computedAt: at, log: buildLog(y, items, { labels, registry }, inputs.timeZone) };
 }
 
 /** OUT-06: one page of the trips behind a figure; null when a recompute ran since `computedAt` or the figure is gone. */

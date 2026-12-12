@@ -24,7 +24,13 @@ export function Log({ year }: { year: number }) {
   useEffect(() => watchStorage(setState), []);
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   const reload = useCallback((): void => {
-    Promise.all([getLog(year), getReport()]).then(([l, r]) => { setError(null); setPage(l); setIndex(r); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    const load = (tries: number): void => {
+      Promise.all([getLog(year), getReport()]).then(([l, r]) => {
+        if (l.computedAt !== r.computedAt && tries > 0) { load(tries - 1); return; } // a recompute landed between the two answers
+        setError(null); setPage(l); setIndex(r);
+      }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    };
+    load(3);
   }, [year]);
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 

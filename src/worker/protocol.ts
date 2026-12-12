@@ -81,7 +81,7 @@ export interface ReportIndex {
   openReviews: Record<number, number>;
 }
 /** Design 0035: the IRS log of a year, or null when nothing was computed for it. */
-export interface LogPage { computedAt: number; timeZone: string; log: Log | null }
+export interface LogPage { computedAt: number; log: Log | null }
 /** One trip of a figure, with what the trace row shows. */
 export interface TraceRow {
   seq: number; day: string | null; date: string; time: string;

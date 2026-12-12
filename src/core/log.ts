@@ -2,7 +2,7 @@
 // Names and stores are file or user text: the log keeps them as plain strings, and `logCsv` neutralizes formulas.
 import { storeOf } from './doordash';
 import type { Category } from './golden';
-import type { YearReport } from './report';
+import type { Figure, YearReport } from './report';
 import type { Item, Stop } from './segment';
 import { isoWeek } from './time';
 import { dateOf, type DateText } from './vehicles';
@@ -59,7 +59,7 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
   const end = items[e] as Stop | undefined;
   const first = end?.events[0];
   if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via };
-  if (first?.kind === 'pickup') return { destination: storeOf(first.order) || 'DoorDash store', named: 'store', via };
+  if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via };
   if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via };
   if (category === 'cancelled_order' && end !== undefined) {
     const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
@@ -86,18 +86,17 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
   rows.sort((a, b) => a.seq - b.seq);
   const total = { miles: 0, trips: rows.length };
   const weeks = new Map<DateText, Log['weeks'][number]>();
-  const cats = new Map<Category, Log['byCategory'][number]>();
   for (const r of y.business.trips) total.miles += r.miles; // same refs, same order as the report: equal to y.business.miles
   for (const r of rows) {
     const w = weeks.get(r.monday) ?? { monday: r.monday, miles: 0, trips: 0 };
     w.miles += r.miles; w.trips++; weeks.set(r.monday, w);
-    const c = cats.get(r.category) ?? { category: r.category, purpose: r.purpose, miles: 0, trips: 0 };
-    c.miles += r.miles; c.trips++; cats.set(r.category, c);
   }
   return {
     year: y.year, rows, total,
     weeks: [...weeks.values()].sort((a, b) => (a.monday < b.monday ? -1 : 1)),
-    byCategory: [...cats.values()].sort((a, b) => b.miles - a.miles),
+    // OUT-05: the report's own per-category figures, so the log cannot drift from it
+    byCategory: (Object.entries(y.byCategory) as [Category, Figure][])
+      .map(([category, f]) => ({ category, purpose: PURPOSE[category]!, miles: f.miles, trips: f.trips.length })).sort((a, b) => b.miles - a.miles),
   };
 }
 

@@ -60,7 +60,7 @@ interface LogRow {
   destination: string; named: Named; via: number | null; // via: the offer point skipped (LOC-06)
   category: Category; rule: 'OUT-02' | 'OUT-12' | 'OUT-13'; purpose: string; miles: number;
 }
-interface LogNames { homes: ReadonlySet<string>; labels: ReadonlyMap<string, string>; registry: Registry }
+interface LogNames { labels: ReadonlyMap<string, string>; registry: Pick<Registry, 'venues' | 'pins'> }
 interface Log {
   year: number; rows: LogRow[]; total: { miles: number; trips: number };
   weeks: { monday: DateText; miles: number; trips: number }[];
@@ -103,11 +103,11 @@ an offer point (EVT-08), move to the stop after the next trip, repeatedly, and r
 skipped stop in `via`: the trip is named by its chain's destination.
 
 1. Category `refuel` → "Gas station" (`gas`).
-2. E's first order event is a pickup → that order's store (`store`, via `storeOf`).
+2. E's first order event is a pickup whose order id names a store → that store (`store`, via `storeOf`); a malformed id (no store, SRC-04) falls through.
 3. E's first order event is a delivery → "DoorDash customer" (`customer`).
 4. Category `cancelled_order` → the store of the nearest registry venue within the store match
    distance of E, as CLS-07 matches it (`cancelled_store`).
-5. E is at a home (`type.place` is a home id) → "Home" (`home`).
+5. E is at a home (`type.value` is `home`, SEG-10) → "Home" (`home`).
 6. E is at a labeled place → the label's name (`label`; the Flex station, work, LOC-02, LOC-05).
 7. Otherwise → the unnamed text of 8 Q1 (`unnamed`).
 

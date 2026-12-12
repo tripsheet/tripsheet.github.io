@@ -95,15 +95,17 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
       stop(), trip({ cat: 'to_pickup' }), stop({ offerPoint: true }), trip({ cat: 'to_pickup' }), stop({ event: 'pickup', store: 'Noodle Nook' }),
       trip({ cat: 'cancelled_order' }), stop({ at: STORE_AT }),
       trip({ cat: 'commute_from_dash', chain: { straight: true, homes: ['h1'] } }), stop({ kind: 'home', place: 'h1' }),
+      trip({ cat: 'commute_accepted', chain: { straight: false, homes: ['h1'] } }), stop({ event: 'pickup', store: '' }),
     ];
-    const { log } = logOf(items, new Map([[2026, on({ officeHome: 'h1' })]]));
+    const { log } = logOf(items, new Map([[2026, on({ officeHome: 'h1', acceptedOrders: true })]]));
     expect(log.rows.map((r) => [...view(r), r.via])).toEqual([
       ['Noodle Nook', 'store', 'Drive to DoorDash pickup', 2],
       ['Noodle Nook', 'store', 'Drive to DoorDash pickup', null],
       ['Burger Barn', 'cancelled_store', 'Drive to DoorDash pickup (order cancelled)', null],
       ['Home', 'home', 'Drive back after DoorDash deliveries', null],
+      ['Stop during DoorDash deliveries', 'unnamed', 'Drive to DoorDash pickup after an accepted offer', null], // no store in the order id: no name made up
     ]);
-    expect(log.rows[3]!.rule).toBe('OUT-12');
+    expect(log.rows.map((r) => r.rule)).toEqual(['OUT-02', 'OUT-02', 'OUT-02', 'OUT-12', 'OUT-13']);
   });
 
   it('OUT-05: every category that can reach the business figure has a purpose', () => {
