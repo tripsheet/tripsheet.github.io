@@ -1,9 +1,9 @@
 // VEH-03 (a), VEH-04 per-day block, REV-07 (c), SEG-12 (a) period gate (design 0033, D-60) on invented items.
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { ClockPeriod } from '../../src/core/dashcam';
 import {
-  assignVehicles, vehicleGate, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
+  ASSUMED_CAR, assignVehicles, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
 } from '../../src/core/vehicles';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 
@@ -78,10 +78,10 @@ describe('VEH-04: veh-day-block', () => {
     const r = run(items, v, [{ start: t[0]!.start, end: t[2]!.end, vehicle: 'a' }]);
     expect(trips(r.items).map((x) => [x.mode, x.vehicle?.value, x.reviews.length])).toEqual([['drive', 'a', 0], ['drive', 'a', 0], ['drive', 'a', 0]]);
   });
-  it('a no car block over a taxi drive keeps it taxi with confidence 1', () => {
+  it('a no car block over a taxi drive keeps it taxi and the trip keeps its own confidence', () => {
     const t = trips(run(items, v, []).items);
     const r = run(items, v, [{ start: t[0]!.start, end: t[2]!.end, vehicle: 'taxi' }]);
-    expect(trips(r.items)[1]).toMatchObject({ mode: 'taxi', confidence: 1 });
+    expect(trips(r.items)[1]).toMatchObject({ mode: 'taxi', confidence: 0.95 });
   });
 });
 
@@ -95,11 +95,26 @@ describe('VEH-03 a: veh-deleted-vehicle and veh-lost-answer', () => {
     for (const x of trips(r.items)) expect(x.reviews).toMatchObject([{ rule: 'VEH-03', answer: a, key: { start: a.start, end: a.end } }]);
     expect(r.reviews).toEqual([]);
   });
+  it('a deleted-vehicle answer still asks when an older valid answer governs the drive; a newer valid one silences it', () => {
+    const older = ans('2026-03-05T00:00:00Z', '2026-03-05T23:00:00Z', 'taxi'), gone = ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'gone');
+    const asks = trips(run(items, v, [older, gone]).items)[0]!;
+    expect(asks).toMatchObject({ mode: 'taxi', reviews: [{ rule: 'VEH-03', answer: gone }] });
+    expect(trips(run(items, v, [gone, older]).items)[0]!.reviews).toEqual([]);
+  });
   it('an answer that contains no drive is one standalone item, never also a deleted item', () => {
     const a = ans('2026-03-06T14:00:00Z', '2026-03-06T18:00:00Z', 'gone');
     const r = run(items, v, [a]);
     expect(r.reviews).toMatchObject([{ rule: 'VEH-03', answer: a }]);
     expect(trips(r.items).every((x) => x.reviews.length === 0)).toBe(true);
+  });
+});
+
+describe('VEH-03 (a): a vehicle record named like an answer word is not a vehicle', () => {
+  it('is ignored when reading vehicles', () => {
+    const v: VehicleInput = { vehicles: [car('taxi'), car('a')], periods: [period('p', 'taxi', '2026-03-01', null)], defaults: [] };
+    const t = trips(assignVehicles(timeline(['2026-03-05T15:00:00Z']), v, ctx()).items)[0]!;
+    expect(t.vehicle?.value).toBe('a'); // the only real vehicle, with no period of its own: VEH-01's one car
+    expect(vehiclesOf([car('taxi')])).toEqual([ASSUMED_CAR]);
   });
 });
 
@@ -147,6 +162,11 @@ describe('SEG-12 a: seg12-period-gate (D-60)', () => {
     expect(trips(build((): boolean => false))[0]).toMatchObject({ awaiting: null, mode: 'drive', reviews: [] });
     expect(trips(build((): boolean => true))[0]!.awaiting).toBe('SEG-12');
     expect(trips(build())[0]!.awaiting).toBe('SEG-12');
+  });
+  it('a gated build keeps SEG-01, and a drive over a whole standing range still asks under the gate (D-60)', () => {
+    expect(checkTimeline(build(() => false))).toEqual([]);
+    const whole = buildTimeline({ ...expandDay(all('SEG-12-whole-range', 'drive over a whole standing range')), seg12Asks: () => false }).items;
+    expect(trips(whole)[0]!.awaiting).toBe('SEG-12');
   });
   it('a gated drive on a date outside the periods then becomes taxi through VEH-04', () => {
     const items = build(() => false);

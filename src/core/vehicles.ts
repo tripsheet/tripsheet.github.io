@@ -23,7 +23,10 @@ export interface VehicleInput { vehicles: readonly Vehicle[]; periods: readonly 
 /** VEH-01 (D-59): the car the app assumes while the user has entered no vehicle; stored once the user writes to it. */
 export const ASSUMED_CAR: Vehicle = { id: 'my-car', name: 'My car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null };
 /** VEH-01 (D-59): the stored vehicles, or the assumed car when there are none. */
-export const vehiclesOf = (stored: readonly Vehicle[]): readonly Vehicle[] => (stored.length > 0 ? stored : [ASSUMED_CAR]);
+export function vehiclesOf(stored: readonly Vehicle[]): readonly Vehicle[] {
+  const usable = stored.filter((v) => !RESERVED_VEHICLE_WORDS.includes(v.id)); // VEH-03 (a): an old vault may hold a record named like an answer word; it is not a vehicle
+  return usable.length > 0 ? usable : [ASSUMED_CAR];
+}
 /** VEH-01 (D-59): the vehicle in use on every date: the only vehicle, while no vehicle has an in-use period. */
 export function onlyCar(vehicles: readonly Vehicle[], periods: readonly VehiclePeriod[]): Vehicle | null {
   return vehicles.length === 1 && !periods.some((p) => p.vehicle === vehicles[0]!.id) ? vehicles[0]! : null;
@@ -270,12 +273,20 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const only = onlyCar(vehicles, periods);
   const note = (rule: string, text: string): Evidence => ({ rule, note: text });
   const nameOf = (v: string): string => (v === 'taxi' ? 'no car' : v === 'other' ? 'another vehicle' : byId.get(v)?.name ?? 'a deleted vehicle');
-  const driveStarts = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').map((t) => t.start);
   // VEH-03 (a): an answer naming a vehicle that no longer exists is ignored for matching.
-  const valid = answers.filter((a) => isReserved(a.vehicle) || byId.has(a.vehicle));
-  /** VEH-03 (a): the latest valid answer whose range contains the instant. */
+  const order = new Map(answers.map((a, i) => [a, i]));
+  const validSet = new Set(answers.filter((a) => isReserved(a.vehicle) || byId.has(a.vehicle)));
+  const valid = answers.filter((a) => validSet.has(a));
+  const ignored = answers.filter((a) => !validSet.has(a));
+  /** VEH-03 (a): the latest valid answer whose range contains the instant (scan from the newest). */
   const latest = (t: number): TripVehicleAnswer | undefined => { for (let i = valid.length - 1; i >= 0; i--) if (inRange(valid[i]!, t)) return valid[i]; return undefined; };
-  const lost = new Set(answers.filter((a) => !driveStarts.some((t) => inRange(a, t))));
+  // The drive trips' starts, sorted once, so "does this answer contain a drive" is a binary search.
+  const starts = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').map((t) => t.start).sort((x, y) => x - y);
+  const containsDrive = (a: TripVehicleAnswer): boolean => { let lo = 0, hi = starts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m]! < a.start) lo = m + 1; else hi = m; } return lo < starts.length && starts[lo]! <= a.end; };
+  const lost = new Set(answers.filter((a) => !containsDrive(a)));
+  /** The answer that governs each drive trip (by item index), found once. */
+  const gov = new Map<number, TripVehicleAnswer>();
+  items.forEach((it, i) => { if (it.kind === 'trip' && it.mode === 'drive') { const g = latest(it.start); if (g !== undefined) gov.set(i, g); } });
   const answerReview = (a: TripVehicleAnswer, question: string, extra: Partial<Review> = {}): Review =>
     ({ rule: 'VEH-03', question, key: { start: a.start, end: a.end }, answer: a, ...extra });
   // VEH-03 (a): a stored answer that matches no drive is shown once, with no carrier trip.
@@ -332,12 +343,12 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
       t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle entered for ${d}`)] };
     }
     // VEH-03 (a): the latest answer containing the start applies.
-    const a = latest(it.start);
+    const a = gov.get(idx);
     if (a !== undefined) {
       const was = t.kind === 'trip' && t.vehicle !== null ? nameOf(t.vehicle.value) : t.kind === 'trip' && t.mode === 'taxi' ? 'no car' : 'a question';
       const ev = [note('VEH-03', `your answer: ${nameOf(a.vehicle)}`), note('VEH-03', `without your answer: ${was}`)];
       if (!isReserved(a.vehicle)) return { ...it, vehicle: { value: a.vehicle, confidence: 1, evidence: ev } };
-      return { ...it, mode: a.vehicle === 'taxi' ? 'taxi' : 'other', vehicle: null, confidence: 1, evidence: [...it.evidence, ...ev] };
+      return { ...it, mode: a.vehicle === 'taxi' ? 'taxi' : 'other', vehicle: null, evidence: [...it.evidence, ...ev] };
     }
     if (tag === 'before' || tag === 'after') bulk[tag].push(t as Trip);
     else if (tag === 'exception') {
@@ -361,20 +372,30 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
     .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: { start: l[0]!.start, end: l.at(-1)!.end } }));
 
-  // VEH-03 (a): deleted vehicle (an ignored answer on a drive no valid answer governs), then REV-07 (c).
+  // VEH-03 (a): deleted vehicle (an ignored answer on a drive no later valid answer governs), then REV-07 (c).
+  const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once
+  const allFacts = new Map<TripVehicleAnswer, Set<string>>(); // and their union per answer
+  for (const [i, g] of gov) {
+    if (!isReserved(g.vehicle)) continue;
+    const f = dashcamFacts(items[i] as Trip, ctx.dashcam);
+    factsOf.set(i, f);
+    const u = allFacts.get(g) ?? new Set<string>();
+    f.forEach((x) => u.add(x));
+    allFacts.set(g, u);
+  }
   const finish = out.map((it, i): Item => {
     if (it.kind !== 'trip' || items[i]!.kind !== 'trip' || (items[i] as Trip).mode !== 'drive') return it;
     const extra: Review[] = [];
-    const mine = latest(it.start);
-    for (const a of answers) {
-      if (valid.includes(a) || !inRange(a, it.start) || mine !== undefined) continue;
+    const mine = gov.get(i);
+    for (const a of ignored) {
+      if (!inRange(a, it.start) || (mine !== undefined && order.get(mine)! > order.get(a)!)) continue; // a later valid answer governs
       extra.push(answerReview(a, `You answered that these drives were in ${nameOf(a.vehicle)}, which you deleted. Which vehicle was it?`));
     }
-    if (mine !== undefined && isReserved(mine.vehicle)) {
-      const facts = dashcamFacts(it, ctx.dashcam);
-      if (facts.length > 0 && facts.some((f) => !(mine.keptFacts ?? []).includes(f))) { // REV-07 (c), D-19, D-47 (3)
-        const all = [...new Set(out.flatMap((x, j) => (x.kind === 'trip' && (items[j] as Trip).mode === 'drive' && latest(x.start) === mine ? dashcamFacts(x, ctx.dashcam) : []))) ].sort();
-        extra.push({ rule: 'REV-07', question: `You said ${nameOf(mine.vehicle)}, but the camera recorded these drives. Keep your answer?`, key: { start: mine.start, end: mine.end }, answer: mine, facts: all });
+    const facts = factsOf.get(i) ?? [];
+    if (mine !== undefined && facts.length > 0) {
+      const kept = new Set(mine.keptFacts ?? []);
+      if (facts.some((f) => !kept.has(f))) { // REV-07 (c), D-19, D-47 (3)
+        extra.push({ rule: 'REV-07', question: `You said ${nameOf(mine.vehicle)}, but the camera recorded these drives. Keep your answer?`, key: { start: mine.start, end: mine.end }, answer: mine, facts: [...allFacts.get(mine)!].sort() });
       }
     }
     return extra.length === 0 ? it : { ...it, reviews: [...it.reviews, ...extra], evidence: [...it.evidence, ...(extra.some((r) => r.rule === 'REV-07') ? [note('REV-07', 'the camera recorded this drive (D-19)')] : [])] };

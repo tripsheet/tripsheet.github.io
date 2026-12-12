@@ -467,6 +467,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     if (hi2 > lo2) effective.push({ start: lo2, end: hi2, ...(leftOpen && lo2 === D.start ? { startFix: fx[D.first]! } : {}) });
     else {
       // A drive covers the whole range with the car standing: the range is left to the drive, which asks SEG-12 (design 0011).
+      for (const idx of touched) awaiting.add(idx); // D-60: this case keeps asking on every date; the gate is for the plain edge drive
       for (const idx of touched) skipped.set(idx, `it covers dashcam time ${D.start} to ${D.end}, which the dashcam saw standing and is not built`);
       continue;
     }
