@@ -12,7 +12,7 @@ import { makeBackup } from '../../src/storage/backup';
 import { parseDashcam } from '../../src/core/dashcam';
 import { expand } from '../helpers/dashcamScenario';
 import { importFile } from '../../src/worker/transfer';
-import { MSG_RUN_CUT_OFF, isStale, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
+import { isStale, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -109,11 +109,10 @@ describe('recompute (STO-01 to STO-03)', () => {
     startStorage(vault, work, 1000);
     work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" }); // stale: startup would recompute
     startRun(work, 2000); // the tab was killed here, before the run ended
-    expect(() => startStorage(vault, work, 3000)).toThrow(MSG_RUN_CUT_OFF);
-    expect(() => startStorage(vault, work, 4000)).toThrow(MSG_RUN_CUT_OFF); // also at every later start
+    expect(startStorage(vault, work, 3000).runCutOff).toBe(true);
+    expect(startStorage(vault, work, 4000).runCutOff).toBe(true); // also at every later start
     expect(meta('computed_at')).toBe('1000');
-    recompute(vault, work, 5000);
-    expect(runCutOff(work)).toBe(false);
+    expect(recompute(vault, work, 5000).runCutOff).toBe(false);
     startStorage(vault, work, 6000);
     expect(meta('computed_at')).toBe('5000');
   });

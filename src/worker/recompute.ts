@@ -19,6 +19,7 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
     vaultSchema: vault.selectValue('PRAGMA user_version') as number,
     pipelineVersion: PIPELINE_VERSION,
     rawSources: vault.selectValue('SELECT count(*) FROM raw_source') as number,
+    runCutOff: runCutOff(work),
     ...readWorkStatus(work),
   };
 }
@@ -98,7 +99,9 @@ export function recompute(vault: Database, work: Database, now: number): Storage
 /** STO-11: every run is marked before it starts and unmarked when it ends, by writeWork or by a throw. */
 function guarded<T>(work: Database, now: number, run: () => T): T {
   startRun(work, now);
-  try { return run(); } finally { endRun(work); }
+  try { return run(); } finally {
+    try { endRun(work); } catch { /* the mark stays: the next start will not repeat the run */ }
+  }
 }
 
 function runRecompute(vault: Database, work: Database, now: number): StorageStatus {
@@ -156,16 +159,13 @@ function runAfterImport(vault: Database, work: Database, now: number): { status:
   return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary) };
 }
 
-/** STO-11: the startup error when the previous run was cut off; the panel prefixes "Computing at startup failed: ". */
-export const MSG_RUN_CUT_OFF = 'The last recompute did not finish, perhaps because the device ran out of memory, so it was not started again. Your data is safe: export the vault or make a backup, then press "Recompute from scratch" to try again.';
-
 /**
- * Startup: migrate the vault (STO-04); if the previous run was cut off, throw without recomputing (STO-11); else
+ * Startup: migrate the vault (STO-04); if the previous run was cut off, open without recomputing (STO-11, `runCutOff` in the status); else
  * recompute when the stored pipeline version is missing or differs, or the sources differ (STO-03).
  */
 export function startStorage(vault: Database, work: Database, now: number): StorageStatus {
   migrateVault(vault);
-  if (runCutOff(work)) throw new Error(MSG_RUN_CUT_OFF);
+  if (runCutOff(work)) return readStatus(vault, work);
   const stored = readComputedVersion(work);
   // STO-03: also when the recorded raw sources differ from the vault's (an import cut off between two files).
   if (stored === null || stored !== PIPELINE_VERSION || isStale(vault, work)) return recompute(vault, work, now);

@@ -16,6 +16,8 @@ export interface StorageStatus {
   computedVersion: number | null;
   computedAt: number | null;
   rawSources: number;
+  /** STO-11: the last recompute started and never ended (the tab was killed); no recompute ran at startup. */
+  runCutOff: boolean;
   stops: number;
   trips: number;
   /** STO-01: stored files the current parser rejected. */
