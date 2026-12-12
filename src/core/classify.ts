@@ -10,7 +10,7 @@ import type { Evidence, Item, KnownPlace, Review, Stop, Trip, TripChain } from '
 import type { TimeRange } from './timeline';
 import { pointsIn } from './track';
 import type { DoorDashText } from './sms';
-import { storeMatchMeters, type Registry } from './venues';
+import { storeMatchMeters, venuesNear, type Registry } from './venues';
 
 // ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----
 const MINUTE_MS = 60_000;
@@ -182,9 +182,7 @@ export function classify(input: ClassifyInput): Item[] {
   const atHome = (p: LatLng, start: number, end: number): boolean => homes.some((h) => placeHolds(h, p, start, end));
   // Conventions: each place of a store is its own circle (VEN-01, D-51), and so is each group of Google visits the
   // dashcam rule dropped (design 0024); a store is listed once, at its nearest circle.
-  const nearVenue = (p: LatLng): { store: string; meters: number }[] =>
-    [...registry.venues, ...registry.pins].flatMap((v) => { const m = haversineMeters(v.center, p); return m <= storeMatchMeters(v) ? [{ store: v.store, meters: m }] : []; })
-      .sort((a, b) => a.meters - b.meters).filter((c, i, all) => all.findIndex((x) => x.store === c.store) === i);
+  const nearVenue = (p: LatLng): { store: string; meters: number }[] => venuesNear(registry, p);
   const workNear = (p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
 
   const { home, hasEv, blockOf } = anchorFlags(items, orders, places, blocks);

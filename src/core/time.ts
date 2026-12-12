@@ -40,3 +40,15 @@ export function utcFromLocal(date: string, time: string, timeZone: string): numb
   const found = [...offsets].map((o) => wall - o).filter((u) => offsetAt(u, timeZone) === wall - u);
   return found.length === 0 ? null : Math.min(...found);
 }
+
+/** OUT-08: the ISO week (Monday start) of a `YYYY-MM-DD` date. */
+export function isoWeek(date: string): { week: string; monday: string } {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const day = new Date(Date.UTC(y, m - 1, d));
+  const dow = (day.getUTCDay() + 6) % 7; // Monday = 0
+  const monday = new Date(day.getTime() - dow * 86_400_000);
+  const thursday = new Date(monday.getTime() + 3 * 86_400_000);
+  const jan1 = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const n = Math.floor((thursday.getTime() - jan1) / (7 * 86_400_000)) + 1;
+  return { week: `${thursday.getUTCFullYear()}-W${String(n).padStart(2, '0')}`, monday: monday.toISOString().slice(0, 10) };
+}
