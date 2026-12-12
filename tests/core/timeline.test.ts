@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeTimelines, parseTimeline, type CrossCheck, type TimelineFacts, type TimelineFile } from '../../src/core/timeline';
+import { mergeTimelines, parseTimeline, positionDays, type CrossCheck, type TimelineFacts, type TimelineFile } from '../../src/core/timeline';
 import validDay from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 import skipped from '../fixtures/synthetic/SRC-01-skipped-segments.json?raw';
 import rejected from '../fixtures/synthetic/SRC-01-rejected.json?raw';
@@ -307,5 +307,20 @@ describe('raw positions (SRC-01, SRC-05, SRC-07, DIST-10; D-54)', () => {
     for (const bad of [{ version: 3 }, { signalIndex: [3] }, { signalIndex: [9, 3] }, { signalIndex: [3, 3] }, { signalIndex: undefined }, { rawSignals: undefined }]) {
       expect(parseTimeline('c', copy(bad))).toMatchObject({ ok: false, warning: { code: 'TL_BAD_COPY' } });
     }
+  });
+});
+
+describe('positionDays (STO-10, D-57)', () => {
+  const at = (iso: string): { time: number; lat: number; lng: number } => ({ time: Date.parse(iso), lat: 0, lng: 0 });
+  it('groups consecutive local dates and splits on a date with no position', () => {
+    const ps = [at('2026-11-03T12:00:00Z'), at('2026-11-01T12:00:00Z'), at('2026-11-02T23:59:00Z'), at('2026-11-05T01:00:00Z')];
+    expect(positionDays(ps, 'UTC')).toEqual([{ first: '2026-11-01', last: '2026-11-03' }, { first: '2026-11-05', last: '2026-11-05' }]);
+    expect(positionDays([], 'UTC')).toEqual([]);
+  });
+  it('uses the local date, also at a quarter-hour offset and across the year end', () => {
+    // 2026-12-31T18:20Z is 2027-01-01 00:05 in Kathmandu (+05:45); 18:10Z is still 2026-12-31 23:55.
+    expect(positionDays([at('2026-12-31T18:10:00Z'), at('2026-12-31T18:20:00Z')], 'Asia/Kathmandu'))
+      .toEqual([{ first: '2026-12-31', last: '2027-01-01' }]);
+    expect(positionDays([at('2026-11-02T03:00:00Z')], 'America/Los_Angeles')).toEqual([{ first: '2026-11-01', last: '2026-11-01' }]);
   });
 });

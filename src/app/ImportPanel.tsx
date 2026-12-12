@@ -26,6 +26,11 @@ function summaryLines(s: ImportSummary): string[] {
     `Dates: ${s.range === null ? 'none' : `${s.range.first} to ${s.range.last}`} (time zone ${s.timeZone})`,
     `Stops: ${s.stops}, trips: ${s.trips}, orders: ${s.orders}`,
   ];
+  // STO-10 (D-57): information only.
+  if (s.stored.timeline > 0 && s.positionDays !== null) {
+    const days = s.positionDays.map((r) => (r.first === r.last ? r.first : `${r.first} to ${r.last}`));
+    lines.push(`Timeline raw positions: ${days.length === 0 ? 'none' : days.join(', ')}`);
+  }
   if (s.replaced.length > 0) lines.push(`Replaced by newer files: ${s.replaced.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
   if (s.trimmed.length > 0) lines.push(`Raw positions kept, the rest replaced by newer files: ${s.trimmed.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
   if (s.rejected.length > 0) lines.push(`Files that could not be read: ${s.rejected.map((r) => `${r.fileName} — ${r.reason}`).join('; ')}`);

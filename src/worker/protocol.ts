@@ -3,6 +3,7 @@ import type { RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
+import type { DayRange } from '../core/timeline';
 import type { AnswerKind, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
@@ -128,6 +129,8 @@ export interface ImportSummary {
   outsideData: { orders: number; days: string[] };
   dashcam: RetentionCheck;
   newestDashcamDay: string | null;                    // local date of dashcam.newestFix
+  /** STO-10 (D-57): the local dates the kept raw positions cover; empty when there are none, null when a working DB older than D-57 lacks them. */
+  positionDays: DayRange[] | null;
   rejected: RejectedSource[];
   replaced: ReplacedSource[];
   trimmed: ReplacedSource[];

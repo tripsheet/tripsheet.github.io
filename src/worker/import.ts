@@ -2,7 +2,7 @@
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
-import { TL_TEXT, type Activity } from '../core/timeline';
+import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
 import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
@@ -230,6 +230,7 @@ export function importSummary(vault: Database, work: Database, now: number, repl
     outsideData: { orders: new Set(unattached.map((e) => e.order)).size, days },
     dashcam: retention,
     newestDashcamDay: retention.newestFix === null ? null : day(retention.newestFix),
+    positionDays: readOutput<DayRange[]>(work, 'positionDays') ?? null,
     rejected: readOutput<RejectedSource[]>(work, 'rejected') ?? [],
     replaced, trimmed,
   };

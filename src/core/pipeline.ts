@@ -8,14 +8,14 @@ import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, typ
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
-import { mergeTimelines, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
+import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
 /**
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 9;
+export const PIPELINE_VERSION = 10;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -47,6 +47,8 @@ export interface PipelineResult {
   timeline: Omit<Timeline, 'items'>;
   home: HomeResult; sessions: Session[]; blocks: FlexBlock[];
   dashcam: DashcamFacts; facts: TimelineFacts;
+  /** STO-10 (D-57): the local dates the kept raw positions cover, for the import summary. */
+  positionDays: DayRange[];
   /** EVT-08, CAN-06: paired offers, the information texts and their map markers. */
   offers: Offer[]; info: DoorDashText[]; markers: OfferMarker[];
 }
@@ -109,5 +111,6 @@ export function runPipeline(input: PipelineInput): PipelineResult {
       evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
   });
   const registry = { ...rest.registry, reviews: rest.registry.reviews.filter((r) => !isKept(r, answers.kept)) }; // VEN-04
-  return { items, timeline: { ...rest, registry }, home, sessions, blocks: placed.blocks, dashcam, facts, offers, info, markers: offerMarkers(items, offers, info, dist) };
+  return { items, timeline: { ...rest, registry }, home, sessions, blocks: placed.blocks, dashcam, facts,
+    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist) };
 }
