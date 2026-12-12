@@ -3,6 +3,7 @@ import type { RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
 import type { LatLng } from '../core/geo';
+import type { Figure, Interval, YearReport } from '../core/report';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
 import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
 import type { DayRange } from '../core/timeline';
@@ -55,7 +56,39 @@ export type StorageRequest = { id: number } & (
   | { type: 'answer'; computedAt: number; put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] }
   /** Design 0032: the vehicles and settings screen's data, and one change to it. */
   | { type: 'setup' }
-  | { type: 'setupWrite'; op: SetupOp });
+  | { type: 'setupWrite'; op: SetupOp }
+  /** Design 0034: the yearly report, and one page of the trips behind one figure (`computedAt` from the report). */
+  | { type: 'report' }
+  | { type: 'reportTrace'; computedAt: number; figure: string; offset: number });
+
+// ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
+/** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */
+export interface FigureCount { id: string; miles: number; trips: number }
+type Slim<T> = T extends Figure ? FigureCount : T extends readonly (infer U)[] ? Slim<U>[] : T extends object ? { [K in keyof T]: Slim<T[K]> } : T;
+export type ReportYearIndex = Slim<Omit<YearReport, 'taxi'>> & { taxi: { count: number; noVehicle: number; id: string } };
+export interface ReportIndex {
+  /** 0 when nothing was computed yet. */
+  computedAt: number; timeZone: string;
+  vehicles: { id: string; name: string }[];
+  years: ReportYearIndex[];
+  intervals: Slim<Interval>[];
+  /** Open review items by the local year of their start. */
+  openReviews: Record<number, number>;
+}
+/** One trip of a figure, with what the trace row shows. */
+export interface TraceRow {
+  seq: number; day: string | null; date: string; time: string;
+  mode: string; vehicle: string | null; category: string | null;
+  miles: number; rule: string; factor: number | null; rate: number | null; dollars: number | null;
+  /** Rules of the trip's open review items. */
+  open: string[];
+  evidence: Evidence[];
+}
+export interface TracePage {
+  id: string; miles: number; total: number;
+  byRule: { rule: string; miles: number; trips: number }[];
+  rows: TraceRow[];
+}
 
 // ---- Vehicles and settings (design 0032; VEH-01 to VEH-06, OUT-12, OUT-13) ----
 export type { OverlapRange };
@@ -190,6 +223,9 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; day: WorkDayDetail | null }
   | { id: number; ok: true; status: StorageStatus; queue: QueueIndex }
   | { id: number; ok: true; status: StorageStatus; setup: SetupIndex }
+  | { id: number; ok: true; status: StorageStatus; report: ReportIndex }
+  /** `null`: a recompute ran since the report was read, or the figure is gone. */
+  | { id: number; ok: true; status: StorageStatus; trace: TracePage | null }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

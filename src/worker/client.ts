@@ -3,7 +3,7 @@ import type { AnswerKind } from '../storage/vault';
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { FirstCarQuestion, ImportSummary, OverlapRange, QueueIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
+import type { FirstCarQuestion, ImportSummary, OverlapRange, QueueIndex, ReportIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, TracePage, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
   /** `compressing`: STO-12's startup pass, rows done of total. */
@@ -18,7 +18,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number) => void>();
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
@@ -43,7 +43,7 @@ function start(): void {
     progressOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -105,6 +105,14 @@ export const writeSetup = (op: SetupOp): Promise<{ setup: SetupIndex } | { overl
   if (!r.setup) throw new Error('No answer from storage.');
   return { setup: r.setup };
 });
+/** Design 0034: the yearly report of the working DB. */
+export const getReport = (): Promise<ReportIndex> => request({ type: 'report' }).then((r) => {
+  if (!r.report) throw new Error('No answer from storage.');
+  return r.report;
+});
+/** OUT-06: 200 trips of one figure from `offset`; null when a recompute ran since `computedAt`. */
+export const getTrace = (computedAt: number, id: string, offset: number): Promise<TracePage | null> =>
+  request({ type: 'reportTrace', computedAt, figure: id, offset }).then((r) => r.trace ?? null);
 /** STO-05: the vault JSON to save. */
 export const exportVault = (): Promise<ArrayBuffer[]> => request({ type: 'exportVault' }).then((r) => r.parts ?? []);
 /** STO-07: the full backup zip to save. */

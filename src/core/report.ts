@@ -162,7 +162,7 @@ export function buildReport(input: ReportInput): Report {
     if ((DEDUCTIBLE as readonly string[]).includes(cat)) { c.kind = 'business'; c.rule = 'OUT-02'; }
     else if (cat === 'commute_accepted' && s.acceptedOrders) { c.kind = 'business'; c.rule = 'OUT-13'; c.fromCommute = true; } // OUT-13 first: counted once
     else if (COMMUTE.includes(cat)) {
-      const chain = it.chain;
+      const chain = it.chain ?? null;
       if (s.officeHome !== null && !s.officeLost && chain !== null && chain.straight && (chain.homes.length === 0 || chain.homes.includes(s.officeHome))) {
         c.kind = 'business'; c.rule = 'OUT-12'; c.fromCommute = true; // OUT-12 (a), (b), (c)
       } else c.kind = 'commute';
