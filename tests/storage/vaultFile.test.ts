@@ -226,3 +226,68 @@ describe('export reminder (STO-08)', () => {
 });
 
 function markClear(db: Database): void { db.exec('UPDATE export_state SET changed = 0'); }
+
+// ---- Design 0032: vehicle records and per-year settings ----
+const car = (id: string) => ({ id, name: `Car ${id}`, ownership: 'owned' as const, inService: '2025-01-01', line34: 'no' as const, line35: null, line36: 'yes' as const });
+const reading = (id: string, vehicle: string, at: number, miles: number) => ({ id, vehicle, at, miles, source: 'manual' as const, note: 'n' });
+function fillVehicles(db: Database): void {
+  putAnswer(db, 'vehicles', car('v1'));
+  putAnswer(db, 'vehicles', car('v2'));
+  putAnswer(db, 'vehiclePeriods', { id: 'p1', vehicle: 'v1', first: '2026-01-01', last: null });
+  putAnswer(db, 'overlapDefaults', { id: 'd1', vehicle: 'v1', first: '2026-02-01', last: '2026-02-28' });
+  putAnswer(db, 'odometer', reading('r1', 'v1', 1000, 100));
+  putAnswer(db, 'odometer', reading('r2', 'v1', 2000, 100.5));
+  db.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?), (?, ?), (?, ?)', bind: [
+    'homeOffice/2026', JSON.stringify({ on: true, office: pt }), 'homeOffice/2025', JSON.stringify({ on: false }), 'acceptedOrders/2026', JSON.stringify({ on: true })] });
+}
+
+describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032)', () => {
+  it('round trip: export, import, export again gives the same string, in the same save order', async () => {
+    fillVehicles(vault);
+    const first = exportVault(vault, NOW);
+    const target = await fresh();
+    doImport(target, first);
+    expect(exportVault(target, NOW)).toBe(first);
+    expect(readVaultInputs(target).vehicles.vehicles.map((v) => v.id)).toEqual(['v1', 'v2']);
+    expect(vault.selectValue("SELECT key FROM answer WHERE kind = 'odometer' ORDER BY seq LIMIT 1")).toBe('r1');
+  });
+
+  /** The file of fillVehicles with one change, imported into a vault that holds other data. */
+  function mutateFile(f: (t: { answer: { kind: string; key: string; json: string }[]; setting: { key: string; json: string }[] }) => void): string {
+    const src = vault;
+    fillVehicles(src);
+    const o = JSON.parse(exportVault(src, NOW)) as { tables: { answer: { kind: string; key: string; json: string }[]; setting: { key: string; json: string }[] } };
+    f(o.tables);
+    return JSON.stringify(o);
+  }
+  const edit = (t: { answer: { kind: string; key: string; json: string }[] }, key: string, to: object): void => {
+    const row = t.answer.find((r) => r.key === key)!;
+    row.json = JSON.stringify({ ...JSON.parse(row.json), ...to });
+  };
+  const cases: [string, (t: Parameters<Parameters<typeof mutateFile>[0]>[0]) => void, RegExp][] = [
+    ['a decreasing reading (VEH-06)', (t) => edit(t, 'r2', { miles: 50 }), /reading out of order \(VEH-06\)/],
+    ['two readings at one instant (VEH-06)', (t) => edit(t, 'r2', { at: 1000 }), /two readings at the same time \(VEH-06\)/],
+    ['a dangling vehicle id on a period', (t) => edit(t, 'p1', { vehicle: 'gone' }), /answer \d+: names no vehicle/],
+    ['a dangling vehicle id on a reading', (t) => edit(t, 'r1', { vehicle: 'gone' }), /names no vehicle/],
+    ['a period whose first day is after its last', (t) => edit(t, 'd1', { first: '2026-03-01' }), /first day is after its last day/],
+    ['a reading with two decimals', (t) => edit(t, 'r1', { miles: 1.25 }), /shape is wrong/],
+    ['a bad setting value', (t) => { t.setting.find((r) => r.key === 'homeOffice/2026')!.json = JSON.stringify({ on: true }); }, /setting \d+: its value is not valid/],
+    ['acceptedOrders with a string', (t) => { t.setting.find((r) => r.key === 'acceptedOrders/2026')!.json = JSON.stringify({ on: 'yes' }); }, /not valid/],
+    ['a setting key with a year of two digits', (t) => { t.setting.push({ key: 'acceptedOrders/26', json: '{"on":true}' }); }, /newer version/],
+  ];
+  it.each(cases)('refuses %s and leaves the vault unchanged', (_n, f, message) => {
+    const text = mutateFile(f);
+    const target = vault;
+    target.exec('DELETE FROM answer; DELETE FROM setting');
+    putAnswer(target, 'notHome', pt);
+    const before = dump(target);
+    expect(() => doImport(target, text, NOW, true)).toThrow(ImportError);
+    expect(() => doImport(target, text, NOW, true)).toThrow(message);
+    expect(dump(target)).toEqual(before);
+  });
+  it('accepts equal readings', () => {
+    const text = mutateFile((t) => edit(t, 'r2', { miles: 100 }));
+    vault.exec('DELETE FROM answer; DELETE FROM setting');
+    expect(() => doImport(vault, text, NOW, true)).not.toThrow();
+  });
+});

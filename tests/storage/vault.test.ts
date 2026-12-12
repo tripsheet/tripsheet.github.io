@@ -94,3 +94,23 @@ describe('REV-05 undo', () => {
     expect(readAnswers(db, ['categories', 'drives']).map((r) => `${r.kind} ${r.key}`)).toEqual(['drives 1/2', 'categories 3/4']);
   });
 });
+
+describe('deleteVehicle (VEH-01, design 0032)', () => {
+  it('removes the vehicle with its periods, readings and defaults in one transaction, and nothing of another vehicle', async () => {
+    const { memoryDb } = await import('../helpers/memoryDb');
+    const { deleteVehicle, migrateVault, putAnswer } = await import('../../src/storage/vault');
+    const db = await memoryDb();
+    migrateVault(db);
+    const car = (id: string) => ({ id, name: id, ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null });
+    putAnswer(db, 'vehicles', car('a')); putAnswer(db, 'vehicles', car('b'));
+    putAnswer(db, 'vehiclePeriods', { id: 'p1', vehicle: 'a', first: '2026-01-01', last: null });
+    putAnswer(db, 'vehiclePeriods', { id: 'p2', vehicle: 'a', first: '2025-01-01', last: '2025-02-01' });
+    putAnswer(db, 'vehiclePeriods', { id: 'p3', vehicle: 'b', first: '2026-01-01', last: null });
+    putAnswer(db, 'overlapDefaults', { id: 'd1', vehicle: 'a', first: '2026-01-01', last: null });
+    putAnswer(db, 'odometer', { id: 'r1', vehicle: 'a', at: 1, miles: 1, source: 'manual', note: '' });
+    putAnswer(db, 'odometer', { id: 'r2', vehicle: 'b', at: 1, miles: 1, source: 'manual', note: '' });
+    expect(deleteVehicle(db, 'a')).toEqual({ periods: 2, readings: 1 });
+    expect(db.selectObjects('SELECT kind, key FROM answer ORDER BY seq')).toEqual([
+      { kind: 'vehicles', key: 'b' }, { kind: 'vehiclePeriods', key: 'p3' }, { kind: 'odometer', key: 'r2' }]);
+  });
+});
