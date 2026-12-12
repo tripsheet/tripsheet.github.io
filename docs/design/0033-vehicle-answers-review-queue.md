@@ -49,10 +49,10 @@ No rule changes meaning. Wording updated in docs/spec/RULES.md:
 
 - **VEH-03**: (a) the answer is a vehicle, "no car" or other (VEH-04 already offers other "as
   VEH-03 answers"); other makes the trip `other`, counted in no total, as SEG-12's "another
-  vehicle". Readings point here for blocks, deleted and lost items. A pending note for Q2.
+  vehicle". Readings point here for blocks, deleted and lost items. Q2 as answered (D-60).
 - **VEH-04**: the per-day block is one question per local date; the bulk item's "mark as no car"
   is one answer over the item's range.
-- **SEG-12**: a pending note: until Q1 is answered, the period gate applies to (a) only.
+- **SEG-12**: the period gate applies to (a) only (Q1 answered, D-60).
 - **REV-05**: offers are in the tables of designs 0027 and 0033.
 - **REV-06**: VEH-03 and VEH-04 join the items without a default.
 - **REV-07 (c)**: "a VEH-03 'no car' or other answer" (other is a "not my car" answer, D-47 (3)).
@@ -97,8 +97,8 @@ Working DB: no table change; items and `vehicleReviews` carry the new reviews.
 Runs where it runs now, after the Flex blocks. It still changes only fields of drive trips, so
 SEG-01 holds by construction.
 
-1. **One car** (VEH-01) unchanged: every drive gets it; no review. Answers: see Q2 (interim:
-   a drive inside an answer that is not the only car gets a VEH-03 item, Undo only).
+1. **One car** (VEH-01): every drive gets it as the base value; stored answers still apply on
+   top of it (Q2 answered: option b, D-60); no other vehicle review.
 2. **Valid answers**: those whose `vehicle` is `taxi`, `other` or an existing vehicle. An answer
    naming a deleted vehicle is ignored for matching.
 3. **Match** each drive trip: walk the valid answers from latest to earliest; the first whose
@@ -150,7 +150,7 @@ edge drive awaiting (src/core/segment.ts:448, :455): not asked → the drive is 
 Google drive trip, and VEH-04 takes it (taxi, the exception block, or the bulk item). A stored
 SEG-12 answer still applies (`answerFor`, segment.ts:412).
 
-Not gated, pending Q1: SEG-12 (b), (c), and an edge drive that covers a whole dashcam range
+Not gated (Q1 answered: option c, D-60): SEG-12 (b), (c), and an edge drive that covers a whole dashcam range
 (it "asks as (c)", segment.ts:462). Those drives are no trips until answered, so VEH-04 has
 nothing to take; they keep asking SEG-12's question, which is the review-queue route.
 
@@ -273,15 +273,10 @@ no item changes.
 
 ## 8. Open questions
 
-Two questions for Kirill (section 9). Everything else stays within VEH-01 to VEH-04, SEG-12,
-REV-05 to REV-07 and STO-02, STO-06. Safe whichever way he answers: the answer kind, matching,
-blocks, the extension, deleted and lost items, REV-07 (c), the offers, the import checks and
-the gate for SEG-12 (a).
+None left. Kirill answered both questions of section 9 on 2026-12-12: Q1 option (c), Q2
+option (b), recorded as D-60.
 
-Left for the answers: Q1 changes only which SEG-12 (b)/(c) drives ask (5.3); Q2 changes only
-step 1 of 5.1. Until then both go to the review queue as described, with no default.
-
-## 9. Open questions for Kirill
+## 9. Questions answered by Kirill (2026-12-12; D-60)
 
 **Q1. SEG-12 on a date with no car in use, when the camera saw the car standing.** SEG-12 says
 that once periods exist it asks only on dates a period covers, and "VEH-04 handles the rest".
