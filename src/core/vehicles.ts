@@ -195,7 +195,7 @@ const VEH_CONFIDENCE_DEFAULT = 0.8; // VEH-03 c
 const TAXI_CONFIDENCE_CAP = 0.9; // VEH-04 a
 const BULK_QUESTION = 'No vehicle entered for these dates: add a vehicle, or mark as no car';
 
-function dateOf(timeZone: string): (ms: number) => DateText {
+export function dateOf(timeZone: string): (ms: number) => DateText {
   const f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   return (ms) => {
     const p: Record<string, string> = {};

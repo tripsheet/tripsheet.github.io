@@ -1,6 +1,8 @@
 // Which trips may enter a report (design 0027; OUT-05, OUT-01, D-27). Pure.
 import type { Distance, Inferred, Item, Trip } from './segment';
-import type { Category } from './golden';
+import { DEDUCTIBLE, type Category } from './golden';
+import { utcFromLocal } from './time';
+import { covers, dateOf, onlyCar, type DateText, type OdometerReading, type Vehicle, type VehiclePeriod } from './vehicles';
 
 /** A trip that passed `clearDrive`: its category and distance are set. */
 export type ClearDrive = Trip & { category: Inferred<Category>; distance: Distance };
@@ -12,4 +14,358 @@ export type ClearDrive = Trip & { category: Inferred<Category>; distance: Distan
 export function clearDrive(it: Item): it is ClearDrive {
   return it.kind === 'trip' && it.mode === 'drive' && it.awaiting === null && it.reviews.length === 0
     && it.category !== null && it.distance !== null;
+}
+
+// ---- Design 0034: the report (OUT-01 to OUT-04, OUT-06 to OUT-10, OUT-12, OUT-13, VEH-07 to VEH-09). Pure. ----
+const METERS_PER_MILE = 1609.344;
+
+/** OUT-10 line 31: the five commute categories. */
+export const COMMUTE: readonly Category[] = ['commute_to_dash', 'commute_accepted', 'commute_from_dash', 'commute_to_flex', 'commute_from_flex'];
+
+export interface Rate { first: DateText; last: DateText; perMile: number; source: string }
+/** OUT-04: the one place the dated rate table lives. Q1 (open): no year outside it gets a rate. */
+export const RATES: readonly Rate[] = [
+  { first: '2025-01-01', last: '2025-12-31', perMile: 0.70, source: 'IRS standard mileage rate, 2025' },
+  { first: '2026-01-01', last: '2026-06-30', perMile: 0.725, source: 'Notice 2026-10' },
+  { first: '2026-07-01', last: '2026-12-31', perMile: 0.76, source: 'Announcement 2026-11, 2026-29 I.R.B. 49' },
+];
+/** OUT-04: the rate of a local date, or null when the table lacks it. */
+export function rateOn(date: DateText): Rate | null {
+  return RATES.find((r) => r.first <= date && date <= r.last) ?? null;
+}
+
+/** OUT-06: one trip's part of a figure (`seq`: index in the items); `rule` is the clause that counted it. */
+export interface TraceRef { seq: number; rule: string; miles: number; factor?: number; rate?: number }
+export interface Figure { id: string; miles: number; trips: TraceRef[] }
+
+export interface YearSettings { officeHome: string | null; officeLost: boolean; acceptedOrders: boolean }
+export interface ReportInput {
+  items: readonly Item[]; timeZone: string;
+  vehicles: readonly Vehicle[];
+  periods: readonly VehiclePeriod[]; readings: readonly OdometerReading[];
+  settings: ReadonlyMap<number, YearSettings>;
+  homeUnconfirmed: boolean;
+}
+export interface OdoValue { at: number; miles: number; case: 'a' | 'b' | 'c' | 'd'; readings: string[] }
+export interface OdometerTotal {
+  miles: number; from: number; to: number; start: OdoValue; end: OdoValue;
+  estimated: Figure;
+  noReadings: boolean;
+}
+export interface Interval {
+  id: string; vehicle: string; from: OdometerReading; to: OdometerReading;
+  odometer: number; drive: Figure; business: Figure;
+  ratio: number | null; factor: number | null; gap: boolean; check: boolean;
+}
+export interface PartVRow {
+  vehicle: Vehicle; drive: Figure; line30: Figure; fromCommute: Figure; line31: Figure;
+  total: OdometerTotal; line32: number; inReview: Figure;
+  alternative: { line30: Figure; line31: Figure; line32: number; provisional: boolean };
+}
+export interface YearReport {
+  year: number;
+  drive: Figure; driveInReview: Figure;
+  inReview: Figure;
+  business: Figure; fromCommute: Figure; byCategory: Partial<Record<Category, Figure>>;
+  commuting: Figure;
+  deduction: { parts: { rate: Rate; miles: number; dollars: number }[]; dollars: number; noRate: Figure };
+  share: { value: number | null; denominator: number; unassignedAdded: Figure; gpsBased: boolean };
+  adjusted: { business: Figure; dollars: number; provisional: boolean };
+  taxi: { count: number; noVehicle: number; trips: TraceRef[] };
+  rows: PartVRow[]; unassigned: { drive: Figure; line30: Figure; line31: Figure; inReview: Figure } | null;
+  flags: ('home_unconfirmed' | 'office_lost')[];
+}
+export interface Report { years: YearReport[]; intervals: Interval[] }
+
+// ---- helpers ----
+const fig = (id: string): Figure => ({ id, miles: 0, trips: [] });
+const put = (f: Figure, r: TraceRef): void => { f.trips.push(r); f.miles += r.miles; };
+const cents = (x: number): number => Math.round(x * 100) / 100;
+/** The first index of `sorted` that is >= x. */
+function lowerBound(sorted: readonly number[], x: number): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m]! < x) lo = m + 1; else hi = m; }
+  return lo;
+}
+const addDays = (d: DateText, n: number): DateText => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)) + n)).toISOString().slice(0, 10);
+
+/** One counted drive trip (OUT-01) with what the report decided about it. */
+interface Counted {
+  seq: number; date: DateText; year: number; start: number; vehicle: string | null; miles: number;
+  open: string | null; category: Category | null;
+  /** OUT-02: business (line 30), commute (line 31) or neither; `rule` is the clause that counted a business trip. */
+  kind: 'business' | 'commute' | null; rule: string; fromCommute: boolean;
+  iv: Interval | null;
+}
+interface VAcc { drive: Figure; line30: Figure; fromCommute: Figure; line31: Figure; inReview: Figure; alt30: Figure; alt31: Figure; /** OUT-09: a trip of it sits in an interval still in review. */ provisional: boolean }
+interface Acc {
+  year: number; drive: Figure; driveInReview: Figure; inReview: Figure; business: Figure; fromCommute: Figure;
+  byCategory: Partial<Record<Category, Figure>>; commuting: Figure; noRate: Figure; unassignedAdded: Figure; adjusted: Figure;
+  taxi: { count: number; noVehicle: number; trips: TraceRef[] };
+  veh: Map<string, VAcc>; unassigned: VAcc; hasUnassigned: boolean;
+  parts: Map<string, { rate: Rate; miles: number; dollars: number }>; adjParts: Map<string, number>;
+  provisional: boolean;
+}
+const vacc = (p: string): VAcc => ({
+  drive: fig(`${p}/drive`), line30: fig(`${p}/line30`), fromCommute: fig(`${p}/fromCommute`), line31: fig(`${p}/line31`),
+  inReview: fig(`${p}/inReview`), alt30: fig(`${p}/alt30`), alt31: fig(`${p}/alt31`), provisional: false,
+});
+
+/** OUT-01 to OUT-13 and the odometer rules: every figure of every tax year, with the trips behind it. */
+export function buildReport(input: ReportInput): Report {
+  const { items, timeZone } = input;
+  const date = dateOf(timeZone);
+  const known = new Set(input.vehicles.map((v) => v.id));
+  const periods = input.periods.filter((p) => known.has(p.vehicle));
+  const only = onlyCar(input.vehicles, periods);
+  const settingsOf = (y: number): YearSettings => input.settings.get(y) ?? { officeHome: null, officeLost: false, acceptedOrders: false };
+  const accs = new Map<number, Acc>();
+  const acc = (y: number): Acc => {
+    let a = accs.get(y);
+    if (a === undefined) {
+      a = {
+        year: y, drive: fig(`${y}/drive`), driveInReview: fig(`${y}/driveInReview`), inReview: fig(`${y}/inReview`),
+        business: fig(`${y}/business`), fromCommute: fig(`${y}/fromCommute`), byCategory: {}, commuting: fig(`${y}/commuting`),
+        noRate: fig(`${y}/noRate`), unassignedAdded: fig(`${y}/unassignedAdded`), adjusted: fig(`${y}/adjusted`),
+        taxi: { count: 0, noVehicle: 0, trips: [] }, veh: new Map(), unassigned: vacc(`${y}/u`), hasUnassigned: false,
+        parts: new Map(), adjParts: new Map(), provisional: false,
+      };
+      accs.set(y, a);
+    }
+    return a;
+  };
+
+  // ---- 5.1: sort each trip. One predicate per bucket (T6.64). ----
+  const counted: Counted[] = [];
+  items.forEach((it, seq) => {
+    if (it.kind !== 'trip') return;
+    const d = date(it.start), y = Number(d.slice(0, 4));
+    if (it.mode === 'taxi') { // OUT-07: a count; VEH-04 evidence says no vehicle was in use
+      const a = acc(y);
+      a.taxi.count++;
+      if (it.evidence.some((e) => e.rule === 'VEH-04')) a.taxi.noVehicle++;
+      a.taxi.trips.push({ seq, rule: 'OUT-07', miles: (it.distance?.value ?? 0) / METERS_PER_MILE });
+      return;
+    }
+    if (it.mode !== 'drive') return;
+    const miles = (it.distance?.value ?? 0) / METERS_PER_MILE;
+    if (it.awaiting !== null) { // OUT-01: a trip awaiting an answer is out of every total but stays visible
+      put(acc(y).inReview, { seq, rule: it.awaiting, miles });
+      return;
+    }
+    if (it.distance === null) return;
+    const vehicle = it.vehicle !== null && known.has(it.vehicle.value) ? it.vehicle.value : null;
+    counted.push({ seq, date: d, year: y, start: it.start, vehicle, miles, open: it.reviews[0]?.rule ?? null, category: it.category?.value ?? null, kind: null, rule: '', fromCommute: false, iv: null });
+    const c = counted[counted.length - 1]!;
+    if (c.open !== null || c.category === null) return;
+    const s = settingsOf(y), cat = c.category;
+    if ((DEDUCTIBLE as readonly string[]).includes(cat)) { c.kind = 'business'; c.rule = 'OUT-02'; }
+    else if (cat === 'commute_accepted' && s.acceptedOrders) { c.kind = 'business'; c.rule = 'OUT-13'; c.fromCommute = true; } // OUT-13 first: counted once
+    else if (COMMUTE.includes(cat)) {
+      const chain = it.chain;
+      if (s.officeHome !== null && !s.officeLost && chain !== null && chain.straight && (chain.homes.length === 0 || chain.homes.includes(s.officeHome))) {
+        c.kind = 'business'; c.rule = 'OUT-12'; c.fromCommute = true; // OUT-12 (a), (b), (c)
+      } else c.kind = 'commute';
+    }
+  });
+
+  // ---- 5.5: intervals (VEH-09) over the same counted trips ----
+  const readingsOf = new Map<string, OdometerReading[]>();
+  for (const r of input.readings) if (known.has(r.vehicle)) readingsOf.set(r.vehicle, [...(readingsOf.get(r.vehicle) ?? []), r]);
+  for (const l of readingsOf.values()) l.sort((a, b) => a.at - b.at);
+  const intervals: Interval[] = [];
+  const ivsOf = new Map<string, Interval[]>();
+  for (const v of input.vehicles) {
+    const rs = readingsOf.get(v.id) ?? [];
+    const ps = periods.filter((p) => p.vehicle === v.id);
+    const list: Interval[] = [];
+    for (let n = 0; n + 1 < rs.length; n++) {
+      const r1 = rs[n]!, r2 = rs[n + 1]!;
+      const id = `interval/${v.id}/${n}`;
+      list.push({ id, vehicle: v.id, from: r1, to: r2, odometer: r2.miles - r1.miles, drive: fig(`${id}/drive`), business: fig(`${id}/business`), ratio: null, factor: null, gap: hasGap(ps, date(r1.at), date(r2.at)), check: false });
+    }
+    ivsOf.set(v.id, list);
+    intervals.push(...list);
+  }
+  for (const c of counted) {
+    if (c.vehicle === null) continue;
+    const rs = readingsOf.get(c.vehicle) ?? [];
+    const k = lowerBound(rs.map((r) => r.at), c.start + 1) - 1; // the last reading at or before the start
+    if (k < 0 || k >= rs.length - 1) continue;
+    const iv = ivsOf.get(c.vehicle)![k]!;
+    c.iv = iv;
+    put(iv.drive, { seq: c.seq, rule: 'OUT-01', miles: c.miles });
+    if (c.kind === 'business') put(iv.business, { seq: c.seq, rule: c.rule, miles: c.miles });
+  }
+  for (const iv of intervals) {
+    const drive = iv.drive.miles;
+    iv.ratio = iv.odometer === 0 ? null : drive / iv.odometer;
+    iv.check = Math.max(iv.odometer, drive) >= 100 && (iv.odometer === 0 || iv.ratio! < 0.75 || iv.ratio! > 1.03); // VEH-09
+    iv.factor = iv.gap ? 1 : drive === 0 ? null : iv.odometer / drive; // OUT-09
+  }
+
+  // ---- 5.2, 5.5: the figures of each trip ----
+  for (const c of counted) {
+    const a = acc(c.year);
+    const v = c.vehicle === null ? a.unassigned : a.veh.get(c.vehicle) ?? (a.veh.set(c.vehicle, vacc(`${c.year}/v/${c.vehicle}`)), a.veh.get(c.vehicle)!);
+    if (c.vehicle === null) a.hasUnassigned = true;
+    put(a.drive, { seq: c.seq, rule: 'OUT-01', miles: c.miles });
+    put(v.drive, { seq: c.seq, rule: 'OUT-01', miles: c.miles });
+    if (c.open !== null) { // OUT-01, OUT-02: in the drive total, in no business or commuting figure
+      put(a.driveInReview, { seq: c.seq, rule: c.open, miles: c.miles });
+      put(a.inReview, { seq: c.seq, rule: c.open, miles: c.miles });
+      put(v.inReview, { seq: c.seq, rule: c.open, miles: c.miles });
+      continue;
+    }
+    if (c.kind === null) continue;
+    const factor = c.iv?.factor ?? 1;
+    const bad = c.iv !== null && c.iv.check && !c.iv.gap; // OUT-09: still in review
+    if (c.kind === 'commute') {
+      put(a.commuting, { seq: c.seq, rule: 'OUT-10', miles: c.miles });
+      put(v.line31, { seq: c.seq, rule: 'OUT-10', miles: c.miles });
+      put(v.alt31, { seq: c.seq, rule: 'OUT-10', miles: c.miles * factor, factor });
+      if (bad) v.provisional = true;
+      continue;
+    }
+    const rate = rateOn(c.date);
+    const ref: TraceRef = { seq: c.seq, rule: c.rule, miles: c.miles, ...(rate ? { rate: rate.perMile } : {}) };
+    put(a.business, ref);
+    put(v.line30, ref);
+    const cat = c.category!;
+    put(a.byCategory[cat] ??= fig(`${c.year}/business/${cat}`), ref);
+    if (c.fromCommute) { put(a.fromCommute, ref); put(v.fromCommute, ref); }
+    put(a.adjusted, { ...ref, miles: c.miles * factor, factor });
+    put(v.alt30, { ...ref, miles: c.miles * factor, factor });
+    if (bad) { a.provisional = true; v.provisional = true; }
+    if (rate === null) put(a.noRate, ref);
+    else {
+      const p = a.parts.get(rate.first) ?? { rate, miles: 0, dollars: 0 };
+      p.miles += c.miles;
+      a.parts.set(rate.first, p);
+      a.adjParts.set(rate.first, (a.adjParts.get(rate.first) ?? 0) + c.miles * factor);
+    }
+  }
+
+  // ---- 5.3: the odometer (VEH-07, VEH-08), per vehicle ----
+  const midnight = (d: DateText): number => utcFromLocal(d, '00:00', timeZone) ?? utcFromLocal(d, '01:00', timeZone) ?? Date.parse(`${d}T00:00:00Z`);
+  interface Series { starts: number[]; prefix: number[]; list: Counted[] }
+  const seriesOf = new Map<string, Series>();
+  for (const v of input.vehicles) {
+    const list = counted.filter((c) => c.vehicle === v.id).sort((x, y) => x.start - y.start);
+    const prefix = [0];
+    for (const c of list) prefix.push(prefix[prefix.length - 1]! + c.miles);
+    seriesOf.set(v.id, { starts: list.map((c) => c.start), prefix, list });
+  }
+  /** The measured miles of a vehicle's trips starting in [a, b). */
+  const M = (s: Series, a: number, b: number): number => (b <= a ? 0 : s.prefix[lowerBound(s.starts, b)]! - s.prefix[lowerBound(s.starts, a)]!);
+  const stretchOf = (vid: string, year: number): { from: number; to: number } | null => {
+    const yStart = midnight(`${year}-01-01`), yEnd = midnight(`${year + 1}-01-01`);
+    if (only?.id === vid) return { from: yStart, to: yEnd }; // VEH-08 (design 0034): VEH-01's one car, the whole year
+    const ps = periods.filter((p) => p.vehicle === vid);
+    if (ps.length === 0) return null;
+    const first = ps.reduce((m, p) => (p.first < m ? p.first : m), ps[0]!.first);
+    const end = ps.some((p) => p.last === null) ? yEnd : midnight(addDays(ps.reduce((m, p) => (p.last! > m ? p.last! : m), ps[0]!.last!), 1));
+    const from = Math.max(midnight(first), yStart), to = Math.min(end, yEnd);
+    return from < to ? { from, to } : null;
+  };
+  const totalOf = (vid: string, year: number, id: string): OdometerTotal => {
+    const s = seriesOf.get(vid)!, rs = readingsOf.get(vid) ?? [];
+    const st = stretchOf(vid, year);
+    const estimated = fig(`${id}/estimated`);
+    const yStart = midnight(`${year}-01-01`);
+    if (st === null) {
+      const z: OdoValue = { at: yStart, miles: 0, case: 'd', readings: [] };
+      return { miles: 0, from: yStart, to: yStart, start: z, end: z, estimated, noReadings: rs.length === 0 };
+    }
+    const take = (a: number, b: number): void => { // VEH-07 (c), (d): the trips standing in for readings
+      for (let k = lowerBound(s.starts, a); k < s.list.length && s.list[k]!.start < b; k++) put(estimated, { seq: s.list[k]!.seq, rule: 'VEH-07', miles: s.list[k]!.miles });
+    };
+    if (rs.length === 0) { // VEH-07 (d)
+      take(st.from, st.to);
+      const end = M(s, st.from, st.to);
+      return { miles: end, from: st.from, to: st.to, start: { at: st.from, miles: 0, case: 'd', readings: [] }, end: { at: st.to, miles: end, case: 'd', readings: [] }, estimated, noReadings: true };
+    }
+    const value = (t: number): OdoValue => {
+      const i = lowerBound(rs.map((r) => r.at), t); // first reading at or after t
+      const hit = rs[i];
+      if (hit !== undefined && hit.at === t) return { at: t, miles: hit.miles, case: 'a', readings: [hit.id] }; // VEH-07 (a)
+      if (i === 0) return { at: t, miles: rs[0]!.miles - M(s, t, rs[0]!.at), case: 'c', readings: [rs[0]!.id] };
+      if (i === rs.length) { const l = rs[i - 1]!; return { at: t, miles: l.miles + M(s, l.at, t), case: 'c', readings: [l.id] }; }
+      const r1 = rs[i - 1]!, r2 = rs[i]!, all = M(s, r1.at, r2.at); // VEH-07 (b)
+      const share = all > 0 ? M(s, r1.at, t) / all : (t - r1.at) / (r2.at - r1.at);
+      return { at: t, miles: r1.miles + (r2.miles - r1.miles) * share, case: 'b', readings: [r1.id, r2.id] };
+    };
+    const start = value(st.from), end = value(st.to);
+    take(st.from, Math.min(st.to, rs[0]!.at));
+    take(Math.max(st.from, rs[rs.length - 1]!.at), st.to);
+    return { miles: end.miles - start.miles, from: st.from, to: st.to, start, end, estimated, noReadings: false };
+  };
+
+  // ---- 5.4, 5.6: shares, rows (OUT-03, OUT-10) and the year reports ----
+  const years: YearReport[] = [...accs.values()].sort((x, y) => x.year - y.year).map((a): YearReport => {
+    const y = a.year;
+    const rows: PartVRow[] = [];
+    const stretches = new Map<string, { from: number; to: number } | null>();
+    for (const v of input.vehicles) {
+      const st = stretchOf(v.id, y);
+      stretches.set(v.id, st);
+      if (st === null && !a.veh.has(v.id)) continue;
+      const own = a.veh.get(v.id) ?? vacc(`${y}/v/${v.id}`);
+      const total = totalOf(v.id, y, `${y}/v/${v.id}`);
+      const l30 = Math.round(own.line30.miles), l31 = Math.round(own.line31.miles), l33 = Math.round(total.miles);
+      const a30 = Math.round(own.alt30.miles), a31 = Math.round(own.alt31.miles);
+      rows.push({
+        vehicle: v, drive: own.drive, line30: own.line30, fromCommute: own.fromCommute, line31: own.line31, total, line32: l33 - l30 - l31, inReview: own.inReview,
+        alternative: { line30: own.alt30, line31: own.alt31, line32: l33 - a30 - a31, provisional: own.provisional },
+      });
+    }
+    // OUT-03: an unassigned trip is added unless every vehicle whose stretch holds its start has readings on both sides.
+    for (const c of counted) {
+      if (c.year !== y || c.vehicle !== null) continue;
+      const holders = input.vehicles.filter((v) => { const st = stretches.get(v.id); return st !== undefined && st !== null && st.from <= c.start && c.start < st.to; });
+      const inside = holders.length > 0 && holders.every((v) => { const rs = readingsOf.get(v.id) ?? []; return rs.some((r) => r.at <= c.start) && rs.some((r) => r.at > c.start); });
+      if (!inside) put(a.unassignedAdded, { seq: c.seq, rule: 'OUT-03', miles: c.miles });
+    }
+    const denominator = rows.reduce((s, r) => s + r.total.miles, 0) + a.unassignedAdded.miles;
+    const gpsBased = rows.some((r) => r.total.estimated.miles > 0) || a.unassignedAdded.trips.length > 0;
+    const parts = [...a.parts.values()].sort((p, q) => (p.rate.first < q.rate.first ? -1 : 1)).map((p) => ({ rate: p.rate, miles: p.miles, dollars: cents(p.miles * p.rate.perMile) }));
+    const adjDollars = [...a.adjParts].reduce((s, [first, m]) => s + cents(m * a.parts.get(first)!.rate.perMile), 0);
+    const s = settingsOf(y);
+    return {
+      year: y, drive: a.drive, driveInReview: a.driveInReview, inReview: a.inReview, business: a.business, fromCommute: a.fromCommute,
+      byCategory: a.byCategory, commuting: a.commuting,
+      deduction: { parts, dollars: parts.reduce((t, p) => t + p.dollars, 0), noRate: a.noRate },
+      share: { value: denominator > 0 ? a.business.miles / denominator : null, denominator, unassignedAdded: a.unassignedAdded, gpsBased },
+      adjusted: { business: a.adjusted, dollars: adjDollars, provisional: a.provisional },
+      taxi: a.taxi, rows,
+      unassigned: a.hasUnassigned ? { drive: a.unassigned.drive, line30: a.unassigned.line30, line31: a.unassigned.line31, inReview: a.unassigned.inReview } : null,
+      flags: [...(input.homeUnconfirmed ? ['home_unconfirmed' as const] : []), ...(s.officeLost ? ['office_lost' as const] : [])],
+    };
+  });
+  return { years, intervals };
+}
+
+/** OUT-09: the interval spans a gap when some local date from its first reading's to its last one's lies inside the periods' hull but in none of them. */
+function hasGap(ps: readonly VehiclePeriod[], d1: DateText, d2: DateText): boolean {
+  if (ps.length === 0) return false;
+  const lo = ps.reduce((m, p) => (p.first < m ? p.first : m), ps[0]!.first);
+  const open = ps.some((p) => p.last === null);
+  const hi = open ? null : ps.reduce((m, p) => (p.last! > m ? p.last! : m), ps[0]!.last!);
+  for (let d = d1; d <= d2; d = addDays(d, 1)) {
+    if (d >= lo && (hi === null || d <= hi) && !ps.some((p) => covers(p, d))) return true;
+  }
+  return false;
+}
+
+/** OUT-06: every figure of the report, for the trace lookup by id. The taxi list of a year is one too (`<year>/taxi`). */
+export function figuresOf(r: Report): Figure[] {
+  const out: Figure[] = [];
+  for (const y of r.years) {
+    out.push(y.drive, y.driveInReview, y.inReview, y.business, y.fromCommute, ...Object.values(y.byCategory), y.commuting, y.deduction.noRate, y.share.unassignedAdded, y.adjusted.business);
+    out.push({ id: `${y.year}/taxi`, miles: y.taxi.trips.reduce((s, t) => s + t.miles, 0), trips: y.taxi.trips });
+    for (const w of y.rows) out.push(w.drive, w.line30, w.fromCommute, w.line31, w.total.estimated, w.inReview, w.alternative.line30, w.alternative.line31);
+    if (y.unassigned) out.push(y.unassigned.drive, y.unassigned.line30, y.unassigned.line31, y.unassigned.inReview);
+  }
+  for (const iv of r.intervals) out.push(iv.drive, iv.business);
+  return out;
 }
