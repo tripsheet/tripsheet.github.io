@@ -13,6 +13,9 @@ const PERSISTENCE_TEXT: Record<Persistence, string> = {
 // Persistence is asked once per page load, after storage is open; a blocked tab never asks.
 let asked: Promise<Persistence> | null = null;
 
+/** STO-11 (D-56): shown while the mark of a cut-off recompute is in the working DB. */
+const RUN_CUT_OFF_TEXT = 'The last recompute did not finish, perhaps because the device ran out of memory, so it was not started again. Your data is safe: export the vault or make a backup, then press "Recompute from scratch" to try again.';
+
 const when = (t: number): string => new Date(t).toLocaleString();
 
 /** STO-06, STO-07 (Q1): plain text for the confirmation; every number is ours, nothing comes from the file's text. */
@@ -81,6 +84,7 @@ export function StoragePanel() {
       {state.kind === 'ready' && (
         <>
           {state.error !== undefined && <p role="alert">Computing at startup failed: {state.error}</p>}
+          {state.status.runCutOff && <p role="alert">{RUN_CUT_OFF_TEXT}</p>}
           <ul>
             <li>Persistent storage: {persistence === null ? 'asking…' : PERSISTENCE_TEXT[persistence]}</li>
             <li>Vault schema version: {state.status.vaultSchema}</li>

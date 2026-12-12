@@ -76,3 +76,20 @@ export function readComputedSources(work: Database): string | null {
   const v = work.selectValue("SELECT value FROM meta WHERE key = 'sources'") as string | undefined;
   return v ?? null;
 }
+
+/**
+ * STO-11 (D-56; issue #166): a run in progress, committed before the run starts, so a tab killed during the run (out of
+ * memory) leaves it. writeWork drops it with every other table; endRun drops it after a run that threw.
+ */
+export function startRun(work: Database, now: number): void {
+  work.transaction(() => {
+    work.exec('CREATE TABLE IF NOT EXISTS run_started (at INTEGER NOT NULL) STRICT');
+    work.exec('DELETE FROM run_started');
+    work.exec({ sql: 'INSERT INTO run_started (at) VALUES (?)', bind: [now] });
+  });
+}
+
+export function endRun(work: Database): void { work.exec('DROP TABLE IF EXISTS run_started'); }
+
+/** STO-11: whether a run started and never ended. */
+export const runCutOff = (work: Database): boolean => work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'run_started'") === 1;

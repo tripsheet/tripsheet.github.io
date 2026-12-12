@@ -8,7 +8,7 @@ import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { forEachRawSource, migrateVault, readExportState, readRawSourceBytes, supersedeRawSources, readVaultInputs, type RawSource, type SourceKind } from '../storage/vault';
-import { readComputedSources, readComputedVersion, readWorkStatus, writeWork, type RejectedSource } from '../storage/work';
+import { endRun, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeWork, type RejectedSource } from '../storage/work';
 import { buildTracks } from './days';
 import type { StorageStatus } from './protocol';
 
@@ -19,6 +19,7 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
     vaultSchema: vault.selectValue('PRAGMA user_version') as number,
     pipelineVersion: PIPELINE_VERSION,
     rawSources: vault.selectValue('SELECT count(*) FROM raw_source') as number,
+    runCutOff: runCutOff(work),
     ...readWorkStatus(work),
   };
 }
@@ -92,6 +93,18 @@ export const isStale = (vault: Database, work: Database): boolean => readCompute
 
 /** STO-03: read every raw source and the vault, run the pipeline, then replace the working DB in one transaction. */
 export function recompute(vault: Database, work: Database, now: number): StorageStatus {
+  return guarded(work, now, () => runRecompute(vault, work, now));
+}
+
+/** STO-11: every run is marked before it starts and unmarked when it ends, by writeWork or by a throw. */
+function guarded<T>(work: Database, now: number, run: () => T): T {
+  startRun(work, now);
+  try { return run(); } finally {
+    try { endRun(work); } catch { /* the mark stays: the next start will not repeat the run */ }
+  }
+}
+
+function runRecompute(vault: Database, work: Database, now: number): StorageStatus {
   const l = load(vault);
   const result = runPipeline({ ...l.files, given: l.given, answers: l.answers });
   writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(result));
@@ -106,6 +119,10 @@ export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt
  * written first (origins then point only at stored files), then the vault.
  */
 export function recomputeAfterImport(vault: Database, work: Database, now: number): { status: StorageStatus; replaced: ReplacedSource[]; trimmed: ReplacedSource[] } {
+  return guarded(work, now, () => runAfterImport(vault, work, now));
+}
+
+function runAfterImport(vault: Database, work: Database, now: number): { status: StorageStatus; replaced: ReplacedSource[]; trimmed: ReplacedSource[] } {
   const l = load(vault);
   const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
   const full = runPipeline(input);
@@ -142,9 +159,13 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
   return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary) };
 }
 
-/** Startup: migrate the vault (STO-04), then recompute when the stored pipeline version is missing or differs (STO-03). */
+/**
+ * Startup: migrate the vault (STO-04); if the previous run was cut off, open without recomputing (STO-11, `runCutOff` in the status); else
+ * recompute when the stored pipeline version is missing or differs, or the sources differ (STO-03).
+ */
 export function startStorage(vault: Database, work: Database, now: number): StorageStatus {
   migrateVault(vault);
+  if (runCutOff(work)) return readStatus(vault, work);
   const stored = readComputedVersion(work);
   // STO-03: also when the recorded raw sources differ from the vault's (an import cut off between two files).
   if (stored === null || stored !== PIPELINE_VERSION || isStale(vault, work)) return recompute(vault, work, now);
