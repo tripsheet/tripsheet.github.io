@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { utcFromLocal } from '../../src/core/time';
 import {
-  checkMiles, checkOdometerOrder, checkRange, checkReading, checkVehicle, overlapRanges, readingsConflict,
+  answerDates, checkMiles, checkOdometerOrder, extendPeriods, checkRange, checkReading, checkVehicle, overlapRanges, readingsConflict,
   type OdometerReading, type OverlapDefault, type Vehicle, type VehiclePeriod,
 } from '../../src/core/vehicles';
 
@@ -113,5 +113,26 @@ describe('VEH-02 overlapRanges', () => {
   it('an open new period over an open one gives an open range', () => {
     expect(overlapRanges({ vehicle: 'b', first: '2026-05-01', last: null }, [periods[0]!], [])).toEqual([
       { first: '2026-05-01', last: null, vehicles: ['a', 'b'], default: null }]);
+  });
+});
+
+describe('VEH-03 a: extendPeriods (design 0033, 5.5)', () => {
+  let n = 0;
+  const id = (): string => `new-${++n}`;
+  const periods = [period('p1', 'a', '2026-03-01', '2026-03-03'), period('p2', 'a', '2026-03-10', null), period('q', 'b', '2026-03-04', '2026-03-04')];
+  it('extends a period forward, or backward, and leaves a covered date alone', () => {
+    expect(extendPeriods('a', ['2026-03-04'], periods, id)).toEqual([period('p1', 'a', '2026-03-01', '2026-03-04')]);
+    expect(extendPeriods('a', ['2026-03-09'], periods, id)).toEqual([period('p2', 'a', '2026-03-09', null)]);
+    expect(extendPeriods('a', ['2026-03-02', '2026-03-11'], periods, id)).toEqual([]);
+  });
+  it('chains consecutive dates and adds a one-day period where nothing touches', () => {
+    expect(extendPeriods('a', ['2026-03-04', '2026-03-05', '2026-03-06'], periods, id)).toEqual([period('p1', 'a', '2026-03-01', '2026-03-06')]);
+    expect(extendPeriods('a', ['2026-03-06'], periods, id)).toEqual([period('new-1', 'a', '2026-03-06', '2026-03-06')]);
+    expect(extendPeriods('a', ['2026-03-20', '2026-03-21'], [], id)).toEqual([period('new-2', 'a', '2026-03-20', '2026-03-21')]);
+  });
+  it('answerDates lists the local dates of the drives in the range, ascending', () => {
+    const t = (s: string, mode: 'drive' | 'walk' | 'taxi', rule?: string) => ({ start: Date.parse(s), mode, evidence: rule ? [{ rule, note: '' }] : [] }) as never;
+    const trips = [t('2026-03-05T03:00:00Z', 'drive'), t('2026-03-04T15:00:00Z', 'drive'), t('2026-03-04T16:00:00Z', 'walk'), t('2026-03-06T15:00:00Z', 'taxi', 'VEH-04'), t('2026-03-07T15:00:00Z', 'taxi')];
+    expect(answerDates(trips, { start: Date.parse('2026-03-04T00:00:00Z'), end: Date.parse('2026-03-08T00:00:00Z') }, NY)).toEqual(['2026-03-04', '2026-03-06']);
   });
 });

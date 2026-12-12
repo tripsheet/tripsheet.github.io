@@ -62,6 +62,10 @@ export interface Review {
   rule: string; question: string; key: TimeRange & { position?: LatLng };
   /** SRC-07: the Timeline files (SRC-05 file ids) to choose from, the latest import first. */
   files?: string[];
+  /** VEH-03 (a), REV-07 (c): the stored vehicle answer this item is about (deleted vehicle, lost, camera). */
+  answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
+  /** REV-07 (c): the fact keys (`dashcam:<file id>`) the camera recorded under the answer. */
+  facts?: string[];
 }
 
 /** Kind of a user label (LOC-03, LOC-05; design 0012). */
@@ -161,6 +165,8 @@ export interface BuildInput {
   answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[] };
   /** VEN-07: venues placed by hand (the vault); [] until phase 3. */
   venues: readonly ManualVenue[];
+  /** SEG-12 (a): whether a Google drive at the edge of camera time starting at `t` may ask; absent means always. Not read by (b), (c), which keep asking on every date (D-60). */
+  seg12Asks?: (t: number) => boolean;
 }
 
 /** Working items: the output types plus what the build needs and then drops. */
@@ -414,6 +420,7 @@ export function buildTimeline(input: BuildInput): Timeline {
 
   const blocks: Block[] = [];
   const awaiting = new Set<number>();
+  const seg12Asks = input.seg12Asks ?? (() => true);
   let haltCounter = 0;
   const skipped = new Map<number, string>();
   const effective: (TimeRange & { startFix?: LatLng })[] = []; // the part of dashcam time the dashcam builds; the fix where an open start is
@@ -445,14 +452,14 @@ export function buildTimeline(input: BuildInput): Timeline {
         const over = stop - D.start;
         const reaches = firstRun !== undefined && a.end > firstRun.start;
         if (reaches || over > CUT_MS) lo2 = Math.max(lo2, stop);
-        if (over > CUT_MS) { awaiting.add(idx); touched.push(idx); }
+        if (over > CUT_MS) { if (seg12Asks(a.start)) awaiting.add(idx); touched.push(idx); } // SEG-12 (a): the period gate
       }
       if (a.start < D.end && a.end > D.end && !rightOpen) {
         const from = Math.max(a.start, lastRun?.end ?? D.start);
         const over = D.end - from;
         const reaches = lastRun !== undefined && a.start < lastRun.end;
         if (reaches || over > CUT_MS) hi2 = Math.min(hi2, from);
-        if (over > CUT_MS) { awaiting.add(idx); touched.push(idx); }
+        if (over > CUT_MS) { if (seg12Asks(a.start)) awaiting.add(idx); touched.push(idx); } // SEG-12 (a): the period gate
       }
     }
     if (hi2 < lo2) hi2 = lo2;

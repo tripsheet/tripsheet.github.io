@@ -30,7 +30,7 @@ function timeline(starts: string[], o: (i: number) => Partial<Trip> = () => ({})
 }
 const shape = (items: Item[]) => items.map((i) => [i.kind, i.start, i.end]);
 const run = (items: Item[], v: VehicleInput | undefined, ctx: { orderTimes?: number[]; blocks?: { start: number; end: number }[] } = {}) =>
-  assignVehicles(items, v, { timeZone: NY, orderTimes: ctx.orderTimes ?? [], blocks: ctx.blocks ?? [] });
+  assignVehicles(items, v, { timeZone: NY, orderTimes: ctx.orderTimes ?? [], blocks: ctx.blocks ?? [], dashcam: [] });
 const trips = (items: Item[]): Trip[] => items.filter((i): i is Trip => i.kind === 'trip');
 
 describe('VEH-01 one car (D-59)', () => {
@@ -134,10 +134,10 @@ describe('VEH-04: veh-no-vehicle-day', () => {
     const t = trips(r.items);
     expect(t.map((x) => x.mode)).toEqual(['drive', 'drive', 'drive', 'drive']);
     expect(t.map((x) => x.reviews.map((q) => q.question))).toEqual([
-      ['No vehicle was in use on this date, but the camera recorded this drive. Which vehicle was this?'],
-      ['No vehicle was in use on this date, but the camera recorded this drive. Which vehicle was this?'],
-      ['No vehicle was in use on this date, but you worked that day. Which vehicle was this?'],
-      ['No vehicle was in use on this date, but you worked that day. Which vehicle was this?'],
+      ['No vehicle was in use on 2026-03-05, but the camera recorded a drive. Which vehicle did you use for these drives?'],
+      ['No vehicle was in use on 2026-03-05, but the camera recorded a drive. Which vehicle did you use for these drives?'],
+      ['No vehicle was in use on 2026-03-06, but you worked that day. Which vehicle did you use for these drives?'],
+      ['No vehicle was in use on 2026-03-07, but you worked that day. Which vehicle did you use for these drives?'],
     ]);
     expect(r.reviews).toEqual([]);
   });
@@ -145,7 +145,7 @@ describe('VEH-04: veh-no-vehicle-day', () => {
     const answered = [{ rule: 'SEG-12', note: 'the user answered the question about this drive' }];
     const t = trips(run(timeline(['2026-03-05T15:00:00Z'], () => ({ evidence: answered })), v).items)[0]!;
     expect(t.mode).toBe('drive');
-    expect(t.reviews.map((q) => q.question)).toEqual(['No vehicle was in use on this date, but you said this was your own car. Which vehicle was this?']);
+    expect(t.reviews.map((q) => q.question)).toEqual(['No vehicle was in use on 2026-03-05, but you said a drive was your own car. Which vehicle did you use for these drives?']);
   });
   it('a Flex block that crosses midnight covers the second day too', () => {
     const items = timeline(['2026-03-06T15:00:00Z']);
@@ -186,7 +186,7 @@ describe('runPipeline with vehicles', () => {
   const none = runPipeline({ ...base, given });
   const strip = (items: Item[]) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
 
-  it('is version 12', () => { expect(PIPELINE_VERSION).toBe(12); });
+  it('is version 13', () => { expect(PIPELINE_VERSION).toBe(13); });
   it('empty vehicles give the assumed car, which only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [], periods: [], defaults: [] } } });
     expect(r).toEqual(none);

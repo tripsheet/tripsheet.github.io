@@ -42,7 +42,7 @@ describe('vehicles and settings writes (design 0032)', () => {
     await write({ op: 'period', period: { vehicle: v.id, first: '2026-03-01', last: '2026-03-01' }, defaults: null }, 3000);
     expect(trips().find((t) => t.mode !== 'walk')!.mode).toBe('drive'); // after the span: stays a drive, bulk item
     expect(otherReviews(work).filter((r) => r.rule === 'VEH-04')).toHaveLength(1); // VEH-04 b, listed with the other items
-    expect(readQueue(vault, work).items.find((q) => q.rule === 'VEH-04')).toMatchObject({ offers: [], approve: null, evidence: [{ rule: 'VEH-04' }] });
+    expect(readQueue(vault, work).items.find((q) => q.rule === 'VEH-04')).toMatchObject({ offers: [{ label: 'Mark all as no car', kind: 'tripVehicles' }], approve: null });
     const r = setup(await write({ op: 'period', period: { vehicle: v.id, first: '2026-03-03', last: null }, defaults: null }, 4000));
     expect(computed()).toBe('4000');
     expect(trips().filter((t) => t.mode === 'taxi')).toHaveLength(1);
@@ -149,7 +149,7 @@ describe('vehicles and settings writes (design 0032)', () => {
     const items = [
       { kind: 'trip', start: noon, end: noon + 600_000, mode: 'drive', parts: [], evidence: [], reviews: [], confidence: 1, awaiting: null },
     ] as unknown as Item[];
-    const out = assignVehicles(items, { vehicles: s.vehicles, periods: s.periods, defaults: s.defaults }, { timeZone: 'UTC', orderTimes: [], blocks: [] });
+    const out = assignVehicles(items, { vehicles: s.vehicles, periods: s.periods, defaults: s.defaults }, { timeZone: 'UTC', orderTimes: [], blocks: [], dashcam: [] });
     expect((out.items[0] as Trip).vehicle?.value).toBe(b.id);
   });
 

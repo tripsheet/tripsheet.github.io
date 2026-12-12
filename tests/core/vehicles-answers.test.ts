@@ -1,0 +1,168 @@
+// VEH-03 (a), VEH-04 per-day block, REV-07 (c), SEG-12 (a) period gate (design 0033, D-60) on invented items.
+import { describe, expect, it } from 'vitest';
+import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import type { ClockPeriod } from '../../src/core/dashcam';
+import {
+  assignVehicles, vehicleGate, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
+} from '../../src/core/vehicles';
+import { expandDay, type DayScenario } from '../helpers/dayScenario';
+
+interface Case extends DayScenario { name: string }
+const files = import.meta.glob('../fixtures/synthetic/SEG-12-*.json', { eager: true, import: 'default' }) as Record<string, { cases: Case[] }>;
+const all = (file: string, name: string): DayScenario =>
+  Object.entries(files).find(([p]) => p.endsWith(`${file}.json`))![1].cases.find((c) => c.name === name)!;
+
+const NY = 'America/New_York';
+const ms = (s: string): number => Date.parse(s);
+const car = (id: string): Vehicle => ({ id, name: `Car ${id}`, ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
+const period = (id: string, vehicle: string, first: string, last: string | null): VehiclePeriod => ({ id, vehicle, first, last });
+const stop = (start: number, end: number): Stop => ({
+  kind: 'stop', start, end, position: { value: { lat: 1, lng: 1 }, confidence: 1, evidence: [], source: 'visit' } as unknown as Stop['position'],
+  type: { value: 'unknown', confidence: 1, evidence: [], place: null } as unknown as Stop['type'], visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false,
+  events: [], confidence: 1, evidence: [], reviews: [],
+});
+const trip = (start: number, end: number, o: Partial<Trip> = {}): Trip => ({
+  kind: 'trip', start, end, mode: 'drive', parts: [], activities: [], route: null, awaiting: null, carryInMeters: 0, offerAt: null,
+  distance: { value: 1000, confidence: 1, evidence: [], source: 'activity' }, category: null, vehicle: null, confidence: 0.95, evidence: [], reviews: [], ...o,
+});
+function timeline(starts: string[], o: (i: number) => Partial<Trip> = () => ({})): Item[] {
+  const out: Item[] = [stop(ms(starts[0]!) - 3_600_000, ms(starts[0]!))];
+  starts.forEach((s, i) => { out.push(trip(ms(s), ms(s) + 600_000, o(i)), stop(ms(s) + 600_000, ms(s) + 3_600_000)); });
+  return out;
+}
+const shape = (items: Item[]) => items.map((i) => [i.kind, i.start, i.end]);
+const trips = (items: Item[]): Trip[] => items.filter((i): i is Trip => i.kind === 'trip');
+const ctx = (dashcam: ClockPeriod[] = [], blocks: VehicleContext['blocks'] = []): VehicleContext => ({ timeZone: NY, orderTimes: [], blocks, dashcam });
+const ans = (start: string, end: string, vehicle: string, keptFacts?: string[]): TripVehicleAnswer => ({ start: ms(start), end: ms(end), vehicle, ...(keptFacts ? { keptFacts } : {}) });
+/** Runs with answers; asserts that no item's kind, start or end differs from the run without answers (SEG-01 by construction). */
+function run(items: Item[], v: VehicleInput | undefined, answers: TripVehicleAnswer[], c = ctx()) {
+  const without = assignVehicles(items, v, c);
+  const r = assignVehicles(items, v, c, answers);
+  expect(shape(r.items)).toEqual(shape(without.items));
+  return r;
+}
+
+describe('VEH-03 a: veh-answer-matching', () => {
+  // Two vehicles in use on every date and no default: every drive asks "Which vehicle?".
+  const v: VehicleInput = { vehicles: [car('a'), car('b')], periods: [period('p1', 'a', '2026-03-01', null), period('p2', 'b', '2026-03-01', null)], defaults: [] };
+  const items = timeline(['2026-03-05T15:00:00Z', '2026-03-05T17:00:00Z', '2026-03-05T19:00:00Z']);
+  it('the latest answer wins on the overlap; the start on the range edge matches; the answer replaces the question', () => {
+    const r = run(items, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T19:00:00Z', 'a'), ans('2026-03-05T17:00:00Z', '2026-03-05T19:00:00Z', 'b')]);
+    const t = trips(r.items);
+    expect(t.map((x) => x.vehicle?.value)).toEqual(['a', 'b', 'b']);
+    expect(t.every((x) => x.reviews.length === 0 && x.vehicle!.confidence === 1)).toBe(true);
+    expect(t[0]!.vehicle!.evidence.map((e) => [e.rule, e.note])).toEqual([['VEH-03', 'your answer: Car a'], ['VEH-03', 'without your answer: a question']]);
+    expect(trips(assignVehicles(items, v, ctx()).items)[0]!.reviews).toHaveLength(1);
+  });
+  it('taxi and other set the mode, with no vehicle', () => {
+    const r = run(items, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'taxi'), ans('2026-03-05T16:30:00Z', '2026-03-05T18:00:00Z', 'other')]);
+    expect(trips(r.items).map((x) => [x.mode, x.vehicle, x.reviews.length])).toEqual([['taxi', null, 0], ['other', null, 0], ['drive', null, 1]]);
+  });
+  it('a trip split by recomputation keeps the answer on both parts', () => {
+    const split = timeline(['2026-03-05T15:00:00Z', '2026-03-05T15:20:00Z']);
+    const r = run(split, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'b')]);
+    expect(trips(r.items).map((x) => x.vehicle?.value)).toEqual(['b', 'b']);
+  });
+});
+
+describe('VEH-04: veh-day-block', () => {
+  const v: VehicleInput = { vehicles: [car('a')], periods: [period('p1', 'a', '2026-03-01', '2026-03-02'), period('p2', 'a', '2026-03-10', '2026-03-12')], defaults: [] };
+  const camera = { evidence: [{ rule: 'SEG-13', note: 'x' }] };
+  const items = timeline(['2026-03-05T15:00:00Z', '2026-03-05T17:00:00Z', '2026-03-05T19:00:00Z'], (i) => (i === 1 ? {} : camera));
+  it('two exception trips on one date carry one key; the plain taxi drive between takes the block answer', () => {
+    const plain = run(items, v, []);
+    const t = trips(plain.items);
+    expect(t.map((x) => x.mode)).toEqual(['drive', 'taxi', 'drive']);
+    expect(t[0]!.reviews[0]!.key).toEqual({ start: t[0]!.start, end: t[2]!.end });
+    expect(t[2]!.reviews[0]).toEqual(t[0]!.reviews[0]);
+    const r = run(items, v, [{ start: t[0]!.start, end: t[2]!.end, vehicle: 'a' }]);
+    expect(trips(r.items).map((x) => [x.mode, x.vehicle?.value, x.reviews.length])).toEqual([['drive', 'a', 0], ['drive', 'a', 0], ['drive', 'a', 0]]);
+  });
+  it('a no car block over a taxi drive keeps it taxi with confidence 1', () => {
+    const t = trips(run(items, v, []).items);
+    const r = run(items, v, [{ start: t[0]!.start, end: t[2]!.end, vehicle: 'taxi' }]);
+    expect(trips(r.items)[1]).toMatchObject({ mode: 'taxi', confidence: 1 });
+  });
+});
+
+describe('VEH-03 a: veh-deleted-vehicle and veh-lost-answer', () => {
+  const v: VehicleInput = { vehicles: [car('a')], periods: [period('p1', 'a', '2026-03-01', null)], defaults: [] };
+  const items = timeline(['2026-03-05T15:00:00Z', '2026-03-05T17:00:00Z']);
+  it('an answer naming a deleted vehicle is ignored, the computed value applies, and each trip carries the item', () => {
+    const a = ans('2026-03-05T14:00:00Z', '2026-03-05T18:00:00Z', 'gone');
+    const r = run(items, v, [a]);
+    expect(trips(r.items).map((x) => x.vehicle?.value)).toEqual(['a', 'a']);
+    for (const x of trips(r.items)) expect(x.reviews).toMatchObject([{ rule: 'VEH-03', answer: a, key: { start: a.start, end: a.end } }]);
+    expect(r.reviews).toEqual([]);
+  });
+  it('an answer that contains no drive is one standalone item, never also a deleted item', () => {
+    const a = ans('2026-03-06T14:00:00Z', '2026-03-06T18:00:00Z', 'gone');
+    const r = run(items, v, [a]);
+    expect(r.reviews).toMatchObject([{ rule: 'VEH-03', answer: a }]);
+    expect(trips(r.items).every((x) => x.reviews.length === 0)).toBe(true);
+  });
+});
+
+describe('VEH-01 with answers (D-60)', () => {
+  const items = timeline(['2026-03-05T15:00:00Z', '2026-03-05T17:00:00Z']);
+  const one: VehicleInput = { vehicles: [car('a')], periods: [], defaults: [] };
+  it('no car and other still apply under one car, and a vehicle answer naming it changes nothing', () => {
+    const r = run(items, one, [ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'taxi'), ans('2026-03-05T16:30:00Z', '2026-03-05T18:00:00Z', 'a')]);
+    expect(trips(r.items).map((x) => [x.mode, x.vehicle?.value, x.reviews.length])).toEqual([['taxi', undefined, 0], ['drive', 'a', 0]]);
+  });
+  it('an answer naming a deleted vehicle is ignored and asks, as in the normal path', () => {
+    const a = ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'gone');
+    const t = trips(run(items, one, [a]).items);
+    expect(t[0]).toMatchObject({ mode: 'drive', vehicle: { value: 'a' }, reviews: [{ rule: 'VEH-03', answer: a }] });
+  });
+});
+
+describe('REV-07 c: veh-no-car-camera-run', () => {
+  const v: VehicleInput = { vehicles: [car('a'), car('b')], periods: [period('p1', 'a', '2026-03-01', null)], defaults: [] };
+  const F1 = 'a'.repeat(64), F2 = 'b'.repeat(64);
+  const fix = (fileId: string) => ({ origin: { fileId, line: 2 } });
+  const dashcam = [{ fixes: [fix(F1), fix(F1), fix(F2)] }] as unknown as ClockPeriod[];
+  const part = (first: number, last: number) => [{ source: 'dashcam' as const, start: 0, end: 1, period: 0, first, last }];
+  const items = timeline(['2026-03-05T15:00:00Z', '2026-03-05T17:00:00Z'], (i) => ({ parts: i === 0 ? part(0, 1) : part(2, 2) }));
+  const range = ['2026-03-05T14:00:00Z', '2026-03-05T18:00:00Z'] as const;
+  it('the no car answer applies and REV-07 names the file; a kept file closes it; a second file asks again', () => {
+    const open = run(items, v, [ans(...range, 'taxi')], ctx(dashcam));
+    expect(trips(open.items).map((x) => x.mode)).toEqual(['taxi', 'taxi']);
+    expect(trips(open.items)[0]!.reviews).toMatchObject([{ rule: 'REV-07', facts: [`dashcam:${F1}`, `dashcam:${F2}`] }]);
+    const kept = run(items, v, [ans(...range, 'taxi', [`dashcam:${F1}`, `dashcam:${F2}`])], ctx(dashcam));
+    expect(trips(kept.items).every((x) => x.reviews.length === 0)).toBe(true);
+    const more = run(items, v, [ans(...range, 'other', [`dashcam:${F1}`])], ctx(dashcam));
+    expect(trips(more.items)[1]!.reviews.map((r) => r.rule)).toEqual(['REV-07']);
+    expect(trips(more.items)[0]!.reviews).toEqual([]);
+  });
+  it('a vehicle answer over the camera run raises no REV-07', () => {
+    expect(trips(run(items, v, [ans(...range, 'a')], ctx(dashcam)).items).every((x) => x.reviews.length === 0)).toBe(true);
+  });
+});
+
+describe('SEG-12 a: seg12-period-gate (D-60)', () => {
+  const sc = all('SEG-12-edge-drive', 'straddling drive awaits');
+  const build = (asks?: (t: number) => boolean) => buildTimeline({ ...expandDay(sc), ...(asks ? { seg12Asks: asks } : {}) }).items;
+  it('an edge drive on a date no period covers is not awaiting; on a covered date it awaits', () => {
+    expect(trips(build((): boolean => false))[0]).toMatchObject({ awaiting: null, mode: 'drive', reviews: [] });
+    expect(trips(build((): boolean => true))[0]!.awaiting).toBe('SEG-12');
+    expect(trips(build())[0]!.awaiting).toBe('SEG-12');
+  });
+  it('a gated drive on a date outside the periods then becomes taxi through VEH-04', () => {
+    const items = build(() => false);
+    const v: VehicleInput = { vehicles: [car('a')], periods: [period('p1', 'a', '2026-01-01', '2026-01-02'), period('p2', 'a', '2026-01-10', null)], defaults: [] };
+    const r = assignVehicles(items, v, { timeZone: 'UTC', orderTimes: [], blocks: [], dashcam: [] });
+    expect(trips(r.items)[0]!.mode).toBe('taxi');
+  });
+  it('a (b) drive still asks whatever the gate says', () => {
+    const c = all('SEG-12-not-moved-drive', '14 mi over 40 m');
+    const items = buildTimeline({ ...expandDay(c), seg12Asks: () => false }).items;
+    expect(items.flatMap((i) => i.reviews.map((r) => r.rule))).toEqual(['SEG-12']);
+  });
+  it('vehicleGate: always true with one car or no period; otherwise by the period of an existing vehicle', () => {
+    expect(vehicleGate(undefined, NY)(0)).toBe(true);
+    expect(vehicleGate({ vehicles: [car('a'), car('b')], periods: [], defaults: [] }, NY)(0)).toBe(true);
+    const g = vehicleGate({ vehicles: [car('a'), car('b')], periods: [period('p', 'a', '2026-03-05', '2026-03-05'), period('q', 'gone', '2026-03-09', null)], defaults: [] }, NY);
+    expect([g(ms('2026-03-05T15:00:00Z')), g(ms('2026-03-06T15:00:00Z')), g(ms('2026-03-10T15:00:00Z'))]).toEqual([true, false, false]);
+  });
+});
