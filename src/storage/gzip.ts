@@ -3,12 +3,27 @@
 // bytes, so nothing depends on which gzip bytes a browser produces.
 import { Sha256 } from './sha256';
 
-/** STO-12: a stored row as the readers get it: `bytes` is gzip when `encoding` is `gzip`. */
-export interface Packed { encoding: 'none' | 'gzip'; bytes: Uint8Array }
+/** STO-12: a stored row as the readers get it: `bytes` is gzip when `encoding` is `gzip`; `size` is the stored bytes' length uncompressed. */
+export interface Packed { encoding: 'none' | 'gzip'; size: number; bytes: Uint8Array }
 
 type Transform = { writable: WritableStream<Uint8Array>; readable: ReadableStream<Uint8Array> };
-// A stream over the bytes; a Blob keeps the chunking to the engine.
-const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> => new Blob([bytes as BlobPart]).stream() as ReadableStream<Uint8Array>;
+/** Input pieces fed to the decompressor: one piece inflates to at most about 1000 times its size, so a limit is checked after at most this much work. */
+const SLICE = 16 * 1024;
+
+/**
+ * A pull-based stream over the bytes in 16 KiB slices (highWaterMark 0): the decompressor is fed only as fast as its output
+ * is read, and a reader that stops cancels the rest. Not Blob.stream(), which would hand the engine the whole input at once.
+ */
+function slices(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (at >= bytes.length) { c.close(); return; }
+      c.enqueue(bytes.subarray(at, at + SLICE));
+      at += SLICE;
+    },
+  }, { highWaterMark: 0 });
+}
 
 /** The chunks of a stream, each passed to `fn`; a thrown error or `false` from `fn` stops reading and releases the stream. */
 async function each(stream: ReadableStream<Uint8Array>, fn: (chunk: Uint8Array) => boolean | void): Promise<void> {
@@ -24,7 +39,7 @@ async function each(stream: ReadableStream<Uint8Array>, fn: (chunk: Uint8Array) 
   }
 }
 
-const gunzip = (gz: Uint8Array): ReadableStream<Uint8Array> => streamOf(gz).pipeThrough(new DecompressionStream('gzip') as Transform);
+const gunzip = (gz: Uint8Array): ReadableStream<Uint8Array> => slices(gz).pipeThrough(new DecompressionStream('gzip') as Transform);
 
 /**
  * STO-12: gzip the bytes, then decompress the result as a stream and compare it with the input chunk by chunk and in
@@ -32,7 +47,7 @@ const gunzip = (gz: Uint8Array): ReadableStream<Uint8Array> => streamOf(gz).pipe
  */
 export async function pack(bytes: Uint8Array): Promise<Uint8Array> {
   const cs = new CompressionStream('gzip') as Transform;
-  const chunks: Uint8Array[] = [];
+  let chunks: Uint8Array[] = [];
   let total = 0;
   const reading = each(cs.readable, (c) => { chunks.push(c); total += c.length; });
   const writer = cs.writable.getWriter();
@@ -40,6 +55,7 @@ export async function pack(bytes: Uint8Array): Promise<Uint8Array> {
   const gz = new Uint8Array(total);
   let at = 0;
   for (const c of chunks) { gz.set(c, at); at += c.length; }
+  chunks = []; // the pieces are not needed once joined
   let offset = 0;
   await each(gunzip(gz), (c) => {
     if (offset + c.length > bytes.length) throw new Error('The compressed copy does not match.');
@@ -50,21 +66,22 @@ export async function pack(bytes: Uint8Array): Promise<Uint8Array> {
   return gz;
 }
 
-/** STO-12: the text a parser gets: UTF-8, fatal. A gzip row is decompressed as a stream; the bytes are never built whole. */
+/**
+ * STO-12: the text a parser gets: UTF-8, fatal. A gzip row is decompressed as a stream and its bytes are counted before
+ * they are decoded: more than the row's `size`, or a different total, is an error, so a row cannot inflate past what it declares.
+ */
 export async function unpackText(row: Packed): Promise<string> {
   if (row.encoding === 'none') return new TextDecoder('utf-8', { fatal: true }).decode(row.bytes);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
   const parts: string[] = [];
-  const decoded = gunzip(row.bytes).pipeThrough(new TextDecoderStream('utf-8', { fatal: true }) as unknown as Transform) as unknown as ReadableStream<string>;
-  const reader = decoded.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
+  let total = 0;
+  await each(gunzip(row.bytes), (c) => {
+    total += c.length;
+    if (total > row.size) throw new Error('The stored copy is larger than it says.');
+    parts.push(decoder.decode(c, { stream: true }));
+  });
+  if (total !== row.size) throw new Error('The stored copy is not the size it says.');
+  parts.push(decoder.decode());
   return parts.join('');
 }
 
