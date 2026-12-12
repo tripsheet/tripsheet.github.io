@@ -28,7 +28,8 @@ export function Setup() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [setup, setSetup] = useState<SetupIndex | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyText, setBusyText] = useState<string | null>(null);
+  const busy = busyText !== null;
   const [adding, setAdding] = useState(false);
 
   useEffect(() => watchStorage(setState), []);
@@ -36,7 +37,8 @@ export function Setup() {
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, reload]);
 
   const save: Save = async (op) => {
-    setBusy(true);
+    // Only vehicle, period and default writes recompute (design 0032, 5.2).
+    setBusyText(['vehicle', 'deleteVehicle', 'period', 'deletePeriod', 'deleteDefault'].includes(op.op) ? 'Saving and recomputing...' : 'Saving...');
     try {
       const r = await writeSetup(op);
       if ('overlap' in r) return r.overlap;
@@ -45,7 +47,7 @@ export function Setup() {
     } catch (e) {
       reload(); // a refusal changes nothing, but "saved, but recomputing failed" does
       return e instanceof Error ? e.message : String(e);
-    } finally { setBusy(false); }
+    } finally { setBusyText(null); }
   };
 
   const byVehicle = useMemo(() => new Map((setup?.vehicles ?? []).map((v) => [v.id, v])), [setup]);
@@ -56,7 +58,7 @@ export function Setup() {
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {loadError !== null ? <p className="err">{loadError}</p> : null}
-      {busy ? <p role="status">Saving and recomputing...</p> : null}
+      {busyText !== null ? <p role="status">{busyText}</p> : null}
       {setup ? (
         <>
           <h2>Vehicles</h2>
@@ -94,7 +96,7 @@ function VehicleCard({ v, setup, busy, save }: { v: Vehicle; setup: SetupIndex; 
   const periods = setup.periods.filter((p) => p.vehicle === v.id);
   const readings = setup.readings.filter((r) => r.vehicle === v.id);
   const remove = (): void => {
-    if (!window.confirm(`Delete ${v.name}? Its ${periods.length} in-use periods and ${readings.length} odometer readings are deleted too.`)) return;
+    if (!window.confirm(`Delete ${v.name}? Its ${periods.length} in-use period${periods.length === 1 ? '' : 's'} and ${readings.length} odometer reading${readings.length === 1 ? '' : 's'} are deleted too.`)) return;
     void save({ op: 'deleteVehicle', id: v.id }).then((r) => setError(msg(r)));
   };
   return (
@@ -308,6 +310,8 @@ function YearSettings({ year, setup, busy, save }: { year: number; setup: SetupI
   const lost = stored?.on === true && setup.officeFound[year] === false; // OUT-12: no home near the stored office, so the year counts as no
   const [asking, setAsking] = useState(lost);
   const [pick, setPick] = useState<number | null>(() => {
+    const kept = stored?.on === true ? setup.homes.findIndex((h) => sameSpot(stored.office, h.position)) : -1;
+    if (kept >= 0) return kept; // a stored office is picked, so Save works without tapping it again
     const open = setup.homes.filter((h) => !h.waiting);
     return setup.homes.length === 1 && open.length === 1 ? 0 : null; // never preselect a night home waiting for its answer
   });
@@ -333,7 +337,7 @@ function YearSettings({ year, setup, busy, save }: { year: number; setup: SetupI
               <ul className="rows">
                 {setup.homes.map((h, i) => (
                   <li key={`${h.position.lat}/${h.position.lng}`} className="row">
-                    <button type="button" aria-pressed={pick === i || (pick === null && stored?.on === true && !lost && sameSpot(stored.office, h.position))} disabled={busy} onClick={() => setPick(i)}>
+                    <button type="button" aria-pressed={pick === i} disabled={busy} onClick={() => setPick(i)}>
                       {i + 1}. {h.name}{h.waiting ? ' (still waiting for your answer)' : ''}
                     </button>
                   </li>
