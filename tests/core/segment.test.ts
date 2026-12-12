@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
 import { activityMeters } from '../../src/core/track';
 import { buildTimeline, checkTimeline, findRuns, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { assignVehicles } from '../../src/core/vehicles';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
 interface Case extends DayScenario { name: string; expect: string; reviews: string[] }
@@ -423,6 +424,18 @@ describe('rule details', () => {
     expect(trips(at).length).toBe(2);
     expect(trips(at).reduce((m, t) => m + t.distance!.value, 0)).toBeCloseTo(6000, 0);
     expect(reviewsOf(at)).toEqual([]);
+  });
+
+  it('SEG-12 a, VEH-04 a: an edge drive answered "own car" carries the answer and goes to a VEH-04 review, never silently to taxi', () => {
+    const items = run('SEG-12-edge-drive', 'own car');
+    const t = trips(items)[0]!;
+    expect(t.evidence.filter((e) => e.rule === 'SEG-12').map((e) => e.note)).toEqual(['the user answered the question about this drive']);
+    const v = { id: 'a', name: 'Car', ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null };
+    const periods = [{ id: 'p1', vehicle: 'a', first: '2026-01-01', last: '2026-01-02' }, { id: 'p2', vehicle: 'a', first: '2026-01-10', last: null }];
+    const r = assignVehicles(items, { vehicles: [v], periods, defaults: [] }, { timeZone: 'UTC', orderTimes: [], blocks: [] });
+    expect(trips(r.items)[0]).toMatchObject({ mode: 'drive' });
+    expect(trips(r.items)[0]!.reviews.map((q) => q.rule)).toContain('VEH-04');
+    expect(trips(run('SEG-12-edge-drive', 'straddling drive awaits'))[0]!.evidence.some((e) => e.rule === 'SEG-12' && e.note.startsWith('the user answered'))).toBe(false);
   });
 
   it('SEG-12 a: a straddling drive awaits, and each answer sets its mode', () => {

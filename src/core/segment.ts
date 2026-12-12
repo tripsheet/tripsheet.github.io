@@ -13,7 +13,7 @@ import { googleMeters, trackMeters, type TimedPoint } from './track';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
 /** SEG-12: the evidence note of a drive the user answered; VEH-04 (a) reads it. */
-export const SEG12_ANSWERED = 'the user answered the question about this drive';
+export { SEG12_ANSWERED } from './segment-google';
 
 export { stopType, splitTrip };
 
@@ -620,7 +620,7 @@ export function buildTimeline(input: BuildInput): Timeline {
               // SEG-13 d: each drive of a stretch is a drive of the car, confidence 0.8, evidence both fixes and the distance.
               if (!it.lost && it.evidence.every((e) => e.rule !== 'SEG-03')) it.confidence = Math.min(it.confidence, GOOGLE_CONFIDENCE);
               it.evidence.push(evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
-            } else it.evidence.push(evidence('SEG-12', SEG12_ANSWERED));
+            }
           }
           blocks.push({ kind: s ? 'silence' : 'answered', start: p.start, end: p.end, items, ...(s ? { silence: s } : {}) });
           firstPiece = false;
