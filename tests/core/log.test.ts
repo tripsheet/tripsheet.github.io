@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { DEDUCTIBLE, type Category } from '../../src/core/golden';
+import { buildLog, csvCell, logCsv, PURPOSE, type LogNames, type LogRow } from '../../src/core/log';
+import { buildReport, COMMUTE, type YearSettings } from '../../src/core/report';
+import type { Item, Review, StopKind, TripChain } from '../../src/core/segment';
+import { utcFromLocal } from '../../src/core/time';
+import type { Registry } from '../../src/core/venues';
+
+// Design 0035: synthetic stop → trip → stop sequences (America/New_York); no real data.
+const TZ = 'America/New_York';
+const MI = 1609.344;
+const P = { lat: 40, lng: -75 };
+const STORE_AT = { lat: 40.01, lng: -75.01 };
+let clock = 0;
+interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; at?: typeof P }
+function stop(o: S = {}): Item {
+  const start = clock; clock += 300_000;
+  return {
+    kind: 'stop', start, end: clock, position: { value: o.at ?? P, confidence: 1, evidence: [], source: 'timeline_visit' },
+    type: { value: o.kind ?? 'stop', confidence: 1, evidence: [], place: o.place ?? null }, visit: null, halt: null, carryMeters: 0,
+    offer: null, offerPoint: o.offerPoint ?? false,
+    events: o.event ? [{ time: start, kind: o.event, order: `p1|d1|${o.store ?? 'Store'}`, rule: 'EVT-01', confidence: 1, evidence: [] }] : [],
+    confidence: 1, evidence: [], reviews: [],
+  } as unknown as Item;
+}
+interface T { cat: Category; mi?: number; reviews?: Review[]; awaiting?: 'SEG-12' | null; chain?: TripChain | null }
+function trip(o: T): Item {
+  const start = clock; clock += 600_000;
+  return {
+    kind: 'trip', start, end: clock, mode: 'drive', parts: [], activities: [], route: null, awaiting: o.awaiting ?? null, carryInMeters: 0, offerAt: null,
+    distance: { value: (o.mi ?? 2) * MI, confidence: 1, evidence: [], source: 'line' },
+    category: { value: o.cat, confidence: 1, evidence: [] }, chain: o.chain ?? null,
+    vehicle: { value: 'car', confidence: 1, evidence: [] }, confidence: 1, evidence: [], reviews: o.reviews ?? [],
+  } as unknown as Item;
+}
+const at = (day: string): void => { clock = utcFromLocal(day, '10:00', TZ)!; };
+const registry: Pick<Registry, 'venues' | 'pins'> = { venues: [], pins: [{ store: 'Burger Barn', center: STORE_AT, radius: 30, folded: [], evidence: [] }] };
+const names: LogNames = { labels: new Map([['label:fx', 'Flex station']]), registry };
+const on = (o: Partial<YearSettings> = {}): YearSettings => ({ officeHome: null, officeLost: false, acceptedOrders: false, ...o });
+function logOf(items: Item[], settings = new Map<number, YearSettings>()) {
+  const r = buildReport({ items, timeZone: TZ, vehicles: [{ id: 'car', name: 'car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null }], periods: [], readings: [], settings, homeUnconfirmed: false });
+  const y = r.years.find((x) => x.year === 2026)!;
+  return { y, log: buildLog(y, items, names, TZ) };
+}
+const view = (r: LogRow) => [r.destination, r.named, r.purpose];
+
+describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
+  it('names each row and its purpose; the total is the report\'s business miles; weeks and purposes add up', () => {
+    at('2026-03-06'); // a Friday
+    const items = [
+      stop({ kind: 'home' }), trip({ cat: 'commute_to_dash', mi: 5 }),
+      stop({ event: 'pickup', store: 'Taco Town' }), trip({ cat: 'delivery', mi: 3.33 }),
+      stop({ event: 'delivery' }), trip({ cat: 'refuel', mi: 1.1 }),
+      stop({ kind: 'place', place: null }), trip({ cat: 'between_orders', mi: 0.7 }),
+      stop(), trip({ cat: 'to_pickup', mi: 2 }),
+      stop({ event: 'pickup', store: 'Pho Place' }),
+    ];
+    at('2026-03-09'); // Monday: a new ISO week
+    items.push(trip({ cat: 'flex', mi: 4 }), stop({ kind: 'place', place: 'label:fx' }), trip({ cat: 'flex', mi: 6 }), stop());
+    const { y, log } = logOf(items);
+    expect(log.rows.map(view)).toEqual([
+      ['DoorDash customer', 'customer', 'DoorDash delivery'],
+      ['Gas station', 'gas', 'Refuel during deliveries'],
+      ['Stop during DoorDash deliveries', 'unnamed', 'Between DoorDash orders'],
+      ['Pho Place', 'store', 'Drive to DoorDash pickup'],
+      ['Flex station', 'label', 'Amazon Flex'],
+      ['Amazon Flex customer', 'unnamed', 'Amazon Flex'],
+    ]);
+    expect(log.total.miles).toBe(y.business.miles);
+    expect(log.total.trips).toBe(y.business.trips.length);
+    expect(log.weeks.map((w) => [w.monday, w.trips])).toEqual([['2026-03-02', 4], ['2026-03-09', 2]]);
+    expect(log.weeks.reduce((s, w) => s + w.miles, 0)).toBeCloseTo(log.total.miles, 9);
+    expect(log.byCategory.reduce((s, c) => s + c.miles, 0)).toBeCloseTo(log.total.miles, 9);
+    expect(log.rows[0]!.date).toBe('2026-03-06');
+  });
+
+  it('D-27: trips in review or awaiting an answer, and commutes with no OUT-12 setting, are never rows', () => {
+    at('2026-04-01');
+    const items = [
+      stop({ kind: 'home' }), trip({ cat: 'commute_to_dash' }),
+      stop({ event: 'pickup' }), trip({ cat: 'delivery', reviews: [{ rule: 'CLS-06', question: 'q', key: { start: 0, end: 1 } }] }),
+      stop({ event: 'delivery' }), trip({ cat: 'between_orders', awaiting: 'SEG-12' }),
+      stop(), trip({ cat: 'cancelled_order', reviews: [{ rule: 'CLS-07', question: 'q', key: { start: 0, end: 1 } }] }),
+      stop({ at: STORE_AT }), trip({ cat: 'delivery', mi: 1 }), stop({ event: 'delivery' }),
+    ];
+    const { y, log } = logOf(items);
+    expect(log.rows.map((r) => r.seq)).toEqual([9]);
+    expect(log.total.miles).toBe(y.business.miles);
+    expect(y.inReview.trips).toHaveLength(3); // shown next to the log, not in it
+  });
+
+  it('LOC-06: an offer point is skipped for the chain\'s store; a cancelled order names the store CLS-07 matched; home', () => {
+    at('2026-05-04');
+    const items = [
+      stop(), trip({ cat: 'to_pickup' }), stop({ offerPoint: true }), trip({ cat: 'to_pickup' }), stop({ event: 'pickup', store: 'Noodle Nook' }),
+      trip({ cat: 'cancelled_order' }), stop({ at: STORE_AT }),
+      trip({ cat: 'commute_from_dash', chain: { straight: true, homes: ['h1'] } }), stop({ kind: 'home', place: 'h1' }),
+    ];
+    const { log } = logOf(items, new Map([[2026, on({ officeHome: 'h1' })]]));
+    expect(log.rows.map((r) => [...view(r), r.via])).toEqual([
+      ['Noodle Nook', 'store', 'Drive to DoorDash pickup', 2],
+      ['Noodle Nook', 'store', 'Drive to DoorDash pickup', null],
+      ['Burger Barn', 'cancelled_store', 'Drive to DoorDash pickup (order cancelled)', null],
+      ['Home', 'home', 'Drive back after DoorDash deliveries', null],
+    ]);
+    expect(log.rows[3]!.rule).toBe('OUT-12');
+  });
+
+  it('OUT-05: every category that can reach the business figure has a purpose', () => {
+    for (const c of [...DEDUCTIBLE, ...COMMUTE]) expect(PURPOSE[c], c).toBeTruthy();
+  });
+});
+
+describe('OUT-05 logCsv (design 0035 5.4)', () => {
+  const row = (destination: string, miles = 2.25): LogRow => ({ seq: 0, date: '2026-03-06', monday: '2026-03-02', destination, named: 'store', via: null, category: 'to_pickup', rule: 'OUT-02', purpose: 'Drive to DoorDash pickup', miles });
+  it('writes a BOM, the header and CRLF rows with one-decimal miles', () => {
+    expect(logCsv([row('Taco Town', 1234.56)])).toBe('﻿Date,Destination,Business purpose,Miles\r\n2026-03-06,Taco Town,Drive to DoorDash pickup,1234.6\r\n');
+  });
+  it('neutralizes formulas and quotes commas, quotes and line breaks', () => {
+    expect(csvCell('=HYPERLINK("http://x","y")')).toBe('"\'=HYPERLINK(""http://x"",""y"")"');
+    expect(csvCell('+1')).toBe("'+1");
+    expect(csvCell('-2+3')).toBe("'-2+3");
+    expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
+    expect(csvCell('\tcmd')).toBe("'\tcmd");
+    expect(csvCell('\rx')).toBe('"\'\rx"');
+    expect(csvCell('Pizza, Pasta & "More"')).toBe('"Pizza, Pasta & ""More"""');
+    expect(csvCell('Two\nlines')).toBe('"Two\nlines"');
+    expect(csvCell("Joe's Diner")).toBe("Joe's Diner");
+    expect(logCsv([row('=1+1')]).split('\r\n')[1]).toBe("2026-03-06,'=1+1,Drive to DoorDash pickup,2.3");
+  });
+});

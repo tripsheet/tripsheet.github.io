@@ -3,12 +3,14 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { haversineMeters } from '../core/geo';
 import type { HomeResult } from '../core/places';
+import { buildLog } from '../core/log';
+import type { Registry } from '../core/venues';
 import { buildReport, figuresOf, type Figure, type Report, type ReportInput, type TraceRef, type YearSettings } from '../core/report';
 import type { Item, Trip } from '../core/segment';
 import { vehiclesOf, type OdometerReading } from '../core/vehicles';
 import { readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import { computedAt, localDate, outputOf, readItems, readWorkDays } from './days';
-import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from './protocol';
+import type { FigureCount, LogPage, ReportIndex, ReportYearIndex, TracePage, TraceRow } from './protocol';
 import { readQueue } from './queue';
 import { localParts } from './setup';
 
@@ -63,6 +65,19 @@ export function readReport(vault: Database, work: Database): ReportIndex {
   }
   const years = report.years.map((y): ReportYearIndex => ({ ...(slim({ ...y, taxi: undefined }) as Omit<ReportYearIndex, 'taxi'>), taxi: { count: y.taxi.count, noVehicle: y.taxi.noVehicle, id: `${y.year}/taxi` } }));
   return { computedAt: at, timeZone: inputs.timeZone, vehicles, readings: [...input.readings], years, intervals: slim(report.intervals) as ReportIndex['intervals'], openReviews };
+}
+
+/** Design 0035: the IRS log of one tax year (OUT-05), from the same report as the report screen. */
+export function readLog(vault: Database, work: Database, year: number): LogPage {
+  const at = computedAt(work);
+  const inputs = readVaultInputs(vault);
+  if (at === null) return { computedAt: 0, timeZone: inputs.timeZone, log: null };
+  const items = readItems(work);
+  const y = buildReport(inputOf(vault, work, items)).years.find((r) => r.year === year);
+  if (y === undefined) return { computedAt: at, timeZone: inputs.timeZone, log: null };
+  const registry = outputOf<{ registry: Registry }>(work, 'timeline')?.registry ?? { venues: [], pins: [] };
+  const labels = new Map(inputs.labels.map((l) => [`label:${l.id}`, l.name])); // LOC-06: KnownPlace ids of labels (places.ts)
+  return { computedAt: at, timeZone: inputs.timeZone, log: buildLog(y, items, { labels, registry }, inputs.timeZone) };
 }
 
 /** OUT-06: one page of the trips behind a figure; null when a recompute ran since `computedAt` or the figure is gone. */

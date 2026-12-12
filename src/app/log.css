@@ -1,0 +1,12 @@
+/* The IRS log (design 0035, D-61): readable on a phone, clean when printed to PDF. */
+.log .bar button { min-height: 44px; margin-right: 0.5rem; }
+.log td.num, .log th.num { text-align: right; white-space: nowrap; }
+.log table.rowsTable { width: 100%; margin-bottom: 1rem; }
+@media print {
+  .log .noprint { display: none !important; }
+  .log { color: #000; background: #fff; }
+  .log table { font-size: 9pt; }
+  .log thead { display: table-header-group; } /* the header repeats on every page */
+  .log tr { break-inside: avoid; }
+  .log h2 { break-after: avoid; }
+}

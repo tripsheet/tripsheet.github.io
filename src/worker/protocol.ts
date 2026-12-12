@@ -3,6 +3,7 @@ import type { RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
 import type { LatLng } from '../core/geo';
+import type { Log } from '../core/log';
 import type { Figure, Interval, YearReport } from '../core/report';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
 import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
@@ -59,7 +60,9 @@ export type StorageRequest = { id: number } & (
   | { type: 'setupWrite'; op: SetupOp }
   /** Design 0034: the yearly report, and one page of the trips behind one figure (`computedAt` from the report). */
   | { type: 'report' }
-  | { type: 'reportTrace'; computedAt: number; figure: string; offset: number });
+  | { type: 'reportTrace'; computedAt: number; figure: string; offset: number }
+  /** Design 0035: the IRS log of one tax year. */
+  | { type: 'log'; year: number });
 
 // ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
 /** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */
@@ -77,6 +80,8 @@ export interface ReportIndex {
   /** Open review items by the local year of their start. */
   openReviews: Record<number, number>;
 }
+/** Design 0035: the IRS log of a year, or null when nothing was computed for it. */
+export interface LogPage { computedAt: number; timeZone: string; log: Log | null }
 /** One trip of a figure, with what the trace row shows. */
 export interface TraceRow {
   seq: number; day: string | null; date: string; time: string;
@@ -228,6 +233,8 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; report: ReportIndex }
   /** `null`: a recompute ran since the report was read, or the figure is gone. */
   | { id: number; ok: true; status: StorageStatus; trace: TracePage | null }
+  /** Design 0035: `log` is null when the year has no report. */
+  | { id: number; ok: true; status: StorageStatus; log: LogPage }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

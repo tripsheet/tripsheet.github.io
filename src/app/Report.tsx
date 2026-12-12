@@ -171,6 +171,7 @@ function Year({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
   return (
     <>
       {notices.map((n, i) => <p key={i} className="notice"><a href={n.href}>{n.text}</a></p>)}
+      <p><a className="open" href={`#log/${y.year}`}>IRS mileage log {y.year} (view, print to PDF, CSV)</a></p>
       <section>
         <h2>Totals {y.year}</h2>
         <ul className="lines">
