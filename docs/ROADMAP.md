@@ -58,10 +58,11 @@ check needs, then what does not change the figures.
 6. #152 Amazon Flex bulk marking
 7. #133 contradicted answers in review, then #169 dashcam clock periods in review
 8. #50 the GPS outlier filter checked on golden data (leftover from phase 2; affects miles)
-9. #150 report screen
-10. #151 IRS mileage log, CSV and PDF (built on #150)
-11. #178 removing old history
-12. #153 PWA install and offline use
+9. #193 one assumed car when no vehicle is entered (Kirill, 2026-12-12: before the reports)
+10. #150 report screen
+11. #151 IRS mileage log, CSV and PDF (built on #150)
+12. #178 removing old history
+13. #153 PWA install and offline use
 
 Until #19 (phase 4), trips whose distance or existence is in doubt stay in review (D-52), so they are not in
 the IRS log during the gate's full-cycle check.
