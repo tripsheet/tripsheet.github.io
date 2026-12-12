@@ -25,6 +25,7 @@ export const COMMUTE: readonly Category[] = ['commute_to_dash', 'commute_accepte
 export interface Rate { first: DateText; last: DateText; perMile: number; source: string }
 /** OUT-04: the one place the dated rate table lives. Q1 (open): no year outside it gets a rate. */
 export const RATES: readonly Rate[] = [
+  { first: '2024-01-01', last: '2024-12-31', perMile: 0.67, source: 'Notice 2024-08' }, // D-61
   { first: '2025-01-01', last: '2025-12-31', perMile: 0.70, source: 'IRS standard mileage rate, 2025' },
   { first: '2026-01-01', last: '2026-06-30', perMile: 0.725, source: 'Notice 2026-10' },
   { first: '2026-07-01', last: '2026-12-31', perMile: 0.76, source: 'Announcement 2026-11, 2026-29 I.R.B. 49' },
