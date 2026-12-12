@@ -9,7 +9,7 @@ import type { GasYes, PlaceLabel } from '../core/places';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
 import type { ManualVenue } from '../core/venues';
-import type { OdometerReading, OverlapDefault, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
+import type { OdometerReading, OverlapDefault, TripVehicleAnswer, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
 
 /** STO-04: append only; never edit a step once merged. Step i takes the vault from version i to i + 1. */
 export const VAULT_MIGRATIONS: readonly string[] = [
@@ -130,18 +130,20 @@ export interface AnswerTypes {
   kept: KeptAnswer;
   // Design 0032: vehicle records are answer rows keyed by their own id (STO-02).
   vehicles: Vehicle; vehiclePeriods: VehiclePeriod; overlapDefaults: OverlapDefault; odometer: OdometerReading;
+  // Design 0033: VEH-03 (a), keyed by the range of the item answered.
+  tripVehicles: TripVehicleAnswer;
 }
 export type AnswerKind = keyof AnswerTypes;
 export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels', 'kept',
-  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer',
+  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles',
 ]);
 
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
 export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): string {
   const parts = ((): (string | number)[] => {
     switch (kind) {
-      case 'categories': case 'drives': case 'halts': case 'stretches': case 'gas': case 'flexMarks': {
+      case 'categories': case 'drives': case 'halts': case 'stretches': case 'gas': case 'flexMarks': case 'tripVehicles': {
         const r = a as TimeRange; return [r.start, r.end];
       }
       case 'clock': { const c = a as ClockAnswer; return [c.epoch, c.lat, c.lng]; }
@@ -207,7 +209,7 @@ export function readVaultInputs(db: Database): VaultInputs {
   return {
     answers: {
       clock: of('clock'), stretches: of('stretches'), notHome: of('notHome'), drives: of('drives'),
-      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'), kept: of('kept'),
+      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'), kept: of('kept'), tripVehicles: of('tripVehicles'),
     },
     labels: of('labels'), flexMarks: of('flexMarks'),
     vehicles: { vehicles: of('vehicles'), periods: of('vehiclePeriods'), defaults: of('overlapDefaults') },

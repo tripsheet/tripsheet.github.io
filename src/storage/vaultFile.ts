@@ -2,7 +2,7 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES } from '../core/pipeline';
-import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, checkMiles, isId, isReadingInstant, isRealDate, isSettingYear, readingsConflict } from '../core/vehicles';
+import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, RESERVED_VEHICLE_WORDS, checkMiles, isId, isReadingInstant, isRealDate, isSettingYear, readingsConflict } from '../core/vehicles';
 import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
@@ -84,10 +84,14 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position']) && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position)), // REV-08
   // Design 0032, STO-02: vehicle records keyed by their own id.
   vehicles: (a) => sameKeys(a, ['id', 'name', 'ownership', 'inService', 'line34', 'line35', 'line36'])
-    && isId(a.id) && str(a.name) && a.name.trim().length >= 1 && a.name.length <= MAX_VEHICLE_NAME && oneOf(a.ownership, ['owned', 'rented'])
+    && isId(a.id) && !RESERVED_VEHICLE_WORDS.includes(a.id) && str(a.name) && a.name.trim().length >= 1 && a.name.length <= MAX_VEHICLE_NAME && oneOf(a.ownership, ['owned', 'rented'])
     && (a.inService === null || isRealDate(a.inService)) && [a.line34, a.line35, a.line36].every((l) => l === null || oneOf(l, ['yes', 'no'])),
   vehiclePeriods: (a) => sameKeys(a, ['id', 'vehicle', 'first', 'last']) && isId(a.id) && isId(a.vehicle) && isRealDate(a.first) && (a.last === null || isRealDate(a.last)),
   overlapDefaults: (a) => sameKeys(a, ['id', 'vehicle', 'first', 'last']) && isId(a.id) && isId(a.vehicle) && isRealDate(a.first) && (a.last === null || isRealDate(a.last)),
+  // Design 0033, VEH-03 (a): `vehicle` may name a vehicle the file does not hold (the deleted-vehicle state round-trips).
+  tripVehicles: (a) => hasOnly(a, ['start', 'end', 'vehicle'], ['keptFacts']) && range(a)
+    && (oneOf(a.vehicle, RESERVED_VEHICLE_WORDS) || isId(a.vehicle))
+    && (a.keptFacts === undefined || (Array.isArray(a.keptFacts) && a.keptFacts.every((f) => typeof f === 'string' && /^dashcam:[0-9a-f]{64}$/.test(f)))),
   odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };
