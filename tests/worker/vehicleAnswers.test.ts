@@ -136,17 +136,17 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     expect(drive()).toMatchObject({ vehicle: { value: 'a' } });
   });
 
-  it('refuses an answer over more than 400 days, and one past the row cap, and writes nothing', async () => {
+  it('accepts a long bulk range, refuses one past the row cap, and writes nothing then', async () => {
     const before = rows();
     const q = readQueue(vault, work);
-    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: 0, end: 401 * 86_400_000, vehicle: 'taxi' } }], remove: [] }))
-      .rejects.toThrow('A vehicle answer can cover at most 400 days.');
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: 0, end: 900 * 86_400_000, vehicle: 'taxi' } }], remove: [] });
+    expect(rows().length).toBe(before.length + 1);
     for (let i = 0; i < 10_000; i++) vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('tripVehicles', ?, ?)", bind: [`${i}/${i}`, JSON.stringify({ start: i, end: i, vehicle: 'taxi' })] });
     const full = rows();
-    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'tripVehicles', value: { start: 20_000, end: 20_000, vehicle: 'taxi' } }], remove: [] }))
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value: { start: 20_000, end: 20_000, vehicle: 'taxi' } }], remove: [] }))
       .rejects.toThrow('Too many vehicle answers');
     expect(rows()).toEqual(full);
-    expect(full.length).toBe(before.length + 10_000);
+    expect(full.length).toBe(before.length + 10_001);
   });
 
   it('other adds no period; Undo of it brings back the computed taxi', async () => {

@@ -184,7 +184,6 @@ const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
 const MAX_NAME_CHARS = 200;
-const MAX_ANSWER_MS = 400 * 86_400_000; // VEH-03 (a): one vehicle answer covers at most 400 days
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
@@ -214,7 +213,6 @@ export async function applyAnswer(
   // Checked first, so a refusal writes nothing; written in the transaction below.
   const periodPuts: VehiclePeriod[] = [];
   const tripPuts = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer);
-  if (tripPuts.some((a) => a.end - a.start > MAX_ANSWER_MS)) throw new Error('A vehicle answer can cover at most 400 days.');
   if (tripPuts.length > 0) { // VEH-03 (a): a cap on the rows, so the vault stays within the import limit
     const stored = new Set(readAnswers(vault, ['tripVehicles']).map((s) => s.key));
     const added = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)).filter((k) => !stored.has(k)));
