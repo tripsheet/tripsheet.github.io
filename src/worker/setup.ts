@@ -23,7 +23,7 @@ const isPos = (v: unknown): v is LatLng =>
   isObject(v) && typeof v.lat === 'number' && typeof v.lng === 'number' && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180;
 
 /** OUT-08: the vault's time zone, then the local date and time of an instant as the form's inputs hold them. */
-function localParts(ms: number, timeZone: string): { date: string; time: string } {
+export function localParts(ms: number, timeZone: string): { date: string; time: string } {
   const p: Record<string, string> = {};
   for (const x of new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(ms)) p[x.type] = x.value;
   return { date: localDate(ms, timeZone), time: `${p.hour}:${p.minute}` };

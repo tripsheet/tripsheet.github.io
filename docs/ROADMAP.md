@@ -61,8 +61,9 @@ check needs, then what does not change the figures.
 9. #193 one assumed car when no vehicle is entered (Kirill, 2026-12-12: before the reports)
 10. #150 report screen
 11. #151 IRS mileage log, CSV and PDF (built on #150)
-12. #178 removing old history
-13. #153 PWA install and offline use
+12. #198 odometer intervals in review and the "explained" answer (split from #150)
+13. #178 removing old history
+14. #153 PWA install and offline use
 
 Until #19 (phase 4), trips whose distance or existence is in doubt stay in review (D-52), so they are not in
 the IRS log during the gate's full-cycle check.

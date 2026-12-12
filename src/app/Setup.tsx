@@ -18,7 +18,8 @@ type Save = (op: SetupOp) => Promise<SaveResult>;
 type YesNo = 'yes' | 'no' | null;
 const msg = (r: SaveResult): string | null => (typeof r === 'string' ? r : null);
 
-const PART_V: [keyof Pick<Vehicle, 'line34' | 'line35' | 'line36'>, string][] = [
+/** VEH-01: the Part V questions of lines 34 to 36, as the setup screen and the report word them. */
+export const PART_V: [keyof Pick<Vehicle, 'line34' | 'line35' | 'line36'>, string][] = [
   ['line34', 'Was the vehicle available for personal use during off-duty hours?'],
   ['line35', 'Was the vehicle used primarily by a more than 5% owner or related person?'],
   ['line36', 'Is another vehicle available for personal use?'],

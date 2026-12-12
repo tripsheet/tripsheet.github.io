@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExportBanner } from './ExportBanner';
 import { GoldenReview } from './GoldenReview';
+import { Report } from './Report';
 import { ReviewQueue } from './ReviewQueue';
 import { Setup } from './Setup';
 import { StoragePanel } from './StoragePanel';
@@ -12,8 +13,9 @@ export function App() {
   const [days, setDays] = useState(() => window.location.hash.startsWith('#days'));
   const [review, setReview] = useState(() => window.location.hash === '#review');
   const [setup, setSetup] = useState(() => window.location.hash === '#setup');
+  const [report, setReport] = useState(() => window.location.hash === '#report');
   useEffect(() => {
-    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); };
+    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -21,6 +23,7 @@ export function App() {
   if (days) return <WorkDays />;
   if (review) return <ReviewQueue />;
   if (setup) return <Setup />;
+  if (report) return <Report />;
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 640, margin: '3rem auto', padding: '0 1rem', lineHeight: 1.5 }}>
       <ExportBanner />
@@ -48,6 +51,11 @@ export function App() {
       <p>
         <a href="#setup" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
           Vehicles and settings
+        </a>
+      </p>
+      <p>
+        <a href="#report" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
+          Your tax year report
         </a>
       </p>
       <StoragePanel />

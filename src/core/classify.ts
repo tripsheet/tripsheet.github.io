@@ -6,7 +6,7 @@ import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
-import type { Evidence, Item, KnownPlace, Review, Stop, Trip } from './segment';
+import type { Evidence, Item, KnownPlace, Review, Stop, Trip, TripChain } from './segment';
 import type { TimeRange } from './timeline';
 import { pointsIn } from './track';
 import type { DoorDashText } from './sms';
@@ -235,6 +235,16 @@ export function classify(input: ClassifyInput): Item[] {
   const chains = chainsOf(items, { home, hasEv, blockOf });
   const endsAt = new Map<number, Chain>(), startsAt = new Map<number, Chain>();
   for (const c of chains) { if (c.to !== null) endsAt.set(c.to, c); if (c.from !== null) startsAt.set(c.from, c); }
+
+  // OUT-12 (design 0034): per drive trip, whether its chain is straight and which homes hold its end stops.
+  const chainOf = new Map<number, TripChain>();
+  for (const c of chains) {
+    const inner = c.trips.slice(0, -1).map((k) => k + 1);
+    const straight = c.from !== null && c.to !== null && inner.every((i) => stopOf(i).offerPoint);
+    const ends = [c.from, c.to].flatMap((i) => (i === null ? [] : [stopOf(i)]));
+    const held = homes.filter((h) => ends.some((e) => placeHolds(h, e.position.value, e.start, e.end))).map((h) => h.id);
+    for (const k of c.trips) if (isDrive(k)) chainOf.set(k, { straight, homes: held });
+  }
 
   const fromDash = new Map<number, Res>(), toDash = new Map<number, Res>(), flexMark = new Map<number, Res>(), refuel = new Map<number, Res>();
 
@@ -585,6 +595,6 @@ export function classify(input: ClassifyInput): Item[] {
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
     const confidence = r.reviews.length > 0 ? Math.min(r.confidence, IN_REVIEW) : r.confidence;
-    return { ...it, category: { value: r.value, confidence, evidence: [...r.evidence, ...(textEv.get(i) ?? [])] }, reviews: [...it.reviews, ...r.reviews] };
+    return { ...it, category: { value: r.value, confidence, evidence: [...r.evidence, ...(textEv.get(i) ?? [])] }, chain: chainOf.get(i) ?? null, reviews: [...it.reviews, ...r.reviews] };
   });
 }

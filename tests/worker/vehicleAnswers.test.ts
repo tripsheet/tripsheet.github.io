@@ -13,7 +13,7 @@ const car = (id: string): Vehicle => ({ id, name: `Car ${id}`, ownership: 'owned
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 2, 5);
 const trip = (i: number, reviews: Review[]): Item => ({
-  kind: 'trip', start: T0 + i * 2 * H, end: T0 + i * 2 * H + H, mode: 'drive', parts: [], awaiting: null, category: null, vehicle: null,
+  kind: 'trip', start: T0 + i * 2 * H, end: T0 + i * 2 * H + H, mode: 'drive', parts: [], awaiting: null, category: null, chain: null, vehicle: null,
   distance: { value: 1000, confidence: 1, evidence: [], source: 'line' }, reviews, confidence: 1, evidence: [],
 }) as unknown as Item;
 const stopAt = (i: number): Item => ({ kind: 'stop', start: T0 + i * 2 * H - H, end: T0 + i * 2 * H, reviews: [], evidence: [], type: { evidence: [] }, position: { evidence: [] } }) as unknown as Item;

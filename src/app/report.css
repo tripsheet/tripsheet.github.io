@@ -1,0 +1,16 @@
+/* The yearly report (design 0034): one column, 44 px targets. */
+.report section { margin-bottom: 1.5rem; }
+.report button.num { min-height: 44px; min-width: 44px; background: none; border: 0; border-bottom: 1px dashed #1565c0; color: #0d47a1; font-weight: bold; cursor: pointer; }
+.report button.num[aria-expanded='true'] { background: #e3f0ff; }
+.report ul.lines { list-style: none; margin: 0; padding: 0; }
+.report ul.lines > li { padding: 0.25rem 0; border-bottom: 1px solid #eee; }
+.report .note { font-size: 0.875rem; color: #444; }
+.report .notice { background: #fff3c4; border: 1px solid #e0c060; border-radius: 6px; padding: 0.5rem 0.75rem; min-height: 44px; display: flex; align-items: center; }
+.report .card { border: 1px solid #ccc; border-radius: 6px; padding: 0.5rem 0.75rem; margin-bottom: 1rem; }
+.report .alt { font-size: 0.875rem; color: #444; }
+.report .trace { border-left: 3px solid #1565c0; padding-left: 0.5rem; margin: 0.25rem 0 0.5rem; background: #fafcff; }
+.report .tracerow { padding: 0.25rem 0; font-size: 0.9rem; }
+.report .tracerow .open { display: inline-block; min-height: 44px; line-height: 44px; }
+.report .scroll { overflow-x: auto; }
+.report table { border-collapse: collapse; font-size: 0.875rem; }
+.report th, .report td { border: 1px solid #ddd; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }

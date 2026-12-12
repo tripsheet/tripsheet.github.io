@@ -10,6 +10,7 @@ import { addSource, finishImport } from './import';
 import { readWorkDay, readWorkDays } from './days';
 import { applyAnswer, readQueue } from './queue';
 import { applySetup, readSetup } from './setup';
+import { readReport, readTrace } from './report';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
@@ -108,6 +109,14 @@ async function main(): Promise<void> {
         case 'setup':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), setup: readSetup(vault, work) });
           break;
+        case 'report':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), report: readReport(vault, work) });
+          break;
+        case 'reportTrace': {
+          if (![req.computedAt, req.offset].every((n) => Number.isSafeInteger(n)) || req.offset < 0 || typeof req.figure !== 'string' || req.figure.length > 1024) throw new Error('Not a figure.');
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), trace: readTrace(vault, work, req) });
+          break;
+        }
         case 'setupWrite':
           scope.postMessage({ id, ok: true, ...(await applySetup(vault, work, now, () => crypto.randomUUID(), req)) });
           break;
