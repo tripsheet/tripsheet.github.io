@@ -124,7 +124,7 @@ export async function applySetup(vault: Database, work: Database, now: number, n
         if (!isObject(fp) || typeof fp.first !== 'string' || (fp.last !== null && typeof fp.last !== 'string')) throw new Error(MSG_BAD);
         refuse(checkRange({ vehicle: only.id, first: fp.first, last: fp.last }, vehicles));
         first = { id: newId(), vehicle: only.id, first: fp.first, last: fp.last };
-      } else if (op.firstPeriod !== undefined && op.firstPeriod !== null) throw new Error(MSG_BAD);
+      } else if (op.firstPeriod !== undefined && op.firstPeriod !== null) throw new Error('The first vehicle changed meanwhile. Cancel and add the vehicle again.');
       vault.transaction(() => {
         keepAssumed();
         if (first !== null) putAnswer(vault, 'vehiclePeriods', first);

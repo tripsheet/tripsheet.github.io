@@ -212,7 +212,13 @@ describe('VEH-01: one car assumed while no vehicle is entered (D-59)', () => {
     expect(s.periods).toMatchObject([{ vehicle: 'my-car', first: '2026-03-02', last: null }]);
     expect(computed()).toBe('3000');
     expect(drives().every((t) => t.vehicle?.value === 'my-car' && t.vehicle.evidence[0]!.rule === 'VEH-03')).toBe(true);
+    await expect(write({ op: 'vehicle', vehicle: { ...car, name: 'Late' }, firstPeriod: { first: '2026-03-02', last: null } })).rejects.toThrow(/changed meanwhile/);
     // A third vehicle asks nothing: the first car already has a period.
     expect(setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Third' } })).vehicles).toHaveLength(3);
+  });
+
+  it('a period on My car stores it in the same write', async () => {
+    const s = setup(await write({ op: 'period', period: { vehicle: 'my-car', first: '2026-03-02', last: null }, defaults: null }));
+    expect([s.assumed, s.vehicles.map((v) => v.id), s.periods.map((p) => p.vehicle)]).toEqual([false, ['my-car'], ['my-car']]);
   });
 });
