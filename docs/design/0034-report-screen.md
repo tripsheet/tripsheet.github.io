@@ -366,6 +366,8 @@ table yet.
   IRS publishes it, by an issue that cites the notice.
 - (b) Leave the table as is: 2024 miles are shown with no dollar figure.
 
+Answered by Kirill 2026-12-12: option a (D-61).
+
 Recommendation: (a). A 2024 return may still be amended, and the rate is a published fact. Until
 the answer, a year without a rate shows its miles and "No IRS rate in the table for <year>", and
 no dollars; this stays correct under either option.
