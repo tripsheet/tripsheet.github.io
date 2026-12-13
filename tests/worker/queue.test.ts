@@ -296,3 +296,67 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
   });
 });
 
+
+describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)', () => {
+  const key = { epoch: 1_000_000, lat: 40, lng: -90 };
+  const clockItem = (start: number, o: { reasons?: ('no-winner' | 'dropped-fixes')[]; proposalMs?: number | null } = {}) => ({
+    rule: 'SRC-06', question: 'which offset?', key: { start, end: start + 3_600_000 },
+    clock: { key, firstEpoch: 1_000_000, lastEpoch: 1_003_600, reasons: o.reasons ?? ['no-winner'], proposalMs: o.proposalMs === undefined ? 8 * 3_600_000 : o.proposalMs,
+      fixes: 3600, dropped: 2, votes: 0, top: null, runnerUp: null, files: [{ fileId: ID_A, read: 3602, glitches: 2 }] },
+  });
+  const writeWithClock = (reviews: unknown[]): void => {
+    const items = synthetic();
+    const home = { homes: [{ id: 'home-1', name: 'Home', source: 'night_visits', evidence: [] }], warnings: [], reviews: [] };
+    writeWork(work, { items, home, timeline: { registry: { reviews: [] }, unattached: [] }, clockReviews: reviews } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+  };
+
+  it('is listed with its day and week, offers the proposal, and is never approved in bulk', () => {
+    addRawSource(vault, { kind: 'timeline', fileName: 'x.json', sha256: ID_A, importedAt: 1, bytes: new Uint8Array([1]) });
+    writeWithClock([clockItem(at(5, 10))]);
+    const q = readQueue(vault, work);
+    const it1 = q.items.find((i) => i.clock !== undefined)!;
+    expect(it1.day).toBe('2026-01-05');
+    expect(q.weeks.reduce((n, w) => n + w.open, 0)).toBe(q.items.length - q.unplaced);
+    expect(it1.approve).toBeNull();
+    expect(it1.offers).toEqual([{ label: "Use +8 h 00 min (the nearest confirmed recording's offset)", kind: 'clock', value: { ...key, offsetMs: 8 * 3_600_000 } }]);
+    expect(it1.evidence.map((e) => e.rule)).toEqual(Array(it1.evidence.length).fill('SRC-06'));
+    expect(it1.evidence.some((e) => e.note.includes('camera file: x.json: 2 of 3602'))).toBe(true);
+  });
+
+  it('offers: no proposal gives the typed offset only; dropped-fixes keeps the computed offsets', () => {
+    writeWithClock([clockItem(at(5, 10), { proposalMs: null }), clockItem(at(6, 9), { reasons: ['dropped-fixes'] })]);
+    const [a, b] = readQueue(vault, work).items.filter((i) => i.clock !== undefined);
+    expect(a!.offers).toEqual([]);
+    expect(b!.offers.map((o) => [o.label, (o.value as { offsetMs: unknown }).offsetMs])).toEqual([['Keep the computed offsets', null]]);
+  });
+
+  it('a period outside every work day is listed with no day and counted in unplaced; the SRC-06 overlap item still offers Leave as computed', () => {
+    writeWithClock([clockItem(Date.UTC(2026, 2, 1)), { rule: 'SRC-06', question: 'overlap', key: { start: at(5, 10), end: at(5, 11) } }]);
+    const q = readQueue(vault, work);
+    expect(q.items.find((i) => i.clock !== undefined)!.day).toBeNull();
+    expect(q.unplaced).toBe(1);
+    const overlap = q.items.find((i) => i.rule === 'SRC-06' && i.clock === undefined)!;
+    expect(overlap.offers.map((o) => o.label)).toEqual(['Leave as computed']);
+  });
+
+  it('putting the proposal stores a clock row and the recompute drops the item; a wrong shape writes nothing', async () => {
+    writeWithClock([clockItem(at(5, 10))]);
+    const q = readQueue(vault, work);
+    const o = q.items.find((i) => i.clock !== undefined)!.offers[0]!;
+    const rows = (): unknown => vault.selectObjects('SELECT * FROM answer');
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'clock', value: { ...key, offsetMs: '8' } }], remove: [] })).rejects.toThrow(/wrong shape/);
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'clock', value: { ...(o.value as object), extra: 1 } }], remove: [] })).rejects.toThrow(/wrong shape/);
+    expect(rows()).toEqual([]);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: o.kind, value: o.value }], remove: [] });
+    const after = readQueue(vault, work);
+    expect(after.items.some((i) => i.clock !== undefined)).toBe(false);
+    expect(after.answers).toMatchObject([{ kind: 'clock', value: { offsetMs: 8 * 3_600_000 } }]);
+  });
+
+  it('an old null answer the period no longer honors is offered for Undo', () => {
+    putAnswer(vault, 'clock', { ...key, offsetMs: null });
+    writeWithClock([clockItem(at(5, 10))]);
+    const item = readQueue(vault, work).items.find((i) => i.clock !== undefined)!;
+    expect(item.undo).toMatchObject([{ kind: 'clock', value: { offsetMs: null } }]);
+  });
+});

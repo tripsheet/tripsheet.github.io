@@ -1,5 +1,5 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
-import type { RetentionCheck } from '../core/dashcam';
+import type { ClockQuestion, RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
 import type { LatLng } from '../core/geo';
@@ -207,6 +207,8 @@ export interface QueueItem {
   approve: Offer | null;
   /** CLS-13 (design 0027, Q3): stored category answers that overlap the item, each of which can be undone. */
   undo: StoredAnswer[];
+  /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
+  clock?: ClockQuestion;
 }
 export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null }
 export interface QueueIndex {
@@ -216,6 +218,8 @@ export interface QueueIndex {
   weeks: { week: string; monday: string; open: number }[];
   /** Design 0033: the vehicles in save order, so "Your answers" can name the vehicle of a trip answer. */
   vehicles: { id: string; name: string }[];
+  /** Design 0039: open items outside every work day. */
+  unplaced: number;
 }
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */

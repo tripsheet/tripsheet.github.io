@@ -2,6 +2,7 @@
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches } from '../core/classify';
+import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { CATEGORIES, type Category } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { answerDates, checkRange, covers, extendPeriods, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
@@ -14,7 +15,7 @@ import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageS
 import { recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
-const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles'];
+const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock'];
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
@@ -24,6 +25,7 @@ const NOT_OFFERED: readonly Category[] = ['unknown'];
 const HOME_RADIUS_METERS = 150; // LOC-01
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07']);
+const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
 const label = (c: string): string => c.replaceAll('_', ' ');
 
 export interface QueueInput {
@@ -63,11 +65,35 @@ function contradictionOffers(about: NonNullable<Review['about']>, facts: readonl
   ];
 }
 
+/** SRC-06 (e), REV-05 (design 0039, 5.3): the offers of a clock item; the typed offset is the page's. */
+function clockOffers(c: ClockQuestion): Offer[] {
+  const put = (offsetMs: number | null, text: string): Offer => ({ label: text, kind: 'clock', value: { ...c.key, offsetMs } });
+  if (!c.reasons.includes('no-winner')) return [put(null, 'Keep the computed offsets')]; // keeps the drift (SRC-06 d)
+  return c.proposalMs === null ? [] : [put(c.proposalMs, `Use ${offsetText(c.proposalMs)} (the nearest confirmed recording's offset)`)];
+}
+
+/** SRC-06 (e), design 0039, 5.5: the "Why" lines of a clock item; file names live in the vault. */
+function clockEvidence(c: ClockQuestion, input: QueueInput): Evidence[] {
+  const e = (note: string): Evidence => ({ rule: 'SRC-06', note });
+  const utc = (s: number): string => clockTime(s * 1000, 'UTC');
+  const noWinner = c.reasons.includes('no-winner');
+  const out = [e(`camera clock from ${utc(c.firstEpoch)} to ${utc(c.lastEpoch)}, as the camera counted it (not corrected)`)];
+  out.push(e(c.proposalMs === null ? 'placed in your days by the uncorrected camera clock'
+    : `with the proposed offset: ${clockTime(c.firstEpoch * 1000 + c.proposalMs, input.timeZone)} to ${clockTime(c.lastEpoch * 1000 + c.proposalMs, input.timeZone)}`));
+  out.push(e(`${c.fixes} fixes; ${c.dropped} dropped as outliers (DIST-10)`));
+  out.push(e(c.votes === 0 ? 'no Timeline point matched this recording'
+    : `${c.votes} votes: best offset ${c.top ? offsetText(c.top.offsetMs) : 'none'} with ${c.top?.votes ?? 0}; best non-adjacent ${c.runnerUp ? offsetText(c.runnerUp.offsetMs) : 'none'} with ${c.runnerUp?.votes ?? 0} (a winner needs 100 and 5 times the next)`));
+  for (const f of c.files) out.push(e(`camera file: ${input.sources.get(f.fileId)?.fileName ?? f.fileId.slice(0, 8)}: ${f.glitches} of ${f.read} fixes dropped as glitches`));
+  out.push(e(noWinner ? 'proposal: the nearest confirmed recording\'s offset' : 'computed offset kept for drift; confirm or type one'));
+  return out;
+}
+
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
   const range = { start: r.key.start, end: r.key.end };
   if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null), approve: null };
+  if (r.clock !== undefined) return { offers: clockOffers(r.clock), approve: null }; // SRC-06 e: no default, so never approved in bulk (REV-06)
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
@@ -151,7 +177,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq);
-    const about = r.about !== undefined ? { kind: r.about.kind, key: r.about.kind === 'categories' ? answerKey('categories', r.about.value) : answerKey('drives', r.about.value) }
+    const about = r.clock !== undefined ? { kind: 'clock' as const, key: answerKey('clock', { ...r.clock.key, offsetMs: null }) } : r.about !== undefined ? { kind: r.about.kind, key: r.about.kind === 'categories' ? answerKey('categories', r.about.value) : answerKey('drives', r.about.value) }
       : r.answer !== undefined ? { kind: 'tripVehicles' as const, key: answerKey('tripVehicles', r.answer as TripVehicleAnswer) } : null;
     const undo = about !== null // VEH-03, REV-07: the stored answer the item is about
       ? input.stored.filter((s) => s.kind === about.kind && s.key === about.key)
@@ -163,7 +189,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
-    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence, ...offersOf(r, carrier, input), undo });
+    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : evidence,
+      ...offersOf(r, carrier, input), undo, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
   items.forEach((it, seq) => {
     for (const r of it.reviews) {
@@ -182,14 +209,15 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const open = new Map<string, number>();
   for (const q of queue) if (q.day !== null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
   const weeks = input.weeks.map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
-  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })) };
+  const unplaced = queue.filter((q) => q.day === null).length;
+  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })) };
 }
 
 /** The queue of the working DB and the vault; empty when the working DB was never written. */
 export function readQueue(vault: Database, work: Database): QueueIndex {
   const items = readItems(work);
   const index = readWorkDays(vault, work, items);
-  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [] };
+  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0 };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
   const veh = readVaultInputs(vault).vehicles;
   return buildQueue({
