@@ -1,7 +1,7 @@
 // Google Timeline importer and merge of overlapping files (design 0008).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end).
 import { haversineMeters, parseTimelineLatLng, type LatLng } from './geo';
-import { dropOutliers, timelineTrack, type TimedPoint } from './track';
+import { dropOutliers, PATH_TIME_STEP_MS, timelineTrack, type TimedPoint } from './track';
 import { utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0008, section 5) ----
@@ -233,8 +233,8 @@ export function parseTimeline(fileId: string, text: string): TimelineParse {
     unique.push(p);
   }
   unique.sort((a, b) => a.time - b.time);
-  // DIST-10: on this file's own points, after duplicates are removed, before SRC-07 picks points.
-  const { kept, dropped } = dropOutliers(unique);
+  // DIST-10: on this file's own points, after duplicates are removed, before SRC-07 picks points; times are whole minutes.
+  const { kept, dropped } = dropOutliers(unique, PATH_TIME_STEP_MS);
 
   // SRC-01, SRC-05, DIST-10 (D-54): raw positions, a point stream of their own: duplicates once, in time order, outliers dropped.
   const rawPositions: RawPosition[] = [];
