@@ -430,6 +430,8 @@ describe('archives in the import action (SRC-12, D-65)', () => {
       expect.objectContaining({ fileName: 'big.zip/day.json', outcome: 'added', kind: 'timeline' }),
       { fileName: 'big.zip/o.csv', outcome: 'refused', reason: MSG_TOO_LARGE },
     ]);
+    // D-65 Q2: no size limit inside an archive; a Timeline export in a tgz streams as in a zip.
+    expect(await pick('tl.tgz', await gzip(tar([{ name: 'Timeline.json', data: day }])), 10)).toEqual([expect.objectContaining({ fileName: 'tl.tgz/Timeline.json', outcome: 'already', kind: 'timeline' })]);
     expect(entryName('a.zip', 'x'.repeat(2000))).toHaveLength(1003);
   });
 });

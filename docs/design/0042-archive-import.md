@@ -2,7 +2,7 @@
 
 Issue #214 (feature). Decisions read: D-08, D-12, D-53, D-58; D-65 (new, proposed). Rules: SRC-12
 (new), SRC-10 and STO-10 (changed). No schema change, no new dependency, no new host.
-Open questions: Q1 (listing of skipped files), Q2 (512 MiB per file inside an archive), section 8.
+Open questions: Q1 (listing of skipped files), section 8. Q2 answered: no size limit.
 
 ## 1. Context
 
@@ -81,8 +81,8 @@ Code (not core; src/core is untouched):
 - Gzip: one pass through `DecompressionStream('gzip')`, which checks the CRC and length. Count
   the bytes; read the first 512 decompressed bytes: tar magic means tar.gz (walk the headers in
   the same pass), else a gzip of one file, listed under the archive's own name.
-- Limits, checked while counting: at most 10 000 entries; at most 512 MiB per entry; at most 2 GiB
-  of entry data per archive. A tar.gz or gzip is stopped while inflating.
+- Limit: at most 10 000 entries. No size limit (Q2): memory is bounded without one, since SRC-10
+  reads a file whole only up to 128 MiB and streams a larger Timeline export.
 
 **Import each regular entry, in archive order:**
 
@@ -105,8 +105,7 @@ be hidden. A `vault` JSON entry is listed with `MSG_VAULT`.
 recognized and were skipped` when n > 0. With no listed entry at all, one refusal: "No Timeline,
 DoorDash, dashcam or text-message file was found in this archive. Nothing was stored."
 
-Cost: zip reads each entry once; tar.gz decompresses twice (check pass, import pass). At most
-2 GiB per pass, bounded.
+Cost: zip reads each entry once; tar.gz decompresses twice (check pass, import pass). A bomb costs time in the user's own tab, never memory.
 
 Why the check pass: gzip's CRC is at the end of the whole stream. Without it, a damaged tgz could
 store an early entry with a flipped digit before the damage is found.
@@ -124,18 +123,16 @@ store an early entry with a flipped digit before the damage is found.
 - Multi-member gzip: browsers may differ (Node reads every member). Both passes use the same
   decompressor, so the check and the import always agree.
 - Name longer than 1024 characters: first 500 and last 500 characters joined by `...`.
-- Overlapping zip entries (a known bomb shape): bounded by the 2 GiB total.
+- Overlapping zip entries (a known bomb shape): each entry stops at its declared size.
 - A picked file over 4 GiB that is a zip: refused as zip64 (no 32-bit directory can reach it).
 
 Fixed messages (every one ends "Nothing was stored."):
 
 - Archive: "Tripsheet cannot read this archive (<what>). Unpack it and import the files inside.",
-  `<what>` one of: damaged, a zip64 archive, a split archive, more than 10 000 files, more than
-  2 GiB unpacked.
+  `<what>` one of: damaged, a zip64 archive, a split archive, more than 10 000 files.
 - Entry: "This is an archive inside the archive. Unpack it and import the files inside."; "This file is compressed with a method Tripsheet cannot read. Unpack the archive and
   import the file itself."; "This file is password-protected. Unpack the archive and import the
-  file itself."; "This file is damaged inside the archive."; "This file is larger than Tripsheet
-  reads from an archive (512 MiB). Unpack the archive and import the file itself."
+  file itself."; "This file is damaged inside the archive.".
 
 ## 7. Test plan
 
@@ -149,8 +146,7 @@ tests/storage/archive.test.ts:
 - pax `path`, GNU `L`, ustar prefix; a folder and a symlink are skipped.
 - wrong CRC, method 12, encrypted: that entry refused, the others read.
 - zip64 end record, split zip, more entries than the limit: whole archive refused.
-- Bomb: a deflate entry declaring 1 KiB that inflates to more stops at the limit (small test
-  limits).
+- Bomb: a deflate entry declaring 1 KiB that inflates to more stops at its declared size, refused as damaged.
 - tar.gz with its last byte changed: refused in the check pass.
 
 tests/worker/import.test.ts:
@@ -175,7 +171,8 @@ Recommendation: (a). The list stays short on a phone, and nothing that counts to
 is hidden: every recognized or refused source still gets its own line. Built with (a); a switch to
 (b) touches only the lines in the import panel. Affects SRC-12, STO-10.
 
-**Q2. 512 MiB per file inside an archive.** A Timeline export picked on its own has no size limit
-(D-53 (2)). Inside an archive the limit stops decompression bombs; a bigger file is refused with a
-message to unpack it and import it directly. Recommendation: keep 512 MiB (the same limit as a
-backup entry, STO-07). Affects SRC-12.
+**Q2. A size limit per file inside an archive?** Answered by Kirill (2026-12-13): no limit. The
+Timeline export is the largest file and compresses well, so it is the one most worth keeping
+zipped. A limit protected nothing but the user's own tab: memory stays bounded by SRC-10's 128 MiB
+read and SRC-11's stream, and a bomb can only keep the tab busy, as a huge picked file can. The
+10 000-entry limit stays. Affects SRC-12.
