@@ -1,0 +1,143 @@
+// STO-13 (design 0041): the history cutoff setting, the preserved facts and the cut rows in the vault, export, import and backup.
+import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { factRows, type PreservedFacts } from '../../src/core/history';
+import { checkBackup, makeBackup, restoreBackup } from '../../src/storage/backup';
+import { pack } from '../../src/storage/gzip';
+import { VAULT_MIGRATIONS, addRawSource, commitHistoryRemoval, listRawSources, migrateVault, readExportState, readHistoryCutoff, readPreservedFacts, resetHistoryCutoff } from '../../src/storage/vault';
+import { exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
+import { readZip, writeZip } from '../../src/storage/zip';
+import { memoryDb, sqlite } from '../helpers/memoryDb';
+
+const NOW = 1_765_400_000_000;
+const T = Date.UTC(2023, 11, 31, 6);
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+const join = (parts: Uint8Array[]): Uint8Array => { const n = parts.reduce((a, p) => a + p.length, 0); const o = new Uint8Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; };
+const FILE = 'a'.repeat(64), OTHER = 'b'.repeat(64);
+const pt = { lat: 10.1, lng: 20.1 };
+
+const facts = (): PreservedFacts => ({
+  at: T,
+  files: [{ fileId: FILE, kind: 'doordash', fileName: 'orders.csv' }],
+  pickups: [{ store: 'Test Store', order: 'o1', attach: 'EVT-01', stop: { start: T - 5000, end: T - 1000 }, position: pt, source: 'dashcam_fix', visitHome: false }],
+  visits: [{ start: T - 9000, end: T - 8000, position: pt, semanticType: 'HOME' }],
+  clocks: [{ key: { epoch: 1, lat: 10, lng: 20 }, lastKey: { epoch: 9, lat: 10, lng: 20.5 }, winningBinMs: 3_600_000, anchors: [{ atEpoch: 5, offsetMs: 3_600_100, votes: 30, firstEpoch: 2 }], lastDay: 19_000 }],
+  trips: [{ vehicle: 'my-car', start: T - 100, miles: 4.5, dashcam: true, business: false }],
+});
+const cutoff = { date: '2024-01-01', at: T, removedAt: NOW };
+
+let s3: Sqlite3Static;
+let vault: Database;
+const fresh = async (): Promise<Database> => { const d = await memoryDb(); migrateVault(d); return d; };
+beforeEach(async () => { s3 = await sqlite(); vault = await fresh(); });
+
+const sourceRows = async (): Promise<void> => {
+  addRawSource(vault, { kind: 'doordash', fileName: 'orders.csv', sha256: FILE, importedAt: 10, bytes: await pack(enc('cut text')), encoding: 'gzip', size: 8, cutBefore: T });
+  addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: OTHER, importedAt: 20, bytes: await pack(enc('whole')), encoding: 'gzip', size: 5 });
+};
+
+describe('STO-13 vault schema 4', () => {
+  it('migration 4 adds cut_before and history_fact with the STO-08 triggers; a removal makes the export reminder due', async () => {
+    expect(VAULT_MIGRATIONS.length).toBe(4);
+    expect(vault.selectValue('PRAGMA user_version')).toBe(4);
+    expect(vault.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'history_fact%' ORDER BY name"))
+      .toEqual(['history_fact_changed_delete', 'history_fact_changed_insert', 'history_fact_changed_update']);
+    await sourceRows();
+    exportVault(vault, NOW);
+    expect(readExportState(vault).changed).toBe(false);
+    commitHistoryRemoval(vault, { removed: [], cut: [{ sha256: FILE, bytes: await pack(enc('x')), size: 1, cutBefore: T }], cutoff, facts: facts() });
+    expect(readExportState(vault).changed).toBe(true);
+    expect(readHistoryCutoff(vault)).toEqual(cutoff);
+    expect(readPreservedFacts(vault)).toEqual(facts());
+    // Same id, name, import time and order; only the bytes, size and seam change.
+    expect(listRawSources(vault).map((r) => [r.id, r.fileName, r.importedAt, r.size, r.cutBefore])).toEqual([[1, 'orders.csv', 10, 1, T], [2, 'day.json', 20, 5, null]]);
+  });
+
+  it('a reset deletes the setting only: the facts and their seam stay (Q1 option b)', () => {
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    resetHistoryCutoff(vault);
+    expect(readHistoryCutoff(vault)).toBeNull();
+    expect(readPreservedFacts(vault)).toEqual(facts());
+    expect(readPreservedFacts(vault)!.at).toBe(T);
+  });
+
+  it('a throw inside the transaction changes nothing in the vault', async () => {
+    await sourceRows();
+    const before = JSON.stringify(vault.selectObjects('SELECT id, sha256, size, cut_before FROM raw_source'));
+    // The cut row's bytes are missing, which the table refuses after the delete and the setting were already written.
+    expect(() => commitHistoryRemoval(vault, { removed: [OTHER], cut: [{ sha256: FILE, bytes: null as never, size: 1, cutBefore: T }], cutoff, facts: facts() })).toThrow();
+    expect(JSON.stringify(vault.selectObjects('SELECT id, sha256, size, cut_before FROM raw_source'))).toBe(before);
+    expect(readHistoryCutoff(vault)).toBeNull();
+    expect(readPreservedFacts(vault)).toBeNull();
+  });
+});
+
+describe('STO-05, STO-06 the setting and the facts travel with the vault', () => {
+  it('a vault export and import round-trip the setting and the facts', async () => {
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    const json = exportVault(vault, NOW);
+    expect(Object.keys(JSON.parse(json).tables)).toEqual(['answer', 'setting', 'history_fact']);
+    const target = await fresh();
+    importVaultFile(target, loadVaultFile(s3, enc(json)), NOW + 1, false);
+    expect(readHistoryCutoff(target)).toEqual(cutoff);
+    expect(readPreservedFacts(target)).toEqual(facts());
+  });
+
+  it('a file saved at schema 3 (no facts) is accepted and empties the facts', async () => {
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    const old = JSON.stringify({ format: 'tripsheet-vault', schema: 3, exportedAt: NOW, tables: { answer: [], setting: [] } });
+    importVaultFile(vault, loadVaultFile(s3, enc(old)), NOW + 1, true);
+    expect(readPreservedFacts(vault)).toBeNull();
+    expect(readHistoryCutoff(vault)).toBeNull();
+  });
+
+  it('refuses a bad fact, an unknown fact kind and a bad setting, naming the row', async () => {
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    const edit = (f: (o: { tables: { setting: { key: string; json: string }[]; history_fact: { kind: string; json: string }[] } }) => void): Uint8Array => {
+      const o = JSON.parse(exportVault(vault, NOW)); f(o); return enc(JSON.stringify(o));
+    };
+    const cases: [string, Uint8Array, RegExp][] = [
+      ['a pickup without a position', edit((o) => { o.tables.history_fact[1]!.json = '{"store":"S"}'; }), /history_fact 2: its shape is wrong/],
+      ['a trip with negative miles', edit((o) => { o.tables.history_fact[4]!.json = JSON.stringify({ vehicle: 'my-car', start: 1, miles: -1, dashcam: false, business: false }); }), /history_fact 5/],
+      ['an unknown kind', edit((o) => { o.tables.history_fact[0]!.kind = 'bogus'; }), /damaged/],
+      ['a cutoff that is not January 1', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-02-01', at: T, removedAt: NOW }) }]; }), /setting 1: its value is not valid/],
+      ['a seam after the date', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-01-01', at: Date.UTC(2024, 5, 1), removedAt: NOW }) }]; }), /setting 1: its value is not valid/],
+    ];
+    for (const [name, bytes, re] of cases) {
+      const target = await fresh();
+      expect(() => loadVaultFile(s3, bytes), name).toThrow(re);
+      expect(readPreservedFacts(target), name).toBeNull();
+    }
+    expect(factRows(facts())).toHaveLength(5);
+  });
+});
+
+describe('STO-07 backup and restore keep cut rows', () => {
+  const manifest = (zip: Uint8Array): { format: string; encoding: string; sources: Record<string, unknown>[] } =>
+    JSON.parse(new TextDecoder().decode(readZip(zip).find((e) => e.name === 'sources.json')!.data)) as never;
+  const withManifest = (zip: Uint8Array, edit: (m: ReturnType<typeof manifest>) => unknown): Uint8Array =>
+    join(writeZip(readZip(zip).map((e) => (e.name === 'sources.json' ? { name: e.name, data: enc(JSON.stringify(edit(manifest(zip)))) } : e))));
+
+  it('cutBefore is in the manifest of a cut row only, and a restore brings the cut rows, the setting and the facts back', async () => {
+    await sourceRows();
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    const zip = join(await makeBackup(vault, NOW));
+    expect(manifest(zip).sources.map((s) => s.cutBefore)).toEqual([T, undefined]);
+    const target = await fresh();
+    restoreBackup(target, await checkBackup(s3, zip), NOW + 1, true);
+    expect(listRawSources(target).map((r) => [r.fileName, r.cutBefore])).toEqual([['orders.csv', T], ['day.json', null]]);
+    expect(readHistoryCutoff(target)).toEqual(cutoff);
+    expect(readPreservedFacts(target)).toEqual(facts());
+  });
+
+  it('a DoorDash entry whose bytes differ from its file id is refused unless it says it was cut', async () => {
+    await sourceRows();
+    const zip = join(await makeBackup(vault, NOW));
+    // The row is cut, so it is accepted; the same manifest without cutBefore is refused.
+    await expect(checkBackup(s3, zip)).resolves.toBeDefined();
+    const plain = withManifest(zip, (m) => { delete m.sources[0]!.cutBefore; return m; });
+    await expect(checkBackup(s3, plain)).rejects.toThrow(/damaged or was changed/);
+    const badCut = withManifest(zip, (m) => { m.sources[0]!.cutBefore = -1; return m; });
+    await expect(checkBackup(s3, badCut)).rejects.toThrow(/damaged or was changed/);
+  });
+});

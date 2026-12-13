@@ -5,6 +5,7 @@ import type { Activity } from './timeline';
 import { dropOutliers, type TimedPoint } from './track';
 import type { Review } from './segment';
 import { utcFromParts } from './time';
+import type { PreservedClock } from './history';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
 const SECOND_MS = 1000;
@@ -68,7 +69,8 @@ export interface Fix extends TimedPoint { readonly epoch: number; readonly origi
 
 export interface FixKey { epoch: number; lat: number; lng: number }
 export interface OffsetBin { offsetMs: number; votes: number }
-export interface DayOffset { atEpoch: number; offsetMs: number; votes: number }
+/** `firstEpoch`: the camera epoch of the day's first vote (STO-13 tells which anchors a seam keeps). */
+export interface DayOffset { atEpoch: number; offsetMs: number; votes: number; firstEpoch: number }
 export interface ClockPeriod {
   key: FixKey;
   firstEpoch: number; lastEpoch: number;
@@ -275,7 +277,10 @@ function interpolator(anchors: readonly DayOffset[]): OffsetFn {
  */
 export function mergeDashcam(
   files: readonly DashcamFile[], timelinePoints: readonly TimedPoint[], answers: readonly ClockAnswer[],
+  /** STO-13: clock periods a removal cut across its seam. */
+  preserved: readonly PreservedClock[] = [],
 ): DashcamFacts {
+  const keptByLast = new Map(preserved.map((c) => [keyOf(c.lastKey), c]));
   // SRC-06 f: one recording stream. Files ordered by their first kept fix, longer copy first, then file id.
   const order = files.map((_, i) => i).sort((a, b) => {
     const fa = files[a]!, fb = files[b]!;
@@ -453,8 +458,28 @@ export function mergeDashcam(
     const runB = topB ? bestBin(bins, (b) => Math.abs(b - topB.bin) <= 1) : null;
     const top = topB ? { offsetMs: topB.bin * BIN_MS + 0, votes: topB.votes } : null;
     const runnerUp = runB ? { offsetMs: runB.bin * BIN_MS + 0, votes: runB.votes } : null;
-    const hasWinner = top !== null && top.votes >= MIN_WIN_VOTES && top.votes >= WIN_FACTOR * (runnerUp?.votes ?? 0);
-    const winningBinMs = hasWinner ? top.offsetMs : null;
+    const ownWinner = top !== null && top.votes >= MIN_WIN_VOTES && top.votes >= WIN_FACTOR * (runnerUp?.votes ?? 0);
+
+    // STO-13: the clock period a removal cut across its seam is found again by its last fix (a cut never removes it).
+    const lastPt = pts[pts.length - 1]!;
+    const kept = keptByLast.get(keyOf({ epoch: stream[lastPt.i]!.epoch, lat: lastPt.lat, lng: lastPt.lng })) ?? null;
+
+    // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
+    const fileIdxs = new Set<number>();
+    for (let i = s; i < e; i++) fileIdxs.add(fileOf[i]!);
+    const droppedTooMany = [...fileIdxs].some((fi) => {
+      const f = files[fi]!;
+      return f.glitches.length * 100 > MAX_DROP_PERCENT * (f.fixes.length + f.glitches.length);
+    });
+    let answer: ClockAnswer | undefined;
+    for (const p of pts) {
+      const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
+      if (a && (a.offsetMs !== null || ownWinner || kept !== null)) { answer = a; break; }
+    }
+    // STO-13: a kept clock applies to its period as a clock answer does, unless a clock answer applies.
+    const useKept = kept !== null && answer === undefined;
+    const hasWinner = ownWinner || useKept;
+    const winningBinMs = useKept ? kept!.winningBinMs : ownWinner ? top!.offsetMs : null;
 
     // SRC-06 d: fine offsets, day by day from the winning bin.
     const dayOffsets: DayOffset[] = [];
@@ -464,37 +489,34 @@ export function mergeDashcam(
         const list = byDay.get(r.day);
         if (list) list.push(r); else byDay.set(r.day, [r]);
       }
-      const anchor = (sel: Vote[]): DayOffset => ({
+      const firstOf = (votes: readonly Vote[]): number => { let m = Infinity; for (const r of votes) if (r.epoch < m) m = r.epoch; return m; };
+      const anchor = (sel: Vote[], all: readonly Vote[]): DayOffset => ({
         atEpoch: lowerMedian(sel.map((r) => r.epoch)),
         offsetMs: lowerMedian(sel.map((r) => r.diff)),
         votes: sel.length,
+        firstEpoch: firstOf(all),
       });
+      // STO-13: the kept anchors come first; the chain goes on from the last of them, over the days after the kept ones.
       let ref = winningBinMs;
+      if (useKept) {
+        dayOffsets.push(...kept!.anchors);
+        if (kept!.anchors.length > 0) ref = kept!.anchors[kept!.anchors.length - 1]!.offsetMs;
+      }
       for (const day of [...byDay.keys()].sort((a, b) => a - b)) {
-        const sel = byDay.get(day)!.filter((r) => Math.abs(r.diff - ref) <= BIN_MS);
+        const all = byDay.get(day)!;
+        if (useKept && Math.floor(firstOf(all) / 86_400) <= kept!.lastDay) continue;
+        const sel = all.filter((r) => Math.abs(r.diff - ref) <= BIN_MS);
         if (sel.length < MIN_DAY_VOTES) continue;
-        const a = anchor(sel);
+        const a = anchor(sel, all);
         dayOffsets.push(a);
         ref = a.offsetMs;
       }
-      if (dayOffsets.length === 0) dayOffsets.push(anchor(recs.filter((r) => Math.abs(r.diff - winningBinMs) <= BIN_MS)));
+      if (dayOffsets.length === 0) dayOffsets.push(anchor(recs.filter((r) => Math.abs(r.diff - winningBinMs) <= BIN_MS), recs));
     }
 
-    // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
-    const fileIdxs = new Set<number>();
-    for (let i = s; i < e; i++) fileIdxs.add(fileOf[i]!);
-    const droppedTooMany = [...fileIdxs].some((fi) => {
-      const f = files[fi]!;
-      return f.glitches.length * 100 > MAX_DROP_PERCENT * (f.fixes.length + f.glitches.length);
-    });
     const reasons: ClockPeriod['reasons'] = [];
     if (!hasWinner) reasons.push('no-winner');
     if (droppedTooMany) reasons.push('dropped-fixes');
-    let answer: ClockAnswer | undefined;
-    for (const p of pts) {
-      const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
-      if (a && (a.offsetMs !== null || hasWinner)) { answer = a; break; }
-    }
     const computed = hasWinner ? interpolator(dayOffsets) : null;
     let offsetFn: OffsetFn | null;
     let status: ClockPeriod['status'];

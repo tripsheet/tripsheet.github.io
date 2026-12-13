@@ -8,13 +8,14 @@ import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
 import {
-  ANSWER_KINDS, MAX_INTERVAL_ANSWERS, MAX_TRIP_VEHICLE_ANSWERS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
+  ANSWER_KINDS, HISTORY_CUTOFF_KEY, MAX_INTERVAL_ANSWERS, MAX_TRIP_VEHICLE_ANSWERS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
 } from './vault';
 
 /** STO-05: the allowlist. A table joins it in the migration that creates it, with its three change triggers (STO-08). */
 export const EXPORTED_TABLES: readonly { name: string; orderBy: string; omit: readonly string[] }[] = [
   { name: 'answer', orderBy: 'seq', omit: ['seq'] },
   { name: 'setting', orderBy: 'key', omit: [] },
+  { name: 'history_fact', orderBy: 'seq', omit: ['seq'] }, // STO-13
 ];
 
 /** REV-07: a trip answer keeps at most this many facts, none twice. */
@@ -114,6 +115,7 @@ const validTimeZone = (v: unknown): boolean => {
 /** OUT-12, OUT-13 (design 0032): the value check of a setting key, or null for a key this version does not know. */
 function settingCheck(key: string): ((v: unknown) => boolean) | null {
   if (key === 'timeZone') return validTimeZone;
+  if (key === HISTORY_CUTOFF_KEY) return historyCutoffOk;
   const yearOk = /^(?:homeOffice|acceptedOrders)\/(\d{4})$/.exec(key);
   if (yearOk !== null && !isSettingYear(Number(yearOk[1]))) return null; // OUT-12, OUT-13: the worker's year range
   if (/^homeOffice\/\d{4}$/.test(key)) {
@@ -122,6 +124,28 @@ function settingCheck(key: string): ((v: unknown) => boolean) | null {
   if (/^acceptedOrders\/\d{4}$/.test(key)) return (v) => isObject(v) && sameKeys(v, ['on']) && typeof v.on === 'boolean';
   return null;
 }
+
+/** STO-13: `date` a real January 1, `at` (the seam T) an integer not after that date's midnight in any zone, `removedAt` an integer. */
+const historyCutoffOk = (v: unknown): boolean => {
+  if (!isObject(v) || !sameKeys(v, ['date', 'at', 'removedAt']) || !str(v.date) || !int(v.at) || !int(v.removedAt)) return false;
+  const m = /^(\d{4})-01-01$/.exec(v.date);
+  return m !== null && isSettingYear(Number(m[1])) && isRealDate(v.date) && v.at <= Date.UTC(Number(m[1]), 0, 1) + 14 * 3_600_000 && v.at >= 0 && v.removedAt >= 0;
+};
+
+const fixKeyOk = (v: unknown): boolean => isObject(v) && sameKeys(v, ['epoch', 'lat', 'lng']) && num(v.epoch) && num(v.lat) && num(v.lng);
+/** STO-13, STO-06: the shape of each `history_fact` kind (design 0041, section 4); a bad row refuses the whole file. */
+const FACT_SHAPES: Record<'file' | 'pickup' | 'visit' | 'clock' | 'trip', (a: Json) => boolean> = {
+  file: (a) => sameKeys(a, ['fileId', 'kind', 'fileName', 'at']) && str(a.fileId) && /^[0-9a-f]{64}$/.test(a.fileId) && oneOf(a.kind, ['timeline', 'doordash', 'dashcam', 'sms']) && str(a.fileName) && int(a.at),
+  pickup: (a) => sameKeys(a, ['store', 'order', 'attach', 'stop', 'position', 'source', 'visitHome']) && str(a.store) && str(a.order)
+    && oneOf(a.attach, ['EVT-01', 'EVT-02', 'EVT-03', 'EVT-07']) && isObject(a.stop) && sameKeys(a.stop, ['start', 'end']) && range(a.stop) && pos(a.position)
+    && oneOf(a.source, ['dashcam_arrival', 'dashcam_fix', 'timeline_visit', 'timeline_activity', 'timeline_point', 'event_fix', 'interpolated']) && typeof a.visitHome === 'boolean',
+  visit: (a) => sameKeys(a, ['start', 'end', 'position', 'semanticType']) && range(a) && pos(a.position) && (a.semanticType === null || str(a.semanticType)),
+  clock: (a) => sameKeys(a, ['key', 'lastKey', 'winningBinMs', 'anchors', 'lastDay']) && fixKeyOk(a.key) && fixKeyOk(a.lastKey) && num(a.winningBinMs) && int(a.lastDay)
+    && Array.isArray(a.anchors) && a.anchors.length <= 100_000
+    && a.anchors.every((x: unknown) => isObject(x) && sameKeys(x, ['atEpoch', 'offsetMs', 'votes', 'firstEpoch']) && num(x.atEpoch) && num(x.offsetMs) && int(x.votes) && num(x.firstEpoch)),
+  trip: (a) => sameKeys(a, ['vehicle', 'start', 'miles', 'dashcam', 'business']) && isId(a.vehicle) && int(a.start) && num(a.miles) && a.miles >= 0
+    && typeof a.dashcam === 'boolean' && typeof a.business === 'boolean',
+};
 
 /** STO-06 step 1: the size and UTF-8 checks, then the JSON. */
 function parseVaultJson(bytes: Uint8Array): unknown {
@@ -218,6 +242,14 @@ function checkRows(temp: Database): void {
     const at = `answer ${readings[conflict.index]!.row}`;
     throw new ImportError(damaged(conflict.kind === 'same' ? `${at}: two readings at the same time (VEH-06)` : `${at}: odometer reading out of order (VEH-06)`));
   }
+  temp.selectObjects('SELECT kind, json FROM history_fact ORDER BY seq').forEach((r, i) => {
+    const at = `history_fact ${i + 1}`;
+    const shape = Object.hasOwn(FACT_SHAPES, r.kind as string) ? FACT_SHAPES[r.kind as keyof typeof FACT_SHAPES] : null;
+    if (shape === null) throw new ImportError(damaged(`${at}: its kind is not known`));
+    let value: unknown;
+    try { value = JSON.parse(r.json as string); } catch { throw new ImportError(damaged(`${at}: its text is not JSON`)); }
+    if (!isObject(value) || !shape(value)) throw new ImportError(damaged(`${at}: its shape is wrong`));
+  });
   temp.selectObjects('SELECT key, json FROM setting ORDER BY key').forEach((r, i) => {
     const at = `setting ${i + 1}`;
     const check = settingCheck(r.key as string);
@@ -265,12 +297,15 @@ export function needsConfirm(vault: Database, temp: Database, fileSources: strin
  * one vault transaction, after `needsConfirm`.
  */
 export function replaceVault(vault: Database, temp: Database, now: number): void {
-  vault.exec('DELETE FROM answer; DELETE FROM setting');
+  vault.exec('DELETE FROM answer; DELETE FROM setting; DELETE FROM history_fact');
   for (const r of temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')) {
     vault.exec({ sql: 'INSERT INTO answer (kind, key, json) VALUES (?, ?, ?)', bind: [r.kind as string, r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
   }
   for (const r of temp.selectObjects('SELECT key, json FROM setting ORDER BY key')) {
     vault.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?)', bind: [r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
+  }
+  for (const r of temp.selectObjects('SELECT kind, json FROM history_fact ORDER BY seq')) { // STO-13: the facts travel with the setting
+    vault.exec({ sql: 'INSERT INTO history_fact (kind, json) VALUES (?, ?)', bind: [r.kind as string, JSON.stringify(JSON.parse(r.json as string))] });
   }
   markExported(vault, now);
 }
