@@ -323,11 +323,13 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     expect(it1.evidence.some((e) => e.note.includes('camera file: x.json: 2 of 3602'))).toBe(true);
   });
 
-  it('offers: no proposal gives the typed offset only; dropped-fixes keeps the computed offsets', () => {
-    writeWithClock([clockItem(at(5, 10), { proposalMs: null }), clockItem(at(6, 9), { reasons: ['dropped-fixes'] })]);
-    const [a, b] = readQueue(vault, work).items.filter((i) => i.clock !== undefined);
+  it('offers: no proposal gives the typed offset only; dropped-fixes keeps the computed offsets; both reasons offer the proposal', () => {
+    writeWithClock([clockItem(at(5, 10), { proposalMs: null }), clockItem(at(6, 9), { reasons: ['dropped-fixes'] }), clockItem(at(6, 12), { reasons: ['no-winner', 'dropped-fixes'] })]);
+    const [a, b, c] = readQueue(vault, work).items.filter((i) => i.clock !== undefined);
     expect(a!.offers).toEqual([]);
+    expect(a!.evidence.at(-1)!.note).toMatch(/^no proposal/);
     expect(b!.offers.map((o) => [o.label, (o.value as { offsetMs: unknown }).offsetMs])).toEqual([['Keep the computed offsets', null]]);
+    expect(c!.offers.map((o) => (o.value as { offsetMs: unknown }).offsetMs)).toEqual([8 * 3_600_000]);
   });
 
   it('a period outside every work day is listed with no day and counted in unplaced; the SRC-06 overlap item still offers Leave as computed', () => {
@@ -339,18 +341,18 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     expect(overlap.offers.map((o) => o.label)).toEqual(['Leave as computed']);
   });
 
-  it('putting the proposal stores a clock row and the recompute drops the item; a wrong shape writes nothing', async () => {
+  it('putting the proposal stores a clock row; a wrong shape or an offset over 999 h writes nothing', async () => {
     writeWithClock([clockItem(at(5, 10))]);
     const q = readQueue(vault, work);
     const o = q.items.find((i) => i.clock !== undefined)!.offers[0]!;
     const rows = (): unknown => vault.selectObjects('SELECT * FROM answer');
     await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'clock', value: { ...key, offsetMs: '8' } }], remove: [] })).rejects.toThrow(/wrong shape/);
     await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'clock', value: { ...(o.value as object), extra: 1 } }], remove: [] })).rejects.toThrow(/wrong shape/);
+    await expect(applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'clock', value: { ...key, offsetMs: 9e15 } }], remove: [] })).rejects.toThrow(/wrong shape/);
     expect(rows()).toEqual([]);
     await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: o.kind, value: o.value }], remove: [] });
-    const after = readQueue(vault, work);
-    expect(after.items.some((i) => i.clock !== undefined)).toBe(false);
-    expect(after.answers).toMatchObject([{ kind: 'clock', value: { offsetMs: 8 * 3_600_000 } }]);
+    // The period settling by this answer is a core test (pipeline.test.ts); this vault holds no dashcam file.
+    expect(readQueue(vault, work).answers).toMatchObject([{ kind: 'clock', value: { offsetMs: 8 * 3_600_000 } }]);
   });
 
   it('an old null answer the period no longer honors is offered for Undo', () => {

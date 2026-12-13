@@ -15,7 +15,9 @@ const words = (c: string): string => c.replaceAll('_', ' ');
 /** D-52: every category but `unknown` is offered. */
 const CATEGORY_CHOICES = CATEGORIES.filter((c) => c !== 'unknown');
 const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi or ride-share'], ['other', 'another vehicle, or on foot']] as const;
-const when = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(ms);
+/** A time the Date range cannot hold (a camera clock read years off, SRC-06 a) shows as text instead of throwing. */
+const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(new Date(ms).getTime()) ? f.format(ms) : 'an impossible date');
+const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
 interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; lat?: number; lng?: number }
@@ -33,7 +35,7 @@ function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: st
     }
     case 'kept': return `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`; // REV-08
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
-      const at = typeof v.epoch === 'number' ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }).format(v.epoch * 1000) : '';
+      const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
       return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'computed offsets kept'}`;
     }
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
@@ -149,7 +151,7 @@ function ClockOffset({ clock, zone, busy, onSave }: { clock: ClockQuestion; zone
   return (
     <div>
       <label>Offset to add to the camera clock (for example +8:00 or -7:30){' '}
-        <input type="text" value={text} onChange={(e) => setText(e.target.value)} />
+        <input type="text" maxLength={8} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       <button type="button" disabled={busy || ms === null} onClick={() => { if (ms !== null) onSave(ms); }}>Save offset</button>
       {text.trim() !== '' && ms === null ? <p>Type hours and minutes, like +8:00.</p> : null}

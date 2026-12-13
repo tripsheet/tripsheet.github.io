@@ -2,6 +2,7 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES } from '../core/pipeline';
+import { MAX_OFFSET_MS } from '../core/dashcam';
 import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, RESERVED_VEHICLE_WORDS, checkMiles, isId, isReadingInstant, isRealDate, isSettingYear, readingsConflict } from '../core/vehicles';
 import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
@@ -82,7 +83,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   stretches: (a) => sameKeys(a, ['start', 'end', 'fileId']) && range(a) && typeof a.fileId === 'string' && /^[0-9a-f]{64}$/.test(a.fileId),
   gas: (a) => sameKeys(a, ['start', 'end', 'position', 'placeId']) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
   flexMarks: (a) => sameKeys(a, ['start', 'end']) && range(a),
-  clock: (a) => sameKeys(a, ['epoch', 'lat', 'lng', 'offsetMs']) && num(a.epoch) && num(a.lat) && num(a.lng) && (a.offsetMs === null || int(a.offsetMs)),
+  clock: (a) => sameKeys(a, ['epoch', 'lat', 'lng', 'offsetMs']) && num(a.epoch) && num(a.lat) && num(a.lng) && (a.offsetMs === null || (int(a.offsetMs) && Math.abs(a.offsetMs) <= MAX_OFFSET_MS)),
   notHome: (a) => pos(a),
   venues: (a) => sameKeys(a, ['store', 'position']) && str(a.store) && pos(a.position),
   labels: (a) => hasOnly(a, ['id', 'kind', 'name', 'center', 'radius'], ['until'])

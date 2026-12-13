@@ -69,7 +69,7 @@ function contradictionOffers(about: NonNullable<Review['about']>, facts: readonl
 function clockOffers(c: ClockQuestion): Offer[] {
   const put = (offsetMs: number | null, text: string): Offer => ({ label: text, kind: 'clock', value: { ...c.key, offsetMs } });
   if (!c.reasons.includes('no-winner')) return [put(null, 'Keep the computed offsets')]; // keeps the drift (SRC-06 d)
-  return c.proposalMs === null ? [] : [put(c.proposalMs, `Use ${offsetText(c.proposalMs)} (the nearest confirmed recording's offset)`)];
+  return c.proposalMs === null ? [] : [put(Math.round(c.proposalMs), `Use ${offsetText(c.proposalMs)} (the nearest confirmed recording's offset)`)];
 }
 
 /** SRC-06 (e), design 0039, 5.5: the "Why" lines of a clock item; file names live in the vault. */
@@ -84,7 +84,8 @@ function clockEvidence(c: ClockQuestion, input: QueueInput): Evidence[] {
   out.push(e(c.votes === 0 ? 'no Timeline point matched this recording'
     : `${c.votes} votes: best offset ${c.top ? offsetText(c.top.offsetMs) : 'none'} with ${c.top?.votes ?? 0}; best non-adjacent ${c.runnerUp ? offsetText(c.runnerUp.offsetMs) : 'none'} with ${c.runnerUp?.votes ?? 0} (a winner needs 100 and 5 times the next)`));
   for (const f of c.files) out.push(e(`camera file: ${input.sources.get(f.fileId)?.fileName ?? f.fileId.slice(0, 8)}: ${f.glitches} of ${f.read} fixes dropped as glitches`));
-  out.push(e(noWinner ? 'proposal: the nearest confirmed recording\'s offset' : 'computed offset kept for drift; confirm or type one'));
+  out.push(e(!noWinner ? 'computed offset kept for drift; confirm or type one'
+    : c.proposalMs === null ? 'no proposal: no recording with a known clock nearby; type the offset' : 'proposal: the nearest confirmed recording\'s offset'));
   return out;
 }
 

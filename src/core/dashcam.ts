@@ -597,6 +597,8 @@ export function offsetText(ms: number): string {
 }
 
 const OFFSET_RE = /^([+-]?)(\d{1,3})(?::(\d{2}))?$/;
+/** SRC-06 e: the largest offset a user can type (999 h 59 min); a stored answer beyond it is refused (SHAPES.clock). */
+export const MAX_OFFSET_MS = (999 * 60 + 59) * MINUTE_MS;
 /** SRC-06 e: the typed offset `[+|-]H` or `[+|-]H:MM` (H 0 to 999, MM 00 to 59) as ms; null for anything else. */
 export function parseOffset(text: string): number | null {
   const m = OFFSET_RE.exec(text.trim());
