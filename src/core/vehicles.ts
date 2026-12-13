@@ -206,6 +206,14 @@ export function dateOf(timeZone: string): (ms: number) => DateText {
 export const covers = (r: { first: DateText; last: DateText | null }, d: DateText): boolean => r.first <= d && (r.last === null || d <= r.last);
 const span = (r: { first: DateText; last: DateText | null }): string => `${r.first} to ${r.last ?? 'still in use'}`;
 const inRange = (a: { start: number; end: number }, t: number): boolean => a.start <= t && t <= a.end;
+/** VEH-03 (a): of answers in save order, those that may match a trip: `taxi`, `other` or a vehicle in `vehicles`. */
+export const validAnswers = <T extends TripVehicleAnswer>(answers: readonly T[], vehicles: readonly Vehicle[]): T[] =>
+  answers.filter((a) => isReserved(a.vehicle) || vehicles.some((v) => v.id === a.vehicle));
+/** VEH-03 (a): the latest of the valid answers (save order) whose range contains the instant; the day view reads it too (design 0038). */
+export function answerAt<T extends TripVehicleAnswer>(valid: readonly T[], t: number): T | undefined {
+  for (let i = valid.length - 1; i >= 0; i--) if (inRange(valid[i]!, t)) return valid[i];
+  return undefined;
+}
 
 /**
  * SEG-12 (a), VEH-02 (design 0033, 5.3): whether a Google drive at the edge of camera time may ask, by its start. Always true
@@ -275,11 +283,10 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const nameOf = (v: string): string => (v === 'taxi' ? 'no car' : v === 'other' ? 'another vehicle' : byId.get(v)?.name ?? 'a deleted vehicle');
   // VEH-03 (a): an answer naming a vehicle that no longer exists is ignored for matching.
   const order = new Map(answers.map((a, i) => [a, i]));
-  const validSet = new Set(answers.filter((a) => isReserved(a.vehicle) || byId.has(a.vehicle)));
-  const valid = answers.filter((a) => validSet.has(a));
+  const valid = validAnswers(answers, vehicles);
+  const validSet = new Set(valid);
   const ignored = answers.filter((a) => !validSet.has(a));
-  /** VEH-03 (a): the latest valid answer whose range contains the instant (scan from the newest). */
-  const latest = (t: number): TripVehicleAnswer | undefined => { for (let i = valid.length - 1; i >= 0; i--) if (inRange(valid[i]!, t)) return valid[i]; return undefined; };
+  const latest = (t: number): TripVehicleAnswer | undefined => answerAt(valid, t);
   // The drive trips' starts, sorted once, so "does this answer contain a drive" is a binary search.
   const starts = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').map((t) => t.start).sort((x, y) => x - y);
   const containsDrive = (a: TripVehicleAnswer): boolean => { let lo = 0, hi = starts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m]! < a.start) lo = m + 1; else hi = m; } return lo < starts.length && starts[lo]! <= a.end; };

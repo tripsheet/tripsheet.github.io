@@ -1,4 +1,5 @@
-// The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map; Flex marking (design 0036).
+// The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map; Flex marking (design 0036);
+// "Not my car" on drive trips (design 0038).
 import { useCallback, useEffect, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
 import { getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
@@ -169,7 +170,7 @@ export function WorkDays() {
                     </ul>
                   ) : null}
                 </div>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={(o) => send([{ kind: o.kind, value: o.value }], [])} busy={busy} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={(o) => send([{ kind: o.kind, value: o.value }], [])} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {detail.data.otherReviews.length > 0 ? (
                   <>
                     <h2>Other review items</h2>

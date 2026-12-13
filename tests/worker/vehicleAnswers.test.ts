@@ -1,4 +1,4 @@
-// VEH-03 (a), VEH-04, REV-07 (c) in the review queue (design 0033): offers, one item per key, and the answer write.
+// VEH-03 (a), VEH-04, REV-07 (c) in the review queue (design 0033) and the day view (design 0038): offers, one item per key, and the answer write.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Item, Review, Trip } from '../../src/core/segment';
@@ -6,6 +6,7 @@ import type { Vehicle } from '../../src/core/vehicles';
 import { addRawSource, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { buildQueue, applyAnswer, readQueue, type QueueInput } from '../../src/worker/queue';
 import { recompute } from '../../src/worker/recompute';
+import { readWorkDay, readWorkDays } from '../../src/worker/days';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw'; // one drive on 2026-03-02 (UTC)
 
@@ -159,5 +160,75 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     expect(q.answers.map((a) => a.kind)).toEqual(['tripVehicles']);
     await applyAnswer(vault, work, 3000, newId, { computedAt: q.computedAt, put: [], remove: [{ kind: 'tripVehicles', key: q.answers[0]!.key }] });
     expect(drive().mode).toBe('taxi');
+  });
+});
+
+describe('design 0038: "Not my car" in the day view', () => {
+  let vault: Database, work: Database;
+  const newId = (): string => 'id';
+  const items = (): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
+  const driveSeq = (): number => items().findIndex((i) => i.kind === 'trip' && i.mode !== 'walk');
+  const theDay = () => {
+    const idx = readWorkDays(vault, work);
+    const d = idx.days.find((x) => driveSeq() >= x.first && driveSeq() <= x.last)!;
+    return { idx, d, detail: readWorkDay(vault, work, { computedAt: idx.computedAt, first: d.first, last: d.last })! };
+  };
+  beforeEach(async () => {
+    vault = await memoryDb(); work = await memoryDb();
+    migrateVault(vault);
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
+    addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'a'.repeat(64), importedAt: 1, bytes: new TextEncoder().encode(day) });
+    await recompute(vault, work, 1000);
+  });
+
+  it('one car (none entered): no car makes the drive taxi, out of the totals, and it survives a recompute; Undo brings it back', async () => {
+    const seq = driveSeq();
+    const before = theDay();
+    expect(items()[seq]).toMatchObject({ mode: 'drive', vehicle: { value: 'my-car' } });
+    const row = before.detail.vehicleRows[seq]!;
+    expect(row.answer).toBeNull();
+    expect(row.offers.map((o) => o.label)).toEqual(['No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+    const driven = Object.values(before.d.totals.byCategory).reduce((a, b) => a + b, 0);
+    expect(driven).toBeGreaterThan(0);
+
+    await applyAnswer(vault, work, 2000, newId, { computedAt: before.idx.computedAt, put: [{ kind: row.offers[0]!.kind, value: row.offers[0]!.value }], remove: [] });
+    await recompute(vault, work, 3000);
+    const t = items()[seq] as Trip;
+    expect(t).toMatchObject({ mode: 'taxi', vehicle: null, reviews: [] });
+    const after = theDay();
+    expect(Object.values(after.d.totals.byCategory).reduce((a, b) => a + b, 0)).toBeCloseTo(driven - t.distance!.value);
+    expect(after.d.totals.notCounted).toBe(before.d.totals.notCounted + 1);
+    const shown = after.detail.vehicleRows[seq]!.answer!;
+    expect(shown.text).toBe('no car');
+    expect(shown.stored.value).toEqual({ start: t.start, end: t.end, vehicle: 'taxi' });
+
+    await applyAnswer(vault, work, 4000, newId, { computedAt: after.idx.computedAt, put: [], remove: [{ kind: shown.stored.kind, key: shown.stored.key }] });
+    expect(items()[seq]).toMatchObject({ mode: 'drive', vehicle: { value: 'my-car' } });
+    expect(theDay().detail.vehicleRows[seq]!.answer).toBeNull();
+  });
+
+  it('two vehicles: the vehicles come first; an answer naming a deleted vehicle is not shown as the trip\'s answer', async () => {
+    putAnswer(vault, 'vehicles', car('a'));
+    putAnswer(vault, 'vehicles', car('b'));
+    await recompute(vault, work, 2000);
+    const seq = driveSeq();
+    const t = items()[seq] as Trip;
+    putAnswer(vault, 'tripVehicles', { start: t.start, end: t.end, vehicle: 'gone' });
+    const row = theDay().detail.vehicleRows[seq]!;
+    expect(row.offers.map((o) => o.label)).toEqual(['Car a', 'Car b', 'No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+    expect(row.offers[0]!.value).toEqual({ start: t.start, end: t.end, vehicle: 'a' });
+    expect(row.answer).toBeNull();
+  });
+
+  it('one vehicle with a period is offered; an answer wider than the trip is the one shown', async () => {
+    putAnswer(vault, 'vehicles', car('a'));
+    putAnswer(vault, 'vehiclePeriods', { id: 'p1', vehicle: 'a', first: '2026-03-10', last: null });
+    await recompute(vault, work, 2000);
+    const seq = driveSeq();
+    const t = items()[seq] as Trip;
+    putAnswer(vault, 'tripVehicles', { start: t.start - H, end: t.end + H, vehicle: 'other' });
+    const row = theDay().detail.vehicleRows[seq]!;
+    expect(row.offers.map((o) => o.label)).toEqual(['Car a', 'No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+    expect(row.answer).toMatchObject({ text: 'another vehicle', stored: { key: `${t.start - H}/${t.end + H}` } });
   });
 });
