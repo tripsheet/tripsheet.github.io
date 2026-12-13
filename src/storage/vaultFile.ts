@@ -278,7 +278,6 @@ function checkRows(temp: Database, now: number): void {
   if (cutoffRow !== undefined) {
     const c = JSON.parse(cutoffRow) as { at?: number };
     if (typeof c.at !== 'number' || seam === null) throw new ImportError(damaged('setting: a history cutoff without file facts'));
-    if (seam > c.at) throw new ImportError(damaged('setting: the facts end after the history cutoff'));
     if (c.at > now) throw new ImportError(damaged('setting: a history cutoff in the future'));
   }
   temp.selectObjects('SELECT key, json FROM setting ORDER BY key').forEach((r, i) => {

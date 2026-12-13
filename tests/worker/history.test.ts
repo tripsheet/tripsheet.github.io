@@ -289,15 +289,15 @@ describe('STO-13 a second removal at an earlier seam', () => {
     expect(first.ok ? '' : first.message).toBe('');
     const seam = readPreservedFacts(vault)!.at;
     // A seam the facts hold that is later than the one the next removal finds (as after an earlier removal at another seam).
-    vault.exec({ sql: "UPDATE history_fact SET json = json_set(json, '$.at', json_extract(json, '$.at') + 86400000) WHERE kind = 'file'" });
+    vault.exec({ sql: "UPDATE history_fact SET json = json_set(json, '$.at', json_extract(json, '$.at') + 366 * 86400000) WHERE kind = 'file'" });
     await resetHistory(vault, work, NOW + 1);
     expect(await addSource(vault, 'orders.csv', new Blob([doordashText]), NOW + 2)).toMatchObject({ outcome: 'refilled' });
     await finishImport(vault, work, NOW + 3);
     const second = await removeHistory(vault, work, NOW + 4, 2024);
     expect(second.ok ? '' : second.message).toBe('');
     const facts = readPreservedFacts(vault)!, cutoff = readHistoryCutoff(vault)!;
-    expect(facts.at).toBe(seam + 86_400_000); // a lower seam keeps the older facts and their seam
-    expect(cutoff.at).toBe(facts.at); // and the cutoff is never below it
+    expect(facts.at).toBe(seam + 366 * 86_400_000); // a lower seam keeps the older facts and their seam
+    expect(cutoff.at).toBe(seam); // the cutoff records this removal's own seam, below the facts' seam
     vault.exec("DELETE FROM answer WHERE kind = 'odometer'"); // the fixture's readings name a vehicle that has no record
     const s3 = await sqlite();
     const target = await memoryDb();

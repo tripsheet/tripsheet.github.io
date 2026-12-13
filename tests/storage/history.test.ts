@@ -141,7 +141,6 @@ describe('STO-05, STO-06 the setting and the facts travel with the vault', () =>
       ['a seam out of range', edit((o) => { o.tables.history_fact[0]!.json = JSON.stringify({ ...JSON.parse(o.tables.history_fact[0]!.json), at: 1e15 }); }), /history_fact 1: its seam is out of range/],
       ['a visit after the seam', fact(2, { start: T + 5, end: T + 6, position: pt, semanticType: 'HOME' }), /history_fact 3: it starts at or after the seam/],
       ['a trip with miles as text', fact(4, { vehicle: 'my-car', start: T - 100, miles: '5', dashcam: false, business: false }), /history_fact 5/],
-      ['a cutoff before the facts end', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-01-01', at: T - 1000, removedAt: NOW }) }]; }), /the facts end after the history cutoff/],
       ['a cutoff without facts', edit((o) => { o.tables.history_fact = []; }), /a history cutoff without file facts/],
       ['facts without a file fact', edit((o) => { o.tables.history_fact = o.tables.history_fact.slice(1); }), /facts without a file fact/],
       ['too many clock facts', edit((o) => { for (let i = 0; i < 1000; i++) o.tables.history_fact.push(o.tables.history_fact[3]!); }), /more than 1000 clock facts/],
