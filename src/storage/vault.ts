@@ -290,6 +290,7 @@ export function readVaultInputs(db: Database): VaultInputs {
   }
   const of = <K extends AnswerKind>(k: K): AnswerTypes[K][] => (by.get(k) ?? []) as AnswerTypes[K][];
   const tz = db.selectValue("SELECT json FROM setting WHERE key = 'timeZone'") as string | undefined;
+  let cached: { value: PreservedFacts | null } | undefined;
   return {
     answers: {
       clock: of('clock'), stretches: of('stretches'), notHome: of('notHome'), drives: of('drives'),
@@ -298,7 +299,9 @@ export function readVaultInputs(db: Database): VaultInputs {
     labels: of('labels'), flexMarks: of('flexMarks'),
     vehicles: { vehicles: of('vehicles'), periods: of('vehiclePeriods'), defaults: of('overlapDefaults') },
     timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),
-    preserved: readPreservedFacts(db), cutoff: readHistoryCutoff(db),
+    // STO-13: the facts can be many rows; most callers only want the zone or the answers, so they are read on first use.
+    get preserved(): PreservedFacts | null { return (cached ??= { value: readPreservedFacts(db) }).value; },
+    cutoff: readHistoryCutoff(db),
   };
 }
 
