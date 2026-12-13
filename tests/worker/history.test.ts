@@ -7,14 +7,15 @@ import type { Item } from '../../src/core/segment';
 import { pack, unpackText } from '../../src/storage/gzip';
 import { addRawSource, listRawSources, migrateVault, putAnswer, readHistoryCutoff, readPreservedFacts } from '../../src/storage/vault';
 import { buildQueue, readQueue } from '../../src/worker/queue';
-import { digestHex } from '../../src/storage/backup';
+import { checkBackup, digestHex, makeBackup, restoreBackup } from '../../src/storage/backup';
+import { exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
 import { addSource, finishImport } from '../../src/worker/import';
 import { MSG_NEEDS_RECOMPUTE, MSG_WOULD_CHANGE, planHistory, removeHistory, resetHistory } from '../../src/worker/history';
 import { recompute } from '../../src/worker/recompute';
 import { readWorkDays } from '../../src/worker/days';
 import { readSetup } from '../../src/worker/setup';
 import { readLog, readReport } from '../../src/worker/report';
-import { memoryDb } from '../helpers/memoryDb';
+import { memoryDb, sqlite } from '../helpers/memoryDb';
 import { expand } from '../helpers/dashcamScenario';
 import timelineText from '../fixtures/synthetic/STO-13-timeline.json?raw';
 import doordashText from '../fixtures/synthetic/STO-13-doordash.csv?raw';
@@ -23,6 +24,7 @@ import smsText from '../fixtures/synthetic/STO-13-sms.json?raw';
 const TZ = 'America/New_York';
 const NOW = Date.UTC(2026, 11, 13, 12); // December 2026: the window's first year C is 2024
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+const joinParts = (parts: Uint8Array[]): Uint8Array => { const o = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; };
 const sha = (c: string): string => c.repeat(64);
 const D = (s: string): number => Date.parse(s);
 const K = localYearStart(2024, TZ).ms;
@@ -259,5 +261,51 @@ describe('STO-13 a removal that cuts a dashcam file', () => {
     expect(cut.split('\n').filter((l) => l !== '').length).toBeLessThan(whole.split('\n').length - 5000);
     expect(readPreservedFacts(vault)!.files.map((f) => f.fileId)).toContain(camId);
     expect(runCutOff(work)).toBe(false);
+  });
+});
+
+describe('STO-13 a second removal at an earlier seam', () => {
+  it('R2: remove 2024, reset, import again, remove 2024 at a seam below the facts\' seam: the vault export and the backup import again', async () => {
+    // The orders again under their real id, so that the re-import refills the cut row.
+    vault.exec("DELETE FROM raw_source WHERE kind = 'doordash'");
+    await add('doordash', 'orders.csv', await digestHex(enc(doordashText)), doordashText, 2);
+    await recompute(vault, work, NOW);
+    const first = await removeHistory(vault, work, NOW, 2024);
+    expect(first.ok ? '' : first.message).toBe('');
+    const seam = readPreservedFacts(vault)!.at;
+    // A seam the facts hold that is later than the one the next removal finds (as after an earlier removal at another seam).
+    vault.exec({ sql: "UPDATE history_fact SET json = json_set(json, '$.at', json_extract(json, '$.at') + 86400000) WHERE kind = 'file'" });
+    await resetHistory(vault, work, NOW + 1);
+    expect(await addSource(vault, 'orders.csv', new Blob([doordashText]), NOW + 2)).toMatchObject({ outcome: 'refilled' });
+    await finishImport(vault, work, NOW + 3);
+    const second = await removeHistory(vault, work, NOW + 4, 2024);
+    expect(second.ok ? '' : second.message).toBe('');
+    const facts = readPreservedFacts(vault)!, cutoff = readHistoryCutoff(vault)!;
+    expect(facts.at).toBe(seam + 86_400_000); // a lower seam keeps the older facts and their seam
+    expect(cutoff.at).toBe(facts.at); // and the cutoff is never below it
+    vault.exec("DELETE FROM answer WHERE kind = 'odometer'"); // the fixture's readings name a vehicle that has no record
+    const s3 = await sqlite();
+    const target = await memoryDb();
+    migrateVault(target);
+    expect(importVaultFile(target, loadVaultFile(s3, enc(exportVault(vault, NOW + 5)), NOW + 6), NOW + 6, false)).toBeNull();
+    expect(readPreservedFacts(target)).toEqual(facts);
+    const back = await memoryDb();
+    migrateVault(back);
+    restoreBackup(back, await checkBackup(s3, joinParts(await makeBackup(vault, NOW + 5))), NOW + 6, true);
+    expect(readHistoryCutoff(back)).toEqual(cutoff);
+  });
+
+  it('R1: remove, import a mixed DoorDash file (cut at K), reset, back up and restore', async () => {
+    await removeHistory(vault, work, NOW, 2024);
+    const old = '2023-11-03 15:10:00,2023-11-03 15:25:00,2023-11-03 16:02:00,Store A,2,1500,Order Delivered';
+    const mixed = `ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n${old}\n2024-01-05 15:10:00,2024-01-05 15:25:00,2024-01-05 16:02:00,Store A,2,1500,Order Delivered\n`;
+    expect(await addSource(vault, 'mixed.csv', new Blob([mixed]), NOW)).toMatchObject({ outcome: 'added', keptFrom: '2024-01-01' });
+    await resetHistory(vault, work, NOW + 1);
+    vault.exec("DELETE FROM answer WHERE kind = 'odometer'"); // the fixture's readings name a vehicle that has no record
+    const s3 = await sqlite();
+    const target = await memoryDb();
+    migrateVault(target);
+    restoreBackup(target, await checkBackup(s3, joinParts(await makeBackup(vault, NOW + 2))), NOW + 3, true);
+    expect(target.selectValue('SELECT cut_before FROM raw_source WHERE file_name = ?', ['mixed.csv'])).toBe(K);
   });
 });
