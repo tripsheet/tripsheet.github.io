@@ -2,6 +2,7 @@
 // Everything here returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
 import type { OdoValue, Rate } from '../core/report';
 import type { OdometerReading } from '../core/vehicles';
+import type { HistoryCutoff } from '../storage/vault';
 import type { ReportIndex, ReportYearIndex } from '../worker/protocol';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -57,3 +58,10 @@ export function noticesOf(y: ReportYearIndex, report: Pick<ReportIndex, 'openRev
   }
   return out;
 }
+
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "January 1, 2024" from a `YYYY-MM-DD` date. */
+export const longDate = (d: string): string => `${LONG_MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
+/** STO-13 (i): the notice under reports and the log; plain text. */
+export const historyNotice = (h: HistoryCutoff): string =>
+  `History before ${longDate(h.date)} was removed from this browser on ${new Date(h.removedAt).toLocaleDateString()}.`;

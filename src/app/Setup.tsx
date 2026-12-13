@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LatLng } from '../core/geo';
 import type { OdometerReading, OverlapDefault, Vehicle, VehiclePeriod } from '../core/vehicles';
 import type { FirstCarQuestion, OverlapRange, SetupHome, SetupIndex, SetupOp, SetupReading } from '../worker/protocol';
-import { getSetup, watchStorage, writeSetup, type StorageState } from '../worker/client';
+import { getHistoryPlan, getSetup, resetHistoryCutoff, watchStorage, writeSetup, type StorageState } from '../worker/client';
+import { historyNotice, longDate } from './reportText';
+import type { HistoryCutoff } from '../storage/vault';
 import MapView, { type MapData } from './MapView'; // MapView loads maplibre-gl lazily
 import './golden.css';
 import './setup.css';
@@ -89,6 +91,7 @@ export function Setup() {
           <h2>Tax-year settings</h2>
           {setup.years.length === 0 ? <p>Import your files to set the tax-year settings.</p> : null}
           {setup.years.map((y) => <YearSettings key={y} year={y} setup={setup} busy={busy} save={save} />)}
+          <HistoryCutoffSetting busy={busy} />
         </>
       ) : null}
     </div>
@@ -406,4 +409,29 @@ function HomeMap({ homes, picked, onPick }: { homes: SetupHome[]; picked: number
     },
   }), [homes, picked]);
   return <div className="homemap"><MapView data={data} scope="homes" onSelect={(id) => onPick(Number(id) - 1)} /></div>;
+}
+
+// ---- History cutoff (STO-13, design 0041, Q1 b) ----
+/** Shows the cutoff, if one is set; Reset deletes the setting only. The kept facts stay and keep standing in for data before the cut. */
+function HistoryCutoffSetting({ busy }: { busy: boolean }) {
+  const [cutoff, setCutoff] = useState<HistoryCutoff | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(() => { getHistoryPlan().then((p) => setCutoff(p.cutoff), () => setCutoff(null)); }, []);
+  useEffect(reload, [reload]);
+  if (cutoff === null) return null;
+  const reset = (): void => {
+    if (!window.confirm(`Reset the history cutoff? Tripsheet will accept files from before ${longDate(cutoff.date)} again, and then recomputes. `
+      + 'What it kept from the removed history stays and keeps standing in for that data, so your totals do not change. Old files you import again are used as well.')) return;
+    setWorking(true); setError(null);
+    resetHistoryCutoff().then(reload, (e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setWorking(false));
+  };
+  return (
+    <>
+      <h2>History cutoff</h2>
+      <p>History cutoff: {longDate(cutoff.date)} ({historyNotice(cutoff)})</p>
+      <button type="button" onClick={reset} disabled={busy || working} style={{ minHeight: 44, padding: '0 1rem' }}>{working ? 'Resetting...' : 'Reset the cutoff'}</button>
+      {error !== null ? <p className="err">{error}</p> : null}
+    </>
+  );
 }

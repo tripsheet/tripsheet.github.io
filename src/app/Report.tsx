@@ -5,7 +5,7 @@ import type { Category } from '../core/golden';
 import type { OdometerReading } from '../core/vehicles';
 import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from '../worker/protocol';
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
-import { caseText, dateText, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
+import { caseText, dateText, historyNotice, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
 import { PART_V } from './Setup';
 import './golden.css';
 import './report.css';
@@ -231,6 +231,7 @@ export function Report() {
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
+      {index?.history ? <p role="note">{historyNotice(index.history)}</p> : null}
       {index && years.length === 0 ? <p>No results yet. Import files on the home page.</p> : null}
       {ctx && y ? (
         <>
