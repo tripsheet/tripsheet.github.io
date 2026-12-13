@@ -10,9 +10,10 @@ import { isoWeek } from '../core/time';
 import type { PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
-import { readVaultInputs } from '../storage/vault';
+import { readAnswers, readVaultInputs } from '../storage/vault';
+import { flexOffers } from './queue';
 import type { TrackPiece } from '../storage/work';
-import type { WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+import type { Offer, StoredAnswer, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
 const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
@@ -221,7 +222,9 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     tracks[r.seq as number] = JSON.parse(r.json as string) as TrackPiece[];
   }
   // Names of the places the day's stops stand at: a home's name, or the user's label.
-  const labels = new Map<string, string>(readVaultInputs(vault).labels.map((l: PlaceLabel) => [l.id, l.name]));
+  const inputs = readVaultInputs(vault);
+  const timeZone = inputs.timeZone;
+  const labels = new Map<string, string>(inputs.labels.map((l: PlaceLabel) => [l.id, l.name]));
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
   const names: Record<string, string> = {};
   const stores: Record<string, string> = {};
@@ -238,5 +241,12 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   const inDay = (t: number): boolean => t >= start && (t < end || (next === null && t === end));
   const unattached = (outputOf<{ unattached: OrderEvent[] }>(work, 'timeline')?.unattached ?? []).filter((e) => inDay(e.time));
   for (const e of unattached) stores[e.order] = storeOf(e.order);
-  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)) };
+  // FLX-01 (design 0036): the stored marks that overlap the day's span.
+  const marks = readAnswers(vault, ['flexMarks']).map((s) => ({ s, v: s.value as { start: number; end: number } }))
+    .filter(({ v }) => v.start < end && v.end > start).sort((a, b) => a.v.start - b.v.start)
+    .map(({ s, v }): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) }));
+  // FLX-02 (design 0036): the station row's answers, the same as the queue's.
+  const flex: Record<number, Offer[]> = {};
+  items.forEach((it, i) => { const r = it.reviews.find((x) => x.rule === 'FLX-02'); if (r) flex[req.first + i] = flexOffers(r); });
+  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex };
 }

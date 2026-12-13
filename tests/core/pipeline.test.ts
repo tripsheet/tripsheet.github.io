@@ -187,3 +187,39 @@ describe('REV-08: a kept answer closes a VEN-04 item of the venue registry (desi
     expect(isKept(review, [{ ...k, start: k.start + 121_000 }])).toBe(false);
   });
 });
+
+describe('FLX-01, FLX-02, REV-08: a suggested Flex block answered (design 0036)', () => {
+  // A synthetic Timeline day: home, the Flex station, three short stops, home.
+  const ll = (lat: number): string => `${lat.toFixed(4)}°, 20.0000°`;
+  const visit = (a: string, b: string, lat: number, type = 'UNKNOWN') => ({ startTime: `2026-03-02T${a}:00Z`, endTime: `2026-03-02T${b}:00Z`, visit: { topCandidate: { placeId: `p${lat}`, semanticType: type, placeLocation: { latLng: ll(lat) } } } });
+  const drive = (a: string, b: string, from: number, to: number) => ({ startTime: `2026-03-02T${a}:00Z`, endTime: `2026-03-02T${b}:00Z`, activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: Math.abs(to - from) * 111_000, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } });
+  const file = parseTimeline('flx', JSON.stringify({ semanticSegments: [
+    visit('08:00', '08:10', 10, 'HOME'), drive('08:10', '08:16', 10, 10.03), visit('08:16', '08:30', 10.03),
+    drive('08:30', '08:36', 10.03, 10.06), visit('08:36', '08:40', 10.06), drive('08:40', '08:46', 10.06, 10.09), visit('08:46', '08:50', 10.09),
+    drive('08:50', '08:56', 10.09, 10.12), visit('08:56', '09:00', 10.12), drive('09:00', '09:08', 10.12, 10), visit('09:08', '09:30', 10, 'HOME'),
+  ] }));
+  if (!file.ok) throw new Error('fixture does not parse');
+  const labels = [{ id: 'st', kind: 'flex_station' as const, name: 'Station', center: { lat: 10.03, lng: 20 }, radius: 150 }];
+  const go = (flexMarks: { start: number; end: number }[], kept: PipelineInput['answers']['kept'] = []) =>
+    runPipeline({ ...base, timeline: [file.file], given: { timeZone: 'UTC', labels, flexMarks }, answers: { ...NO_ANSWERS, kept } });
+  const flx02 = (r: ReturnType<typeof go>) => r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'FLX-02');
+  const flexTrips = (r: ReturnType<typeof go>) => r.items.filter((i) => i.kind === 'trip' && i.category?.value === 'flex').length;
+
+  it('main path: the suggested range as a mark leaves no FLX-02 item and the run\'s trips are flex', () => {
+    const open = go([]);
+    const item = flx02(open);
+    expect(item).toHaveLength(1);
+    expect(flexTrips(open)).toBe(0);
+    const marked = go([{ start: item[0]!.key.start, end: item[0]!.key.end }]);
+    expect(flx02(marked)).toEqual([]);
+    expect(flexTrips(marked)).toBeGreaterThan(0);
+    expect(checkTimeline(marked.items)).toEqual([]);
+  });
+
+  it('critical failure path: a kept answer ("No") leaves no item and no block', () => {
+    const item = flx02(go([]))[0]!;
+    const kept = go([], [{ rule: 'FLX-02', start: item.key.start, end: item.key.end, position: item.key.position }]);
+    expect(flx02(kept)).toEqual([]);
+    expect(flexTrips(kept)).toBe(0);
+  });
+});

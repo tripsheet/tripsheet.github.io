@@ -39,6 +39,13 @@ export interface QueueInput {
 const evidenceOf = (it: Item): Evidence[] =>
   it.kind === 'trip' ? [...it.evidence, ...(it.category?.evidence ?? []), ...(it.distance?.evidence ?? [])] : [...it.evidence, ...it.type.evidence, ...it.position.evidence];
 
+/** FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these. */
+export function flexOffers(r: Review): Offer[] {
+  const range = { start: r.key.start, end: r.key.end };
+  const value: KeptAnswer = { rule: 'FLX-02', ...range, ...(r.key.position ? { position: r.key.position } : {}) };
+  return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
+}
+
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
@@ -62,10 +69,9 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
     // REV-08: "Leave as computed" closes the item and changes nothing else.
     const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
-    const kept: Offer = { label: r.rule === 'FLX-02' ? 'No, not a Flex block' : 'Leave as computed', kind: 'kept', value };
-    if (r.rule !== 'FLX-02') return { offers: [kept], approve: kept };
-    const yes: Offer = { label: 'Yes, a Flex block', kind: 'flexMarks', value: range };
-    return { offers: [yes, kept], approve: yes }; // REV-06: the suggested mark
+    if (r.rule === 'FLX-02') { const offers = flexOffers(r); return { offers, approve: offers[0]! }; } // REV-06: the suggested mark
+    const kept: Offer = { label: 'Leave as computed', kind: 'kept', value };
+    return { offers: [kept], approve: kept };
   }
   switch (r.rule) {
     case 'VEH-03': case 'VEH-04': case 'REV-07': {

@@ -8,6 +8,7 @@ import { PIPELINE_VERSION } from '../../src/core/pipeline';
 import { buildTracks, downsample, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
 import { storeOf } from '../../src/core/doordash';
 import { writeWork } from '../../src/storage/work';
+import { readQueue } from '../../src/worker/queue';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import dashcamLines from '../fixtures/synthetic/SRC-06-lines.txt?raw';
@@ -276,6 +277,26 @@ describe('day view requests (STO-03, worker glue)', () => {
     await startStorage(vault, work, 2000);
     expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('2000');
     expect(work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'track'")).toBe(1);
+  });
+
+  it('FLX-01, FLX-02: readWorkDay returns the marks that overlap the day and the station row\'s offers, equal to the queue\'s', async () => {
+    const items = chain([[at(4, 22), at(5, 8), true], [at(5, 9), at(5, 12)], [at(5, 21), at(6, 8), true], [at(6, 9), at(6, 10)]]);
+    const station = items[2] as unknown as { reviews: unknown[] };
+    station.reviews = [{ rule: 'FLX-02', question: 'q', key: { start: at(5, 9), end: at(5, 11) } }];
+    writeWork(work, { items, home: { homes: [{ id: 'home-1', name: 'Home A' }], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const mark = (start: number, end: number): void => { vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('flexMarks', ?, ?)", bind: [`${start}/${end}`, JSON.stringify({ start, end })] }); };
+    mark(at(5, 9), at(5, 11)); // inside day 1
+    mark(at(6, 9), at(6, 10)); // inside day 2 only
+    mark(at(8, 9), at(8, 10)); // after both
+    const idx = readWorkDays(vault, work);
+    const d1 = readWorkDay(vault, work, { computedAt: idx.computedAt, first: idx.days[0]!.first, last: idx.days[0]!.last })!;
+    expect(d1.marks.map((m) => m.key)).toEqual([`${at(5, 9)}/${at(5, 11)}`]);
+    expect(d1.flexOffers[2]!.map((o) => [o.label, o.kind])).toEqual([['Yes, a Flex block', 'flexMarks'], ['No, not a Flex block', 'kept']]);
+    expect(Object.keys(d1.flexOffers)).toEqual(['2']);
+    const queueOffers = readQueue(vault, work).items.find((i) => i.rule === 'FLX-02')!.offers;
+    expect(d1.flexOffers[2]).toEqual(queueOffers);
+    const d2 = readWorkDay(vault, work, { computedAt: idx.computedAt, first: idx.days[1]!.first, last: idx.days[1]!.last })!;
+    expect(d2.marks.map((m) => m.key)).toEqual([`${at(6, 9)}/${at(6, 10)}`]);
   });
 
   it('readWorkDay names places and stores, and keeps only the unattached events and reviews inside the day', async () => {

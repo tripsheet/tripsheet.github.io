@@ -162,6 +162,10 @@ export interface WorkDayDetail {
   /** D-39: order events inside the day's span that are on no stop. */
   unattached: OrderEvent[];
   otherReviews: Review[];
+  /** FLX-01: the vault's marks that overlap the day's span, by start. */
+  marks: StoredAnswer[];
+  /** FLX-02: seq of the station row to its item's answers (the queue's offers). */
+  flexOffers: Record<number, Offer[]>;
 }
 
 // ---- Review queue (design 0027; REV-05, REV-06) ----

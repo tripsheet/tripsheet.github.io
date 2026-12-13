@@ -175,6 +175,14 @@ describe('FLX-01: flexBlocks', () => {
   });
 });
 
+describe('FLX-02: the suggested range', () => {
+  it('runs from the station\'s arrival to the last short stop\'s departure', () => {
+    const { items } = pipeline(fixture('FLX-02-suggest', 'station and 3'));
+    const r = items.flatMap((i) => i.reviews).find((x) => x.rule === 'FLX-02')!;
+    expect(r.key).toMatchObject({ start: at(16), end: at(60) });
+  });
+});
+
 describe('seeded days: every drive trip is categorized, nothing else', () => {
   const rng = (seed: number) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   it('200 days: categories, null for the rest, times kept, SEG-01 holds, REV-01 holds', () => {
