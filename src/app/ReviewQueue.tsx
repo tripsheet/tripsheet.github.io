@@ -41,7 +41,7 @@ function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: st
     case 'odometerIntervals': { // VEH-09: a vehicle's name is the user's text, shown as text
       const w = a.value as { vehicle?: string; from?: number; to?: number };
       const who = vehicles.find((x) => x.id === w.vehicle)?.name ?? 'a deleted vehicle';
-      return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: explained`;
+      return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? 'not explained, computed factor kept' : 'explained'}`;
     }
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;

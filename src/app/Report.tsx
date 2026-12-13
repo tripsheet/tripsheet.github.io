@@ -152,7 +152,7 @@ function Alternative({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
                   <td><Fig ctx={ctx} fig={iv.drive} text={mi(iv.drive.miles)} /></td>
                   <td><Fig ctx={ctx} fig={iv.business} text={mi(iv.business.miles)} /></td>
                   <td>{iv.factor === null ? 'none' : iv.factor.toFixed(3)}</td>
-                  <td>{iv.explained ? 'explained: factor 1' : iv.gap ? 'gap: factor 1' : iv.check ? 'needs a check' : ''}</td>
+                  <td>{iv.explained ? 'explained: factor 1' : iv.answer === 'computed' ? 'not explained: computed factor' : iv.gap ? 'gap: factor 1' : iv.check ? 'needs a check' : ''}</td>
                 </tr>
               ))}
             </tbody>

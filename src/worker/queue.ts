@@ -3,10 +3,10 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
-import { buildReport, intervalReviews, type IntervalFacts } from '../core/report';
+import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES, type Category } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
-import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
@@ -102,7 +102,7 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
     e(`measured: ${milesText(f.measured)} mi in ${f.trips} drives of ${name} starting in this interval`),
     e(f.dashcam > 0 && f.measured > 0 ? `dashcam share: ${milesText(f.dashcam)} mi of the measured miles (${Math.round(f.dashcam / f.measured * 100)}%)` : 'dashcam share: none'),
     e(f.ratio === null ? 'the odometer did not move' : `ratio measured / odometer: ${f.ratio.toFixed(2)}; expected 0.75 to 1.03 (Timeline alone gives about 0.85, the dashcam about 0.97)`),
-    e(f.factor === null ? 'no drive miles here to scale' : `odometer-adjusted figure: factor ${f.factor.toFixed(3)} here, marked provisional; Explained makes it factor 1. The primary figure does not change.`, 'OUT-09'),
+    e(f.factor === null ? 'no drive miles here to scale' : `odometer-adjusted figure: factor ${f.factor.toFixed(3)} here, marked provisional; Explained makes it factor 1${lowRatio(f) ? ', Not explained keeps this factor and ends the mark' : ''}. The primary figure does not change.`, 'OUT-09'),
   ];
   return out;
 }
@@ -113,9 +113,14 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   const range = { start: r.key.start, end: r.key.end };
   if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null), approve: null };
   if (r.clock !== undefined) return { offers: clockOffers(r.clock), approve: null }; // SRC-06 e: no default, so never approved in bulk (REV-06)
-  // VEH-09 (design 0040, 5.4): one offer, no default, so never approved in bulk (REV-06); a stale answer has Undo only.
+  // VEH-09 (design 0040, 5.4; D-63): no default, so never approved in bulk (REV-06); a stale answer has Undo only. "Not explained"
+  // only below ratio 0.75: missed trips cannot explain measuring more than the odometer.
   if (r.odometer !== undefined) {
-    return { offers: r.odometer.interval === null ? [] : [{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: r.odometer.answer }], approve: null };
+    const f = r.odometer.interval;
+    if (f === null) return none;
+    const offers: Offer[] = [{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: r.odometer.answer }];
+    if (lowRatio(f)) offers.push({ label: 'Not explained: these are my own trips the app missed; keep the computed factor', kind: 'odometerIntervals', value: { ...r.odometer.answer, answer: 'computed' } });
+    return { offers, approve: null };
   }
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
@@ -321,13 +326,16 @@ export async function applyAnswer(
   const keeps = new Set(put.filter(isKeep));
   // VEH-09 (design 0040, 5.4): an answer is stored only while its vehicle has two readings in a row at both times. A reading
   // edit does not change `computedAt`, so the stale check above cannot catch it; checked first, so a refusal writes nothing.
+  // D-63, security L2: checked against the current intervals: the pair is an interval, in review or already answered under the
+  // same key (so changing an answer works), and "computed" only below ratio 0.75.
   const ivPuts = put.filter((p) => p.kind === 'odometerIntervals').map((p) => p.value as unknown as IntervalAnswer);
   if (ivPuts.length > 0) {
-    const readings = readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading);
+    const current = buildReport(reportInput(vault, work, readItems(work))).intervals;
+    const answered = new Set(readAnswers(vault, ['odometerIntervals']).map((r) => r.key));
     for (const a of ivPuts) {
-      const times = readings.filter((r) => r.vehicle === a.vehicle).map((r) => r.at).sort((x, y) => x - y);
-      const i = times.indexOf(a.from);
-      if (i < 0 || times[i + 1] !== a.to) throw new Error('These odometer readings changed. Reload the list.');
+      const iv = current.find((x) => x.vehicle === a.vehicle && x.from.at === a.from && x.to.at === a.to);
+      const ok = iv !== undefined && (iv.inReview || answered.has(answerKey('odometerIntervals', a))) && (a.answer !== 'computed' || lowRatio(iv));
+      if (!ok) throw new Error('These odometer readings changed. Reload the list.');
     }
   }
   vault.transaction(() => {

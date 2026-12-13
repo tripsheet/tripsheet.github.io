@@ -385,12 +385,14 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
   const provisional = (): boolean => readReport(vault, work).years.find((y) => y.year === 2026)!.adjusted.provisional;
   const put = (a: object, computedAt = 1000) => applyAnswer(vault, work, 2000, newId, { computedAt, put: [{ kind: 'odometerIntervals', value: a }], remove: [] });
 
-  it('lists one item with no work day, one offer and no approve; Explained stores the row without a recompute and clears the mark', async () => {
+  it('lists one item with no work day, its offers and no approve; Explained stores the row without a recompute and clears the mark', async () => {
     const q = readQueue(vault, work);
     expect(q.items.filter((i) => i.rule === 'VEH-09')).toHaveLength(1);
     const it1 = item()!;
     expect(it1).toMatchObject({ day: null, seq: null, approve: null, undo: [], key: { start: r1.at, end: r2.at } });
-    expect(it1.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer }]);
+    expect(it1.offers).toEqual([ // ratio 0.5 is below 0.75: both offers (D-63)
+      { label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer },
+      { label: 'Not explained: these are my own trips the app missed; keep the computed factor', kind: 'odometerIntervals', value: { ...answer, answer: 'computed' } }]);
     expect(it1.evidence.map((e) => e.note).join('\n')).toMatch(/odometer: 1,000 mi on .* to 1,200 mi on .*: 200 mi[\s\S]*measured: 100 mi in 1 drives of Blue car/);
     expect(q.unplaced).toBeGreaterThanOrEqual(1);
     expect(q.weeks.every((w) => w.open === 0)).toBe(true);
@@ -401,6 +403,45 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     expect(item()).toBeUndefined();
     expect(provisional()).toBe(false);
     expect(readQueue(vault, work).answers).toMatchObject([{ kind: 'odometerIntervals', key, value: answer }]);
+  });
+  it('D-63: Not explained keeps the computed factor, ends the provisional mark and shows in Your answers; no item is left', async () => {
+    const computed = { ...answer, answer: 'computed' as const };
+    await put(computed);
+    expect(readAnswers(vault, ['odometerIntervals']).map((r) => r.value)).toEqual([computed]);
+    expect(item()).toBeUndefined();
+    expect(provisional()).toBe(false);
+    const rep = readReport(vault, work);
+    expect(rep.intervals[0]).toMatchObject({ factor: 2, answer: 'computed', explained: false, inReview: false });
+    expect(rep.years.find((y) => y.year === 2026)!.adjusted.business.miles).toBeCloseTo(200, 6); // 100 mi x factor 2
+  });
+  it('D-63: a high ratio has the one offer, and a computed put on it is refused with the vault unchanged', async () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1050 }); // odometer 50 mi, drives 100 mi: ratio 2
+    expect(item()!.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer }]);
+    const rows = (): number => vault.selectValue('SELECT count(*) FROM answer') as number;
+    const before = rows();
+    await expect(put({ ...answer, answer: 'computed' })).rejects.toThrow(/readings changed/);
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
+    expect(rows()).toBe(before);
+    expect(provisional()).toBe(true);
+  });
+  it('D-63: a stored computed answer on an interval that is no longer below 0.75 is stale and does not close the item', async () => {
+    await put({ ...answer, answer: 'computed' });
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1050 });
+    const open = item()!;
+    expect(open.offers).toHaveLength(1);
+    expect(open.undo).toMatchObject([{ kind: 'odometerIntervals', key }]);
+    expect(readQueue(vault, work).items.filter((i) => i.rule === 'VEH-09')).toHaveLength(1);
+    expect(provisional()).toBe(true);
+  });
+  it('security L2: a put for an interval that is not in review and not answered is refused', async () => {
+    await expect(put({ ...answer, vehicle: 'no-car' })).rejects.toThrow(/readings changed/);
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1110 }); // drives 100 / odometer 110: in band, no item
+    expect(item()).toBeUndefined();
+    await expect(put(answer)).rejects.toThrow(/readings changed/);
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
   });
   it('deleting the second reading leaves one stale item with no offer whose Undo removes the row', async () => {
     await put(answer);
@@ -414,7 +455,9 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
   });
   it('refuses a put whose readings are no longer in a row, a wrong answer value or from >= to, and the vault stays as it was', async () => {
     vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    const rows = vault.selectValue('SELECT count(*) FROM answer');
     await expect(put(answer)).rejects.toThrow(/readings changed/);
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(rows);
     putAnswer(vault, 'odometer', r2);
     putAnswer(vault, 'odometer', { ...r2, id: 'r3', at: r1.at + 1000, miles: 1100 }); // a reading between: r1 and r2 are no longer in a row
     await expect(put(answer)).rejects.toThrow(/readings changed/);

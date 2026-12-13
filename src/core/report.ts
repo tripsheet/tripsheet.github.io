@@ -2,7 +2,7 @@
 import type { Distance, Inferred, Item, Review, Trip } from './segment';
 import { DEDUCTIBLE, type Category } from './golden';
 import { utcFromLocal } from './time';
-import { covers, dateOf, localText, milesText, onlyCar, type DateText, type IntervalAnswer, type OdometerReading, type Vehicle, type VehiclePeriod } from './vehicles';
+import { covers, dateOf, localText, milesText, onlyCar, type DateText, type IntervalAnswer, type IntervalFacts, type OdometerReading, type Vehicle, type VehiclePeriod } from './vehicles';
 
 /** A trip that passed `clearDrive`: its category and distance are set. */
 export type ClearDrive = Trip & { category: Inferred<Category>; distance: Distance };
@@ -59,7 +59,9 @@ export interface Interval {
   id: string; vehicle: string; from: OdometerReading; to: OdometerReading;
   odometer: number; drive: Figure; business: Figure;
   ratio: number | null; factor: number | null; gap: boolean; check: boolean;
-  /** VEH-09 (design 0040): the user answered "explained". */
+  /** VEH-09 (D-63): the answer in force: `computed` counts only while the ratio is below 0.75. */
+  answer: 'explained' | 'computed' | null;
+  /** VEH-09 (design 0040): the user answered "explained" (factor 1). */
   explained: boolean;
   /** OUT-09: still in VEH-09 review: `check`, no gap, not explained. */
   inReview: boolean;
@@ -184,7 +186,7 @@ export function buildReport(input: ReportInput): Report {
   const readingsOf = new Map<string, OdometerReading[]>();
   for (const r of input.readings) if (known.has(r.vehicle)) readingsOf.set(r.vehicle, [...(readingsOf.get(r.vehicle) ?? []), r]);
   for (const l of readingsOf.values()) l.sort((a, b) => a.at - b.at);
-  const answered = new Set(input.explained.map(intervalKey)); // VEH-09: vehicle and both times exactly
+  const answered = new Map(input.explained.map((a) => [intervalKey(a), a.answer] as const)); // VEH-09: vehicle and both times exactly
   const intervals: Interval[] = [];
   const ivsOf = new Map<string, Interval[]>();
   for (const v of input.vehicles) {
@@ -194,7 +196,7 @@ export function buildReport(input: ReportInput): Report {
     for (let n = 0; n + 1 < rs.length; n++) {
       const r1 = rs[n]!, r2 = rs[n + 1]!;
       const id = `interval/${v.id}/${n}`;
-      list.push({ id, vehicle: v.id, from: r1, to: r2, odometer: r2.miles - r1.miles, drive: fig(`${id}/drive`), business: fig(`${id}/business`), ratio: null, factor: null, gap: hasGap(ps, date(r1.at), date(r2.at)), check: false, explained: answered.has(`${v.id}/${r1.at}/${r2.at}`), inReview: false, dashcam: 0 });
+      list.push({ id, vehicle: v.id, from: r1, to: r2, odometer: r2.miles - r1.miles, drive: fig(`${id}/drive`), business: fig(`${id}/business`), ratio: null, factor: null, gap: hasGap(ps, date(r1.at), date(r2.at)), check: false, answer: answered.get(`${v.id}/${r1.at}/${r2.at}`) ?? null, explained: false, inReview: false, dashcam: 0 });
     }
     ivsOf.set(v.id, list);
     intervals.push(...list);
@@ -214,7 +216,9 @@ export function buildReport(input: ReportInput): Report {
     const drive = iv.drive.miles;
     iv.ratio = iv.odometer === 0 ? null : drive / iv.odometer;
     iv.check = Math.max(iv.odometer, drive) >= 100 && (iv.odometer === 0 || iv.ratio! < 0.75 || iv.ratio! > 1.03); // VEH-09
-    iv.inReview = iv.check && !iv.gap && !iv.explained; // OUT-09, VEH-09
+    if (iv.answer === 'computed' && !lowRatio(iv)) iv.answer = null; // VEH-09 (D-63): missed trips cannot explain measuring more than the odometer
+    iv.explained = iv.answer === 'explained';
+    iv.inReview = iv.check && !iv.gap && iv.answer === null; // OUT-09, VEH-09 (D-63): either answer closes the item
     iv.factor = iv.gap || iv.explained ? 1 : drive === 0 ? null : iv.odometer / drive; // OUT-09: gap or explained (D-24)
   }
 
@@ -384,14 +388,10 @@ export function figuresOf(r: Report): Figure[] {
   return out;
 }
 
-const intervalKey = (a: { vehicle: string; from: number; to: number }): string => `${a.vehicle}/${a.from}/${a.to}`;
+/** VEH-09 (D-63): the measured miles are below 0.75 of the odometer's; only then is "not explained" offered. */
+export const lowRatio = (iv: { ratio: number | null }): boolean => iv.ratio !== null && iv.ratio < 0.75;
 
-/** VEH-09 (design 0040): an interval without its figures, small enough for the queue. */
-export interface IntervalFacts {
-  vehicle: string; from: OdometerReading; to: OdometerReading;
-  odometer: number; measured: number; trips: number; dashcam: number;
-  ratio: number | null; factor: number | null;
-}
+const intervalKey = (a: { vehicle: string; from: number; to: number }): string => `${a.vehicle}/${a.from}/${a.to}`;
 
 /**
  * VEH-09 (design 0040), REV-05: one review per interval still in review (key = both reading times), and one per stored
@@ -400,7 +400,7 @@ export interface IntervalFacts {
 export function intervalReviews(report: Report, input: ReportInput): Review[] {
   const name = (id: string): string => input.vehicles.find((v) => v.id === id)?.name ?? 'a deleted vehicle';
   const at = (ms: number): string => localText(ms, input.timeZone);
-  const keys = new Set(report.intervals.map((iv) => intervalKey({ vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at })));
+  const ivs = new Map(report.intervals.map((iv) => [intervalKey({ vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at }), iv] as const));
   const out: Review[] = [];
   for (const iv of report.intervals) {
     if (!iv.inReview) continue;
@@ -414,10 +414,12 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
     });
   }
   for (const a of input.explained) {
-    if (keys.has(intervalKey(a))) continue;
+    const iv = ivs.get(intervalKey(a));
+    // D-63: a "computed" answer on an interval that is no longer below 0.75 is no answer; the open item (if any) carries its Undo
+    if (iv !== undefined && (a.answer === iv.answer || iv.inReview)) continue;
     out.push({
       rule: 'VEH-09', key: { start: a.from, end: a.to }, odometer: { answer: a, interval: null },
-      question: `Your answer that the odometer of ${name(a.vehicle)} from ${at(a.from)} to ${at(a.to)} is explained no longer matches two readings in a row.`,
+      question: `Your answer that the odometer of ${name(a.vehicle)} from ${at(a.from)} to ${at(a.to)} is ${a.answer === 'computed' ? 'not explained (computed factor kept)' : 'explained'} no longer matches two readings in a row.`,
     });
   }
   return out;

@@ -322,11 +322,25 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
     expect(y.adjusted.business.miles).toBeCloseTo(80 + 10, 6); // measured, unscaled
     expect(y.adjusted.provisional).toBe(false);
     expect(y.rows[0]!.alternative.provisional).toBe(false);
-    expect(y.business.miles).toBe(yr(without, 2026).business.miles);
-    expect(y.rows[0]!.line30.miles).toBe(yr(without, 2026).rows[0]!.line30.miles);
-    expect(y.drive.miles).toBe(yr(without, 2026).drive.miles);
+    // Everything but the odometer-adjusted figure is the same: line 31, share and deduction included.
+    const primary = (r: Report): unknown => { const { adjusted: _a, intervals: _i, rows, ...rest } = yr(r, 2026) as unknown as Record<string, unknown> & { rows: Record<string, unknown>[] }; return { ...rest, rows: rows.map(({ alternative: _x, ...row }) => row) }; };
+    expect(primary(withIt)).toEqual(primary(without));
     expect(intervalReviews(withIt, input([answer]))).toEqual([]);
     traceHolds(withIt);
+  });
+  it('D-63: a computed answer keeps the computed factor, is not in review or provisional and gives no item; on a high ratio it counts for nothing', () => {
+    const low = { ...answer, answer: 'computed' as const };
+    const r = buildReport(input([low]));
+    expect(r.intervals[0]).toMatchObject({ answer: 'computed', explained: false, inReview: false, factor: expect.closeTo(2, 6), check: true });
+    expect(yr(r, 2026).adjusted.provisional).toBe(false);
+    expect(yr(r, 2026).rows[0]!.alternative.provisional).toBe(false);
+    expect(yr(r, 2026).adjusted.business.miles).toBeCloseTo(170, 6); // 80 mi x 2 in the interval, 10 mi outside it
+    expect(intervalReviews(r, input([low]))).toEqual([]);
+    const high = (rs: OdometerReading[]): ReportInput => ({ ...input([low]), readings: rs });
+    const rs = [reading('car', '2026-01-01', 1000), reading('car', '2026-02-01', 1050)]; // odometer 50, drives 100: ratio 2
+    const h = buildReport(high(rs));
+    expect(h.intervals[0]).toMatchObject({ answer: null, inReview: true });
+    expect(yr(h, 2026).adjusted.provisional).toBe(true);
   });
   it('unanswered stays provisional with exactly one VEH-09 item keyed to both reading times, and no default', () => {
     const r = buildReport(input([]));

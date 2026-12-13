@@ -40,8 +40,7 @@ Non-goals:
 
 - The report screen itself (#150, design 0034). It only gains the "explained" flag.
 - Any primary figure (OUT-01 to OUT-05, OUT-10 lines 30 to 33). Classification, distances.
-- A second answer for an interval the user cannot explain (Q1, section 8). Until Kirill
-  answers, such an item stays open with no default, as REV-05 allows.
+- (Superseded by D-63: the second answer, "Not explained", is built; see Q1 in section 8.)
 - DIST-09's clause for the dashcam share: DIST-09 is not built yet (src/core/sms.ts:194).
 
 ## 3. Rules
@@ -292,6 +291,7 @@ the right vehicle, correct a reading).
   the odometer, which "my own missed trips" cannot explain.
 
 **Answered by Kirill 2026-12-13: option (c)** (D-63). The second answer is stored as `answer: 'computed'`.
+So sections 4 to 7 read: `answer` is `'explained' | 'computed'`; a below-0.75 item has two offers, a higher one only "Explained"; a `computed` answer keeps the computed factor and is not in review; a `computed` put is refused unless the ratio is below 0.75; and every put is checked against the current intervals (in review, or already answered). Import caps `odometerIntervals` rows at 10 000.
 
 Recommendation was: (c). It lets the common case (Timeline missing part of the driving) finish,
 says exactly what the user asserts, and keeps the high-ratio case open until a trip or reading
