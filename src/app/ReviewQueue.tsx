@@ -38,6 +38,11 @@ function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: st
       const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
       return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'computed offsets kept'}`;
     }
+    case 'odometerIntervals': { // VEH-09: a vehicle's name is the user's text, shown as text
+      const w = a.value as { vehicle?: string; from?: number; to?: number };
+      const who = vehicles.find((x) => x.id === w.vehicle)?.name ?? 'a deleted vehicle';
+      return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? 'not explained, computed factor kept' : 'explained'}`;
+    }
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
   }

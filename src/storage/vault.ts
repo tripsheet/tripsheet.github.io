@@ -9,7 +9,7 @@ import type { GasYes, PlaceLabel } from '../core/places';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
 import type { ManualVenue } from '../core/venues';
-import type { OdometerReading, OverlapDefault, TripVehicleAnswer, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
+import type { IntervalAnswer, OdometerReading, OverlapDefault, TripVehicleAnswer, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
 
 /** STO-04: append only; never edit a step once merged. Step i takes the vault from version i to i + 1. */
 export const VAULT_MIGRATIONS: readonly string[] = [
@@ -132,11 +132,13 @@ export interface AnswerTypes {
   vehicles: Vehicle; vehiclePeriods: VehiclePeriod; overlapDefaults: OverlapDefault; odometer: OdometerReading;
   // Design 0033: VEH-03 (a), keyed by the range of the item answered.
   tripVehicles: TripVehicleAnswer;
+  // Design 0040: VEH-09, keyed by the vehicle and both reading times.
+  odometerIntervals: IntervalAnswer;
 }
 export type AnswerKind = keyof AnswerTypes;
 export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels', 'kept',
-  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles',
+  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles', 'odometerIntervals',
 ]);
 
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
@@ -151,6 +153,7 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
       case 'venues': { const v = a as ManualVenue; return [v.store]; } // VEN-07: one manual position per store, so a moved venue replaces the old one
       case 'labels': return [(a as PlaceLabel).id];
       case 'vehicles': case 'vehiclePeriods': case 'overlapDefaults': case 'odometer': return [(a as { id: string }).id]; // STO-02, design 0032
+      case 'odometerIntervals': { const i = a as IntervalAnswer; return [i.vehicle, i.from, i.to]; } // VEH-09, design 0040: times, not reading ids
       case 'kept': { const k = a as KeptAnswer; return [k.rule, k.start, k.end, ...(k.position ? [k.position.lat, k.position.lng] : [])]; } // REV-08
     }
     throw new Error(`unknown answer kind ${String(kind)}`);
@@ -160,6 +163,8 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
 
 /** VEH-03 (a): at most this many trip vehicle answers; the worker and the vault import both refuse more. */
 export const MAX_TRIP_VEHICLE_ANSWERS = 10_000;
+/** STO-06: the most `odometerIntervals` rows an import accepts. */
+export const MAX_INTERVAL_ANSWERS = 10_000;
 
 /** STO-02: the same kind and key replaces the earlier answer and takes a new, larger seq. */
 export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): void {

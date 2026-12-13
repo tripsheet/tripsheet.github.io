@@ -96,7 +96,7 @@ export function Log({ year }: { year: number }) {
                     <tr key={iv.id}>
                       <td>{index.vehicles.find((v) => v.id === iv.vehicle)?.name ?? iv.vehicle}</td>
                       <td className="num">{mi(iv.odometer)}</td><td className="num">{mi(iv.drive.miles)}</td><td className="num">{mi(iv.business.miles)}</td>
-                      <td>{iv.factor === null ? 'none' : iv.factor.toFixed(3)}{iv.gap ? ' (gap)' : iv.check ? ' (needs a check)' : ''}</td>
+                      <td>{iv.factor === null ? 'none' : iv.factor.toFixed(3)}{iv.explained ? ' (explained)' : iv.gap ? ' (gap)' : iv.answer === 'computed' ? ' (not explained: computed factor)' : iv.inReview ? ' (needs a check)' : ''}</td>
                     </tr>
                   ))}
                 </tbody>

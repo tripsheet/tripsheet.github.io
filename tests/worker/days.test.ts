@@ -26,7 +26,7 @@ const stop = (start: number, end: number, home = false): Item => ({
   position: { value: { lat: 40, lng: -90 }, confidence: 1, evidence: [], source: 'dashcam_fix' }, events: [], offer: null, offerPoint: false, reviews: [], confidence: 1, evidence: [],
 }) as unknown as Item;
 const trip = (start: number, end: number, o: { mode?: string; category?: string | null; meters?: number | null; awaiting?: string | null; reviews?: number } = {}): Item => ({
-  kind: 'trip', start, end, mode: o.mode ?? 'drive', parts: [], awaiting: o.awaiting ?? null,
+  kind: 'trip', start, end, mode: o.mode ?? 'drive', parts: [], awaiting: o.awaiting ?? null, vehicle: null, chain: null,
   category: o.category === null ? null : { value: o.category ?? 'delivery', confidence: 1, evidence: [] },
   distance: o.meters === null ? null : { value: o.meters ?? 1000, confidence: 1, evidence: [], source: 'line' },
   reviews: Array.from({ length: o.reviews ?? 0 }, () => ({ rule: 'REV-01', question: 'q', key: { start, end } })), confidence: 1, evidence: [],

@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import { clearDrive } from '../../src/core/report';
 import type { Item } from '../../src/core/segment';
-import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
+import { addRawSource, answerKey, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { readItems, readWorkDays } from '../../src/worker/days';
+import { readReport } from '../../src/worker/report';
 import { MSG_CHANGED } from '../../src/worker/protocol';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { recompute, startStorage } from '../../src/worker/recompute';
@@ -19,7 +20,7 @@ const stop = (start: number, end: number, home = false): Item => ({
   position: { value: { lat: 40, lng: -90 }, confidence: 1, evidence: [], source: 'dashcam_fix' }, events: [], reviews: [], confidence: 1, evidence: [],
 }) as unknown as Item;
 const trip = (start: number, end: number, o: { category?: string; rules?: string[]; files?: string[] } = {}): Item => ({
-  kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null,
+  kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null, vehicle: null, chain: null,
   category: { value: o.category ?? 'delivery', confidence: 1, evidence: [{ rule: 'CLS-08', note: 'n' }] },
   distance: { value: 1000, confidence: 1, evidence: [], source: 'line' },
   reviews: (o.rules ?? []).map((rule) => ({ rule, question: `q ${rule}`, key: { start, end }, ...(o.files ? { files: o.files } : {}) })),
@@ -360,5 +361,120 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     writeWithClock([clockItem(at(5, 10))]);
     const item = readQueue(vault, work).items.find((i) => i.clock !== undefined)!;
     expect(item.undo).toMatchObject([{ kind: 'clock', value: { offsetMs: null } }]);
+  });
+});
+
+describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (design 0040)', () => {
+  const MI = 1609.344;
+  const car = { id: 'car', name: 'Blue car', ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null };
+  const r1 = { id: 'r1', vehicle: 'car', at: Date.UTC(2026, 0, 1), miles: 1000, source: 'manual' as const, note: '' };
+  const r2 = { id: 'r2', vehicle: 'car', at: Date.UTC(2026, 1, 1), miles: 1200, source: 'manual' as const, note: '' };
+  const answer = { vehicle: 'car', from: r1.at, to: r2.at, answer: 'explained' as const };
+  const key = answerKey('odometerIntervals', answer);
+  beforeEach(() => {
+    // One drive of 100 mi in the interval against 200 mi on the odometer: ratio 0.5, out of band.
+    const drive = { ...trip(at(5, 9), at(5, 10)), distance: { value: 100 * MI, confidence: 1, evidence: [], source: 'line' }, vehicle: { value: 'car', confidence: 1, evidence: [] } } as unknown as Item;
+    const items = [stop(at(5, 0), at(5, 9), true), drive, stop(at(5, 10), at(5, 12), true)];
+    const home = { homes: [{ id: 'home-1', name: 'Home', source: 'night_visits', evidence: [] }], warnings: [], reviews: [] };
+    writeWork(work, { items, home, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+    putAnswer(vault, 'vehicles', car);
+    putAnswer(vault, 'odometer', r1);
+    putAnswer(vault, 'odometer', r2);
+  });
+  const item = () => readQueue(vault, work).items.find((i) => i.rule === 'VEH-09');
+  const provisional = (): boolean => readReport(vault, work).years.find((y) => y.year === 2026)!.adjusted.provisional;
+  const put = (a: object, computedAt = 1000) => applyAnswer(vault, work, 2000, newId, { computedAt, put: [{ kind: 'odometerIntervals', value: a }], remove: [] });
+
+  it('lists one item with no work day, its offers and no approve; Explained stores the row without a recompute and clears the mark', async () => {
+    const q = readQueue(vault, work);
+    expect(q.items.filter((i) => i.rule === 'VEH-09')).toHaveLength(1);
+    const it1 = item()!;
+    expect(it1).toMatchObject({ day: null, seq: null, approve: null, undo: [], key: { start: r1.at, end: r2.at } });
+    expect(it1.offers).toEqual([ // ratio 0.5 is below 0.75: both offers (D-63)
+      { label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer },
+      { label: 'Not explained: these are my own trips the app missed; keep the computed factor', kind: 'odometerIntervals', value: { ...answer, answer: 'computed' } }]);
+    expect(it1.evidence.map((e) => e.note).join('\n')).toMatch(/odometer: 1,000 mi on .* to 1,200 mi on .*: 200 mi[\s\S]*measured: 100 mi in 1 drives of Blue car/);
+    expect(q.unplaced).toBeGreaterThanOrEqual(1);
+    expect(q.weeks.every((w) => w.open === 0)).toBe(true);
+    expect(provisional()).toBe(true);
+    await put(answer);
+    expect(vault.selectValue("SELECT json FROM answer WHERE kind = 'odometerIntervals'")).toBe(JSON.stringify(answer));
+    expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('1000'); // no recompute ran
+    expect(item()).toBeUndefined();
+    expect(provisional()).toBe(false);
+    expect(readQueue(vault, work).answers).toMatchObject([{ kind: 'odometerIntervals', key, value: answer }]);
+  });
+  it('D-63: Not explained keeps the computed factor, ends the provisional mark and shows in Your answers; no item is left', async () => {
+    const computed = { ...answer, answer: 'computed' as const };
+    await put(computed);
+    expect(readAnswers(vault, ['odometerIntervals']).map((r) => r.value)).toEqual([computed]);
+    expect(item()).toBeUndefined();
+    expect(provisional()).toBe(false);
+    const rep = readReport(vault, work);
+    expect(rep.intervals[0]).toMatchObject({ factor: 2, answer: 'computed', explained: false, inReview: false });
+    expect(rep.years.find((y) => y.year === 2026)!.adjusted.business.miles).toBeCloseTo(200, 6); // 100 mi x factor 2
+  });
+  it('D-63: a high ratio has the one offer, and a computed put on it is refused with the vault unchanged', async () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1050 }); // odometer 50 mi, drives 100 mi: ratio 2
+    expect(item()!.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer }]);
+    const rows = (): number => vault.selectValue('SELECT count(*) FROM answer') as number;
+    const before = rows();
+    await expect(put({ ...answer, answer: 'computed' })).rejects.toThrow(/readings changed/);
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
+    expect(rows()).toBe(before);
+    expect(provisional()).toBe(true);
+  });
+  it('D-63: a stored computed answer on an interval that is no longer below 0.75 is stale and does not close the item', async () => {
+    await put({ ...answer, answer: 'computed' });
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1050 });
+    const open = item()!;
+    expect(open.offers).toHaveLength(1);
+    expect(open.undo).toMatchObject([{ kind: 'odometerIntervals', key }]);
+    expect(readQueue(vault, work).items.filter((i) => i.rule === 'VEH-09')).toHaveLength(1);
+    expect(provisional()).toBe(true);
+  });
+  it('D-63: a stored computed answer on an interval now in band makes no item', async () => {
+    await put({ ...answer, answer: 'computed' });
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1110 }); // drives 100 / odometer 110: in band
+    expect(item()).toBeUndefined();
+    expect(provisional()).toBe(false);
+  });
+  it('D-63: an interval with no drive miles offers only Explained', async () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r1'" });
+    putAnswer(vault, 'odometer', { ...r1, at: Date.UTC(2026, 0, 6) }); // after the drive: the interval holds none
+    expect(item()!.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: { ...answer, from: Date.UTC(2026, 0, 6) } }]);
+  });
+  it('security L2: a put for an interval that is not in review and not answered is refused', async () => {
+    await expect(put({ ...answer, vehicle: 'no-car' })).rejects.toThrow(/readings changed/);
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1110 }); // drives 100 / odometer 110: in band, no item
+    expect(item()).toBeUndefined();
+    await expect(put(answer)).rejects.toThrow(/readings changed/);
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
+  });
+  it('deleting the second reading leaves one stale item with no offer whose Undo removes the row', async () => {
+    await put(answer);
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    const stale = item()!;
+    expect(stale).toMatchObject({ day: null, offers: [], approve: null, undo: [{ kind: 'odometerIntervals', key }] });
+    expect(stale.question).toMatch(/Blue car .* no longer matches two readings in a row/);
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 1000, put: [], remove: [{ kind: 'odometerIntervals', key }] });
+    expect(item()).toBeUndefined();
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
+  });
+  it('refuses a put whose readings are no longer in a row, a wrong answer value or from >= to, and the vault stays as it was', async () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    const rows = vault.selectValue('SELECT count(*) FROM answer');
+    await expect(put(answer)).rejects.toThrow(/readings changed/);
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(rows);
+    putAnswer(vault, 'odometer', r2);
+    putAnswer(vault, 'odometer', { ...r2, id: 'r3', at: r1.at + 1000, miles: 1100 }); // a reading between: r1 and r2 are no longer in a row
+    await expect(put(answer)).rejects.toThrow(/readings changed/);
+    await expect(put({ ...answer, answer: 'yes' })).rejects.toThrow(/wrong shape/);
+    await expect(put({ ...answer, from: answer.to })).rejects.toThrow(/wrong shape/);
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
   });
 });

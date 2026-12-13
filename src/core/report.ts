@@ -1,8 +1,8 @@
 // Which trips may enter a report (design 0027; OUT-05, OUT-01, D-27). Pure.
-import type { Distance, Inferred, Item, Trip } from './segment';
+import type { Distance, Inferred, Item, Review, Trip } from './segment';
 import { DEDUCTIBLE, type Category } from './golden';
 import { utcFromLocal } from './time';
-import { covers, dateOf, onlyCar, type DateText, type OdometerReading, type Vehicle, type VehiclePeriod } from './vehicles';
+import { covers, dateOf, localText, milesText, onlyCar, type DateText, type IntervalAnswer, type IntervalFacts, type OdometerReading, type Vehicle, type VehiclePeriod } from './vehicles';
 
 /** A trip that passed `clearDrive`: its category and distance are set. */
 export type ClearDrive = Trip & { category: Inferred<Category>; distance: Distance };
@@ -44,6 +44,8 @@ export interface ReportInput {
   items: readonly Item[]; timeZone: string;
   vehicles: readonly Vehicle[];
   periods: readonly VehiclePeriod[]; readings: readonly OdometerReading[];
+  /** VEH-09 (design 0040): the stored "explained" answers, any order. */
+  explained: readonly IntervalAnswer[];
   settings: ReadonlyMap<number, YearSettings>;
   homeUnconfirmed: boolean;
 }
@@ -57,6 +59,14 @@ export interface Interval {
   id: string; vehicle: string; from: OdometerReading; to: OdometerReading;
   odometer: number; drive: Figure; business: Figure;
   ratio: number | null; factor: number | null; gap: boolean; check: boolean;
+  /** VEH-09 (D-63): the answer in force: `computed` counts only while the ratio is below 0.75. */
+  answer: 'explained' | 'computed' | null;
+  /** VEH-09 (design 0040): the user answered "explained" (factor 1). */
+  explained: boolean;
+  /** OUT-09: still in VEH-09 review: `check`, no gap, not explained. */
+  inReview: boolean;
+  /** VEH-09: miles of its counted trips whose distance comes from the dashcam (DIST-07 c or d). */
+  dashcam: number;
 }
 export interface PartVRow {
   vehicle: Vehicle; drive: Figure; line30: Figure; fromCommute: Figure; line31: Figure;
@@ -97,6 +107,8 @@ interface Counted {
   /** OUT-02: business (line 30), commute (line 31) or neither; `rule` is the clause that counted a business trip. */
   kind: 'business' | 'commute' | null; rule: string; fromCommute: boolean;
   iv: Interval | null;
+  /** VEH-09: the distance comes from the dashcam (DIST-07 c or d). */
+  dashcam: boolean;
 }
 interface VAcc { drive: Figure; line30: Figure; fromCommute: Figure; line31: Figure; inReview: Figure; alt30: Figure; alt31: Figure; /** OUT-09: a trip of it sits in an interval still in review. */ provisional: boolean }
 interface Acc {
@@ -156,7 +168,7 @@ export function buildReport(input: ReportInput): Report {
     }
     if (it.distance === null) return;
     const vehicle = it.vehicle !== null && known.has(it.vehicle.value) ? it.vehicle.value : null;
-    counted.push({ seq, date: d, year: y, start: it.start, vehicle, miles, open: it.reviews[0]?.rule ?? null, category: it.category?.value ?? null, kind: null, rule: '', fromCommute: false, iv: null });
+    counted.push({ seq, date: d, year: y, start: it.start, vehicle, miles, open: it.reviews[0]?.rule ?? null, category: it.category?.value ?? null, kind: null, rule: '', fromCommute: false, iv: null, dashcam: it.distance.source === 'track' || it.distance.source === 'track_gaps' });
     const c = counted[counted.length - 1]!;
     if (c.open !== null || c.category === null) return;
     const s = settingsOf(y), cat = c.category;
@@ -174,6 +186,7 @@ export function buildReport(input: ReportInput): Report {
   const readingsOf = new Map<string, OdometerReading[]>();
   for (const r of input.readings) if (known.has(r.vehicle)) readingsOf.set(r.vehicle, [...(readingsOf.get(r.vehicle) ?? []), r]);
   for (const l of readingsOf.values()) l.sort((a, b) => a.at - b.at);
+  const answered = new Map(input.explained.map((a) => [intervalKey(a), a.answer] as const)); // VEH-09: vehicle and both times exactly
   const intervals: Interval[] = [];
   const ivsOf = new Map<string, Interval[]>();
   for (const v of input.vehicles) {
@@ -183,7 +196,7 @@ export function buildReport(input: ReportInput): Report {
     for (let n = 0; n + 1 < rs.length; n++) {
       const r1 = rs[n]!, r2 = rs[n + 1]!;
       const id = `interval/${v.id}/${n}`;
-      list.push({ id, vehicle: v.id, from: r1, to: r2, odometer: r2.miles - r1.miles, drive: fig(`${id}/drive`), business: fig(`${id}/business`), ratio: null, factor: null, gap: hasGap(ps, date(r1.at), date(r2.at)), check: false });
+      list.push({ id, vehicle: v.id, from: r1, to: r2, odometer: r2.miles - r1.miles, drive: fig(`${id}/drive`), business: fig(`${id}/business`), ratio: null, factor: null, gap: hasGap(ps, date(r1.at), date(r2.at)), check: false, answer: answered.get(`${v.id}/${r1.at}/${r2.at}`) ?? null, explained: false, inReview: false, dashcam: 0 });
     }
     ivsOf.set(v.id, list);
     intervals.push(...list);
@@ -196,13 +209,17 @@ export function buildReport(input: ReportInput): Report {
     const iv = ivsOf.get(c.vehicle)![k]!;
     c.iv = iv;
     put(iv.drive, { seq: c.seq, rule: 'OUT-01', miles: c.miles });
+    if (c.dashcam) iv.dashcam += c.miles;
     if (c.kind === 'business') put(iv.business, { seq: c.seq, rule: c.rule, miles: c.miles });
   }
   for (const iv of intervals) {
     const drive = iv.drive.miles;
     iv.ratio = iv.odometer === 0 ? null : drive / iv.odometer;
     iv.check = Math.max(iv.odometer, drive) >= 100 && (iv.odometer === 0 || iv.ratio! < 0.75 || iv.ratio! > 1.03); // VEH-09
-    iv.factor = iv.gap ? 1 : drive === 0 ? null : iv.odometer / drive; // OUT-09
+    if (iv.answer === 'computed' && !lowRatio(iv)) iv.answer = null; // VEH-09 (D-63): missed trips cannot explain measuring more than the odometer
+    iv.explained = iv.answer === 'explained';
+    iv.inReview = iv.check && !iv.gap && iv.answer === null; // OUT-09, VEH-09 (D-63): either answer closes the item
+    iv.factor = iv.gap || iv.explained ? 1 : drive === 0 ? null : iv.odometer / drive; // OUT-09: gap or explained (D-24)
   }
 
   // ---- 5.2, 5.5: the figures of each trip ----
@@ -220,7 +237,7 @@ export function buildReport(input: ReportInput): Report {
     }
     if (c.kind === null) continue;
     const factor = c.iv?.factor ?? 1;
-    const bad = c.iv !== null && c.iv.check && !c.iv.gap; // OUT-09: still in review
+    const bad = c.iv !== null && c.iv.inReview; // OUT-09: still in review
     if (c.kind === 'commute') {
       put(a.commuting, { seq: c.seq, rule: 'OUT-10', miles: c.miles });
       put(v.line31, { seq: c.seq, rule: 'OUT-10', miles: c.miles });
@@ -370,3 +387,46 @@ export function figuresOf(r: Report): Figure[] {
   for (const iv of r.intervals) out.push(iv.drive, iv.business);
   return out;
 }
+
+/** VEH-09 (D-63): some drive miles, below 0.75 of the odometer's; only then is "not explained" offered (with none there is no factor to keep). */
+export const lowRatio = (iv: { ratio: number | null }): boolean => iv.ratio !== null && iv.ratio > 0 && iv.ratio < 0.75;
+
+const intervalKey = (a: { vehicle: string; from: number; to: number }): string => `${a.vehicle}/${a.from}/${a.to}`;
+
+/**
+ * VEH-09 (design 0040), REV-05: one review per interval still in review (key = both reading times), and one per stored
+ * answer that matches no interval. Computed from the report's intervals; nothing is stored.
+ */
+export function intervalReviews(report: Report, input: ReportInput): Review[] {
+  const name = (id: string): string => input.vehicles.find((v) => v.id === id)?.name ?? 'a deleted vehicle';
+  const at = (ms: number): string => localText(ms, input.timeZone);
+  const ivs = new Map(report.intervals.map((iv) => [intervalKey({ vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at }), iv] as const));
+  const out: Review[] = [];
+  for (const iv of report.intervals) {
+    if (!iv.inReview) continue;
+    const who = name(iv.vehicle), o = milesText(iv.odometer), m = milesText(iv.drive.miles);
+    const question = iv.ratio !== null && iv.ratio < 0.75
+      ? `The odometer of ${who} went up ${o} mi from ${at(iv.from.at)} to ${at(iv.to.at)}, but your drives in it add up to ${m} mi. Did someone else drive it, or are these miles otherwise not your trips?`
+      : `Your drives in ${who} add up to ${m} mi from ${at(iv.from.at)} to ${at(iv.to.at)}, more than the ${o} mi its odometer went up. Were some of these drives in another vehicle, or is a reading wrong? Is the difference explained?`;
+    out.push({
+      rule: 'VEH-09', question, key: { start: iv.from.at, end: iv.to.at },
+      odometer: { answer: { vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at, answer: 'explained' }, interval: factsOf(iv) },
+    });
+  }
+  for (const a of input.explained) {
+    const iv = ivs.get(intervalKey(a));
+    // VEH-09: only an answer that matches no interval is stale. D-63: a "computed" answer on an interval no longer below 0.75 is
+    // no answer; an open item carries its Undo, and out of review it changes nothing.
+    if (iv !== undefined) continue;
+    out.push({
+      rule: 'VEH-09', key: { start: a.from, end: a.to }, odometer: { answer: a, interval: null },
+      question: `Your answer that the odometer of ${name(a.vehicle)} from ${at(a.from)} to ${at(a.to)} is ${a.answer === 'computed' ? 'not explained (computed factor kept)' : 'explained'} no longer matches two readings in a row.`,
+    });
+  }
+  return out;
+}
+
+const factsOf = (iv: Interval): IntervalFacts => ({
+  vehicle: iv.vehicle, from: iv.from, to: iv.to, odometer: iv.odometer, measured: iv.drive.miles, trips: iv.drive.trips.length,
+  dashcam: iv.dashcam, ratio: iv.ratio, factor: iv.factor,
+});

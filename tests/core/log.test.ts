@@ -38,7 +38,7 @@ const registry: Pick<Registry, 'venues' | 'pins'> = { venues: [], pins: [{ store
 const names: LogNames = { labels: new Map([['label:fx', 'Flex station']]), registry };
 const on = (o: Partial<YearSettings> = {}): YearSettings => ({ officeHome: null, officeLost: false, acceptedOrders: false, ...o });
 function logOf(items: Item[], settings = new Map<number, YearSettings>()) {
-  const r = buildReport({ items, timeZone: TZ, vehicles: [{ id: 'car', name: 'car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null }], periods: [], readings: [], settings, homeUnconfirmed: false });
+  const r = buildReport({ items, timeZone: TZ, vehicles: [{ id: 'car', name: 'car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null }], periods: [], readings: [], explained: [], settings, homeUnconfirmed: false });
   const y = r.years.find((x) => x.year === 2026)!;
   return { y, log: buildLog(y, items, names, TZ) };
 }

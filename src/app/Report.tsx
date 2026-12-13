@@ -131,7 +131,7 @@ function Alternative({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
   const { index } = ctx;
   const tz = index.timeZone;
   const intervals = index.intervals.filter((iv) => localYear(iv.from.at, tz) <= y.year && y.year <= localYear(iv.to.at, tz));
-  const checks = intervals.filter((iv) => iv.check && !iv.gap).length;
+  const checks = intervals.filter((iv) => iv.inReview).length;
   const name = (id: string): string => index.vehicles.find((v) => v.id === id)?.name ?? 'a deleted vehicle';
   const reading = (r: OdometerReading): string => `${dateText(r.at, tz)}: ${mi(r.miles)}`;
   return (
@@ -152,7 +152,7 @@ function Alternative({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
                   <td><Fig ctx={ctx} fig={iv.drive} text={mi(iv.drive.miles)} /></td>
                   <td><Fig ctx={ctx} fig={iv.business} text={mi(iv.business.miles)} /></td>
                   <td>{iv.factor === null ? 'none' : iv.factor.toFixed(3)}</td>
-                  <td>{iv.gap ? 'gap: factor 1' : iv.check ? 'needs a check' : ''}</td>
+                  <td>{iv.explained ? 'explained: factor 1' : iv.gap ? 'gap: factor 1' : iv.answer === 'computed' ? 'not explained: computed factor' : iv.check ? 'needs a check' : ''}</td>
                 </tr>
               ))}
             </tbody>
