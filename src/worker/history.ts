@@ -137,16 +137,17 @@ export async function removeHistory(vault: Database, work: Database, now: number
     const ids = [...l.stored.values()].map((s) => ({ id: s.id, sha256: s.sha256, kind: s.kind, fileName: s.fileName }));
     await cutAll(vault, at, full.dashcam, ids, async (c, text) => {
       if (c.outcome.kind === 'whole') return;
-      touched.push({ fileId: c.sha256, kind: c.info.kind, fileName: c.info.fileName });
-      if (c.outcome.kind === 'remove') { cuts.set(c.sha256, null); removed.push(c.sha256); names.removed.push(c.info.fileName); freed += c.stored; return; }
+      const fileFact: PreservedFile = { fileId: c.sha256, kind: c.info.kind, fileName: c.info.fileName };
+      if (c.outcome.kind === 'remove') { touched.push(fileFact); cuts.set(c.sha256, null); removed.push(c.sha256); names.removed.push(c.info.fileName); freed += c.stored; return; }
       const bytes = new TextEncoder().encode(text!);
       const gz = await pack(bytes); // STO-12: packed and verified before it is written
       const parsed = parseSource(c.info.kind, c.sha256, text!);
       if (!parsed.ok) return;
+      touched.push(fileFact); // only a file that really is cut is a fact
       cuts.set(c.sha256, parsed.parsed);
       rows.push({ sha256: c.sha256, bytes: gz, size: bytes.length });
       names.cut.push(c.info.fileName);
-      freed += c.stored - gz.length;
+      freed += Math.max(0, c.stored - gz.length);
     });
     if (touched.length === 0) return refused(vault, work, MSG_NOT_OFFERED);
 
@@ -169,7 +170,7 @@ export async function removeHistory(vault: Database, work: Database, now: number
     const records = [...l.stored.values()].filter((s) => !removed.includes(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
     writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut));
     commitHistoryRemoval(vault, { removed, cut: rows.map((r) => ({ ...r, cutBefore: at })), cutoff: { date: k.date, at, removedAt: now }, facts });
-    return { ok: true, status: readStatus(vault, work), freed, cut: names.cut, removed: names.removed, date: k.date };
+    return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date };
   });
   // 7. STO-12: a best-effort vacuum under STO-11's mark, when enough pages are free.
   if (r.ok && needsVacuum(vault)) { try { await guarded(work, now, async () => { vault.exec('VACUUM'); }); } catch { /* the vault keeps its size */ } }

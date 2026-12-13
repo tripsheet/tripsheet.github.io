@@ -223,3 +223,29 @@ describe('STO-13 a dashcam file is cut at the cutoff after the run that learns i
     expect(vault.selectValue('SELECT cut_before FROM raw_source WHERE file_name = ?', ['cam.txt'])).toBeNull();
   });
 });
+
+describe('STO-13 a removal that cuts a dashcam file', () => {
+  it('cuts its prefix at the seam, keeps its line numbers and its clock, and the safety check passes', async () => {
+    const x = expand({ segments: [{ utc: '2024-01-01T01:00:00Z', seconds: 14_000, offsetSec: 28_800 }] });
+    const signals = x.timeline.map((p) => ({ position: { LatLng: `${p.lat}°, ${p.lng}°`, timestamp: new Date(p.time).toISOString(), accuracyMeters: 5, source: 'GPS' } }));
+    const visit = (startTime: string, endTime: string, semanticType: string) => ({ startTime, endTime, visit: { topCandidate: { placeId: 'p', semanticType, placeLocation: { latLng: '10.0000°, 20.0000°' } } } });
+    const timeline = JSON.stringify({ semanticSegments: [visit('2023-12-20T10:00:00Z', '2023-12-20T11:00:00Z', 'HOME'), visit('2024-01-01T00:00:00Z', '2024-01-01T01:00:00Z', 'HOME')], rawSignals: signals });
+    vault.exec('DELETE FROM raw_source; DELETE FROM answer');
+    await add('timeline', 'positions.json', sha('e'), timeline, 1);
+    const camId = await digestHex(enc(x.files[0]!));
+    expect(await addSource(vault, 'cam.txt', new Blob([x.files[0]!]), NOW)).toMatchObject({ outcome: 'added', kind: 'dashcam' });
+    await recompute(vault, work, NOW);
+    expect(work.selectValue('SELECT count(*) FROM item')).toBeGreaterThan(0);
+    const before = vault.selectObject('SELECT * FROM raw_source WHERE file_name = ?', ['cam.txt'])!;
+    const res = await removeHistory(vault, work, NOW, 2024);
+    expect(res.ok ? '' : res.message).toBe('');
+    const row = vault.selectObject('SELECT * FROM raw_source WHERE file_name = ?', ['cam.txt'])!;
+    expect(row.cut_before).not.toBeNull();
+    expect(row.id).toBe(before.id);
+    const whole = await unpackText(before as never), cut = await unpackText(row as never);
+    expect(cut.split('\n').length).toBe(whole.split('\n').length);
+    expect(cut.split('\n').filter((l) => l !== '').length).toBeLessThan(whole.split('\n').length - 5000);
+    expect(readPreservedFacts(vault)!.files.map((f) => f.fileId)).toContain(camId);
+    expect(runCutOff(work)).toBe(false);
+  });
+});
