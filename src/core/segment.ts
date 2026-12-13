@@ -1,6 +1,6 @@
 // Timeline builder: stop -> trip -> stop, dashcam first (design 0011; rules SEG-01 to SEG-14).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
-import type { ClockPeriod } from './dashcam';
+import type { ClockPeriod, ClockQuestion } from './dashcam';
 import { measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
@@ -69,6 +69,8 @@ export interface Review {
   /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). */
   about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
   computed?: string | null;
+  /** SRC-06 (e): the clock period this item asks about (design 0039). */
+  clock?: ClockQuestion;
 }
 
 /**

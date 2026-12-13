@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  checkDashcamRetention, mergeDashcam, parseDashcam,
+  checkDashcamRetention, clockReviews, mergeDashcam, offsetText, parseDashcam, parseOffset,
   type ClockAnswer, type ClockPeriod, type DashcamFacts, type DashcamFile,
 } from '../../src/core/dashcam';
 import type { Activity } from '../../src/core/timeline';
@@ -374,5 +374,65 @@ describe('checkDashcamRetention (SRC-08)', () => {
 
   it('does not remind and lists nothing when there are no fixes', () => {
     expect(checkDashcamRetention({ periods: [], files: [] }, drives, 0, 'UTC')).toEqual({ remind: false, newestFix: null, daysWithoutDashcam: [] });
+  });
+});
+
+describe('clockReviews (SRC-06 e, design 0039)', () => {
+  it('no winner: one item per review period, placed by the raw clock when there is no proposal', () => {
+    const { facts } = run(fewVotesScenario, [], false); // no Timeline points: every period in review, no proposal
+    const items = clockReviews(facts);
+    expect(items).toHaveLength(facts.periods.length);
+    facts.periods.forEach((p, i) => {
+      expect(p.proposalMs).toBeNull();
+      expect(items[i]).toMatchObject({ rule: 'SRC-06', key: { start: p.firstEpoch * 1000, end: p.lastEpoch * 1000 },
+        clock: { key: p.key, reasons: ['no-winner'], proposalMs: null, fixes: p.fixes.length } });
+      expect(items[i]!.key.position).toBeUndefined();
+      expect(items[i]!.question).toMatch(/Which clock offset is right/);
+    });
+  });
+
+  it('a neighbor proposal places the item by it', () => {
+    const { facts } = run(noVotesScenario);
+    const items = clockReviews(facts);
+    const b = facts.periods[1]!;
+    expect(items).toHaveLength(1);
+    expect(items[0]!.key).toEqual({ start: b.firstEpoch * 1000 + b.proposalMs!, end: b.lastEpoch * 1000 + b.proposalMs! });
+    expect(items[0]!.clock).toMatchObject({ proposalMs: b.proposalMs, reasons: ['no-winner'], votes: 0 });
+  });
+
+  it('dropped fixes only: the confirm question and the per-file glitch counts', () => {
+    const { facts } = run({ segments: [{ ...glitchScenario.segments[0]!, glitches: 72 }] });
+    const [r] = clockReviews(facts);
+    expect(r!.clock).toMatchObject({ reasons: ['dropped-fixes'], files: [{ fileId: 'f0', read: facts.files[0]!.read, glitches: 72 }] });
+    expect(r!.question).toMatch(/Is the computed offset right/);
+  });
+
+  it('a settled period and a period with an answer get no item', () => {
+    expect(clockReviews(run(knownOffset).facts)).toEqual([]);
+    const weak = run(fewVotesScenario).facts.periods[1]!;
+    expect(clockReviews(run(fewVotesScenario).facts)).toHaveLength(1);
+    expect(clockReviews(run(fewVotesScenario, [{ ...weak.key, offsetMs: 3 * H }]).facts)).toEqual([]);
+  });
+
+  it('no files: no items', () => {
+    expect(clockReviews({ periods: [], files: [] })).toEqual([]);
+  });
+});
+
+describe('parseOffset, offsetText (SRC-06 e)', () => {
+  it('accepts hours, signed hours and hours:minutes', () => {
+    expect(parseOffset('8')).toBe(8 * H);
+    expect(parseOffset('+8:00')).toBe(8 * H);
+    expect(parseOffset(' -7:30 ')).toBe(-7.5 * H);
+    expect(parseOffset('0:05')).toBe(300_000);
+    expect(parseOffset('999')).toBe(999 * H);
+  });
+  it('refuses anything else', () => {
+    for (const t of ['8:60', '1000', '+8h', '', ' ', '8:5', '--8', '+-8', '8:00:00', '1e2']) expect(parseOffset(t)).toBeNull();
+  });
+  it('writes the offset to the minute with an ASCII sign', () => {
+    expect(offsetText(8 * H)).toBe('+8 h 00 min');
+    expect(offsetText(-7.5 * H)).toBe('-7 h 30 min');
+    expect(offsetText(0)).toBe('+0 h 00 min');
   });
 });

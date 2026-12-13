@@ -1,7 +1,7 @@
 // The whole pipeline in one call (design 0016): parsed files in, classified timeline out.
 // Pure: no DOM, storage, clock or randomness. The order of steps is fixed by designs 0011, 0013 and 0015.
 import { classify, flexBlocks, type CategoryAnswer, type FlexBlock } from './classify';
-import { mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
+import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
@@ -16,7 +16,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 15;
+export const PIPELINE_VERSION = 16;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -57,6 +57,8 @@ export interface PipelineResult {
   offers: Offer[]; info: DoorDashText[]; markers: OfferMarker[];
   /** VEH-04 b: the bulk review items (no carrier trip). */
   vehicleReviews: Review[];
+  /** SRC-06 (e): one item per dashcam clock period in review (design 0039). */
+  clockReviews: Review[];
 }
 
 /** REV-08: a `kept` answer matches an item of its rule by start and end within 2 min and position within 200 m. */
@@ -67,7 +69,7 @@ const keptMatches = (k: KeptAnswer, r: Review): boolean =>
 
 /** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
 export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
-  (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
+  r.clock === undefined && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
 export function runPipeline(input: PipelineInput): PipelineResult {
   const { given, answers } = input;
@@ -121,5 +123,5 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   });
   const registry = { ...rest.registry, reviews: rest.registry.reviews.filter((r) => !isKept(r, answers.kept)) }; // VEN-04
   return { items, timeline: { ...rest, registry }, home, sessions, blocks: placed.blocks, dashcam, facts,
-    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews };
+    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam) };
 }

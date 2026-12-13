@@ -56,6 +56,7 @@ describe('runPipeline (design 0016)', () => {
     expect(r.sessions).toEqual([]);
     expect(r.blocks).toEqual([]);
     expect(r.dashcam.periods).toEqual([]);
+    expect(r.clockReviews).toEqual([]);
   });
 
   describe('a pending SRC-07 stretch (issue #159)', () => {
@@ -221,5 +222,35 @@ describe('FLX-01, FLX-02, REV-08: a suggested Flex block answered (design 0036)'
     const kept = go([], [{ rule: 'FLX-02', start: item.key.start, end: item.key.end, position: item.key.position }]);
     expect(flx02(kept)).toEqual([]);
     expect(flexTrips(kept)).toBe(0);
+  });
+});
+
+describe('SRC-06 (e), REV-08: a clock item is returned and a kept answer never closes it (design 0039)', () => {
+  const x = expand(fewVotesScenario);
+  const files = x.files.map((text, i) => {
+    const r = parseDashcam(`d${i}`, text);
+    if (!r.ok) throw new Error(r.warning.text);
+    return r.file;
+  });
+  const tl: TimelineFile = {
+    fileId: 't1', visits: [], activities: [], droppedPoints: [], positions: [], droppedPositions: [], duplicatePoints: 0, warnings: [],
+    points: x.timeline.map((p) => ({ ...p, origin: { fileId: 't1', segment: 0 } })),
+  };
+  const run = (answers = NO_ANSWERS) => runPipeline({ ...base, timeline: [tl], dashcam: files, answers });
+
+  it('returns one item for the weak period and keeps SEG-01', () => {
+    const r = run();
+    expect(r.clockReviews).toHaveLength(1);
+    expect(r.clockReviews[0]!.clock!.key).toEqual(r.dashcam.periods[1]!.key);
+    expect(checkTimeline(r.items)).toEqual([]);
+  });
+
+  it('a kept SRC-06 answer with the item\'s times does not close it; a clock answer does', () => {
+    const item = run().clockReviews[0]!;
+    const kept = { rule: 'SRC-06' as const, start: item.key.start, end: item.key.end };
+    expect(isKept(item, [kept])).toBe(false);
+    expect(isKept({ ...item, clock: undefined }, [kept])).toBe(true); // the overlap item of the same rule still closes
+    expect(run({ ...NO_ANSWERS, kept: [kept] }).clockReviews).toHaveLength(1);
+    expect(run({ ...NO_ANSWERS, clock: [{ ...item.clock!.key, offsetMs: 3_600_000 }] }).clockReviews).toEqual([]);
   });
 });

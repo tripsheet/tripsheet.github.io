@@ -3,6 +3,7 @@
 import { haversineMeters, type LatLng } from './geo';
 import type { Activity } from './timeline';
 import { dropOutliers, type TimedPoint } from './track';
+import type { Review } from './segment';
 import { utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
@@ -92,6 +93,16 @@ export interface FileSummary {
  */
 export interface ClockAnswer extends FixKey { offsetMs: number | null }
 export interface DashcamFacts { periods: ClockPeriod[]; files: FileSummary[] }
+/** SRC-06 (e): the clock period a review item asks about (design 0039). */
+export interface ClockQuestion {
+  key: FixKey;
+  firstEpoch: number; lastEpoch: number;
+  reasons: ClockPeriod['reasons'];
+  proposalMs: number | null;
+  fixes: number; dropped: number;
+  votes: number; top: OffsetBin | null; runnerUp: OffsetBin | null;
+  files: { fileId: string; read: number; glitches: number }[];
+}
 export interface RetentionCheck { remind: boolean; newestFix: number | null; daysWithoutDashcam: string[] }
 
 // ---- Parsing (SRC-06 a, b) ----
@@ -549,6 +560,51 @@ export function mergeDashcam(
     return { fileId: f.fileId, read: f.fixes.length + f.glitches.length, glitches: f.glitches.length, duplicates: p.duplicates, first, last };
   });
   return { periods: built.map((b) => b.period), files: summaries };
+}
+
+// ---- SRC-06 e: the review item of a clock period (design 0039) ----
+const NO_WINNER_QUESTION = 'The app could not tell how far off the dashcam clock was for this recording, so its drives are not used. Which clock offset is right?';
+const DROPPED_QUESTION = 'Many dashcam fixes in this recording were dropped as glitches, so its drives are not used until you confirm its clock. Is the computed offset right?';
+
+/** SRC-06 e: one review item for each period in review, in stream order; periods with an answer or settled get none. */
+export function clockReviews(facts: DashcamFacts): Review[] {
+  const byId = new Map(facts.files.map((f) => [f.fileId, f]));
+  const out: Review[] = [];
+  for (const p of facts.periods) {
+    if (p.status !== 'review') continue;
+    const ids: string[] = [];
+    for (const f of [...p.fixes, ...p.droppedFixes]) if (!ids.includes(f.origin.fileId)) ids.push(f.origin.fileId);
+    const files = ids.map((fileId) => ({ fileId, read: byId.get(fileId)?.read ?? 0, glitches: byId.get(fileId)?.glitches ?? 0 }));
+    const shift = p.proposalMs ?? 0;
+    out.push({
+      rule: 'SRC-06',
+      question: p.reasons.includes('no-winner') ? NO_WINNER_QUESTION : DROPPED_QUESTION,
+      key: { start: p.firstEpoch * SECOND_MS + shift, end: p.lastEpoch * SECOND_MS + shift },
+      clock: {
+        key: p.key, firstEpoch: p.firstEpoch, lastEpoch: p.lastEpoch, reasons: p.reasons, proposalMs: p.proposalMs,
+        fixes: p.fixes.length, dropped: p.droppedFixes.length, votes: p.votes, top: p.top, runnerUp: p.runnerUp, files,
+      },
+    });
+  }
+  return out;
+}
+
+/** SRC-06 e: an offset as "+8 h 00 min", rounded to the minute, ASCII sign. */
+export function offsetText(ms: number): string {
+  const minutes = Math.round(Math.abs(ms) / MINUTE_MS);
+  const sign = ms < 0 && minutes > 0 ? '-' : '+';
+  return `${sign}${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+}
+
+const OFFSET_RE = /^([+-]?)(\d{1,3})(?::(\d{2}))?$/;
+/** SRC-06 e: the typed offset `[+|-]H` or `[+|-]H:MM` (H 0 to 999, MM 00 to 59) as ms; null for anything else. */
+export function parseOffset(text: string): number | null {
+  const m = OFFSET_RE.exec(text.trim());
+  if (!m) return null;
+  const minutes = m[3] === undefined ? 0 : Number(m[3]);
+  if (minutes > 59) return null;
+  const ms = (Number(m[2]) * 60 + minutes) * MINUTE_MS;
+  return m[1] === '-' && ms > 0 ? -ms : ms;
 }
 
 // ---- SRC-08: retention reminder ----
