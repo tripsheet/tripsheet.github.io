@@ -146,8 +146,7 @@ tests/storage/archive.test.ts:
 - pax `path`, GNU `L`, ustar prefix; a folder and a symlink are skipped.
 - wrong CRC, method 12, encrypted: that entry refused, the others read.
 - zip64 end record, split zip, more entries than the limit: whole archive refused.
-- Bomb: a deflate entry declaring 1 KiB that inflates to more stops at the limit (small test
-  limits).
+- Bomb: a deflate entry declaring 1 KiB that inflates to more stops at its declared size, refused as damaged.
 - tar.gz with its last byte changed: refused in the check pass.
 
 tests/worker/import.test.ts:

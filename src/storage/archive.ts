@@ -333,8 +333,8 @@ async function checkTar(input: Bytes, limits: ArchiveLimits): Promise<string | n
   return null;
 }
 
-/** The entries of a tar walk; a file over the per-file limit is refused on its own. */
-async function* tarEntries(input: Bytes, limits: ArchiveLimits, fail: () => string): AsyncGenerator<ArchiveEntry> {
+/** The entries of a tar walk. */
+async function* tarEntries(input: Bytes, fail: () => string): AsyncGenerator<ArchiveEntry> {
   const streamed = input.cancel !== undefined;
   try {
     for await (const f of tarWalk(input)) {
@@ -362,7 +362,7 @@ async function listTar(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> 
     if (e instanceof Damaged) return { kind: 'refused', reason: MSG_ARCHIVE_DAMAGED };
     throw e;
   }
-  return { kind: 'ok', single: false, entries: () => tarEntries(blobBytes(file), limits, () => MSG_ARCHIVE_DAMAGED) };
+  return { kind: 'ok', single: false, entries: () => tarEntries(blobBytes(file), () => MSG_ARCHIVE_DAMAGED) };
 }
 
 // --- gzip and tar.gz ------------------------------------------------------------------------------------------
@@ -388,7 +388,7 @@ async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promis
   } finally {
     await input.cancel();
   }
-  if (tar) return { kind: 'ok', single: false, entries: () => tarEntries(streamBytes(inflate(sliced(file), 'gzip')), limits, () => MSG_ARCHIVE_DAMAGED) };
+  if (tar) return { kind: 'ok', single: false, entries: () => tarEntries(streamBytes(inflate(sliced(file), 'gzip')), () => MSG_ARCHIVE_DAMAGED) };
   // One compressed file, listed under the archive's own name.
   const size = total;
   return {
