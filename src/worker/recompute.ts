@@ -1,6 +1,7 @@
 // Recompute from raw sources and the vault (design 0020; STO-01 to STO-03). Pure of the browser, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { parseDashcam, type DashcamFile } from '../core/dashcam';
+import { cutDashcamText } from '../core/history';
 import { parseDoorDash, type DoorDashFile } from '../core/doordash';
 import { PIPELINE_VERSION, runPipeline, type PipelineAnswers, type PipelineInput, type PipelineResult } from '../core/pipeline';
 import { sameOutcome, supersededCandidates, type SourceFiles } from '../core/supersede';
@@ -8,7 +9,7 @@ import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
-import { listRawSources, migrateVault, readExportState, readRawSource, readRawSourceById, supersedeRawSources, readVaultInputs, type RawSourceInfo, type SourceKind } from '../storage/vault';
+import { cutoffMs, listRawSources, migrateVault, readExportState, readRawSource, readRawSourceById, refillRawSource, supersedeRawSources, readVaultInputs, type RawSourceInfo, type SourceKind } from '../storage/vault';
 import { endRun, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeWork, type RejectedSource } from '../storage/work';
 import { buildTracks } from './days';
 import type { StorageStatus } from './protocol';
@@ -25,7 +26,7 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
   };
 }
 
-interface Loaded {
+export interface Loaded {
   files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, StoredSource>; sources: string[];
   given: PipelineInput['given']; answers: PipelineAnswers;
 }
@@ -52,10 +53,10 @@ export function parseSource(kind: SourceKind, sha256: string, text: string): Sou
 }
 
 /** A raw source without its bytes: load keeps only this, so a file's bytes are dropped once parsed (issue #166). */
-type StoredSource = RawSourceInfo;
+export type StoredSource = RawSourceInfo;
 
 /** STO-03, STO-12: a raw source as the working DB records it, `sha256:size` (uncompressed), so SRC-11's position upgrade (same id, more bytes) counts as a change and compressing a row does not. */
-const sourceRecord = (s: { sha256: string; size: number }): string => `${s.sha256}:${s.size}`;
+export const sourceRecord = (s: { sha256: string; size: number }): string => `${s.sha256}:${s.size}`;
 
 /** STO-12: the fixed text for a compressed row that does not decompress to UTF-8 text. */
 export const MSG_DAMAGED = 'The stored copy of this file is damaged and cannot be read.';
@@ -64,7 +65,7 @@ export const MSG_DAMAGED = 'The stored copy of this file is damaged and cannot b
  * STO-01, STO-02, STO-11, STO-12: read every raw source (import order, one at a time) and the vault. The rows are listed
  * without bytes and read by id, so no SQLite statement is open across an await; a row's bytes and text are dropped once parsed.
  */
-async function load(vault: Database): Promise<Loaded> {
+export async function load(vault: Database): Promise<Loaded> {
   const timeline: TimelineFile[] = [];
   const doordash: DoorDashFile[] = [];
   const dashcam: DashcamFile[] = [];
@@ -91,8 +92,8 @@ async function load(vault: Database): Promise<Loaded> {
     }
   }
   // STO-02: answers in save order.
-  const { answers, labels, flexMarks, timeZone, vehicles } = readVaultInputs(vault);
-  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks, vehicles }, answers };
+  const { answers, labels, flexMarks, timeZone, vehicles, preserved } = readVaultInputs(vault);
+  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks, vehicles, preserved }, answers };
 }
 
 /** STO-03, STO-12: the vault's raw sources in import order, as the working DB records them (`size` is uncompressed). */
@@ -107,7 +108,7 @@ export function recompute(vault: Database, work: Database, now: number): Promise
 }
 
 /** STO-11: every run is marked before it starts and unmarked when it ends, by writeWork or by a throw. */
-async function guarded<T>(work: Database, now: number, run: () => Promise<T>): Promise<T> {
+export async function guarded<T>(work: Database, now: number, run: () => Promise<T>): Promise<T> {
   startRun(work, now);
   try { return await run(); } finally {
     try { endRun(work); } catch { /* the mark stays: the next start will not repeat the run */ }
@@ -128,14 +129,45 @@ export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt
  * are removed, and Timeline files that add only raw positions are cut to them (D-55; design 0030). The working DB is
  * written first (origins then point only at stored files), then the vault.
  */
-export function recomputeAfterImport(vault: Database, work: Database, now: number): Promise<{ status: StorageStatus; replaced: ReplacedSource[]; trimmed: ReplacedSource[] }> {
+export interface AfterImport { status: StorageStatus; replaced: ReplacedSource[]; trimmed: ReplacedSource[]; cutAtCutoff: { cut: ReplacedSource[]; removed: ReplacedSource[] } }
+export function recomputeAfterImport(vault: Database, work: Database, now: number): Promise<AfterImport> {
   return guarded(work, now, () => runAfterImport(vault, work, now));
 }
 
-async function runAfterImport(vault: Database, work: Database, now: number): Promise<{ status: StorageStatus; replaced: ReplacedSource[]; trimmed: ReplacedSource[] }> {
-  const l = await load(vault);
-  const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
-  const full = runPipeline(input);
+async function runAfterImport(vault: Database, work: Database, now: number): Promise<AfterImport> {
+  let l = await load(vault);
+  let input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
+  let full = runPipeline(input);
+  // STO-13 (f): with a history cutoff, a dashcam file new in this import (its corrected time is known only now) is cut at it, and the run
+  // repeats once before STO-09 picks its candidates.
+  const cutAtCutoff: AfterImport['cutAtCutoff'] = { cut: [], removed: [] };
+  const k = cutoffMs(readVaultInputs(vault));
+  if (k !== null) {
+    const known = new Set((readComputedSources(work) ?? '').split(',').map((r) => r.split(':')[0]!));
+    for (const src of l.stored.values()) {
+      if (src.kind !== 'dashcam' || known.has(src.sha256)) continue;
+      try {
+        const row = readRawSourceById(vault, src.id);
+        if (row === null) continue;
+        const text = await unpackText(row);
+        const parsed = parseDashcam(src.sha256, text);
+        if (!parsed.ok) continue;
+        const out = cutDashcamText(text, k, src.sha256, parsed.file, full.dashcam);
+        const summary = { kind: src.kind, fileName: src.fileName, importedAt: src.importedAt };
+        if (out.kind === 'remove') { vault.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [src.sha256] }); cutAtCutoff.removed.push(summary); }
+        else if (out.kind === 'cut' && parseDashcam(src.sha256, out.text).ok) {
+          const bytes = new TextEncoder().encode(out.text);
+          refillRawSource(vault, src.sha256, await pack(bytes), bytes.length, k);
+          cutAtCutoff.cut.push(summary);
+        }
+      } catch { /* STO-13: a file that cannot be cut stays whole */ }
+    }
+    if (cutAtCutoff.cut.length + cutAtCutoff.removed.length > 0) {
+      l = await load(vault);
+      input = { ...l.files, given: l.given, answers: l.answers };
+      full = runPipeline(input);
+    }
+  }
   const { remove, trim } = supersededCandidates(l.files, full);
   // STO-09: each trim candidate's positions-only copy; one that is not cut or does not parse leaves its file whole.
   // STO-12: the stored copy is read through unpackText and the cut copy is packed before the vault transaction.
@@ -163,7 +195,7 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
   }
   if (proof === null) {
     writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full));
-    return { status: readStatus(vault, work), replaced: [], trimmed: [] };
+    return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff };
   }
   // STO-03: without the removed files and with the trimmed files' new byte lengths.
   const records = [...l.stored.values()].filter((s) => !remove.has(s.sha256)).map((s) => sourceRecord(cut.has(s.sha256) ? { sha256: s.sha256, size: cut.get(s.sha256)!.size } : s));
@@ -172,8 +204,8 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
   const summary = (r: StoredSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
   const replaced = byTime(remove), trimmed = byTime(cut.keys());
   // STO-09: the working DB already holds the same outcome; a failed transaction leaves the files for the next import.
-  try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.gz, size: cut.get(r.sha256)!.size }))); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [] }; }
-  return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary) };
+  try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.gz, size: cut.get(r.sha256)!.size }))); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff }; }
+  return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary), cutAtCutoff };
 }
 
 /** STO-12: free pages at least half of the vault file and at least this many bytes: the vault is vacuumed. */

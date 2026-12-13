@@ -6,6 +6,7 @@ import type { ClockAnswer } from '../core/dashcam';
 import type { LatLng } from '../core/geo';
 import type { KeptAnswer, PipelineAnswers } from '../core/pipeline';
 import type { GasYes, PlaceLabel } from '../core/places';
+import { localYearStart } from '../core/timelineCompact';
 import { factRows, factsOf, type HistoryFactRow, type PreservedFacts } from '../core/history';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
@@ -145,6 +146,11 @@ export function readHistoryCutoff(db: Database): HistoryCutoff | null {
   return j === undefined ? null : (JSON.parse(j) as HistoryCutoff);
 }
 
+/** STO-13: the cutoff setting's date as local midnight in the vault's zone (the date keeps, the zone may change); null when none. */
+export function cutoffMs(inputs: { cutoff: HistoryCutoff | null; timeZone: string }): number | null {
+  return inputs.cutoff === null ? null : localYearStart(Number(inputs.cutoff.date.slice(0, 4)), inputs.timeZone).ms;
+}
+
 /** STO-13 (g): a reset deletes the setting only; the facts and their seam stay (design 0041, Q1 option b). */
 export function resetHistoryCutoff(db: Database): void {
   db.exec({ sql: 'DELETE FROM setting WHERE key = ?', bind: [HISTORY_CUTOFF_KEY] });
@@ -262,6 +268,8 @@ export interface VaultInputs {
   answers: PipelineAnswers; labels: PlaceLabel[]; flexMarks: TimeRange[]; timeZone: string;
   /** VEH-01 to VEH-04: each list in save order, latest last. Odometer readings are not pipeline input. */
   vehicles: VehicleInput;
+  /** STO-13: what stands for removed history, and the cutoff setting (null after a reset; the facts stay). */
+  preserved: PreservedFacts | null; cutoff: HistoryCutoff | null;
 }
 
 /** STO-02: every kind in save order, latest last. */
@@ -285,6 +293,7 @@ export function readVaultInputs(db: Database): VaultInputs {
     labels: of('labels'), flexMarks: of('flexMarks'),
     vehicles: { vehicles: of('vehicles'), periods: of('vehiclePeriods'), defaults: of('overlapDefaults') },
     timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),
+    preserved: readPreservedFacts(db), cutoff: readHistoryCutoff(db),
   };
 }
 

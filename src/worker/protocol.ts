@@ -8,7 +8,7 @@ import type { Figure, Interval, YearReport } from '../core/report';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
 import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
 import type { DayRange } from '../core/timeline';
-import type { AnswerKind, HomeOfficeSetting, SourceKind } from '../storage/vault';
+import type { AnswerKind, HistoryCutoff, HomeOfficeSetting, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { ReplacedSource } from './recompute';
@@ -62,7 +62,9 @@ export type StorageRequest = { id: number } & (
   | { type: 'report' }
   | { type: 'reportTrace'; computedAt: number; figure: string; offset: number }
   /** Design 0035: the IRS log of one tax year. */
-  | { type: 'log'; year: number });
+  | { type: 'log'; year: number }
+  /** Design 0041 (STO-13): what each year's removal frees; the removal of everything before January 1 of `year`; the cutoff's reset. */
+  | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' });
 
 // ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
 /** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */
@@ -79,9 +81,11 @@ export interface ReportIndex {
   intervals: Slim<Interval>[];
   /** Open review items by the local year of their start. */
   openReviews: Record<number, number>;
+  /** STO-13 (i): the history cutoff in force; no year before it is listed. */
+  history: HistoryCutoff | null;
 }
 /** Design 0035: the IRS log of a year, or null when nothing was computed for it. */
-export interface LogPage { computedAt: number; log: Log | null }
+export interface LogPage { computedAt: number; log: Log | null; /** STO-13 (i): the history cutoff in force. */ history: HistoryCutoff | null }
 /** One trip of a figure, with what the trace row shows. */
 export interface TraceRow {
   seq: number; day: string | null; date: string; time: string;
@@ -222,9 +226,19 @@ export interface QueueIndex {
   unplaced: number;
 }
 
+// ---- STO-13: removing old history (design 0041) ----
+/** What removing everything before January 1 of `year` frees ("about", in stored bytes), and how many files it cuts and removes. */
+export interface HistoryChoice { year: number; date: string; frees: number; cut: number; removed: number }
+/** `cutoff`: the setting now in force, or null. `ok: false`: not offered now (for example "Recompute from scratch first."). */
+export type HistoryPlan = { ok: true; cutoff: HistoryCutoff | null; choices: HistoryChoice[] } | { ok: false; cutoff: HistoryCutoff | null; reason: string };
+/** A refused removal changed nothing (`message` says why); a done one lists the files cut and removed by name (untrusted text). */
+export type HistoryResult =
+  | { ok: true; status: StorageStatus; freed: number; cut: string[]; removed: string[]; date: string }
+  | { ok: false; status: StorageStatus; message: string };
+
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */
 export type SourceResult =
-  | { fileName: string; outcome: 'added' | 'already'; kind: SourceKind; warnings: string[]; moreWarnings: number;
+  | { fileName: string; outcome: 'added' | 'already' | 'refilled'; kind: SourceKind; warnings: string[]; moreWarnings: number;
       /** SRC-09: messages left out; SRC-11: Timeline segments before the cutoff left out. */
       dropped: number;
       /** SRC-11: the cutoff's local date (Timeline only). */
@@ -247,6 +261,8 @@ export interface ImportSummary {
   rejected: RejectedSource[];
   replaced: ReplacedSource[];
   trimmed: ReplacedSource[];
+  /** STO-13 (f): new dashcam files cut at the history cutoff after the run, and those removed whole. */
+  cutAtCutoff: { cut: ReplacedSource[]; removed: ReplacedSource[] };
 }
 export type StorageReply =
   /** `parts`: a file to save, transferred. */
@@ -265,6 +281,8 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; trace: TracePage | null }
   /** Design 0035: `log` is null when the year has no report. */
   | { id: number; ok: true; status: StorageStatus; log: LogPage }
+  | { id: number; ok: true; status: StorageStatus; plan: HistoryPlan }
+  | { id: number; ok: true; status: StorageStatus; history: HistoryResult }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

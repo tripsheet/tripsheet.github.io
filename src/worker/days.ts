@@ -7,6 +7,7 @@ import { clearDrive, type ReportInput, type YearSettings } from '../core/report'
 import { pointsIn } from '../core/track';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
+import type { PreservedFacts } from '../core/history';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
@@ -319,8 +320,13 @@ const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01
 
 /** The report's input from the vault and the working DB (design 0034, 5.7). */
 export function reportInput(vault: Database, work: Database, items: readonly Item[]): ReportInput {
+  return reportInputOf(vault, items, outputOf<HomeResult>(work, 'home')?.homes ?? []);
+}
+
+/** STO-13: the same from a run's own items and homes (the safety check builds it for both runs); `preserved` defaults to the vault's. */
+export function reportInputOf(vault: Database, items: readonly Item[], homes: HomeResult['homes'], preserved?: PreservedFacts | null): ReportInput {
   const inputs = readVaultInputs(vault);
-  const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
+  const facts = preserved === undefined ? inputs.preserved : preserved;
   const office = readYearSettings(vault, 'homeOffice'), accepted = readYearSettings(vault, 'acceptedOrders');
   const settings = new Map<number, YearSettings>();
   for (const y of new Set([...office.keys(), ...accepted.keys()])) {
@@ -337,5 +343,6 @@ export function reportInput(vault: Database, work: Database, items: readonly Ite
     explained: readAnswers(vault, ['odometerIntervals']).map((r) => r.value as IntervalAnswer), // VEH-09, design 0040
     settings,
     homeUnconfirmed: homes.some((h) => h.source === 'night_visits'), // D-38 (2)
+    preserved: facts === null ? null : { at: facts.at, trips: facts.trips }, // STO-13
   };
 }

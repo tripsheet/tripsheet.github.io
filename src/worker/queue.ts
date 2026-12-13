@@ -10,7 +10,7 @@ import { answerDates, checkRange, covers, extendPeriods, localText, milesText, t
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
-import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
+import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 import { computedAt, flexOffers, localDate, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus, recompute } from './recompute';
@@ -36,6 +36,8 @@ export interface QueueInput {
   stored: readonly StoredRow[]; sources: ReadonlyMap<string, { fileName: string; importedAt: number }>;
   /** VEH-03, VEH-04: the vehicles in save order and their in-use periods, for the vehicle offers. */
   vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[];
+  /** STO-13 (i): the history cutoff K in epoch ms while the setting is present; an item whose work day ends before it is hidden. */
+  historyFrom?: number;
 }
 
 /** The "Why" lines of an item, as the day view shows them. */
@@ -229,6 +231,12 @@ export function buildQueue(input: QueueInput): QueueIndex {
   });
   for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : []);
   queue.sort((a, b) => a.key.start - b.key.start || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
+  if (input.historyFrom !== undefined) {
+    // STO-13 (i): out of history, by the end of the item's work day, else of its own range (an odometer interval has no work day).
+    const from = input.historyFrom;
+    const endOf = (q: QueueItem): number => { const d = q.day === null ? undefined : days.find((x) => x.key === q.day); return d === undefined ? q.key.end : items[d.last]!.end; };
+    for (let i = queue.length - 1; i >= 0; i--) if (endOf(queue[i]!) < from) queue.splice(i, 1);
+  }
 
   const answers = input.stored.filter((s) => WRITTEN.includes(s.kind)).map((s): StoredAnswer => {
     const start = (s.value as { start?: unknown }).start;
@@ -247,7 +255,9 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
   const index = readWorkDays(vault, work, items);
   if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0 };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
-  const veh = readVaultInputs(vault).vehicles;
+  const vaultInputs = readVaultInputs(vault);
+  const veh = vaultInputs.vehicles;
+  const from = cutoffMs(vaultInputs); // STO-13 (i)
   const input = reportInput(vault, work, items);
   return buildQueue({
     // VEH-09 (design 0040): the interval items are computed here, from the report's own intervals
@@ -255,6 +265,7 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
     homeEvidence: homes.filter((h) => h.source === 'night_visits').flatMap((h) => h.evidence),
     days: index.days, weeks: index.weeks, stored: readAnswers(vault, WRITTEN), sources: readSourceNames(vault),
     vehicles: veh.vehicles, periods: veh.periods,
+    ...(from === null ? {} : { historyFrom: from }),
   });
 }
 

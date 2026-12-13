@@ -2,13 +2,14 @@
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
+import { cutSource } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
 import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
-import { addRawSource, readRawSource, readVaultInputs, replaceRawSourceBytes, type SourceKind } from '../storage/vault';
+import { addRawSource, cutoffMs, readRawSource, readVaultInputs, refillRawSource, replaceRawSourceBytes, type SourceKind } from '../storage/vault';
 import { readWorkStatus, type RejectedSource } from '../storage/work';
 import type { ImportSummary, SourceResult } from './protocol';
 import { isStale, parseSource, readStatus, recomputeAfterImport, type ReplacedSource } from './recompute';
@@ -22,6 +23,8 @@ const MSG_VAULT = 'This is a Tripsheet vault export or backup. Use "Import vault
 const MSG_NOT_UTF8 = 'The file is not valid UTF-8 text. Nothing was stored.';
 const MSG_UNKNOWN = 'Tripsheet does not recognize this file. It reads Google Timeline exports (JSON), DoorDash order exports (CSV), 70mai dashcam GPS files and DoorDash text-message exports (.sms). Nothing was stored.';
 const MSG_NOT_UPGRADED = 'Raw positions could not be added; the earlier copy is kept.';
+/** STO-13 (f): a file with nothing at or after the history cutoff is not stored. */
+const msgOlderThanCutoff = (date: string): string => `Every part of this file is older than your history cutoff, ${date}. Nothing was stored.`;
 const MSG_UNREADABLE = 'The file could not be read. Nothing was stored.';
 const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline export', doordash: 'DoorDash export', dashcam: 'Dashcam file', sms: 'Text-message export' };
 
@@ -43,11 +46,11 @@ const isZip = (b: Uint8Array): boolean => b.length >= 4 && b[0] === 0x50 && b[1]
 const refused = (fileName: string, reason: string): SourceResult => ({ fileName, outcome: 'refused', reason });
 
 /** SRC-11: a compactor result that is not a copy, as the refusal text (the stream's "no list" is handled by the caller). */
-function compactFailure(code: Extract<CompactResult, { ok: false }>['code'], date: string): string {
+function compactFailure(code: Extract<CompactResult, { ok: false }>['code'], date: string, byCutoff = false): string {
   switch (code) {
     case 'TL_NOT_JSON': return `${KIND_NAME.timeline}: ${TL_TEXT.notJson} Nothing was stored.`;
     case 'TL_NO_SEGMENTS': return `${KIND_NAME.timeline}: ${TL_TEXT.noSegments} Nothing was stored.`;
-    case 'TL_ALL_OLD': return `${KIND_NAME.timeline}: every part of this file is older than ${date}, which Tripsheet does not keep. Nothing was stored.`;
+    case 'TL_ALL_OLD': return byCutoff ? msgOlderThanCutoff(date) : `${KIND_NAME.timeline}: every part of this file is older than ${date}, which Tripsheet does not keep. Nothing was stored.`;
     case 'TL_TOO_LARGE': return MSG_TOO_LARGE;
   }
 }
@@ -97,7 +100,11 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
 }
 
 /** What an accepted file hands to the parser and the vault. */
-interface Prepared { kind: SourceKind; sha256: string; text: string; stored: Uint8Array; dropped: number; keptFrom: string | null; positions: number }
+interface Prepared {
+  kind: SourceKind; sha256: string; text: string; stored: Uint8Array; dropped: number; keptFrom: string | null; positions: number;
+  /** STO-13 (f): the history cutoff K (local midnight, epoch ms) and its date, or null when none is set. */
+  cutoff: { ms: number; date: string } | null;
+}
 
 /** SRC-11: a Timeline file whose id is stored is "already imported" even when today's cutoff would leave out all of it. */
 interface Already { already: true; keptFrom: string }
@@ -105,14 +112,19 @@ const isStored = (vault: Database, sha256: string): boolean => vault.selectValue
 
 /** SRC-10, SRC-11: recognize the file and read it; a string is the refusal text. */
 async function prepare(vault: Database, file: Blob, now: number, maxBytes: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Prepared | Already | string> {
-  // SRC-11: the cutoff of this import, in the vault's time zone.
-  const cut = timelineKeepFrom(now, readVaultInputs(vault).timeZone);
+  // SRC-11: the cutoff of this import, in the vault's time zone; STO-13 (f): from the later of the window and the history cutoff.
+  const inputs = readVaultInputs(vault);
+  const window = timelineKeepFrom(now, inputs.timeZone);
+  const k = cutoffMs(inputs);
+  const cutoff = k === null ? null : { ms: k, date: inputs.cutoff!.date };
+  const byCutoff = cutoff !== null && cutoff.ms > window.ms;
+  const cut = byCutoff ? cutoff : window;
   const limits = { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_CHARS };
   if (file.size > maxBytes) {
     const s = await readLarge(file, cut.ms, onProgress);
     if ('refused' in s) return s.refused;
-    if (!s.result.ok) return s.result.code === 'TL_ALL_OLD' && isStored(vault, s.sha256) ? { already: true, keptFrom: cut.date } : compactFailure(s.result.code, cut.date);
-    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date, positions: s.result.positions };
+    if (!s.result.ok) return s.result.code === 'TL_ALL_OLD' && isStored(vault, s.sha256) ? { already: true, keptFrom: cut.date } : compactFailure(s.result.code, cut.date, byCutoff);
+    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date, positions: s.result.positions, cutoff };
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (isZip(bytes)) return MSG_VAULT; // a backup is binary: before decoding
@@ -122,13 +134,13 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
   if (kind === 'vault') return MSG_VAULT;
   if (kind === null) return MSG_UNKNOWN;
   const sha256 = await digestHex(bytes); // SRC-05: of the original bytes
-  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null, positions: 0 };
+  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null, positions: 0, cutoff };
   // SRC-11: stored as the compact copy; the id stays the original's hash.
   const compactor = createTimelineCompactor(cut.ms, limits);
   compactor.push(text);
   const c = compactor.end();
-  if (!c.ok) return c.code === 'TL_ALL_OLD' && isStored(vault, sha256) ? { already: true, keptFrom: cut.date } : compactFailure(c.code, cut.date);
-  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date, positions: c.positions };
+  if (!c.ok) return c.code === 'TL_ALL_OLD' && isStored(vault, sha256) ? { already: true, keptFrom: cut.date } : compactFailure(c.code, cut.date, byCutoff);
+  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date, positions: c.positions, cutoff };
 }
 
 /**
@@ -146,14 +158,32 @@ export async function addSource(
   const r = readChecked(kind, sha256, p.text);
   if (typeof r === 'string') return refused(fileName, r);
   // SRC-09: the copy without other senders when messages were left out.
-  const stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
+  let stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
+  let cutBefore: number | null = p.kind === 'timeline' && p.cutoff !== null && p.keptFrom === p.cutoff.date ? p.cutoff.ms : null; // STO-13: the seam this copy was cut at
+  let keptFrom = p.keptFrom;
+  // STO-13 (f): DoorDash and texts are cut at the history cutoff at import (a Timeline copy was, by the compactor; dashcam files after the run).
+  if (p.cutoff !== null && (kind === 'doordash' || kind === 'sms')) {
+    const out = cutSource(kind, sha256, r.storedText ?? p.text, p.cutoff.ms);
+    if (out.kind === 'remove') return refused(fileName, msgOlderThanCutoff(p.cutoff.date));
+    if (out.kind === 'cut' && typeof readChecked(kind, sha256, out.text) !== 'string') { stored = new TextEncoder().encode(out.text); cutBefore = p.cutoff.ms; keptFrom = p.cutoff.date; }
+  }
   const name = fileName === '' ? 'unnamed file' : fileName; // STO-07: the manifest needs a non-empty name
   // STO-12: a new file is stored gzip, packed only when its id is not stored yet; a failed pack stores nothing.
   let added = false;
   if (!isStored(vault, sha256)) {
     let gz: Uint8Array;
     try { gz = await pack(stored); } catch { return refused(fileName, MSG_UNREADABLE); }
-    added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: gz, encoding: 'gzip', size: stored.length });
+    added = addRawSource(vault, { kind, fileName: name, sha256, importedAt: now, bytes: gz, encoding: 'gzip', size: stored.length, cutBefore });
+  } else {
+    // STO-13 (f): a stored row a removal cut is refilled in place from this read when the cutoff now allows earlier data (none, or before the
+    // row's seam); it keeps its id, name, import time and order. For Timeline, SRC-11's window still applies, so old years never come back.
+    const seam = vault.selectValue('SELECT cut_before FROM raw_source WHERE sha256 = ?', [sha256]) as number | null | undefined;
+    if (typeof seam === 'number' && (p.cutoff === null || p.cutoff.ms < seam)) {
+      let gz: Uint8Array;
+      try { gz = await pack(stored); } catch { return refused(fileName, MSG_UNREADABLE); }
+      refillRawSource(vault, sha256, gz, stored.length, cutBefore);
+      return { fileName: name, outcome: 'refilled', kind, warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS), dropped: kind === 'timeline' ? p.dropped : r.dropped, keptFrom };
+    }
   }
   if (!added && kind === 'timeline' && p.positions > 0) {
     // SRC-11, STO-01 (D-54): a stored version-1 copy gets the raw positions of this read, in place; nothing else changes.
@@ -180,7 +210,7 @@ export async function addSource(
     fileName: name, outcome: added ? 'added' : 'already', kind,
     warnings: r.warnings.slice(0, MAX_WARNINGS), moreWarnings: Math.max(0, r.warnings.length - MAX_WARNINGS),
     // Nothing new was stored: the cutoff's counts would describe a file that is not this copy.
-    dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? p.keptFrom : null,
+    dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? keptFrom : null,
   };
 }
 
@@ -198,14 +228,15 @@ function readChecked(kind: SourceKind, sha256: string, text: string): { warnings
 /** STO-10: one STO-09 run when the vault's files differ from the working DB's, then the summary. */
 export async function finishImport(vault: Database, work: Database, now: number): Promise<ImportSummary> {
   let replaced: ReplacedSource[] = [], trimmed: ReplacedSource[] = [];
+  let cutAtCutoff: ImportSummary['cutAtCutoff'] = { cut: [], removed: [] };
   if (isStale(vault, work)) {
     try {
-      ({ replaced, trimmed } = await recomputeAfterImport(vault, work, now));
+      ({ replaced, trimmed, cutAtCutoff } = await recomputeAfterImport(vault, work, now));
     } catch (e) {
       throw new RecomputeAfterImportError(e instanceof Error ? e.message : String(e), readStatus(vault, work));
     }
   }
-  return importSummary(vault, work, now, replaced, trimmed);
+  return importSummary(vault, work, now, replaced, trimmed, cutAtCutoff);
 }
 
 function readOutput<T>(work: Database, name: string): T | undefined {
@@ -214,7 +245,7 @@ function readOutput<T>(work: Database, name: string): T | undefined {
 }
 
 /** STO-10: read from the working DB and the vault; every number is ours, nothing is the file's text. */
-export function importSummary(vault: Database, work: Database, now: number, replaced: ReplacedSource[], trimmed: ReplacedSource[]): ImportSummary {
+export function importSummary(vault: Database, work: Database, now: number, replaced: ReplacedSource[], trimmed: ReplacedSource[], cutAtCutoff: ImportSummary['cutAtCutoff'] = { cut: [], removed: [] }): ImportSummary {
   const { timeZone } = readVaultInputs(vault);
   const format = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const day = (ms: number): string => {
@@ -244,6 +275,6 @@ export function importSummary(vault: Database, work: Database, now: number, repl
     newestDashcamDay: retention.newestFix === null ? null : day(retention.newestFix),
     positionDays: readOutput<DayRange[]>(work, 'positionDays') ?? null,
     rejected: readOutput<RejectedSource[]>(work, 'rejected') ?? [],
-    replaced, trimmed,
+    replaced, trimmed, cutAtCutoff,
   };
 }

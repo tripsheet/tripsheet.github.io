@@ -1,0 +1,193 @@
+// STO-13 (design 0041): removing old history, the history cutoff at import, the reset and what is hidden. Synthetic fixtures only.
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { runCutOff } from '../../src/storage/work';
+import { localYearStart } from '../../src/core/timelineCompact';
+import type { Item } from '../../src/core/segment';
+import { pack, unpackText } from '../../src/storage/gzip';
+import { addRawSource, listRawSources, migrateVault, putAnswer, readHistoryCutoff, readPreservedFacts } from '../../src/storage/vault';
+import { buildQueue, readQueue } from '../../src/worker/queue';
+import { addSource, finishImport } from '../../src/worker/import';
+import { MSG_NEEDS_RECOMPUTE, MSG_WOULD_CHANGE, planHistory, removeHistory, resetHistory } from '../../src/worker/history';
+import { recompute } from '../../src/worker/recompute';
+import { readLog, readReport } from '../../src/worker/report';
+import { memoryDb } from '../helpers/memoryDb';
+import { expand } from '../helpers/dashcamScenario';
+import timelineText from '../fixtures/synthetic/STO-13-timeline.json?raw';
+import doordashText from '../fixtures/synthetic/STO-13-doordash.csv?raw';
+import smsText from '../fixtures/synthetic/STO-13-sms.json?raw';
+
+const TZ = 'America/New_York';
+const NOW = Date.UTC(2026, 11, 13, 12); // December 2026: the window's first year C is 2024
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+const sha = (c: string): string => c.repeat(64);
+const D = (s: string): number => Date.parse(s);
+const K = localYearStart(2024, TZ).ms;
+// K is inside the long HOME stop that began on Dec 29, so the seam is the start of that work day (STO-13 b), not K.
+const T = D('2023-12-29T16:30:00Z');
+
+let vault: Database;
+let work: Database;
+const add = async (kind: 'timeline' | 'doordash' | 'sms', fileName: string, id: string, text: string, importedAt: number): Promise<void> => {
+  addRawSource(vault, { kind, fileName, sha256: id, importedAt, bytes: await pack(enc(text)), encoding: 'gzip', size: enc(text).length });
+};
+beforeEach(async () => {
+  vault = await memoryDb();
+  work = await memoryDb();
+  migrateVault(vault);
+  vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify(TZ)] });
+  await add('timeline', 'timeline.json', sha('a'), timelineText, 1);
+  await add('doordash', 'orders.csv', sha('b'), doordashText, 2);
+  await add('sms', 'texts.json', sha('c'), smsText, 3);
+  putAnswer(vault, 'odometer', { id: 'r1', vehicle: 'my-car', at: D('2023-10-01T12:00:00Z'), miles: 1000, source: 'manual', note: '' });
+  putAnswer(vault, 'odometer', { id: 'r2', vehicle: 'my-car', at: D('2024-03-01T12:00:00Z'), miles: 1100, source: 'manual', note: '' });
+  await recompute(vault, work, NOW);
+});
+
+const items = (): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
+const output = (name: string): unknown => JSON.parse(work.selectValue('SELECT json FROM output WHERE name = ?', [name]) as string);
+/** What must not change: items from the seam on without the indexes into the run's own facts, and without STO-13's own evidence lines. */
+const plainJson = (v: unknown): string => JSON.stringify(v, (k, x) => (k === 'visit' || k === 'activities' ? undefined : Array.isArray(x) ? x.filter((e) => !(e?.rule === 'STO-13' && 'note' in e)) : x));
+const vaultDump = (): string => JSON.stringify(['raw_source', 'setting', 'answer', 'history_fact'].map((t) => vault.selectObjects(`SELECT * FROM ${t} ORDER BY 1`)));
+
+describe('STO-13 plan', () => {
+  it('lists 2024 with the space it frees, about; and asks for a recompute when the working DB is not current', async () => {
+    const plan = await planHistory(vault, work, NOW);
+    expect(plan).toMatchObject({ ok: true, cutoff: null, choices: [{ year: 2024, date: '2024-01-01', cut: 3, removed: 0 }] });
+    expect(plan.ok && plan.choices[0]!.frees).toBeGreaterThan(0);
+    vault.exec({ sql: "UPDATE raw_source SET imported_at = imported_at + 1 WHERE sha256 = ?", bind: [sha('a')] });
+    addRawSource(vault, { kind: 'doordash', fileName: 'x.csv', sha256: sha('d'), importedAt: 9, bytes: enc(doordashText) });
+    expect(await planHistory(vault, work, NOW)).toEqual({ ok: false, cutoff: null, reason: MSG_NEEDS_RECOMPUTE });
+  });
+});
+
+describe('STO-13 remove', () => {
+  it('cuts the rows, writes the setting and the facts, and every kept item, the registry, the homes and the 2024 report stay the same', async () => {
+    const before = { items: items().filter((i) => i.start >= T), registry: output('timeline'), home: output('home'), report: readReport(vault, work).years.find((y) => y.year === 2024) };
+    const rows = listRawSources(vault);
+    const r = await removeHistory(vault, work, NOW, 2024);
+    expect(r).toMatchObject({ ok: true, date: '2024-01-01', removed: [] });
+    if (!r.ok) return;
+    expect(r.cut.sort()).toEqual(['orders.csv', 'texts.json', 'timeline.json']); // a full Timeline file stored before design 0028 becomes a version-2 copy
+    expect(r.freed).toBeGreaterThanOrEqual(0);
+    // The rows keep their id, name, file id, import time and order; the seam is stored with each.
+    const after = listRawSources(vault);
+    expect(after.map((s) => [s.id, s.fileName, s.sha256, s.importedAt])).toEqual(rows.map((s) => [s.id, s.fileName, s.sha256, s.importedAt]));
+    expect(after.map((s) => s.cutBefore)).toEqual([T, T, T]);
+    expect(await unpackText((vault.selectObject('SELECT * FROM raw_source WHERE sha256 = ?', [sha('b')]) as never as Parameters<typeof unpackText>[0]))).toContain('Store A');
+    expect(readHistoryCutoff(vault)).toEqual({ date: '2024-01-01', at: T, removedAt: NOW });
+    const facts = readPreservedFacts(vault)!;
+    expect(facts.at).toBe(T);
+    expect(facts.files.map((f) => f.fileName).sort()).toEqual(['orders.csv', 'texts.json', 'timeline.json']);
+    expect(facts.pickups.length).toBeGreaterThan(0);
+    // The results of the years kept.
+    expect(plainJson(items().filter((i) => i.start >= T))).toBe(plainJson(before.items));
+    expect(plainJson(output('timeline'))).toBe(plainJson(before.registry));
+    expect(plainJson(output('home'))).toBe(plainJson(before.home));
+    expect(plainJson(readReport(vault, work).years.find((y) => y.year === 2024))).toBe(plainJson(before.report));
+    // Nothing is left cut off, and the next plan has nothing left to offer.
+    expect(runCutOff(work)).toBe(false);
+    expect(await planHistory(vault, work, NOW)).toMatchObject({ ok: true, cutoff: { date: '2024-01-01' }, choices: [] });
+  });
+
+  it('critical failure: a difference in the years kept removes nothing and leaves the vault byte for byte as it was', async () => {
+    const before = vaultDump();
+    const r = await removeHistory(vault, work, NOW, 2024, { afterCutRun: (x) => ({ ...x, items: x.items.slice(0, -2) }) });
+    expect(r).toMatchObject({ ok: false, message: MSG_WOULD_CHANGE });
+    expect(vaultDump()).toBe(before);
+    expect(runCutOff(work)).toBe(false);
+    expect((await planHistory(vault, work, NOW)).ok).toBe(true); // the working DB is still the old, current one
+  });
+
+  it('critical failure: a throw before the vault transaction leaves every row', async () => {
+    const before = vaultDump();
+    await expect(removeHistory(vault, work, NOW, 2024, { afterCutRun: () => { throw new Error('boom'); } })).rejects.toThrow('boom');
+    expect(vaultDump()).toBe(before);
+    expect(runCutOff(work)).toBe(false);
+  });
+
+  it('refuses a year that is not offered', async () => {
+    expect(await removeHistory(vault, work, NOW, 2026)).toMatchObject({ ok: false });
+    expect(await removeHistory(vault, work, NOW, 2023)).toMatchObject({ ok: false });
+    expect(readHistoryCutoff(vault)).toBeNull();
+  });
+});
+
+describe('STO-13 out of history, reset and the cutoff at import', () => {
+  it('the report and the IRS log list no year before the cutoff and say so; the queue hides items before it', async () => {
+    expect(readReport(vault, work).years.map((y) => y.year)).toContain(2023);
+    await removeHistory(vault, work, NOW, 2024);
+    const rep = readReport(vault, work);
+    expect(rep.years.map((y) => y.year)).not.toContain(2023);
+    expect(rep.history).toMatchObject({ date: '2024-01-01' });
+    expect(readLog(vault, work, 2023)).toMatchObject({ log: null, history: { date: '2024-01-01' } });
+    expect(readLog(vault, work, 2024).log).not.toBeNull();
+    // Two review items, one on each side of K: only the later one is listed; counts follow the list.
+    expect(readQueue(vault, work).items.every((i) => i.key.end >= K)).toBe(true);
+    const base = { computedAt: 1, timeZone: TZ, items: [] as Item[], others: [], homeEvidence: [], days: [], weeks: [], stored: [], sources: new Map(), vehicles: [], periods: [] };
+    const reviewsAt = (start: number, historyFrom?: number) => buildQueue({ ...base, others: [{ rule: 'LOC-01', question: 'q', key: { start, end: start + 1 } }], ...(historyFrom === undefined ? {} : { historyFrom }) }).items.length;
+    expect(reviewsAt(K - 1000)).toBe(1);
+    expect(reviewsAt(K - 1000, K)).toBe(0);
+    expect(reviewsAt(K + 1000, K)).toBe(1);
+  });
+
+  it('a reset deletes the setting only; the facts and their seam stay, and old data can be imported again (refill)', async () => {
+    await removeHistory(vault, work, NOW, 2024);
+    const facts = readPreservedFacts(vault);
+    // While the cutoff holds, an old DoorDash file is refused and a mixed one is cut.
+    const old = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n2023-11-03 15:10:00,2023-11-03 15:25:00,2023-11-03 16:02:00,Store A,2,1500,Order Delivered\n';
+    expect(await addSource(vault, 'old.csv', new Blob([old]), NOW)).toEqual({ fileName: 'old.csv', outcome: 'refused', reason: 'Every part of this file is older than your history cutoff, 2024-01-01. Nothing was stored.' });
+    const mixed = `${old}2024-01-05 15:10:00,2024-01-05 15:25:00,2024-01-05 16:02:00,Store A,2,1500,Order Delivered\n`;
+    expect(await addSource(vault, 'mixed.csv', new Blob([mixed]), NOW)).toMatchObject({ outcome: 'added', keptFrom: '2024-01-01' });
+    const mixedRow = vault.selectObject('SELECT * FROM raw_source WHERE file_name = ?', ['mixed.csv'])!;
+    expect(mixedRow.cut_before).toBe(K);
+    expect(await unpackText(mixedRow as never)).not.toContain('2023-11-03');
+    expect(await unpackText(mixedRow as never)).toContain('2024-01-05');
+    // Re-importing the cut file while the cutoff holds is "already imported".
+    expect(await addSource(vault, 'mixed.csv', new Blob([mixed]), NOW)).toMatchObject({ outcome: 'already' });
+    // The reset.
+    await resetHistory(vault, work, NOW + 1);
+    expect(readHistoryCutoff(vault)).toBeNull();
+    expect(readPreservedFacts(vault)).toEqual(facts);
+    const ids = listRawSources(vault).map((s) => [s.id, s.fileName, s.importedAt]);
+    const refilled = await addSource(vault, 'mixed.csv', new Blob([mixed]), NOW + 2);
+    expect(refilled).toMatchObject({ outcome: 'refilled', kind: 'doordash' });
+    expect(listRawSources(vault).map((s) => [s.id, s.fileName, s.importedAt])).toEqual(ids);
+    const back = vault.selectObject('SELECT * FROM raw_source WHERE file_name = ?', ['mixed.csv'])!;
+    expect(back.cut_before).toBeNull();
+    expect(await unpackText(back as never)).toBe(mixed);
+    await finishImport(vault, work, NOW + 3);
+    expect(readPreservedFacts(vault)).toEqual(facts); // still standing in for what is before the seam
+  });
+
+  it('a Timeline export keeps from the later of the window and the cutoff', async () => {
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('historyCutoff', ?)", bind: [JSON.stringify({ date: '2025-01-01', at: D('2025-01-01T05:00:00Z'), removedAt: NOW })] });
+    const seg = (start: string, end: string) => ({ startTime: start, endTime: end, visit: { topCandidate: { placeId: 'p', semanticType: 'UNKNOWN', placeLocation: { latLng: '10.0000°, 20.0000°' } } } });
+    const file = JSON.stringify({ semanticSegments: [seg('2024-06-01T10:00:00Z', '2024-06-01T11:00:00Z'), seg('2025-06-01T10:00:00Z', '2025-06-01T11:00:00Z')] });
+    expect(await addSource(vault, 'export.json', new Blob([file]), NOW)).toMatchObject({ outcome: 'added', kind: 'timeline', keptFrom: '2025-01-01', dropped: 1 });
+    const older = JSON.stringify({ semanticSegments: [seg('2024-06-01T10:00:00Z', '2024-06-01T11:00:00Z')] });
+    expect(await addSource(vault, 'older.json', new Blob([older]), NOW)).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('older than your history cutoff, 2025-01-01') });
+  });
+});
+
+describe('STO-13 a dashcam file is cut at the cutoff after the run that learns its times', () => {
+  it('a new file with fixes before the cutoff is cut (line numbers stay) and the run repeats before STO-09 picks candidates', async () => {
+    const x = expand({ segments: [{ utc: '2024-01-01T01:00:00Z', seconds: 14_000, offsetSec: 28_800 }] });
+    const signals = x.timeline.map((p) => ({ position: { LatLng: `${p.lat}°, ${p.lng}°`, timestamp: new Date(p.time).toISOString(), accuracyMeters: 5, source: 'GPS' } }));
+    const seg = { startTime: '2024-01-01T00:00:00Z', endTime: '2024-01-01T01:00:00Z', visit: { topCandidate: { placeId: 'p', semanticType: 'HOME', placeLocation: { latLng: '10.0000°, 20.0000°' } } } };
+    vault.exec({ sql: 'DELETE FROM raw_source' });
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('historyCutoff', ?)", bind: [JSON.stringify({ date: '2024-01-01', at: K, removedAt: NOW })] });
+    await add('timeline', 'positions.json', sha('e'), JSON.stringify({ semanticSegments: [seg], rawSignals: signals }), 1);
+    await recompute(vault, work, NOW);
+    const text = x.files[0]!;
+    expect(await addSource(vault, 'cam.txt', new Blob([text]), NOW)).toMatchObject({ outcome: 'added', kind: 'dashcam' });
+    const summary = await finishImport(vault, work, NOW + 1);
+    expect(summary.cutAtCutoff.cut.map((f) => f.fileName)).toEqual(['cam.txt']);
+    const row = vault.selectObject('SELECT * FROM raw_source WHERE file_name = ?', ['cam.txt'])!;
+    expect(row.cut_before).toBe(K);
+    const cut = await unpackText(row as never);
+    expect(cut.split('\n').length).toBe(text.split('\n').length);
+    expect(cut.split('\n').filter((l) => l !== '').length).toBeLessThan(text.split('\n').length - 9000);
+    expect(runCutOff(work)).toBe(false);
+  });
+});
