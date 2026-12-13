@@ -388,8 +388,8 @@ export function figuresOf(r: Report): Figure[] {
   return out;
 }
 
-/** VEH-09 (D-63): the measured miles are below 0.75 of the odometer's; only then is "not explained" offered. */
-export const lowRatio = (iv: { ratio: number | null }): boolean => iv.ratio !== null && iv.ratio < 0.75;
+/** VEH-09 (D-63): some drive miles, below 0.75 of the odometer's; only then is "not explained" offered (with none there is no factor to keep). */
+export const lowRatio = (iv: { ratio: number | null }): boolean => iv.ratio !== null && iv.ratio > 0 && iv.ratio < 0.75;
 
 const intervalKey = (a: { vehicle: string; from: number; to: number }): string => `${a.vehicle}/${a.from}/${a.to}`;
 
@@ -415,8 +415,9 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
   }
   for (const a of input.explained) {
     const iv = ivs.get(intervalKey(a));
-    // D-63: a "computed" answer on an interval that is no longer below 0.75 is no answer; the open item (if any) carries its Undo
-    if (iv !== undefined && (a.answer === iv.answer || iv.inReview)) continue;
+    // VEH-09: only an answer that matches no interval is stale. D-63: a "computed" answer on an interval no longer below 0.75 is
+    // no answer; an open item carries its Undo, and out of review it changes nothing.
+    if (iv !== undefined) continue;
     out.push({
       rule: 'VEH-09', key: { start: a.from, end: a.to }, odometer: { answer: a, interval: null },
       question: `Your answer that the odometer of ${name(a.vehicle)} from ${at(a.from)} to ${at(a.to)} is ${a.answer === 'computed' ? 'not explained (computed factor kept)' : 'explained'} no longer matches two readings in a row.`,

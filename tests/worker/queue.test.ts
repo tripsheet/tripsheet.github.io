@@ -435,6 +435,18 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     expect(readQueue(vault, work).items.filter((i) => i.rule === 'VEH-09')).toHaveLength(1);
     expect(provisional()).toBe(true);
   });
+  it('D-63: a stored computed answer on an interval now in band makes no item', async () => {
+    await put({ ...answer, answer: 'computed' });
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1110 }); // drives 100 / odometer 110: in band
+    expect(item()).toBeUndefined();
+    expect(provisional()).toBe(false);
+  });
+  it('D-63: an interval with no drive miles offers only Explained', async () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r1'" });
+    putAnswer(vault, 'odometer', { ...r1, at: Date.UTC(2026, 0, 6) }); // after the drive: the interval holds none
+    expect(item()!.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: { ...answer, from: Date.UTC(2026, 0, 6) } }]);
+  });
   it('security L2: a put for an interval that is not in review and not answered is refused', async () => {
     await expect(put({ ...answer, vehicle: 'no-car' })).rejects.toThrow(/readings changed/);
     vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
