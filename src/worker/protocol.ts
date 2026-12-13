@@ -168,7 +168,11 @@ export interface WorkDayDetail {
   flexOffers: Record<number, Offer[]>;
   /** EVT-08 d, CAN-06 (design 0037): the day's DoorDash texts, in time order. */
   texts: DayText[];
+  /** VEH-03 (a) (design 0038): seq of a drive trip to its per-trip vehicle answers and the stored answer it follows. */
+  vehicleRows: Record<number, VehicleRow>;
 }
+/** VEH-03 (a) (design 0038): what "Not my car?" offers on one drive trip; `text` names the stored answer's vehicle. */
+export interface VehicleRow { offers: Offer[]; answer: { stored: StoredAnswer; text: string } | null }
 /** EVT-08 d, CAN-06 (design 0037): one DoorDash text of a day. */
 export interface DayText {
   time: number;

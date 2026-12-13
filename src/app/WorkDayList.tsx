@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
-import type { Offer, WorkDayDetail } from '../worker/protocol';
+import type { Offer, StoredAnswer, VehicleRow, WorkDayDetail } from '../worker/protocol';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line',
@@ -33,6 +33,30 @@ interface Props {
   onPick: (seq: number) => void;
   /** FLX-02 (design 0036): a tap on a suggestion button. */
   onOffer: (o: Offer) => void; busy: boolean;
+  /** VEH-03 (a) (design 0038): Undo of the vehicle answer a trip follows. */
+  onRemove: (a: StoredAnswer) => void;
+}
+
+/** VEH-03 (a) (design 0038): the answer a drive trip follows, with Undo, and "Not my car?" with the per-trip answers. */
+function VehicleAnswer({ row, trip, timeZone, onOffer, onRemove, busy }: { row: VehicleRow; trip: Trip; timeZone: string; onOffer: (o: Offer) => void; onRemove: (a: StoredAnswer) => void; busy: boolean }) {
+  const a = row.answer;
+  const range = a === null ? null : (a.stored.value as { start: number; end: number });
+  const wider = range !== null && (range.start !== trip.start || range.end !== trip.end);
+  return (
+    <div className="vehicleanswer">
+      {a !== null ? (
+        <p>
+          Your answer: {a.text}
+          {wider ? ` (for the drives starting ${new Date(range.start).toLocaleString('en-GB', { timeZone, hour12: false })} - ${new Date(range.end).toLocaleString('en-GB', { timeZone, hour12: false })}; Undo removes it for all of them)` : ''}{' '}
+          <button type="button" disabled={busy} onClick={() => onRemove(a.stored)}>Undo</button>
+        </p>
+      ) : null}
+      <details>
+        <summary>Not my car?</summary>
+        {row.offers.map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
+      </details>
+    </div>
+  );
 }
 
 function StopRow({ it, detail, timeZone }: { it: Stop; detail: WorkDayDetail; timeZone: string }) {
@@ -58,7 +82,7 @@ function TripRow({ it }: { it: Trip }) {
   );
 }
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, busy }: Props) {
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy }: Props) {
   const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
   const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
@@ -91,6 +115,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 {r.rule === 'FLX-02' ? (detail.flexOffers[seq] ?? []).map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>) : null}
               </p>
             ))}
+            {it.kind === 'trip' && detail.vehicleRows[seq] ? <VehicleAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} /> : null}
             <details className="why">
               <summary>Why</summary>
               <ul>{why.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>

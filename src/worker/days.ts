@@ -10,10 +10,11 @@ import { isoWeek } from '../core/time';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
+import { answerAt, isVehicleTrip, validAnswers, vehiclesOf, type TripVehicleAnswer, type Vehicle } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { readAnswers, readVaultInputs } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
-import type { DayText, Offer, StoredAnswer, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+import type { DayText, Offer, StoredAnswer, VehicleRow, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
 const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
@@ -202,6 +203,34 @@ export function flexOffers(r: Review): Offer[] {
   return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
 }
 
+type Range = { start: number; end: number };
+/** VEH-03 (a) (designs 0033, 0038): the answers naming a vehicle, no car and other; the queue and the day view show these. */
+export const vehicleOffer = (r: Range, v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: v.id } });
+export const noCarOffer = (r: Range): Offer => ({ label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: 'taxi' } });
+export const otherOffer = (r: Range): Offer => ({ label: 'Another vehicle, or on foot', kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: 'other' } });
+
+/**
+ * VEH-03 (a) (design 0038): for each drive trip as VEH-03 reads it (not awaiting SEG-12), keyed by seq: the per-trip answers
+ * (each vehicle when two or more exist, then no car and other) and the stored answer the trip follows, if any.
+ */
+function vehicleRows(vault: Database, items: readonly Item[], first: number, timeZone: string): Record<number, VehicleRow> {
+  const vehicles = vehiclesOf(readVaultInputs(vault).vehicles.vehicles);
+  const named = new Map(vehicles.map((v) => [v.id, v.name]));
+  const stored = readAnswers(vault, ['tripVehicles']).reverse(); // save order, latest last
+  const valid = validAnswers(stored.map((s) => ({ ...(s.value as TripVehicleAnswer), row: s })), vehicles);
+  const out: Record<number, VehicleRow> = {};
+  items.forEach((it, i) => {
+    if (it.kind !== 'trip' || it.awaiting !== null || !isVehicleTrip(it)) return;
+    const a = answerAt(valid, it.start);
+    const text = a === undefined ? '' : a.vehicle === 'taxi' ? 'no car' : a.vehicle === 'other' ? 'another vehicle' : named.get(a.vehicle)!;
+    out[first + i] = {
+      offers: [...(vehicles.length > 1 ? vehicles.map((v) => vehicleOffer(it, v)) : []), noCarOffer(it), otherOffer(it)],
+      answer: a === undefined ? null : { stored: { kind: a.row.kind, key: a.row.key, value: a.row.value, day: localDate(a.start, timeZone) }, text },
+    };
+  });
+  return out;
+}
+
 /**
  * EVT-08 d, CAN-06 (design 0037): the texts whose time `inDay` holds, from the stored offers, information texts and markers.
  * A marker belongs to the text with the same time, store and kind; `items` start at `first`.
@@ -277,5 +306,6 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // FLX-02 (design 0036): the station row's answers, the same as the queue's.
   const flex: Record<number, Offer[]> = {};
   items.forEach((it, i) => { const r = it.reviews.find((x) => x.rule === 'FLX-02'); if (r) flex[req.first + i] = flexOffers(r); });
-  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex, texts: dayTexts(work, items, req.first, inDay) };
+  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex, texts: dayTexts(work, items, req.first, inDay),
+    vehicleRows: vehicleRows(vault, items, req.first, timeZone) };
 }

@@ -150,6 +150,12 @@ describe('REV-07 c: veh-no-car-camera-run', () => {
     expect(trips(more.items)[1]!.reviews.map((r) => r.rule)).toEqual(['REV-07']);
     expect(trips(more.items)[0]!.reviews).toEqual([]);
   });
+  it('under VEH-01\'s one car (D-60, design 0038) a no car answer over the camera run is taxi and REV-07 still asks', () => {
+    const one: VehicleInput = { vehicles: [car('a')], periods: [], defaults: [] };
+    const t = trips(run(items, one, [ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'taxi')], ctx(dashcam)).items);
+    expect(t[0]).toMatchObject({ mode: 'taxi', vehicle: null, reviews: [{ rule: 'REV-07', facts: [`dashcam:${F1}`] }] });
+    expect(t[1]).toMatchObject({ mode: 'drive', vehicle: { value: 'a' }, reviews: [] });
+  });
   it('a vehicle answer over the camera run raises no REV-07', () => {
     expect(trips(run(items, v, [ans(...range, 'a')], ctx(dashcam)).items).every((x) => x.reviews.length === 0)).toBe(true);
   });

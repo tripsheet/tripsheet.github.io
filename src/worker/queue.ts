@@ -9,7 +9,7 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { computedAt, flexOffers, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
+import { computedAt, flexOffers, localDate, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { recompute } from './recompute';
 
@@ -69,9 +69,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   switch (r.rule) {
     case 'VEH-03': case 'VEH-04': case 'REV-07': {
       // REV-05, REV-06 (design 0033, 5.4): no item here has a default, so none has `approve`.
-      const pick = (v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { ...range, vehicle: v.id } });
-      const noCar: Offer = { label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { ...range, vehicle: 'taxi' } };
-      const other: Offer = { label: 'Another vehicle, or on foot', kind: 'tripVehicles', value: { ...range, vehicle: 'other' } };
+      const pick = (v: Vehicle): Offer => vehicleOffer(range, v);
+      const noCar = noCarOffer(range), other = otherOffer(range);
       if (r.rule === 'VEH-04') {
         if (carrier === null) return { offers: [{ label: 'Mark all as no car', kind: 'tripVehicles', value: { ...range, vehicle: 'taxi' } }], approve: null }; // the link to #setup is the page's
         return { offers: [...input.vehicles.map(pick), noCar, other], approve: null };
