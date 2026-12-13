@@ -36,8 +36,7 @@ export type ArchiveList =
   /** STO-07: a Tripsheet backup; nothing in it is read. */
   | { kind: 'backup' }
   | { kind: 'refused'; reason: string }
-  /** Checked whole; `entries()` reads them, once. */
-  /** `single`: a gzip of one file, listed under the archive's own name. */
+  /** Checked whole; `entries()` reads them, once. `single`: a gzip of one file, listed under the archive's own name. */
   | { kind: 'ok'; single: boolean; entries: () => AsyncGenerator<ArchiveEntry> };
 
 const SIG_LOCAL = 0x04034b50;
@@ -143,10 +142,12 @@ async function withHead(pieces: AsyncIterator<Uint8Array>): Promise<{ head: Uint
 
 /**
  * SRC-12: one entry's pieces as an ArchiveEntry: an archive inside the archive is refused (one level only). `drain`
- * discards what the reader left unread before the next entry, so a reader that stops early never stops the archive.
+ * ends the entry before the next one. In a stream (`streamed`, a tar.gz) it reads what the reader left unread, so a
+ * reader that stops early never stops the archive; elsewhere entries are independent slices and the rest is not read.
  */
-async function entryOf(path: string, size: number, raw: AsyncIterator<Uint8Array>): Promise<{ entry: ArchiveEntry; drain: () => Promise<void> }> {
+async function entryOf(path: string, size: number, raw: AsyncIterator<Uint8Array>, streamed: boolean): Promise<{ entry: ArchiveEntry; drain: () => Promise<void> }> {
   const drainOf = (it: AsyncIterator<Uint8Array>) => async (): Promise<void> => {
+    if (!streamed) { await raw.return?.().catch(() => undefined); return; }
     try { for (;;) { if ((await it.next()).done) return; } } catch { /* the reader saw the error already, or never asked */ }
   };
   let head: Uint8Array, pieces: AsyncIterator<Uint8Array>;
@@ -225,9 +226,9 @@ interface Bytes {
   /** The next `n` bytes as pieces; throws Damaged at an early end. */
   pieces(n: number): AsyncGenerator<Uint8Array>;
   skip(n: number): Promise<void>;
+  /** A stream: what is left unread must still be read (SRC-12 drain); release it when done. */
+  cancel?(): Promise<void>;
 }
-
-type TarItem = { path: string; size: number; regular: true; at: number } | { regular: false };
 
 /**
  * SRC-12: the tar headers, one regular file at a time (type `0`, NUL or `7`; pax `path` and `size`, GNU `L`, ustar
@@ -245,7 +246,8 @@ async function* tarWalk(input: Bytes): AsyncGenerator<{ path: string; size: numb
     const type = h[156]!;
     const headerSize = octal(h, 124, 12);
     if (headerSize === null) throw new Damaged();
-    const size = pax.size ?? headerSize;
+    // A pax `size` describes the next file, never a pax or GNU header in between.
+    const size = type === 0x78 || type === 0x4c ? headerSize : (pax.size ?? headerSize);
     if (type === 0x78 || type === 0x4c) { // pax 'x', GNU 'L': they describe the next header
       if (size > MAX_HEADER_DATA) throw new Damaged();
       const parts: Uint8Array[] = [];
@@ -334,13 +336,14 @@ async function checkTar(input: Bytes, limits: ArchiveLimits): Promise<string | n
 
 /** The entries of a tar walk; a file over the per-file limit is refused on its own. */
 async function* tarEntries(input: Bytes, limits: ArchiveLimits, fail: () => string): AsyncGenerator<ArchiveEntry> {
+  const streamed = input.cancel !== undefined;
   try {
     for await (const f of tarWalk(input)) {
       if (f.size > limits.entryBytes) { await input.skip(f.size); yield { path: f.path, refused: MSG_ENTRY_TOO_LARGE }; continue; }
       const raw = (async function* () {
         try { yield* input.pieces(f.size); } catch (e) { throw e instanceof Damaged ? new ImportError(MSG_ENTRY_DAMAGED) : e; }
       })();
-      const { entry, drain } = await entryOf(f.path, f.size, raw);
+      const { entry, drain } = await entryOf(f.path, f.size, raw, streamed);
       yield entry;
       await drain();
     }
@@ -348,6 +351,8 @@ async function* tarEntries(input: Bytes, limits: ArchiveLimits, fail: () => stri
     // The check passed, so the second read of the same bytes cannot differ; if it does, the import stops here.
     if (e instanceof Damaged) throw new ImportError(fail());
     throw e;
+  } finally {
+    await input.cancel?.();
   }
 }
 
@@ -370,8 +375,9 @@ async function listTar(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> 
  */
 async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promise<ArchiveList> {
   let total = 0;
-  // Headers and padding count too, so a tar.gz gets a little room over the limit; its file data is held to it by checkTar.
-  const input = streamBytes(inflate(sliced(file), 'gzip'), (n) => { total += n; if (total > limits.totalBytes + 1024 * 1024) throw new Refused(MSG_TOO_BIG); });
+  // Headers and padding count too (at most about 2 KiB a file with pax names), so a tar.gz gets that room over the limit;
+  // its file data is held to the limit by checkTar.
+  const input = streamBytes(inflate(sliced(file), 'gzip'), (n) => { total += n; if (total > limits.totalBytes + limits.entries * 2048 + 1024 * 1024) throw new Refused(MSG_TOO_BIG); });
   let tar = false;
   try {
     const first = await input.read(512);
@@ -410,7 +416,7 @@ async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promis
           if (n !== size) throw new ImportError(MSG_ENTRY_DAMAGED);
         } finally { await reader.cancel().catch(() => undefined); }
       })();
-      const { entry, drain } = await entryOf(name, size, raw);
+      const { entry, drain } = await entryOf(name, size, raw, true);
       yield entry;
       await drain();
     },
@@ -517,7 +523,7 @@ async function* zipEntries(file: Blob, files: readonly ZipItem[], limits: Archiv
         if (n !== e.usize || crc !== e.crc) throw new ImportError(MSG_ENTRY_DAMAGED);
       } finally { await reader.cancel().catch(() => undefined); }
     })();
-    const { entry, drain } = await entryOf(e.path, e.usize, raw);
+    const { entry, drain } = await entryOf(e.path, e.usize, raw, false);
     yield entry;
     await drain();
   }

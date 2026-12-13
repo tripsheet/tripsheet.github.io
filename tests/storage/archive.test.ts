@@ -117,3 +117,13 @@ describe('archives (SRC-12)', () => {
     }
   });
 });
+
+describe('archives (SRC-12): review follow-ups', () => {
+  it('a pax size describes the next file, not a GNU long name header in between', async () => {
+    const t = tar([
+      { name: 'PaxHeaders/x', type: 'x', data: paxRecord('size', '3') },
+      { name: '././@LongLink', type: 'L', data: 'longname\0', gnu: true }, { name: 'short', data: 'abc', gnu: true },
+    ]);
+    expect(await read(t)).toEqual([{ path: 'longname', text: 'abc' }]);
+  });
+});

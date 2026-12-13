@@ -6,7 +6,7 @@ import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
-import { listArchive, type ArchiveFile } from '../storage/archive';
+import { listArchive, type ArchiveEntry, type ArchiveFile } from '../storage/archive';
 import { ImportError, MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
@@ -229,12 +229,13 @@ export async function addSource(
 
 /** SRC-12: refusals that mean "not a source file"; inside an archive they are counted, not listed (D-65, Q1). */
 const NOT_A_SOURCE = new Set([MSG_NOT_UTF8, MSG_UNKNOWN]);
+const MSG_STOPPED = 'The rest of this archive could not be read. The files listed before this line were imported as shown.';
 const MSG_NOTHING_FOUND = 'No Timeline, DoorDash, dashcam or text-message file was found in this archive. Nothing was stored.';
 
 /** SRC-12: `<archive>/<path inside>`, kept within 1024 characters (its first and last 500 joined by `...`). */
 export function entryName(archive: string, path: string): string {
-  const name = `${archive === '' ? 'unnamed file' : archive}/${path}`;
-  return name.length <= 1024 ? name : `${name.slice(0, 500)}...${name.slice(-500)}`;
+  const name = [...`${archive === '' ? 'unnamed file' : archive}/${path}`]; // characters, so a pair is never split
+  return name.length <= 1024 ? name.join('') : `${name.slice(0, 500).join('')}...${name.slice(-500).join('')}`;
 }
 
 /**
@@ -252,18 +253,24 @@ export async function importPicked(
   if (list.kind === 'refused') return [refused(fileName, list.reason)];
   const out: SourceResult[] = [];
   let skipped = 0, index = 0;
-  try {
-    for await (const e of list.entries()) {
-      // A gzip of one file is listed under the archive's own name.
-      const name = list.single ? (fileName === '' ? 'unnamed file' : fileName) : entryName(fileName, e.path);
-      onEntry?.(++index, name);
-      const r = 'refused' in e ? refused(name, e.refused) : await addSource(vault, name, e.file, now, maxBytes, onProgress);
-      if (r.outcome === 'refused' && NOT_A_SOURCE.has(r.reason)) skipped++;
-      else out.push(r);
+  const entries = list.entries();
+  for (;;) {
+    // Only reading the archive is caught here; a storage error from addSource reaches the caller as for a picked file.
+    let step: IteratorResult<ArchiveEntry>;
+    try { step = await entries.next(); } catch (e) {
+      // The check passed, so this is the browser failing on a second read; the entries before it stand.
+      const first = out.length === 0 && skipped === 0;
+      out.push(refused(fileName, !first ? MSG_STOPPED : e instanceof ImportError ? e.message : MSG_UNREADABLE));
+      break;
     }
-  } catch (e) {
-    // The check passed, so this is the browser failing on a second read; the entries before it stand.
-    out.push(refused(fileName, e instanceof ImportError ? e.message : MSG_UNREADABLE));
+    if (step.done) break;
+    const e = step.value;
+    // A gzip of one file is listed under the archive's own name.
+    const name = list.single ? (fileName === '' ? 'unnamed file' : fileName) : entryName(fileName, e.path);
+    onEntry?.(++index, name);
+    const r = 'refused' in e ? refused(name, e.refused) : await addSource(vault, name, e.file, now, maxBytes, onProgress);
+    if (r.outcome === 'refused' && NOT_A_SOURCE.has(r.reason)) skipped++;
+    else out.push(r);
   }
   if (out.length === 0) return [refused(fileName, MSG_NOTHING_FOUND)];
   if (skipped > 0) out.push({ fileName, outcome: 'skipped', count: skipped });

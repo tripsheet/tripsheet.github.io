@@ -76,7 +76,7 @@ Code (not core; src/core is untouched):
   in `/` are folders, skipped. Per entry: encrypted (flag bit 0) or a method other than 0 or 8 or
   a size of `0xFFFFFFFF` is that entry's refusal.
 - Tar: walk the 512-byte headers via `Blob.slice`; check each header's checksum. Regular files
-  are type `0` or NUL; a pax `x` header's `path` and a GNU `L` header give the next file's long
+  are type `0`, `7` or NUL; a pax `x` header's `path` and a GNU `L` header give the next file's long
   name; ustar `prefix` is joined to `name`. Every other type is skipped.
 - Gzip: one pass through `DecompressionStream('gzip')`, which checks the CRC and length. Count
   the bytes; read the first 512 decompressed bytes: tar magic means tar.gz (walk the headers in
@@ -121,7 +121,8 @@ store an early entry with a flipped digit before the damage is found.
 - Zip names: UTF-8 when flag bit 11 is set, else read as Latin-1. Names are text only (rule 7).
 - Empty zip (`PK 05 06` only): the "no file found" refusal.
 - A backup zip inside a tgz: archive inside an archive (restore takes the zip itself).
-- Multi-member gzip: DecompressionStream refuses trailing data, so the archive is damaged.
+- Multi-member gzip: browsers may differ (Node reads every member). Both passes use the same
+  decompressor, so the check and the import always agree.
 - Name longer than 1024 characters: first 500 and last 500 characters joined by `...`.
 - Overlapping zip entries (a known bomb shape): bounded by the 2 GiB total.
 - A picked file over 4 GiB that is a zip: refused as zip64 (no 32-bit directory can reach it).

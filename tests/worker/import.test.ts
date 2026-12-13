@@ -433,3 +433,16 @@ describe('archives in the import action (SRC-12, D-65)', () => {
     expect(entryName('a.zip', 'x'.repeat(2000))).toHaveLength(1003);
   });
 });
+
+describe('archives in the import action (SRC-12): review follow-ups', () => {
+  it('a damaged Timeline entry read as a stream (over the size limit) stores nothing', async () => {
+    const z = await zip([{ name: 'Timeline.json', data: day, crc: 7 }]);
+    expect(await importPicked(vault, 't.zip', blob(z), 1, 10)).toEqual([{ fileName: 't.zip/Timeline.json', outcome: 'refused', reason: MSG_ENTRY_DAMAGED }]);
+    expect(readRawSources(vault)).toHaveLength(0);
+  });
+
+  it('an archive of files that are not sources is refused as a whole', async () => {
+    const z = await zip([{ name: 'a.png', data: new Uint8Array([0x89, 0xff]) }, { name: 'notes.txt', data: 'hello' }]);
+    expect(await importPicked(vault, 'p.zip', blob(z), 1)).toEqual([{ fileName: 'p.zip', outcome: 'refused', reason: expect.stringContaining('No Timeline, DoorDash') }]);
+  });
+});
