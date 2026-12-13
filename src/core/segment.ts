@@ -64,8 +64,21 @@ export interface Review {
   files?: string[];
   /** VEH-03 (a), REV-07 (c): the stored vehicle answer this item is about (deleted vehicle, lost, camera). */
   answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
-  /** REV-07 (c): the fact keys (`dashcam:<file id>`) the camera recorded under the answer. */
+  /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
   facts?: string[];
+  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). */
+  about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
+  computed?: string | null;
+}
+
+/**
+ * REV-07 (D-47, design 0019): the item about an answer that clear facts contradict, or null when the answer already
+ * keeps every one of them (the same evidence never asks again). Keyed to the answer's time range.
+ */
+export function contradiction(answer: TimeRange & { keptFacts?: readonly string[] }, facts: readonly string[], question: string, more: Pick<Review, 'answer' | 'about' | 'computed'>): Review | null {
+  const kept = new Set(answer.keptFacts ?? []);
+  if (facts.length === 0 || facts.every((f) => kept.has(f))) return null;
+  return { rule: 'REV-07', question, key: { start: answer.start, end: answer.end }, facts: [...new Set(facts)].sort(), ...more };
 }
 
 /** Kind of a user label (LOC-03, LOC-05; design 0012). */
@@ -78,7 +91,8 @@ export interface KnownPlace {
   /** Which label made a 'place' (LOC-05, CAN-03, FLX-02; design 0012). */
   tag?: LabelKind;
 }
-export interface DriveAnswer extends TimeRange { answer: 'own_car' | 'taxi' | 'other' }
+/** `keptFacts`: REV-07's kept facts, `dashcam:<sha256>` each. */
+export interface DriveAnswer extends TimeRange { answer: 'own_car' | 'taxi' | 'other'; keptFacts?: string[] }
 export interface HaltAnswer extends TimeRange { position: LatLng; answer: 'traffic' | 'stop' }
 
 export interface FixRef { period: number; index: number }
@@ -428,6 +442,10 @@ export function buildTimeline(input: BuildInput): Timeline {
   let haltCounter = 0;
   const skipped = new Map<number, string>();
   const effective: (TimeRange & { startFix?: LatLng })[] = []; // the part of dashcam time the dashcam builds; the fix where an open start is
+  // REV-07 (b): own-car answers on drives over a whole standing range, with the camera files of those ranges, by activity.
+  const wholeStanding = new Map<number, Set<string>>();
+  // REV-07 (c): run trips a taxi or other answer applies to, with the camera files of each run.
+  const answeredRuns: { trip: WTrip; answer: DriveAnswer; facts: string[] }[] = [];
 
   for (const D of ranges) {
     const fx = periods[D.period]!.fixes;
@@ -473,6 +491,12 @@ export function buildTimeline(input: BuildInput): Timeline {
       // A drive covers the whole range with the car standing: the range is left to the drive, which asks SEG-12 (design 0011).
       for (const idx of touched) awaiting.add(idx); // D-60: this case keeps asking on every date; the gate is for the plain edge drive
       for (const idx of touched) skipped.set(idx, `it covers dashcam time ${D.start} to ${D.end}, which the dashcam saw standing and is not built`);
+      for (const idx of touched) { // REV-07 (b): an own-car answer over the whole standing range
+        if (answerFor(facts.activities[idx]!)?.answer !== 'own_car') continue;
+        const set = wholeStanding.get(idx) ?? new Set<string>();
+        fixFiles(fx, D.first, D.last).forEach((f) => set.add(f));
+        wholeStanding.set(idx, set);
+      }
       continue;
     }
     if (lo2 > D.start) silences.push({ start: D.start, end: lo2, before: null, after: null, open: [false, false], meters: null, verdict: 'one_sided' });
@@ -535,6 +559,9 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (r.meters < RUN_MIN_METERS) trip.evidence.push(evidence('SEG-11', `kept though under ${RUN_MIN_METERS} m: the car moved ${meters0(haversineMeters(fx[r.first - 1] ?? fx[r.first]!, fx[r.first]!))} across the silence`));
       }
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
+      // SEG-12, REV-07 (c) (design 0019 Q2): a taxi or other answer whose drive this run overlaps by more than 2 min; applied below.
+      const told = answers.drives.filter((d) => d.answer !== 'own_car' && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
+      if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
       // SEG-11 a, D-35 (3): Google activities over the run belong to its trip.
@@ -583,7 +610,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         return true;
       });
       const questions: { at: number; review: Review }[] = [];
-      const gPieces: { start: number; end: number; silence?: Silence }[] = [];
+      const gPieces: { start: number; end: number; silence?: Silence; standing?: { answer: DriveAnswer; facts: string[] } }[] = [];
       for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: s.start, end: s.end, silence: s });
       for (const { a } of driveActs) {
         if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
@@ -598,14 +625,16 @@ export function buildTimeline(input: BuildInput): Timeline {
         } else if (answered) {
           // (c) answered: the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
-          if (e > s && !gPieces.some((g) => g.start < e && g.end > s)) gPieces.push({ start: s, end: e });
+          // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
+          const standing = answered.answer === 'own_car' ? { answer: answered, facts: fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1)) } : undefined;
+          if (e > s && !gPieces.some((g) => g.start < e && g.end > s)) gPieces.push({ start: s, end: e, ...(standing ? { standing } : {}) });
         } else {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
         }
       }
       gPieces.sort((x, y) => x.start - y.start);
       // Pieces of the halt: stop pieces and Google stretches in between.
-      const piecesOf: { start: number; end: number; silence?: Silence; google?: boolean }[] = [];
+      const piecesOf: { start: number; end: number; silence?: Silence; google?: boolean; standing?: { answer: DriveAnswer; facts: string[] } }[] = [];
       let at = hs;
       for (const g of gPieces) {
         const openLeft = g.silence?.open[0] ?? false;
@@ -634,6 +663,7 @@ export function buildTimeline(input: BuildInput): Timeline {
               it.evidence.push(evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
             }
           }
+          if (p.standing) standingReview(items, p.standing.answer, p.standing.facts);
           blocks.push({ kind: s ? 'silence' : 'answered', start: p.start, end: p.end, items, ...(s ? { silence: s } : {}) });
           firstPiece = false;
           haltId = haltCounter++;
@@ -723,7 +753,34 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (it.kind !== 'trip') continue;
       for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
     }
+    for (const [idx, files] of wholeStanding) {
+      const on = items.filter((it) => it.kind === 'trip' && it.activities.includes(idx));
+      if (on.length > 0) standingReview(on, answerFor(facts.activities[idx]!)!, [...files]);
+    }
     outside.push({ kind: 'outside', start: r.start, end: r.end, items });
+  }
+  // SEG-12, REV-07 (c): such an answer applies to the run's trip only when no Google trip outside the runs took it (design 0019 reading):
+  // an edge drive that only reaches a run keeps its answer on its own overhang, and the run stays the camera's drive.
+  const runTrips = new Set<WItem>(answeredRuns.map((x) => x.trip));
+  const used = new Set<DriveAnswer>();
+  for (const b of [...blocks, ...outside]) {
+    for (const it of b.items) {
+      if (it.kind !== 'trip' || runTrips.has(it) || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
+      for (const idx of it.activities) { const d = answerFor(facts.activities[idx]!); if (d !== undefined) used.add(d); }
+    }
+  }
+  const applied = answeredRuns.filter((x) => !used.has(x.answer));
+  // One item per answer, naming the files of every run it applies to, on each of those trips.
+  const runFacts = new Map<DriveAnswer, Set<string>>();
+  for (const { answer, facts: f } of applied) { const u = runFacts.get(answer) ?? new Set<string>(); f.forEach((x) => u.add(x)); runFacts.set(answer, u); }
+  for (const { trip, answer } of applied) {
+    trip.mode = answer.answer as 'taxi' | 'other';
+    trip.evidence.push(evidence('SEG-12', `the user answered ${answer.answer === 'taxi' ? 'a taxi or ride-share' : 'another vehicle, or on foot'}`));
+    const said = answer.answer === 'taxi' ? 'a taxi' : 'another vehicle';
+    const review = contradiction(answer, [...runFacts.get(answer)!], `You said this was ${said}, but the camera recorded your car driving then. Keep your answer?`, { about: { kind: 'drives', value: answer }, computed: 'own_car' });
+    if (review === null) continue;
+    trip.reviews.push(review);
+    trip.evidence.push(evidence('REV-07', 'the camera recorded this drive (D-19)'));
   }
   // Empty gaps between dashcam ranges are blocks too, so the stitch sees every hole.
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
@@ -732,6 +789,23 @@ export function buildTimeline(input: BuildInput): Timeline {
   const attached = attachEvents(out, { ...ctx, periods, storeOf: new Map(orders.map((o) => [o.id, o.store])) });
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences });
   return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
+}
+
+/** REV-07: the fact keys of the camera files of fixes `first` to `last` of a period. */
+function fixFiles(fx: readonly { origin: { fileId: string } }[], first: number, last: number): string[] {
+  const ids = new Set<string>();
+  for (let i = Math.max(0, first); i <= last && i < fx.length; i++) ids.add(`dashcam:${fx[i]!.origin.fileId}`);
+  return [...ids].sort();
+}
+
+/** REV-07 (b): the item about an own-car answer over recorded standing, on the first drive trip of the stretch the answer made. */
+function standingReview(items: readonly WItem[], answer: DriveAnswer, facts: readonly string[]): void {
+  const review = contradiction(answer, facts, 'You said this was your own car with the camera off, but the camera recorded your car standing then. Keep your answer?', { about: { kind: 'drives', value: answer }, computed: null });
+  if (review === null) return;
+  const on = items.find(isDriveTrip) ?? items.find((i) => i.kind === 'trip') ?? items[0];
+  if (on === undefined) return;
+  on.reviews.push(review);
+  on.evidence.push(evidence('REV-07', 'the camera recorded the car standing over this drive (D-19)'));
 }
 
 // ---- Stitching (SEG-01, SEG-13 c): one appender, no repair ----

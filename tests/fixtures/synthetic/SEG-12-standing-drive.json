@@ -60,7 +60,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "REV-07"
+   ]
   },
   {
    "name": "taxi",
