@@ -112,6 +112,22 @@ describe('STO-13 dashcam cut', () => {
     expect(after.periods[0]!.status).toBe('settled');
   });
 
+  it('P1: a longer copy of the growing file, imported after the removal, still finds the kept clock (matched by the fix it contains)', () => {
+    if (cut.kind !== 'cut') throw new Error('not cut');
+    const longer = expand({ segments: [{ utc: '2024-01-01T01:00:00Z', seconds: 16_000, offsetSec: 28_800 }] });
+    const whole = mergeDashcam([parsed(longer.files[0]!)], longer.timeline, []);
+    const timeline = longer.timeline.filter((p) => p.time >= cutAt - 12 * 3_600_000);
+    const clocks = factsOfClocks(facts, cutAt);
+    const after = mergeDashcam([parsed(cut.text), parsed(longer.files[0]!)], timeline, [], clocks);
+    expect(after.periods).toHaveLength(1);
+    expect(after.periods[0]!.status).toBe('settled');
+    const byEpoch = (f: typeof whole) => new Map(f.periods.flatMap((p) => p.fixes).filter((q) => q.time >= cutAt).map((q) => [q.epoch, q.time] as const));
+    expect(byEpoch(after)).toEqual(byEpoch(whole));
+    // Without the kept clock the period would lose the votes of the removed hours.
+    const bare = mergeDashcam([parsed(cut.text), parsed(longer.files[0]!)], timeline, []);
+    expect(bare.periods[0]!.dayOffsets).not.toEqual(after.periods[0]!.dayOffsets);
+  });
+
   it('without the preserved clock, the cut period loses its anchors before the seam (why the clock is kept)', () => {
     if (cut.kind !== 'cut') throw new Error('not cut');
     const timeline = x.timeline.filter((p) => p.time >= cutAt - 12 * 3_600_000);

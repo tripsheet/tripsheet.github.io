@@ -280,7 +280,7 @@ export function mergeDashcam(
   /** STO-13: clock periods a removal cut across its seam. */
   preserved: readonly PreservedClock[] = [],
 ): DashcamFacts {
-  const keptByLast = new Map(preserved.map((c) => [keyOf(c.lastKey), c]));
+  const keptByKey = new Map(preserved.flatMap((c) => [[keyOf(c.lastKey), c], [keyOf(c.key), c]] as const)); // either fix names the period
   // SRC-06 f: one recording stream. Files ordered by their first kept fix, longer copy first, then file id.
   const order = files.map((_, i) => i).sort((a, b) => {
     const fa = files[a]!, fb = files[b]!;
@@ -460,9 +460,13 @@ export function mergeDashcam(
     const runnerUp = runB ? { offsetMs: runB.bin * BIN_MS + 0, votes: runB.votes } : null;
     const ownWinner = top !== null && top.votes >= MIN_WIN_VOTES && top.votes >= WIN_FACTOR * (runnerUp?.votes ?? 0);
 
-    // STO-13: the clock period a removal cut across its seam is found again by its last fix (a cut never removes it).
-    const lastPt = pts[pts.length - 1]!;
-    const kept = keptByLast.get(keyOf({ epoch: stream[lastPt.i]!.epoch, lat: lastPt.lat, lng: lastPt.lng })) ?? null;
+    // STO-13: the clock period a removal cut across its seam is the one that CONTAINS its last fix (a cut never removes it; a longer
+    // copy of the growing file has later fixes after it) or its first.
+    let kept: PreservedClock | null = null;
+    for (const p of pts) {
+      kept = keptByKey.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng })) ?? null;
+      if (kept !== null) break;
+    }
 
     // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
     const fileIdxs = new Set<number>();
