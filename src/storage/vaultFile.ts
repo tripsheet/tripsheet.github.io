@@ -8,7 +8,7 @@ import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
 import {
-  ANSWER_KINDS, MAX_TRIP_VEHICLE_ANSWERS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
+  ANSWER_KINDS, MAX_INTERVAL_ANSWERS, MAX_TRIP_VEHICLE_ANSWERS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
 } from './vault';
 
 /** STO-05: the allowlist. A table joins it in the migration that creates it, with its three change triggers (STO-08). */
@@ -102,7 +102,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
     && keptOk(a.keptFacts, DASHCAM_FACT),
   // Design 0040, VEH-09: `vehicle` and the times may match no reading of the file (a stale answer round-trips).
   odometerIntervals: (a) => sameKeys(a, ['vehicle', 'from', 'to', 'answer']) && isId(a.vehicle) && isReadingInstant(a.from) && isReadingInstant(a.to)
-    && (a.from as number) < (a.to as number) && a.answer === 'explained',
+    && (a.from as number) < (a.to as number) && oneOf(a.answer, ['explained', 'computed']),
   odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };
@@ -184,7 +184,7 @@ function checkRows(temp: Database): void {
   const vehicleIds = new Set<string>();
   const readings: { vehicle: string; at: number; miles: number; row: number }[] = [];
   const names = new Set<string>();
-  let tripAnswers = 0;
+  let tripAnswers = 0, intervalAnswers = 0;
   rows.forEach((r, i) => {
     const at = `answer ${i + 1}`;
     const kind = r.kind as string;
@@ -195,6 +195,7 @@ function checkRows(temp: Database): void {
     if (!isObject(value) || !SHAPES[kind as AnswerKind](value)) throw new ImportError(damaged(`${at}: its shape is wrong`));
     if (answerKey(kind as AnswerKind, value as never) !== r.key) throw new ImportError(damaged(`${at}: its key does not match its contents`));
     if (kind === 'tripVehicles' && ++tripAnswers > MAX_TRIP_VEHICLE_ANSWERS) throw new ImportError(damaged(`${at}: more than ${MAX_TRIP_VEHICLE_ANSWERS} trip vehicle answers`));
+    if (kind === 'odometerIntervals' && ++intervalAnswers > MAX_INTERVAL_ANSWERS) throw new ImportError(damaged(`${at}: more than ${MAX_INTERVAL_ANSWERS} odometer interval answers`));
     if (kind === 'vehicles') {
       vehicleIds.add(value.id as string);
       const name = (value.name as string).trim();

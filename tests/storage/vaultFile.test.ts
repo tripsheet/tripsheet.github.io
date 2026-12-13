@@ -2,7 +2,7 @@ import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ImportError } from '../../src/storage/importError';
 import {
-  VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readExportState, readVaultInputs,
+  VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readAnswers, readExportState, readVaultInputs,
 } from '../../src/storage/vault';
 import { EXPORTED_TABLES, SHAPES, WEEK_MS, exportDue, exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
@@ -327,6 +327,19 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     const target = await fresh();
     doImport(target, first);
     expect(exportVault(target, NOW)).toBe(first);
+  });
+  it('round trips a computed interval answer (D-63)', async () => {
+    fillVehicles(vault);
+    putAnswer(vault, 'odometerIntervals', explained({ answer: 'computed' }) as never);
+    const first = exportVault(vault, NOW);
+    const target = await fresh();
+    doImport(target, first);
+    expect(readAnswers(target, ['odometerIntervals']).map((r) => r.value)).toEqual([explained({ answer: 'computed' })]);
+  });
+  it('refuses more than 10000 odometer interval answers (STO-06)', () => {
+    const text = mutateFile((t) => { for (let i = 0; i < 10_001; i++) t.answer.push({ kind: 'odometerIntervals', key: `v1/${10 + i}/${20_000 + i}`, json: JSON.stringify(explained({ from: 10 + i, to: 20_000 + i })) }); });
+    vault.exec('DELETE FROM answer; DELETE FROM setting');
+    expect(() => doImport(vault, text, NOW, true)).toThrow(/more than 10000 odometer interval answers/);
   });
   it.each([
     ['a wrong answer value', explained({ answer: 'yes' }), 'v1/1000/2000'],

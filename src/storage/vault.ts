@@ -163,6 +163,8 @@ export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): str
 
 /** VEH-03 (a): at most this many trip vehicle answers; the worker and the vault import both refuse more. */
 export const MAX_TRIP_VEHICLE_ANSWERS = 10_000;
+/** STO-06: the most `odometerIntervals` rows an import accepts. */
+export const MAX_INTERVAL_ANSWERS = 10_000;
 
 /** STO-02: the same kind and key replaces the earlier answer and takes a new, larger seq. */
 export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): void {
