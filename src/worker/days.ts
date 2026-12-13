@@ -194,6 +194,7 @@ export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<HomeResult>(work, 'home')?.reviews ?? []),
   ...(outputOf<{ registry: { reviews: Review[] } }>(work, 'timeline')?.registry.reviews ?? []),
   ...(outputOf<Review[]>(work, 'vehicleReviews') ?? []), // VEH-04 b
+  ...(outputOf<Review[]>(work, 'clockReviews') ?? []), // SRC-06 e
 ];
 
 /** FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these. */
