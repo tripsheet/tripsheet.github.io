@@ -396,4 +396,24 @@ describe('STO-13, VEH-09 an interval across the seam', () => {
       expect(cut.intervals[n]!.business.miles).toBe(iv.business.miles);
     }
   });
+
+  it('P2-6: a reading added after the removal, before the old last reading, leaves its intervals and the year start (VEH-07) as in the full run', () => {
+    const days = Array.from({ length: 50 }, (_, i) => (i < 20 ? `2025-12-${String(2 + i).padStart(2, '0')}` : i < 30 ? `2026-01-${String(5 + i - 20).padStart(2, '0')}` : `2026-0${3 + Math.floor((i - 30) / 10)}-${String(3 + ((i - 30) % 10)).padStart(2, '0')}`));
+    const items = days.map((day, i) => tr({ day, mi: 2.3 + i * 0.41 + (i % 5) / 7 }));
+    const base = { periods: [per('car', '2025-12-01')], vehicles: [veh('car')], timeZone: TZ, explained: [], settings: new Map(), homeUnconfirmed: false };
+    const before = [reading('car', '2025-12-01', 1000), reading('car', '2026-02-20', 1500), reading('car', '2026-06-30', 1900)];
+    const added = [before[0]!, reading('car', '2026-01-10', 1200), before[1]!, before[2]!]; // added before the old last reading before the seam
+    const at = utc('2026-03-01', '00:00');
+    const kept = tripsToPreserve({ ...base, items, readings: before }, at); // taken at the removal, with the readings of that day
+    const full = buildReport({ ...base, items, readings: added });
+    const cut = buildReport({ ...base, items: items.filter((it) => it.start >= at), readings: added, preserved: { at, trips: kept } });
+    expect(cut.intervals.length).toBe(full.intervals.length);
+    for (const [n, iv] of full.intervals.entries()) {
+      expect(cut.intervals[n]!.drive.miles, `interval ${n} drive`).toBe(iv.drive.miles);
+      expect(cut.intervals[n]!.factor, `interval ${n} factor`).toBe(iv.factor);
+    }
+    const total = (r: Report) => yr(r, 2026).rows[0]!.total;
+    expect(total(cut).start).toEqual(total(full).start);
+    expect(total(cut).miles).toBe(total(full).miles);
+  });
 });

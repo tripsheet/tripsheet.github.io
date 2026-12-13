@@ -144,6 +144,21 @@ describe('STO-13 out of history, reset and the cutoff at import', () => {
     expect(reviewsAt(K + 1000, K)).toBe(1);
   });
 
+  it('R4: the day and week lists hide a work day that ends before the cutoff, and a week left with no day', async () => {
+    const before = readWorkDays(vault, work);
+    const oldDays = before.days.filter((d) => d.date < '2024-01-01').map((d) => d.key);
+    expect(oldDays.length).toBeGreaterThan(0);
+    await removeHistory(vault, work, NOW, 2024);
+    const after = readWorkDays(vault, work);
+    for (const k of oldDays) expect(after.days.map((d) => d.key)).not.toContain(k);
+    expect(after.days.every((d) => d.date >= '2023-12-29')).toBe(true);
+    expect(after.weeks.every((w) => w.keys.length > 0 && w.keys.every((k) => after.days.some((d) => d.key === k)))).toBe(true);
+    const gone = before.weeks.filter((w) => w.keys.every((k) => oldDays.includes(k))).map((w) => w.week);
+    for (const w of gone) expect(after.weeks.map((x) => x.week)).not.toContain(w);
+    // The queue's week list follows.
+    for (const w of gone) expect(readQueue(vault, work).weeks.map((x) => x.week)).not.toContain(w);
+  });
+
   it('a reset deletes the setting only; the facts and their seam stay, and old data can be imported again (refill)', async () => {
     await removeHistory(vault, work, NOW, 2024);
     expect(readSetup(vault, work).history).toMatchObject({ date: '2024-01-01' }); // the settings screen reads it from the setup index (P2-9)
