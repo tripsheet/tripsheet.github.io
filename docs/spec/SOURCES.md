@@ -16,7 +16,7 @@ Each segment has `startTime` and `endTime` (ISO 8601 with a UTC offset) and exac
 | --- | --- | --- |
 | `visit` | Time at a place: `topCandidate.placeLocation.latLng`, `topCandidate.semanticType` (`HOME`, `UNKNOWN`, …), `topCandidate.placeId`, probabilities | Stop candidates, home detection |
 | `activity` | Google's reading of a movement: `start.latLng`, `end.latLng`, `distanceMeters`, `topCandidate.type` (`IN_PASSENGER_VEHICLE`, `WALKING`, `CYCLING`, …), probabilities | Trip candidates, distances |
-| `timelinePath` | Raw points about a minute apart in fixed two-hour windows: `[{ point, time }]` | Trip waypoints, lost-movement detection |
+| `timelinePath` | Raw points about a minute apart in fixed two-hour windows: `[{ point, time }]`; times are whole minutes, and about one point in ten shares its minute with a neighbor (issue #50) | Trip waypoints, lost-movement detection |
 
 What is stored (D-53, SRC-11, design 0028): the file is read once as a stream and stored as a
 compact copy that keeps `semanticSegments`, with the fields listed above (`timelinePath` points

@@ -86,6 +86,19 @@ describe('DIST-10 on Timeline path points', () => {
     expect(f.droppedPoints.map((p) => p.origin)).toEqual([{ fileId: 'd', segment: 1, point: 2 }]);
     expect(mergeTimelines([f], NO_CHECK, []).droppedPoints).toEqual(f.droppedPoints);
   });
+
+  it('keeps a drive to the end of a dead-end street and back, with times in whole minutes (issue #50)', () => {
+    // [minute, meters north]: the end of the street is reached and left within the minutes of the points 300 m back.
+    const path = [[0, 0], [1, 600], [2, 1200], [2, 1500], [3, 1700], [18, 1700], [19, 1500], [19, 1200], [20, 600], [21, 0]]
+      .map(([m, north]) => ({
+        point: `${(10 + north! / 111_195).toFixed(6)}°, 20.000000°`,
+        time: `2026-03-02T08:${String(m).padStart(2, '0')}:00Z`,
+      }));
+    const seg = { startTime: '2026-03-02T08:00:00Z', endTime: '2026-03-02T08:30:00Z', timelinePath: path };
+    const f = read('e', JSON.stringify({ semanticSegments: [seg] }));
+    expect(f.droppedPoints).toEqual([]);
+    expect(f.points).toHaveLength(path.length);
+  });
 });
 
 describe('mergeTimelines (SRC-07)', () => {

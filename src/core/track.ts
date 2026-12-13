@@ -5,15 +5,14 @@ export interface TimedPoint extends LatLng {
   readonly time: number;
 }
 
-/** DIST-10 starting value, to check on golden data. */
+/** DIST-10 limit, checked on golden data (design 0016). */
 export const OUTLIER_SPEED_MPS = 25;
+/** DIST-10 (issue #50): `timelinePath` times are whole minutes, so a step within one minute counts as a minute. */
+export const PATH_TIME_STEP_MS = 60_000;
 /** DIST-10 bursts (issue #93): a jump into and out of a run must be faster than this (the DIST-07 b ceiling). */
 export const BURST_SPEED_MPS = 60;
 /** DIST-10 bursts: the longest run of consecutive points tested as one burst. */
 export const BURST_MAX_POINTS = 10;
-
-/** Speed of a step in m/s; points must be in time order, and a step under 1 s counts as 1 s. */
-const speed = (a: TimedPoint, b: TimedPoint, meters: number): number => meters / Math.max(1, (b.time - a.time) / 1000);
 
 /**
  * DIST-10: drops outliers from one point stream in time order, tested against the original stream; the
@@ -25,8 +24,11 @@ const speed = (a: TimedPoint, b: TimedPoint, meters: number): number => meters /
  *   run and the jump out of it are both faster than BURST_SPEED_MPS, and the step between the anchors is
  *   not. Each anchor must be confirmed by its outer neighbor (a step not faster than BURST_SPEED_MPS), so
  *   two bad points with good ones between them never drop the good ones. Its points are dropped.
+ * A step shorter than the resolution of the stream's times counts as that resolution: `timeStepMs`, 1 s for dashcam
+ * fixes and raw positions, PATH_TIME_STEP_MS for `timelinePath` points.
  */
-export function dropOutliers<T extends TimedPoint>(points: readonly T[]): { kept: T[]; dropped: T[] } {
+export function dropOutliers<T extends TimedPoint>(points: readonly T[], timeStepMs = 1000): { kept: T[]; dropped: T[] } {
+  const speed = (a: TimedPoint, b: TimedPoint, meters: number): number => meters / (Math.max(timeStepMs, b.time - a.time) / 1000);
   const out = new Set<number>();
   points.forEach((p, i) => {
     const prev = points[i - 1];
