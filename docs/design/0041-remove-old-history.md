@@ -5,7 +5,7 @@ Issue #178 (feature). Follow-up to design 0028, Q1. Kirill answered in two round
 D-56, D-58. Rules: STO-13 (new, proposed); SRC-06 (c), SRC-03, SRC-09, SRC-11, STO-01, STO-03,
 STO-05 to STO-10, VEN-01, LOC-01, VEH-07, VEH-09, REV-05, OUT-08 (changed when built). Vault schema
 3 to 4. `PIPELINE_VERSION` goes up by one (section 5.6). No new dependency, no new host. One open
-question (section 8).
+Open questions: none (Q1 answered, section 8).
 
 ## 1. Context
 
@@ -54,7 +54,7 @@ removal.
 
 **STO-13 (new, proposed).** Exact text in docs/spec/RULES.md. In short: choices, the seam, the
 cut of each kind, the preserved facts, the safety check, the cutoff setting at import and its
-reset, and "out of history". *Open*: Q1 (what a reset does to preserved facts).
+reset, and "out of history". Q1 answered: option (b).
 
 **SRC-06 (c) (changed, edited with the code).** "Every 20th moving fix" becomes "a moving fix whose `epoch` is a
 multiple of 20 s". Why: section 5.6.
@@ -74,7 +74,7 @@ multiple of 20 s". Why: section 5.6.
 - STO-10: the outcomes "older than the history cutoff" and "refilled".
 - REV-05, OUT-08: the out-of-history filter.
 
-DECISIONS.md: no entry now. D-64 is recorded when Q1 is answered.
+DECISIONS.md: D-64.
 
 ## 4. Data
 
@@ -293,7 +293,11 @@ With the setting present, K = its date in the vault zone.
 
 The settings screen shows "History cutoff: January 1, 2024 (set when you removed older history on
 <date>)" with "Reset". Reset deletes the setting in one vault transaction, then recomputes. Old
-files can then be imported again. What happens to the preserved facts is Q1.
+files can then be imported again. Q1, option (b): the preserved facts stay, with their seam T (stored
+with the facts, not only in the setting), and keep standing in for the data before T, even after old
+files are imported again; old-year days and reports then show the re-imported data. The reset
+confirmation says so. The facts are removed only on the user's explicit request, in the advanced
+cleanup menu (section 9).
 
 ### 5.10 Out of history
 
@@ -376,7 +380,7 @@ odometer reading in October 2023 and in March 2024. Zone America/New_York, `now`
 Golden impact: the SRC-06 (c) change moves dashcam offsets by seconds; record the counts and
 miles in the PR. Removal is never run on golden sets.
 
-## 8. Open questions
+## 8. Answered questions
 
 **Q1. What does resetting the history cutoff do to the facts kept from removed history?**
 
@@ -397,8 +401,8 @@ stops.
 Recommendation: (a). It is the one clear meaning ("the history is back to what is stored"), the
 user is warned, and a backup restore remains exact. (b) needs two sources for the same years.
 
-Built now, correct under every option: everything except the reset action. Until answered, the
-settings screen shows the cutoff without a Reset button.
+**Answer (Kirill, 2026-12-13): (b).** The preserved facts stay after a reset until the user removes
+them by hand; that action belongs to the advanced cleanup menu (section 9).
 
 ## 9. Follow-up: advanced cleanup menu (separate issue)
 
@@ -407,6 +411,7 @@ in the settings. Proposed issue, not designed here:
 
 - Remove a chosen stored file, or a date range, of one kind or all kinds.
 - Remove odometer readings, only on explicit request.
+- Remove the facts preserved by a removal (5.4), which a cutoff reset keeps (Q1, option b).
 - Each action states what it removes, frees and changes, offers a backup first, and keeps the
   kept results stable where it can by the same preserved facts (5.4); where it cannot (a range in
   the middle, a reading), it says what will change.
