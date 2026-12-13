@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
-import type { WorkDayDetail } from '../worker/protocol';
+import type { Offer, WorkDayDetail } from '../worker/protocol';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line',
@@ -28,6 +28,11 @@ function evidenceOf(it: Item): Evidence[] {
 interface Props {
   detail: WorkDayDetail; first: number; timeZone: string; selected: number | null;
   onSelect: (seq: number) => void; onOpenNext: () => void;
+  /** FLX-01 (design 0036): the two tapped rows while marking a block, else null; a tap picks a row instead of selecting it. */
+  marking: { a: number | null; b: number | null } | null;
+  onPick: (seq: number) => void;
+  /** FLX-02 (design 0036): a tap on a suggestion button. */
+  onOffer: (o: Offer) => void; busy: boolean;
 }
 
 function StopRow({ it, detail, timeZone }: { it: Stop; detail: WorkDayDetail; timeZone: string }) {
@@ -53,7 +58,9 @@ function TripRow({ it }: { it: Trip }) {
   );
 }
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext }: Props) {
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, busy }: Props) {
+  const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
+  const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { list.current?.querySelector('li.selected')?.scrollIntoView({ block: 'nearest' }); }, [selected]);
   return (
@@ -61,11 +68,12 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
       {detail.items.map((it, i) => {
         const seq = first + i;
         const isSel = seq === selected;
+        const picked = lo !== null && hi !== null && seq >= lo && seq <= hi;
         const why = evidenceOf(it);
         const rules = [...new Set(why.map((e) => e.rule))];
         return (
-          <li key={seq} className={`row${isSel ? ' selected' : ''}`}>
-            <button type="button" className="rowbtn" onClick={() => onSelect(seq)}>
+          <li key={seq} className={`row${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
+            <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
               <span className="num">{seq}</span>{' '}
               {it.kind === 'stop' ? <StopRow it={it} detail={detail} timeZone={timeZone} /> : <>{timeText(it.start, timeZone)} – {timeText(it.end, timeZone)} <TripRow it={it} /></>}
               {it.reviews.length > 0 ? <span className="tag review">To review</span> : null}
@@ -76,7 +84,13 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 {it.events.map((e, k) => <li key={k}>{timeText(e.time, timeZone)} {e.kind} {detail.stores[e.order] ?? ''}</li>)}
               </ul>
             ) : null}
-            {it.reviews.map((r, k) => <p key={k} className="reviewitem"><strong>{r.rule}</strong> {r.question}</p>)}
+            {it.reviews.map((r, k) => (
+              <p key={k} className="reviewitem">
+                <strong>{r.rule}</strong> {r.question}
+                {r.rule === 'FLX-02' ? ` Suggested block ${timeText(r.key.start, timeZone)} - ${timeText(r.key.end, timeZone)}` : ''}
+                {r.rule === 'FLX-02' ? (detail.flexOffers[seq] ?? []).map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>) : null}
+              </p>
+            ))}
             <details className="why">
               <summary>Why</summary>
               <ul>{why.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>

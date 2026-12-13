@@ -10,7 +10,7 @@ import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 import { computedAt, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
-import type { Offer, QueueIndex, QueueItem, StorageStatus, StoredAnswer, WorkDaySummary } from './protocol';
+import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
@@ -185,7 +185,6 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
   });
 }
 
-export const MSG_CHANGED = 'The results changed; the list was reloaded.';
 const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
