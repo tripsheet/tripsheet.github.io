@@ -6,7 +6,8 @@ import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
-import { MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
+import { listArchive, type ArchiveEntry, type ArchiveFile } from '../storage/archive';
+import { ImportError, MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
 import { addRawSource, cutoffMs, readRawSource, readVaultInputs, refillRawSource, replaceRawSourceBytes, type SourceKind } from '../storage/vault';
@@ -42,8 +43,9 @@ export function sniffKind(text: string): SourceKind | 'vault' | null {
   return first.includes('ACTUAL_PICKUP_TIME') ? 'doordash' : null;
 }
 
-const isZip = (b: Uint8Array): boolean => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
-const refused = (fileName: string, reason: string): SourceResult => ({ fileName, outcome: 'refused', reason });
+/** One file's outcome: every SourceResult but an archive's count of skipped files. */
+export type FileResult = Exclude<SourceResult, { outcome: 'skipped' }>;
+const refused = (fileName: string, reason: string): FileResult => ({ fileName, outcome: 'refused', reason });
 
 /** SRC-11: a compactor result that is not a copy, as the refusal text (the stream's "no list" is handled by the caller). */
 function compactFailure(code: Extract<CompactResult, { ok: false }>['code'], date: string, byCutoff = false): string {
@@ -61,8 +63,7 @@ type Streamed = { refused: string } | { sha256: string; result: CompactResult };
  * SRC-10, SRC-11: a file over `maxBytes` can only be a Timeline export. One pass over the stream: the hash of the
  * original bytes, the UTF-8 decoding and the compact reader. A file that does not start with `{` is refused at once.
  */
-async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Streamed> {
-  if (isZip(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return { refused: MSG_VAULT };
+async function readLarge(file: PickedFile, cutoffMs: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Streamed> {
   const hash = new Sha256();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const compactor = createTimelineCompactor(cutoffMs, { output: MAX_SOURCE_BYTES, segment: MAX_SEGMENT_CHARS });
@@ -88,6 +89,7 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
     }
     if (going) compactor.push(decoder.decode()); // an incomplete last character throws
   } catch (e) {
+    if (e instanceof ImportError) return { refused: e.message }; // SRC-12: a damaged file inside an archive (a fixed text)
     if (e instanceof TypeError) return { refused: MSG_NOT_UTF8 }; // fatal decoding
     return { refused: MSG_UNREADABLE };
   } finally {
@@ -98,6 +100,9 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
   if (!result.ok && (result.code === 'TL_NO_SEGMENTS' || !first)) return { refused: MSG_TOO_LARGE };
   return { sha256: hash.hex(), result };
 }
+
+/** What SRC-10 reads of a file: a picked File, or a file inside an archive (SRC-12), streamed and never copied whole first. */
+export type PickedFile = Pick<Blob, 'size' | 'stream' | 'arrayBuffer'> | ArchiveFile;
 
 /** What an accepted file hands to the parser and the vault. */
 interface Prepared {
@@ -113,7 +118,7 @@ interface Already { already: true; keptFrom: string }
 const isStored = (vault: Database, sha256: string): boolean => vault.selectValue('SELECT 1 FROM raw_source WHERE sha256 = ?', [sha256]) !== undefined;
 
 /** SRC-10, SRC-11: recognize the file and read it; a string is the refusal text. */
-async function prepare(vault: Database, file: Blob, now: number, maxBytes: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Prepared | Already | string> {
+async function prepare(vault: Database, file: PickedFile, now: number, maxBytes: number, onProgress: ((read: number, size: number) => void) | undefined): Promise<Prepared | Already | string> {
   // SRC-11: the cutoff of this import, in the vault's time zone; STO-13 (f): from the later of the window and the history cutoff.
   const inputs = readVaultInputs(vault);
   const window = timelineKeepFrom(now, inputs.timeZone);
@@ -128,8 +133,11 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
     if (!s.result.ok) return s.result.code === 'TL_ALL_OLD' && isStored(vault, s.sha256) ? { already: true, keptFrom: cut.date } : compactFailure(s.result.code, cut.date, byCutoff);
     return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date, positions: s.result.positions, cutoff, from: cut.ms };
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (isZip(bytes)) return MSG_VAULT; // a backup is binary: before decoding
+  let bytes: Uint8Array;
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) {
+    if (e instanceof ImportError) return e.message; // SRC-12: a damaged file inside an archive (a fixed text)
+    throw e;
+  }
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return MSG_NOT_UTF8; }
   const kind = sniffKind(text);
@@ -150,9 +158,9 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
  * stored. `onProgress(read, size)` is called while a large file streams.
  */
 export async function addSource(
-  vault: Database, fileName: string, file: Blob, now: number, maxBytes = MAX_SOURCE_BYTES,
+  vault: Database, fileName: string, file: PickedFile, now: number, maxBytes = MAX_SOURCE_BYTES,
   onProgress?: (read: number, size: number) => void,
-): Promise<SourceResult> {
+): Promise<FileResult> {
   const p = await prepare(vault, file, now, maxBytes, onProgress);
   if (typeof p === 'string') return refused(fileName, p);
   if ('already' in p) return { fileName: fileName === '' ? 'unnamed file' : fileName, outcome: 'already', kind: 'timeline', warnings: [], moreWarnings: 0, dropped: 0, keptFrom: p.keptFrom };
@@ -198,7 +206,7 @@ export async function addSource(
     try { if (old !== null) oldText = await unpackText(old); } catch { /* unreadable: not a version-1 copy; nothing changes */ }
     if (oldText.startsWith(V1_COPY_HEAD)) {
       // The earlier copy stays in use when the upgrade fails: the file counts as already imported, with a fixed notice (never the error's text).
-      const keep: SourceResult = { fileName: name, outcome: 'already', kind: 'timeline', warnings: [MSG_NOT_UPGRADED], moreWarnings: 0, dropped: 0, keptFrom: null };
+      const keep: FileResult = { fileName: name, outcome: 'already', kind: 'timeline', warnings: [MSG_NOT_UPGRADED], moreWarnings: 0, dropped: 0, keptFrom: null };
       let upgraded: string;
       // The parse of the fresh text is out of scope here; the upgraded text is parsed once, whole (the stored copy is
       // not re-validated otherwise, so a cheaper check would trust it blindly).
@@ -217,6 +225,56 @@ export async function addSource(
     // Nothing new was stored: the cutoff's counts would describe a file that is not this copy.
     dropped: !added ? 0 : kind === 'timeline' ? p.dropped : r.dropped, keptFrom: added ? keptFrom : null,
   };
+}
+
+/** SRC-12: refusals that mean "not a source file"; inside an archive they are counted, not listed (D-65, Q1). */
+const NOT_A_SOURCE = new Set([MSG_NOT_UTF8, MSG_UNKNOWN]);
+const MSG_STOPPED = 'The rest of this archive could not be read. The files listed before this line were imported as shown.';
+const MSG_NOTHING_FOUND = 'No Timeline, DoorDash, dashcam or text-message file was found in this archive. Nothing was stored.';
+
+/** SRC-12: `<archive>/<path inside>`, kept within 1024 characters (its first and last 500 joined by `...`). */
+export function entryName(archive: string, path: string): string {
+  const name = [...`${archive === '' ? 'unnamed file' : archive}/${path}`]; // characters, so a pair is never split
+  return name.length <= 1024 ? name.join('') : `${name.slice(0, 500).join('')}...${name.slice(-500).join('')}`;
+}
+
+/**
+ * SRC-10, SRC-12, STO-10: one picked file: an archive gives a line per entry and one count of the files that are not
+ * sources; any other file is SRC-10's. Entries share the import time `now` and keep archive order (STO-01).
+ * `onEntry(index, name)` is called as each file inside an archive is read.
+ */
+export async function importPicked(
+  vault: Database, fileName: string, file: Blob, now: number, maxBytes = MAX_SOURCE_BYTES,
+  onProgress?: (read: number, size: number) => void, onEntry?: (index: number, name: string) => void,
+): Promise<SourceResult[]> {
+  const list = await listArchive(file, fileName);
+  if (list === null) return [await addSource(vault, fileName, file, now, maxBytes, onProgress)];
+  if (list.kind === 'backup') return [refused(fileName, MSG_VAULT)];
+  if (list.kind === 'refused') return [refused(fileName, list.reason)];
+  const out: SourceResult[] = [];
+  let skipped = 0, index = 0;
+  const entries = list.entries();
+  for (;;) {
+    // Only reading the archive is caught here; a storage error from addSource reaches the caller as for a picked file.
+    let step: IteratorResult<ArchiveEntry>;
+    try { step = await entries.next(); } catch (e) {
+      // The check passed, so this is the browser failing on a second read; the entries before it stand.
+      const first = out.length === 0 && skipped === 0;
+      out.push(refused(fileName, !first ? MSG_STOPPED : e instanceof ImportError ? e.message : MSG_UNREADABLE));
+      break;
+    }
+    if (step.done) break;
+    const e = step.value;
+    // A gzip of one file is listed under the archive's own name.
+    const name = list.single ? (fileName === '' ? 'unnamed file' : fileName) : entryName(fileName, e.path);
+    onEntry?.(++index, name);
+    const r = 'refused' in e ? refused(name, e.refused) : await addSource(vault, name, e.file, now, maxBytes, onProgress);
+    if (r.outcome === 'refused' && NOT_A_SOURCE.has(r.reason)) skipped++;
+    else out.push(r);
+  }
+  if (out.length === 0) return [refused(fileName, MSG_NOTHING_FOUND)];
+  if (skipped > 0) out.push({ fileName, outcome: 'skipped', count: skipped });
+  return out;
 }
 
 /**

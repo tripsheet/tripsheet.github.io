@@ -123,3 +123,5 @@ request; if previews become important, add a workflow for them in a separate tas
   (design 0020). The golden review screen does not use the worker.
 - A Timeline export can be several GB. The worker reads it once as a stream and stores a compact copy
   of at most 128 MiB (SRC-11, design 0028); other files are read whole and capped at 128 MiB (SRC-10).
+- An archive (SRC-12, design 0042) is read file by file and never loaded whole: at most 10 000 files,
+  512 MiB per file and 2 GiB in all unpacked; a tar.gz or gzip is decompressed twice (check, then import).

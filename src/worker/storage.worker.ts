@@ -6,7 +6,7 @@ import { readStatus, recompute, startStorage } from './recompute';
 import { makeBackup } from '../storage/backup';
 import { exportVault } from '../storage/vaultFile';
 import { RecomputeAfterImportError, importFile } from './transfer';
-import { addSource, finishImport } from './import';
+import { finishImport, importPicked } from './import';
 import { readWorkDay, readWorkDays } from './days';
 import { applyAnswer, readQueue } from './queue';
 import { applySetup, readSetup } from './setup';
@@ -83,8 +83,10 @@ async function main(): Promise<void> {
         }
         case 'addSource': {
           if (!(req.file instanceof Blob) || typeof req.fileName !== 'string' || req.fileName.length > 1024) throw new Error('This is not a file.');
-          const source = await addSource(vault, req.fileName, req.file, now, undefined, (read, size) => scope.postMessage({ type: 'progress', id, read, size }));
-          scope.postMessage({ id, ok: true, status: readStatus(vault, work), source });
+          const sources = await importPicked(vault, req.fileName, req.file, now, undefined,
+            (read, size) => scope.postMessage({ type: 'progress', id, read, size }),
+            (index, name) => scope.postMessage({ type: 'entry', id, index, name }));
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), sources });
           break;
         }
         case 'finishImport': {
