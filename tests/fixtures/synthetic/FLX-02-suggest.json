@@ -606,7 +606,7 @@
    "stopReviews": []
   },
   {
-   "name": "a 9 min 59 s stop counts",
+   "name": "a 9 min 59 s stop counts (55.98333 is minute 46 plus 9 min 59 s, as a decimal minute)",
    "places": [
     {
      "kind": "home",
@@ -1241,11 +1241,35 @@
     {
      "drive": [
       70,
-      78
+      76
      ],
      "from": [
       3000,
       6000
+     ],
+     "to": [
+      3000,
+      7500
+     ]
+    },
+    {
+     "visit": [
+      76,
+      96
+     ],
+     "at": [
+      3000,
+      7500
+     ]
+    },
+    {
+     "drive": [
+      96,
+      104
+     ],
+     "from": [
+      3000,
+      7500
      ],
      "to": [
       0,
@@ -1254,8 +1278,8 @@
     },
     {
      "visit": [
-      78,
-      100
+      104,
+      130
      ],
      "at": [
       0,

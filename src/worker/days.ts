@@ -7,11 +7,10 @@ import { clearDrive } from '../core/report';
 import { pointsIn } from '../core/track';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
-import type { PipelineResult } from '../core/pipeline';
+import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
 import { readAnswers, readVaultInputs } from '../storage/vault';
-import { flexOffers } from './queue';
 import type { TrackPiece } from '../storage/work';
 import type { Offer, StoredAnswer, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -194,6 +193,13 @@ export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<{ registry: { reviews: Review[] } }>(work, 'timeline')?.registry.reviews ?? []),
   ...(outputOf<Review[]>(work, 'vehicleReviews') ?? []), // VEH-04 b
 ];
+
+/** FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these. */
+export function flexOffers(r: Review): Offer[] {
+  const range = { start: r.key.start, end: r.key.end };
+  const value: KeptAnswer = { rule: 'FLX-02', ...range, ...(r.key.position ? { position: r.key.position } : {}) };
+  return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
+}
 
 /** Every stored item in order. */
 export const readItems = (work: Database): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);

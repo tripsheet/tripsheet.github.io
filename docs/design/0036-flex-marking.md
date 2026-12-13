@@ -36,7 +36,7 @@ new answer kind, no new protocol request. No bulk approve in the day view (the q
 ## 3. Rules
 
 - FLX-01, new reading (design 0036): "In the day view the user taps the first and the last row
-  (stop or trip) of a run; the mark runs from the earlier row's start to the later row's end. A
+  (stop or trip) of a run; the mark runs from the first selected stop's arrival to the last selected stop's departure. A
   selection with no stop is not saved (it would make no block). Edit replaces a mark (remove and
   put in one transaction); Remove deletes it. A mark is a time range (STO-02), so recomputing
   keeps it."
@@ -64,7 +64,7 @@ flexOffers: Record<number, Offer[]>;
 ```
 
 To avoid a second copy of the offer logic, the FLX-02 branch of `offersOf` moves into an
-exported `flexOffers(r: Review): Offer[]` in src/worker/queue.ts; `offersOf` and `readWorkDay`
+exported `flexOffers(r: Review): Offer[]` in src/worker/days.ts (queue.ts imports days.ts already; the other way round would be an import cycle); `offersOf` and `readWorkDay`
 both call it (two real uses).
 
 ## 5. Algorithm
@@ -80,7 +80,7 @@ Marking (day view, UI only):
    row of the block".
 2. The first tap selects one row, the second a second row; rows between are highlighted.
    Order does not matter. A third tap starts over. Cancel leaves the mode.
-3. Save is enabled when the selection holds a stop. It sends one `answer` request: put
+3. Save is enabled when the selection holds a stop; the range is computed by `markRange` (src/app/flexMark.ts). It sends one `answer` request: put
    `flexMarks {start, end}`, with `computedAt` of the shown day.
 4. Edit on a listed mark enters the same mode; Save sends remove (old key) + put (new range) in
    one request. Remove sends remove only.
@@ -99,8 +99,11 @@ Cost: one pass over the vault's marks and the day's rows; negligible.
 ## 6. Edge cases
 
 - Selection of trips only (no stop): Save disabled; FLX-01 would make no block.
-- First row is a trip: the stop before it is not inside (zero overlap), so the block starts at
-  the next stop; FLX-03 classifies the trip in. Same for a last row that is a trip.
+- First or last row is a trip: the mark starts at the first selected stop's arrival and ends at
+  the last selected stop's departure, so the trip row adds no time. Using the trip's own start
+  or end would be the neighbouring stop's end or start, which puts a zero-length stop there
+  inside the mark (FLX-01 zero-length rule) and turns the tapped trip into `flex`. The trip next
+  to the block is therefore classified by FLX-03, as for any block.
 - New mark overlapping a stored one: both stay stored; FLX-01 merges them into one block.
   Removing one leaves the other's block.
 - Edit to the same range: the request removes, then puts (queue.ts:240), so the mark stays.

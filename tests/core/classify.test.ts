@@ -181,6 +181,11 @@ describe('FLX-02: the suggested range', () => {
     const r = items.flatMap((i) => i.reviews).find((x) => x.rule === 'FLX-02')!;
     expect(r.key).toMatchObject({ start: at(16), end: at(60) });
   });
+  it('a long stop after the run is not part of it: the range ends at the 4th short stop\'s departure', () => {
+    const { items } = pipeline(fixture('FLX-02-suggest', '4 short stops'));
+    const r = items.flatMap((i) => i.reviews).find((x) => x.rule === 'FLX-02')!;
+    expect(r.key).toMatchObject({ start: at(16), end: at(70) });
+  });
 });
 
 describe('seeded days: every drive trip is categorized, nothing else', () => {

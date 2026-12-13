@@ -9,7 +9,7 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { computedAt, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
+import { computedAt, flexOffers, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { recompute } from './recompute';
 
@@ -38,13 +38,6 @@ export interface QueueInput {
 /** The "Why" lines of an item, as the day view shows them. */
 const evidenceOf = (it: Item): Evidence[] =>
   it.kind === 'trip' ? [...it.evidence, ...(it.category?.evidence ?? []), ...(it.distance?.evidence ?? [])] : [...it.evidence, ...it.type.evidence, ...it.position.evidence];
-
-/** FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these. */
-export function flexOffers(r: Review): Offer[] {
-  const range = { start: r.key.start, end: r.key.end };
-  const value: KeptAnswer = { rule: 'FLX-02', ...range, ...(r.key.position ? { position: r.key.position } : {}) };
-  return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
-}
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
