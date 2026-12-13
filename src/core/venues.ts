@@ -47,6 +47,8 @@ export interface Venue {
  */
 export interface PinCircle { store: string; center: LatLng; radius: number; folded: string[]; evidence: Evidence[] }
 export interface Registry {
+  /** STO-13: every pickup observation the registry learned from, in time order (a removal preserves those before its seam). */
+  observations: PickupObservation[];
   venues: Venue[];
   pins: PinCircle[];
   reviews: Review[];
@@ -78,6 +80,8 @@ export function venuesNear(registry: Pick<Registry, 'venues' | 'pins'>, p: LatLn
 
 export function buildRegistry(
   obs: readonly PickupObservation[], manual: readonly ManualVenue[], homes: readonly Pick<KnownPlace, 'center' | 'reach' | 'from' | 'until'>[],
+  /** STO-13: the order ids of observations read from removed history, for the evidence. */
+  fromHistory: ReadonlySet<string> = new Set(),
 ): Registry {
   const skipped: Registry['skipped'] = [];
   const reviews: Review[] = [];
@@ -163,6 +167,8 @@ export function buildRegistry(
       const center = mean(ps);
       const site = siteOf.get(g[0]!)!;
       const ev = [evidence('VEN-01', `${g.length} observations folded`)];
+      const old = g.filter((i) => fromHistory.has(used[i]!.order)).length;
+      if (old > 0) ev.push(evidence('STO-13', `${g.length} pickups, ${old} of them from removed history`));
       if (groups.length > 1) {
         ev.push(evidence('VEN-01', `place ${place + 1} of ${groups.length}, site ${site + 1} of ${siteGroups.length} of ${store} (${PLACE_JOIN_METERS} m places, ${SAME_SITE_METERS / 1000} km sites)`));
       }
@@ -172,7 +178,7 @@ export function buildRegistry(
       });
     });
   }
-  return { venues, pins, reviews, skipped };
+  return { observations: [...obs].sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order) || byText(a.store, b.store)), venues, pins, reviews, skipped };
 }
 
 /** VEN-03: how many sites the store has (0 when it has no venue). */

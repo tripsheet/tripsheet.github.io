@@ -7,6 +7,7 @@ import { haversineMeters, type LatLng } from './geo';
 import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
+import type { PreservedFacts } from './history';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
 import { assignVehicles, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
@@ -42,7 +43,7 @@ export interface PipelineInput {
   /** SRC-09: DoorDash's texts, read by readSmsFile; [] when there are none. */
   sms: readonly SmsFile[];
   /** `vehicles`: VEH-01 to VEH-04; absent or empty means the assumed car alone (VEH-01; golden runs). */
-  given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[]; vehicles?: VehicleInput };
+  given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[]; vehicles?: VehicleInput; /** STO-13: what stands for removed history; null or absent when none was removed. */ preserved?: PreservedFacts | null };
   answers: PipelineAnswers;
 }
 export interface PipelineResult {
@@ -85,12 +86,15 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     seen.add(key);
     return true;
   }).sort((a, b) => a.time - b.time);
-  const dashcam = mergeDashcam(input.dashcam, points, answers.clock);
+  const preserved = given.preserved ?? null;
+  const dashcam = mergeDashcam(input.dashcam, points, answers.clock, preserved?.clocks);
   // 3-4. Timeline facts, cross-checked with order events and dashcam runs (SRC-07).
   const runs0 = findRuns(dashcam.periods, [], eventTimes);
   const facts = mergeTimelines(input.timeline, { orderEventTimes: eventTimes, dashcamRuns: runs0 }, answers.stretches);
   // 5. Homes and known places (LOC-01).
-  const home = findHome(facts.visits, given.labels, answers.notHome, given.timeZone);
+  // STO-13: one partition: visits before the seam come from the preserved facts, from the seam on from this run.
+  const visits = preserved === null ? facts.visits : [...preserved.visits, ...facts.visits.filter((v) => v.start >= preserved.at)];
+  const home = findHome(visits, given.labels, answers.notHome, given.timeZone, preserved?.at ?? null);
   const places = knownPlaces(home.homes, given.labels);
   // 6. SES-01 spans, which SEG-05 reads.
   const spans = buildSessions(orders, [], places, []).map((s) => ({ start: s.start, end: s.end }));
@@ -99,6 +103,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     answers: { drives: answers.drives, halts: answers.halts }, venues: answers.venues,
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
+    preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
   });
   // 8. Flex blocks and the full sessions (SES-02 to SES-04).
   const blocks = flexBlocks(timelineItems, given.flexMarks);

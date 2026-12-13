@@ -226,7 +226,7 @@ describe('CAN-01 with a store of several places (VEN-01, D-51, issue #161)', () 
     const input = expandDay({ ...c, venues: [] });
     const tl = buildTimeline(input);
     const sessions = buildSessions(input.orders, tl.items, input.places, []);
-    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { venues: places, pins, reviews: [], skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } });
+    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, reviews: [], skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } });
     return items.filter((i) => i.kind === 'stop').flatMap((i) => i.reviews).filter((r) => /^CAN-0[12]$/.test(r.rule));
   };
 

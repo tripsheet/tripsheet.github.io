@@ -1,6 +1,7 @@
 // Which trips may enter a report (design 0027; OUT-05, OUT-01, D-27). Pure.
 import type { Distance, Inferred, Item, Review, Trip } from './segment';
 import { DEDUCTIBLE, type Category } from './golden';
+import type { PreservedTrip } from './history';
 import { utcFromLocal } from './time';
 import { covers, dateOf, localText, milesText, onlyCar, type DateText, type IntervalAnswer, type IntervalFacts, type OdometerReading, type Vehicle, type VehiclePeriod } from './vehicles';
 
@@ -35,8 +36,11 @@ export function rateOn(date: DateText): Rate | null {
   return RATES.find((r) => r.first <= date && date <= r.last) ?? null;
 }
 
-/** OUT-06: one trip's part of a figure (`seq`: index in the items); `rule` is the clause that counted it. */
-export interface TraceRef { seq: number; rule: string; miles: number; factor?: number; rate?: number }
+/**
+ * OUT-06: one trip's part of a figure (`seq`: index in the items); `rule` is the clause that counted it. STO-13: `seq` -1 and rule
+ * `STO-13` is one line for `count` trips from removed history (before the seam), whose miles are summed.
+ */
+export interface TraceRef { seq: number; rule: string; miles: number; factor?: number; rate?: number; count?: number }
 export interface Figure { id: string; miles: number; trips: TraceRef[] }
 
 export interface YearSettings { officeHome: string | null; officeLost: boolean; acceptedOrders: boolean }
@@ -48,6 +52,8 @@ export interface ReportInput {
   explained: readonly IntervalAnswer[];
   settings: ReadonlyMap<number, YearSettings>;
   homeUnconfirmed: boolean;
+  /** STO-13: the counted trips before the seam of a removal, which stand in for the removed ones in the odometer rules (VEH-07, VEH-09, OUT-09). */
+  preserved?: { at: number; trips: readonly PreservedTrip[] } | null;
 }
 export interface OdoValue { at: number; miles: number; case: 'a' | 'b' | 'c' | 'd'; readings: string[] }
 export interface OdometerTotal {
@@ -90,7 +96,12 @@ export interface Report { years: YearReport[]; intervals: Interval[] }
 
 // ---- helpers ----
 const fig = (id: string): Figure => ({ id, miles: 0, trips: [] });
-const put = (f: Figure, r: TraceRef): void => { f.trips.push(r); f.miles += r.miles; };
+const put = (f: Figure, r: TraceRef): void => {
+  f.miles += r.miles;
+  // STO-13: the trips of removed history are one line of a figure.
+  const one = r.seq < 0 ? f.trips.find((t) => t.seq < 0) : undefined;
+  if (one) { one.miles += r.miles; one.count = (one.count ?? 1) + 1; } else f.trips.push(r.seq < 0 ? { ...r, rule: 'STO-13', count: 1 } : r);
+};
 const cents = (x: number): number => Math.round(x * 100) / 100;
 /** The first index of `sorted` that is >= x. */
 function lowerBound(sorted: readonly number[], x: number): number {
@@ -125,7 +136,28 @@ const vacc = (p: string): VAcc => ({
 });
 
 /** OUT-01 to OUT-13 and the odometer rules: every figure of every tax year, with the trips behind it. */
-export function buildReport(input: ReportInput): Report {
+export function buildReport(input: ReportInput): Report { return analyze(input).report; }
+
+/**
+ * STO-13: the counted drive trips a removal at `at` must keep, per vehicle those from its last reading before `at` up to `at`
+ * (the ones VEH-07, VEH-09 and OUT-09 read across the seam), including trips an earlier removal kept.
+ */
+export function tripsToPreserve(input: ReportInput, at: number): PreservedTrip[] {
+  const lastBefore = lastReadingBefore(input.readings, at);
+  return analyze(input).pool
+    .filter((c) => c.vehicle !== null && c.start < at && c.start >= (lastBefore.get(c.vehicle) ?? Infinity))
+    .map((c) => ({ vehicle: c.vehicle!, start: c.start, miles: c.miles, dashcam: c.dashcam, business: c.kind === 'business' }))
+    .sort((a, b) => (a.vehicle < b.vehicle ? -1 : a.vehicle > b.vehicle ? 1 : a.start - b.start));
+}
+
+/** The time of each vehicle's last odometer reading before `at`. */
+function lastReadingBefore(readings: readonly OdometerReading[], at: number): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of readings) if (r.at < at && r.at > (m.get(r.vehicle) ?? -Infinity)) m.set(r.vehicle, r.at);
+  return m;
+}
+
+function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
   const { items, timeZone } = input;
   const date = dateOf(timeZone);
   const known = new Set(input.vehicles.map((v) => v.id));
@@ -182,6 +214,23 @@ export function buildReport(input: ReportInput): Report {
     }
   });
 
+  // STO-13: the odometer rules read one partition: before the seam from the preserved trips, from the seam on from this run. A run's
+  // trip of a vehicle between its last reading before the seam and the seam is context only (a cut leaves it partial).
+  const pool: Counted[] = [];
+  {
+    const pre = input.preserved ?? null;
+    const lastBefore = pre === null ? new Map<string, number>() : lastReadingBefore(input.readings, pre.at);
+    for (const c of counted) {
+      if (pre !== null && c.vehicle !== null && c.start < pre.at && c.start >= (lastBefore.get(c.vehicle) ?? Infinity)) continue;
+      pool.push(c);
+    }
+    for (const t of pre?.trips ?? []) {
+      if (!known.has(t.vehicle)) continue;
+      const d = date(t.start);
+      pool.push({ seq: -1, date: d, year: Number(d.slice(0, 4)), start: t.start, vehicle: t.vehicle, miles: t.miles, open: null, category: null, kind: t.business ? 'business' : null, rule: 'STO-13', fromCommute: false, iv: null, dashcam: t.dashcam });
+    }
+  }
+
   // ---- 5.5: intervals (VEH-09) over the same counted trips ----
   const readingsOf = new Map<string, OdometerReading[]>();
   for (const r of input.readings) if (known.has(r.vehicle)) readingsOf.set(r.vehicle, [...(readingsOf.get(r.vehicle) ?? []), r]);
@@ -201,7 +250,7 @@ export function buildReport(input: ReportInput): Report {
     ivsOf.set(v.id, list);
     intervals.push(...list);
   }
-  for (const c of counted) {
+  for (const c of pool) {
     if (c.vehicle === null) continue;
     const rs = readingsOf.get(c.vehicle) ?? [];
     const k = lowerBound(rs.map((r) => r.at), c.start + 1) - 1; // the last reading at or before the start
@@ -269,7 +318,7 @@ export function buildReport(input: ReportInput): Report {
   interface Series { starts: number[]; prefix: number[]; list: Counted[] }
   const seriesOf = new Map<string, Series>();
   for (const v of input.vehicles) {
-    const list = counted.filter((c) => c.vehicle === v.id).sort((x, y) => x.start - y.start);
+    const list = pool.filter((c) => c.vehicle === v.id).sort((x, y) => x.start - y.start);
     const prefix = [0];
     for (const c of list) prefix.push(prefix[prefix.length - 1]! + c.miles);
     seriesOf.set(v.id, { starts: list.map((c) => c.start), prefix, list });
@@ -360,7 +409,7 @@ export function buildReport(input: ReportInput): Report {
       flags: [...(input.homeUnconfirmed ? ['home_unconfirmed' as const] : []), ...(s.officeLost ? ['office_lost' as const] : [])],
     };
   });
-  return { years, intervals };
+  return { report: { years, intervals }, pool };
 }
 
 /** OUT-09: the interval spans a gap when some local date from its first reading's to its last one's lies inside the periods' hull but in none of them. */
