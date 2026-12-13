@@ -5,8 +5,8 @@ import type { ImportConfirm } from '../../src/storage/vaultFile';
 type Here = ImportConfirm['here'];
 const base = (o: { sources?: boolean; missingFromBackup?: number; here?: Partial<Here> } = {}): ImportConfirm => ({
   sources: o.sources ?? false, missingFromBackup: o.missingFromBackup ?? 0,
-  file: { rawSources: 2, answers: 3, settings: 1 },
-  here: { rawSources: 5, answers: 7, settings: 1, changedSinceExport: false, exportedAt: null, ...o.here },
+  file: { rawSources: 2, answers: 3, settings: 1, facts: 0, cutoff: null },
+  here: { rawSources: 5, answers: 7, settings: 1, facts: 0, cutoff: null, changedSinceExport: false, exportedAt: null, ...o.here },
 });
 
 describe('confirmText (STO-06, STO-07)', () => {
@@ -20,5 +20,10 @@ describe('confirmText (STO-06, STO-07)', () => {
     expect(confirmText(base({ sources: true }))).toContain('7 answers, 1 settings, 5 files');
     expect(confirmText(base({ sources: true }))).not.toContain('will be removed');
     expect(confirmText(base({ sources: true, missingFromBackup: 3 }))).toContain('3 files here are not in the backup and will be removed.');
+  });
+  it('STO-13: names the kept history facts and the cutoff the import replaces', () => {
+    const t = confirmText(base({ here: { facts: 40, cutoff: '2024-01-01' } }));
+    expect(t).toContain('40 kept history facts, history cutoff 2024-01-01');
+    expect(confirmText(base())).not.toContain('history');
   });
 });

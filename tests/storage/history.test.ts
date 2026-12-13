@@ -83,12 +83,37 @@ describe('STO-05, STO-06 the setting and the facts travel with the vault', () =>
     expect(readPreservedFacts(target)).toEqual(facts());
   });
 
-  it('a file saved at schema 3 (no facts) is accepted and empties the facts', async () => {
+  it('a file saved at schema 3 (no facts) is accepted while no row is cut, and empties the facts', async () => {
     commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
     const old = JSON.stringify({ format: 'tripsheet-vault', schema: 3, exportedAt: NOW, tables: { answer: [], setting: [] } });
     importVaultFile(vault, loadVaultFile(s3, enc(old)), NOW + 1, true);
     expect(readPreservedFacts(vault)).toBeNull();
     expect(readHistoryCutoff(vault)).toBeNull();
+  });
+
+  it('P1: a vault file that does not cover the facts of cut rows is refused, with the vault untouched', async () => {
+    await sourceRows();
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    const before = JSON.stringify([vault.selectObjects('SELECT * FROM history_fact'), vault.selectObjects('SELECT * FROM setting')]);
+    const none = JSON.stringify({ format: 'tripsheet-vault', schema: 3, exportedAt: NOW, tables: { answer: [], setting: [] } });
+    expect(() => importVaultFile(vault, loadVaultFile(s3, enc(none)), NOW + 1, true)).toThrow(/made before you removed history older than 2023-12-31/);
+    // Facts with an earlier seam do not cover either.
+    const earlier = await fresh();
+    commitHistoryRemoval(earlier, { removed: [], cut: [], cutoff: { ...cutoff, at: T - 86_400_000 }, facts: { ...facts(), at: T - 86_400_000, pickups: [], visits: [], trips: [] } });
+    expect(() => importVaultFile(vault, loadVaultFile(s3, enc(exportVault(earlier, NOW))), NOW + 1, true)).toThrow(/Importing it would lose what was kept/);
+    expect(JSON.stringify([vault.selectObjects('SELECT * FROM history_fact'), vault.selectObjects('SELECT * FROM setting')])).toBe(before);
+    // A file made after the removal covers them.
+    const same = exportVault(vault, NOW);
+    expect(importVaultFile(vault, loadVaultFile(s3, enc(same)), NOW + 1, true)).toBeNull();
+    expect(readPreservedFacts(vault)).toEqual(facts());
+  });
+
+  it('P1: a vault holding only facts asks before they are replaced, and says what they are', async () => {
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    const other = await fresh();
+    const c = importVaultFile(vault, loadVaultFile(s3, enc(exportVault(other, NOW))), NOW + 1, false);
+    expect(c).toMatchObject({ here: { facts: 5, cutoff: '2024-01-01' }, file: { facts: 0, cutoff: null } });
+    expect(readPreservedFacts(vault)).toEqual(facts());
   });
 
   it('refuses a bad fact, an unknown fact kind and a bad setting, naming the row', async () => {
@@ -103,6 +128,17 @@ describe('STO-05, STO-06 the setting and the facts travel with the vault', () =>
       ['a cutoff that is not January 1', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-02-01', at: T, removedAt: NOW }) }]; }), /setting 1: its value is not valid/],
       ['a seam after the date', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-01-01', at: Date.UTC(2024, 5, 1), removedAt: NOW }) }]; }), /setting 1: its value is not valid/],
     ];
+    const fact = (i: number, v: object): Uint8Array => edit((o) => { o.tables.history_fact[i]!.json = JSON.stringify(v); });
+    cases.push(
+      ['a seam out of range', edit((o) => { o.tables.history_fact[0]!.json = JSON.stringify({ ...JSON.parse(o.tables.history_fact[0]!.json), at: 1e15 }); }), /history_fact 1: its seam is out of range/],
+      ['a visit after the seam', fact(2, { start: T + 5, end: T + 6, position: pt, semanticType: 'HOME' }), /history_fact 3: it starts at or after the seam/],
+      ['a trip of 100 000 miles', fact(4, { vehicle: 'my-car', start: T - 100, miles: 100_000, dashcam: false, business: false }), /history_fact 5: more miles/],
+      ['a cutoff before the facts end', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-01-01', at: T - 1000, removedAt: NOW }) }]; }), /the facts end after the history cutoff/],
+      ['a cutoff without facts', edit((o) => { o.tables.history_fact = []; }), /a history cutoff without file facts/],
+      ['facts without a file fact', edit((o) => { o.tables.history_fact = o.tables.history_fact.slice(1); }), /facts without a file fact/],
+      ['too many clock facts', edit((o) => { for (let i = 0; i < 1000; i++) o.tables.history_fact.push(o.tables.history_fact[3]!); }), /more than 1000 clock facts/],
+    );
+    expect(() => loadVaultFile(s3, edit((o) => { o.tables.setting[0]!.json = JSON.stringify({ date: '2024-01-01', at: T, removedAt: NOW }); }), T - 1)).toThrow(/a history cutoff in the future/);
     for (const [name, bytes, re] of cases) {
       const target = await fresh();
       expect(() => loadVaultFile(s3, bytes), name).toThrow(re);
@@ -132,9 +168,15 @@ describe('STO-07 backup and restore keep cut rows', () => {
 
   it('a DoorDash entry whose bytes differ from its file id is refused unless it says it was cut', async () => {
     await sourceRows();
+    const noFacts = join(await makeBackup(vault, NOW));
+    // A cut time is believed only with the facts of a removal in the same backup (STO-13, P2-4).
+    await expect(checkBackup(s3, noFacts)).rejects.toThrow(/cut time/);
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
     const zip = join(await makeBackup(vault, NOW));
     // The row is cut, so it is accepted; the same manifest without cutBefore is refused.
     await expect(checkBackup(s3, zip)).resolves.toBeDefined();
+    const late = withManifest(zip, (m) => { m.sources[0]!.cutBefore = Date.UTC(2030, 0, 1); return m; });
+    await expect(checkBackup(s3, late)).rejects.toThrow(/cut time/);
     const plain = withManifest(zip, (m) => { delete m.sources[0]!.cutBefore; return m; });
     await expect(checkBackup(s3, plain)).rejects.toThrow(/damaged or was changed/);
     const badCut = withManifest(zip, (m) => { m.sources[0]!.cutBefore = -1; return m; });

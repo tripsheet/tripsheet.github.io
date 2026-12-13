@@ -3,7 +3,7 @@ import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { ImportError, damaged } from './importError';
 import { pack, unpackDigest } from './gzip';
 import { addRawSource, listRawSources, markExported, readRawSourceById, type SourceKind } from './vault';
-import { loadVaultFile, needsConfirm, replaceVault, vaultJson, type ImportConfirm } from './vaultFile';
+import { cutoffDate, loadVaultFile, needsConfirm, seamOf, replaceVault, vaultJson, type ImportConfirm } from './vaultFile';
 import { readZip, writeZip } from './zip';
 
 const SOURCES_FORMAT = 'tripsheet-sources';
@@ -113,7 +113,15 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
       try { s.bytes = await pack(s.bytes); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be compressed`); }
     }
   }
-  return { sources, temp: loadVaultFile(sqlite3, vaultJson) };
+  const temp = loadVaultFile(sqlite3, vaultJson);
+  // STO-13: a `cutBefore` is believed only when the backup's own vault holds the facts of a removal and the time is no later than
+  // the seam or the cutoff's own January 1 (a row cut at import is cut at that January 1, which the seam never passes).
+  const seam = seamOf(temp), date = cutoffDate(temp);
+  const bound = seam === null ? -1 : Math.max(seam, date === null ? 0 : Date.UTC(Number(date.slice(0, 4)), 0, 1) + 14 * 3_600_000);
+  for (const [i, s] of sources.entries()) {
+    if (s.cutBefore !== undefined && s.cutBefore > bound) { temp.close(); throw bad(`source ${i + 1}: cut time`); }
+  }
+  return { sources, temp };
 }
 
 /** STO-07 step 5: one vault transaction; the temp database is closed always. Returns the confirmation when one is needed. */
