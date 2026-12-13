@@ -7,12 +7,13 @@ import { clearDrive, type ReportInput, type YearSettings } from '../core/report'
 import { pointsIn } from '../core/track';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
+import type { PreservedFacts } from '../core/history';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
 import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
-import { readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
+import { cutoffMs, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
 import type { DayText, Offer, StoredAnswer, VehicleRow, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -262,13 +263,18 @@ export function dayTexts(work: Database, items: readonly Item[], first: number, 
 export const readItems = (work: Database): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
 
 /** OUT-11, OUT-08: the index of work days and weeks; empty when the working DB was never written. */
-export function readWorkDays(vault: Database, work: Database, stored?: readonly Item[]): WorkDayIndex {
+export function readWorkDays(vault: Database, work: Database, stored?: readonly Item[], hideOld = true): WorkDayIndex {
   const at = computedAt(work);
-  const { timeZone } = readVaultInputs(vault);
+  const inputs = readVaultInputs(vault);
+  const { timeZone } = inputs;
   if (at === null) return { computedAt: 0, timeZone, days: [], weeks: [] };
   const items = stored ?? readItems(work);
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
-  const days = workDays(items, homeKnown, timeZone, otherReviews(work).map((r) => r.key.start));
+  const all = workDays(items, homeKnown, timeZone, otherReviews(work).map((r) => r.key.start));
+  // STO-13 (i): out of history: a work day that ends before the cutoff is not listed, nor is a week left with no day. The report and the queue
+  // read the whole index (`hideOld` false) and filter by their own rules.
+  const from = hideOld ? cutoffMs(inputs) : null;
+  const days = from === null ? all : all.filter((d) => items[d.last]!.end >= from);
   return { computedAt: at, timeZone, days, weeks: weeks(days) };
 }
 
@@ -319,8 +325,13 @@ const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01
 
 /** The report's input from the vault and the working DB (design 0034, 5.7). */
 export function reportInput(vault: Database, work: Database, items: readonly Item[]): ReportInput {
+  return reportInputOf(vault, items, outputOf<HomeResult>(work, 'home')?.homes ?? []);
+}
+
+/** STO-13: the same from a run's own items and homes (the safety check builds it for both runs); `preserved` defaults to the vault's. */
+export function reportInputOf(vault: Database, items: readonly Item[], homes: HomeResult['homes'], preserved?: PreservedFacts | null): ReportInput {
   const inputs = readVaultInputs(vault);
-  const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
+  const facts = preserved === undefined ? inputs.preserved : preserved;
   const office = readYearSettings(vault, 'homeOffice'), accepted = readYearSettings(vault, 'acceptedOrders');
   const settings = new Map<number, YearSettings>();
   for (const y of new Set([...office.keys(), ...accepted.keys()])) {
@@ -337,5 +348,6 @@ export function reportInput(vault: Database, work: Database, items: readonly Ite
     explained: readAnswers(vault, ['odometerIntervals']).map((r) => r.value as IntervalAnswer), // VEH-09, design 0040
     settings,
     homeUnconfirmed: homes.some((h) => h.source === 'night_visits'), // D-38 (2)
+    preserved: facts === null ? null : { at: facts.at, trips: facts.trips }, // STO-13
   };
 }

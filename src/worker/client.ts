@@ -3,7 +3,7 @@ import type { AnswerKind } from '../storage/vault';
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { FirstCarQuestion, ImportSummary, OverlapRange, QueueIndex, ReportIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, TracePage, LogPage, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
+import type { FirstCarQuestion, HistoryPlan, HistoryResult, ImportSummary, OverlapRange, QueueIndex, ReportIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, TracePage, LogPage, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
   /** `compressing`: STO-12's startup pass, rows done of total. */
@@ -18,7 +18,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number) => void>();
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
@@ -43,7 +43,7 @@ function start(): void {
     progressOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -72,6 +72,19 @@ function request(req: Body<StorageRequest>, transfer: Transferable[] = [], onPro
     worker!.postMessage({ id, ...req } as StorageRequest, transfer);
   });
 }
+
+/** STO-13: what removing old history would free, per year, and the cutoff in force. */
+export const getHistoryPlan = (): Promise<HistoryPlan> => request({ type: 'planHistory' }).then((r) => {
+  if (!r.plan) throw new Error('No answer from storage.');
+  return r.plan;
+});
+/** STO-13: remove everything before January 1 of `year` (the worker checks the result first and refuses on any difference). */
+export const removeHistoryBefore = (year: number): Promise<HistoryResult> => request({ type: 'removeHistory', year }).then((r) => {
+  if (!r.history) throw new Error('No answer from storage.');
+  return r.history;
+});
+/** STO-13 (Q1 b): deletes the cutoff setting only; the kept facts stay. */
+export const resetHistoryCutoff = (): Promise<StorageStatus> => request({ type: 'resetHistoryCutoff' }).then((r) => r.status);
 
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
 /** OUT-11: the work days and weeks of the working DB. */

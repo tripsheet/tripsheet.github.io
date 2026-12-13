@@ -26,6 +26,14 @@ function zoneOffset(t: number, timeZone: string): number {
   return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - Math.floor(t / 1000) * 1000;
 }
 
+/** STO-13: local midnight of January 1 of `year` in the zone, as `{date, ms}`. */
+export function localYearStart(year: number, timeZone: string): { date: string; ms: number } {
+  const guess = Date.UTC(year, 0, 1);
+  const first = guess - zoneOffset(guess, timeZone);
+  const ms = guess - zoneOffset(first, timeZone); // once more: the offset at the result decides
+  return { date: `${String(year).padStart(4, '0')}-01-01`, ms };
+}
+
 /**
  * SRC-11: the cutoff. The local date of `nowMs` minus 6 months gives a year (July to December: this year; January
  * to June: the year before); the cutoff is January 1 of that year minus 2, at local midnight.
@@ -35,11 +43,7 @@ export function timelineKeepFrom(nowMs: number, timeZone: string): { date: strin
   const parts = f.formatToParts(nowMs);
   const num = (type: string): number => Number(parts.find((x) => x.type === type)!.value);
   const y = num('year'), m = num('month');
-  const C = (m >= 7 ? y : y - 1) - 2;
-  const guess = Date.UTC(C, 0, 1);
-  const first = guess - zoneOffset(guess, timeZone);
-  const ms = guess - zoneOffset(first, timeZone); // once more: the offset at the result decides
-  return { date: `${String(C).padStart(4, '0')}-01-01`, ms };
+  return localYearStart((m >= 7 ? y : y - 1) - 2, timeZone);
 }
 
 // ---- Projection (design 0028, section 4): what SRC-01 reads, nothing else ----
@@ -136,6 +140,36 @@ export function positionsOnlyCopy(stored: string): string | null {
   if (a === null || typeof a !== 'object' || a.format !== COPY_FORMAT || a.version !== 2) return null;
   if (!Array.isArray(a.segmentIndex) || a.segmentIndex.length === 0 || !Array.isArray(a.signalIndex) || !Array.isArray(a.rawSignals)) return null;
   return stringify({ format: COPY_FORMAT, version: 2, segmentIndex: [], semanticSegments: [], signalIndex: a.signalIndex, rawSignals: a.rawSignals });
+}
+
+/**
+ * STO-13 (design 0041, 5.3): a stored Timeline text cut at `cutMs` by SRC-11's rule: segments ending before it and raw positions
+ * before it are left out, every kept one keeps its original index. A copy is cut in place; a full export stored before design 0028
+ * becomes a version-2 copy. `left` counts the segments and positions kept; 0 means the file holds nothing from `cutMs` on.
+ * Returns null when the text is not a Timeline text or is too large for the compactor.
+ */
+export function cutCopy(stored: string, cutMs: number): { text: string; left: number; changed: boolean } | null {
+  let a: Record<string, Json>;
+  try { a = JSON.parse(stored) as Record<string, Json>; } catch { return null; }
+  if (a === null || typeof a !== 'object' || Array.isArray(a)) return null;
+  if (a.format !== COPY_FORMAT) {
+    const c = createTimelineCompactor(cutMs);
+    c.push(stored);
+    const r = c.end();
+    if (!r.ok) return r.code === 'TL_ALL_OLD' ? { text: stored, left: 0, changed: true } : null;
+    return { text: r.text, left: r.kept + r.positions, changed: true };
+  }
+  const segs = a.semanticSegments, index = a.segmentIndex;
+  if (!Array.isArray(segs) || !Array.isArray(index) || segs.length !== index.length) return null;
+  const sigs = Array.isArray(a.rawSignals) ? a.rawSignals : [], sigIndex = Array.isArray(a.signalIndex) ? a.signalIndex : [];
+  if (sigs.length !== sigIndex.length) return null;
+  const keepSeg = segs.map((v) => { const end = isObj(v) ? parseTime(v.endTime) : null; return end === null || end >= cutMs; });
+  const keepSig = sigs.map((v) => { const p = readPosition(v); return p !== null && p.time >= cutMs; });
+  const nSeg = keepSeg.filter(Boolean).length, nSig = keepSig.filter(Boolean).length;
+  const changed = nSeg < segs.length || nSig < sigs.length;
+  const out: Record<string, Json> = { ...a, segmentIndex: index.filter((_, i) => keepSeg[i]), semanticSegments: segs.filter((_, i) => keepSeg[i]) };
+  if (Array.isArray(a.rawSignals)) { out.signalIndex = sigIndex.filter((_, i) => keepSig[i]); out.rawSignals = sigs.filter((_, i) => keepSig[i]); }
+  return { text: changed ? stringify(out) : stored, left: nSeg + nSig, changed };
 }
 
 // ---- Scanner states ----

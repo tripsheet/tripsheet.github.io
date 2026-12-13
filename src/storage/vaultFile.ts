@@ -8,17 +8,21 @@ import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';
 import {
-  ANSWER_KINDS, MAX_INTERVAL_ANSWERS, MAX_TRIP_VEHICLE_ANSWERS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
+  ANSWER_KINDS, HISTORY_CUTOFF_KEY, MAX_INTERVAL_ANSWERS, MAX_TRIP_VEHICLE_ANSWERS, VAULT_MIGRATIONS, answerKey, markExported, migrateVault, readExportState, type AnswerKind,
 } from './vault';
 
 /** STO-05: the allowlist. A table joins it in the migration that creates it, with its three change triggers (STO-08). */
 export const EXPORTED_TABLES: readonly { name: string; orderBy: string; omit: readonly string[] }[] = [
   { name: 'answer', orderBy: 'seq', omit: ['seq'] },
   { name: 'setting', orderBy: 'key', omit: [] },
+  { name: 'history_fact', orderBy: 'seq', omit: ['seq'] }, // STO-13
 ];
 
 /** REV-07: a trip answer keeps at most this many facts, none twice. */
 export const MAX_KEPT_FACTS = 500;
+/** STO-13: a seam lies in 1900 to 2100; a removal writes a few clock facts. */
+const FACT_FIRST_MS = Date.UTC(1900, 0, 1), FACT_LAST_MS = Date.UTC(2100, 0, 1);
+const MAX_CLOCK_FACTS = 1000;
 export const MAX_VAULT_JSON_BYTES = 16 * 1024 * 1024;
 export const WEEK_MS = 7 * 24 * 3600 * 1000;
 const FORMAT = 'tripsheet-vault';
@@ -114,6 +118,7 @@ const validTimeZone = (v: unknown): boolean => {
 /** OUT-12, OUT-13 (design 0032): the value check of a setting key, or null for a key this version does not know. */
 function settingCheck(key: string): ((v: unknown) => boolean) | null {
   if (key === 'timeZone') return validTimeZone;
+  if (key === HISTORY_CUTOFF_KEY) return historyCutoffOk;
   const yearOk = /^(?:homeOffice|acceptedOrders)\/(\d{4})$/.exec(key);
   if (yearOk !== null && !isSettingYear(Number(yearOk[1]))) return null; // OUT-12, OUT-13: the worker's year range
   if (/^homeOffice\/\d{4}$/.test(key)) {
@@ -122,6 +127,28 @@ function settingCheck(key: string): ((v: unknown) => boolean) | null {
   if (/^acceptedOrders\/\d{4}$/.test(key)) return (v) => isObject(v) && sameKeys(v, ['on']) && typeof v.on === 'boolean';
   return null;
 }
+
+/** STO-13: `date` a real January 1, `at` (the seam T) an integer not after that date's midnight in any zone, `removedAt` an integer. */
+const historyCutoffOk = (v: unknown): boolean => {
+  if (!isObject(v) || !sameKeys(v, ['date', 'at', 'removedAt']) || !str(v.date) || !int(v.at) || !int(v.removedAt)) return false;
+  const m = /^(\d{4})-01-01$/.exec(v.date);
+  return m !== null && isSettingYear(Number(m[1])) && isRealDate(v.date) && v.at <= Date.UTC(Number(m[1]), 0, 1) + 14 * 3_600_000 && v.at >= 0 && v.removedAt >= 0;
+};
+
+const fixKeyOk = (v: unknown): boolean => isObject(v) && sameKeys(v, ['epoch', 'lat', 'lng']) && num(v.epoch) && num(v.lat) && num(v.lng);
+/** STO-13, STO-06: the shape of each `history_fact` kind (design 0041, section 4); a bad row refuses the whole file. */
+const FACT_SHAPES: Record<'file' | 'pickup' | 'visit' | 'clock' | 'trip', (a: Json) => boolean> = {
+  file: (a) => sameKeys(a, ['fileId', 'kind', 'fileName', 'at']) && str(a.fileId) && /^[0-9a-f]{64}$/.test(a.fileId) && oneOf(a.kind, ['timeline', 'doordash', 'dashcam', 'sms']) && str(a.fileName) && int(a.at),
+  pickup: (a) => sameKeys(a, ['store', 'order', 'attach', 'stop', 'position', 'source', 'visitHome']) && str(a.store) && str(a.order)
+    && oneOf(a.attach, ['EVT-01', 'EVT-02', 'EVT-03', 'EVT-07']) && isObject(a.stop) && sameKeys(a.stop, ['start', 'end']) && range(a.stop) && pos(a.position)
+    && oneOf(a.source, ['dashcam_arrival', 'dashcam_fix', 'timeline_visit', 'timeline_activity', 'timeline_point', 'event_fix', 'interpolated']) && typeof a.visitHome === 'boolean',
+  visit: (a) => sameKeys(a, ['start', 'end', 'position', 'semanticType']) && range(a) && pos(a.position) && (a.semanticType === null || str(a.semanticType)),
+  clock: (a) => sameKeys(a, ['key', 'lastKey', 'winningBinMs', 'anchors', 'lastDay']) && fixKeyOk(a.key) && fixKeyOk(a.lastKey) && num(a.winningBinMs) && int(a.lastDay)
+    && Array.isArray(a.anchors) && a.anchors.length <= 100_000
+    && a.anchors.every((x: unknown) => isObject(x) && sameKeys(x, ['atEpoch', 'offsetMs', 'votes', 'firstEpoch']) && num(x.atEpoch) && num(x.offsetMs) && int(x.votes) && num(x.firstEpoch)),
+  trip: (a) => sameKeys(a, ['vehicle', 'start', 'miles', 'dashcam', 'business']) && isId(a.vehicle) && int(a.start) && num(a.miles) && a.miles >= 0
+    && typeof a.dashcam === 'boolean' && typeof a.business === 'boolean',
+};
 
 /** STO-06 step 1: the size and UTF-8 checks, then the JSON. */
 function parseVaultJson(bytes: Uint8Array): unknown {
@@ -135,7 +162,7 @@ function parseVaultJson(bytes: Uint8Array): unknown {
  * STO-06 steps 1 to 5: an untrusted file into an in-memory database at the current schema, fully checked.
  * Nothing is written to the vault. The caller closes the returned database. Any refusal closes it here.
  */
-export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array): Database {
+export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array, now: number = Date.now()): Database {
   const file = parseVaultJson(bytes);
   if (!isObject(file) || file.format !== FORMAT) throw new ImportError(MSG_NOT_VAULT);
   if (!sameKeys(file, ['format', 'schema', 'exportedAt', 'tables'])) throw new ImportError(damaged('envelope: fields'));
@@ -170,7 +197,7 @@ export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array): Databa
       });
     }
     migrateVault(temp);
-    checkRows(temp);
+    checkRows(temp, now);
     return temp;
   } catch (e) {
     temp.close();
@@ -179,7 +206,7 @@ export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array): Databa
 }
 
 /** STO-06 step 5: kind, shape, key; vehicle references and VEH-06; setting key and value. */
-function checkRows(temp: Database): void {
+function checkRows(temp: Database, now: number): void {
   const rows = temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq');
   const vehicleIds = new Set<string>();
   const readings: { vehicle: string; at: number; miles: number; row: number }[] = [];
@@ -218,6 +245,41 @@ function checkRows(temp: Database): void {
     const at = `answer ${readings[conflict.index]!.row}`;
     throw new ImportError(damaged(conflict.kind === 'same' ? `${at}: two readings at the same time (VEH-06)` : `${at}: odometer reading out of order (VEH-06)`));
   }
+  // STO-13: each fact's shape, then the facts against each other (the seam T is stored in every `file` fact).
+  const seams: number[] = [];
+  let clocks = 0, others = 0;
+  const starts: { at: string; start: number }[] = [];
+  temp.selectObjects('SELECT kind, json FROM history_fact ORDER BY seq').forEach((r, i) => {
+    const at = `history_fact ${i + 1}`;
+    const shape = Object.hasOwn(FACT_SHAPES, r.kind as string) ? FACT_SHAPES[r.kind as keyof typeof FACT_SHAPES] : null;
+    if (shape === null) throw new ImportError(damaged(`${at}: its kind is not known`));
+    let value: unknown;
+    try { value = JSON.parse(r.json as string); } catch { throw new ImportError(damaged(`${at}: its text is not JSON`)); }
+    if (!isObject(value) || !shape(value)) throw new ImportError(damaged(`${at}: its shape is wrong`));
+    const v = value as Record<string, unknown> & { stop?: { start: number } };
+    switch (r.kind) {
+      case 'file':
+        if ((v.at as number) < FACT_FIRST_MS || (v.at as number) > FACT_LAST_MS) throw new ImportError(damaged(`${at}: its seam is out of range`));
+        if (seams.length > 0 && (v.at as number) < seams[seams.length - 1]!) throw new ImportError(damaged(`${at}: its seam is before an earlier one`));
+        seams.push(v.at as number);
+        break;
+      case 'clock': if (++clocks > MAX_CLOCK_FACTS) throw new ImportError(damaged(`${at}: more than ${MAX_CLOCK_FACTS} clock facts`)); others++; break;
+      case 'pickup': others++; starts.push({ at, start: v.stop!.start }); break;
+      case 'visit': others++; starts.push({ at, start: v.start as number }); break;
+      case 'trip':
+        others++; starts.push({ at, start: v.start as number });
+        break;
+    }
+  });
+  const seam = seams.length === 0 ? null : seams[seams.length - 1]!;
+  if (seam === null && others > 0) throw new ImportError(damaged('history_fact: facts without a file fact'));
+  for (const x of starts) if (x.start >= seam!) throw new ImportError(damaged(`${x.at}: it starts at or after the seam`));
+  const cutoffRow = temp.selectValue("SELECT json FROM setting WHERE key = 'historyCutoff'") as string | undefined;
+  if (cutoffRow !== undefined) {
+    const c = JSON.parse(cutoffRow) as { at?: number };
+    if (typeof c.at !== 'number' || seam === null) throw new ImportError(damaged('setting: a history cutoff without file facts'));
+    if (c.at > now) throw new ImportError(damaged('setting: a history cutoff in the future'));
+  }
   temp.selectObjects('SELECT key, json FROM setting ORDER BY key').forEach((r, i) => {
     const at = `setting ${i + 1}`;
     const check = settingCheck(r.key as string);
@@ -229,7 +291,7 @@ function checkRows(temp: Database): void {
 }
 
 /** What a vault or a file holds, for the confirmation (STO-06). */
-export interface Holding { rawSources: number; answers: number; settings: number }
+export interface Holding { rawSources: number; answers: number; settings: number; /** STO-13: kept history facts. */ facts: number; /** STO-13: the history cutoff's date, when one is set. */ cutoff: string | null }
 /** STO-06: sent instead of writing when the import would replace data and the user has not confirmed. */
 export interface ImportConfirm {
   /** `true` for a backup restore, which also replaces raw sources. */
@@ -241,7 +303,11 @@ export interface ImportConfirm {
 }
 
 const count = (db: Database, table: string): number => db.selectValue(`SELECT count(*) FROM "${table}"`) as number;
-const holding = (db: Database): Holding => ({ rawSources: 0, answers: count(db, 'answer'), settings: count(db, 'setting') });
+export const cutoffDate = (db: Database): string | null => {
+  const j = db.selectValue("SELECT json FROM setting WHERE key = 'historyCutoff'") as string | undefined;
+  return j === undefined ? null : (JSON.parse(j) as { date: string }).date;
+};
+const holding = (db: Database): Holding => ({ rawSources: 0, answers: count(db, 'answer'), settings: count(db, 'setting'), facts: count(db, 'history_fact'), cutoff: cutoffDate(db) });
 
 /**
  * STO-06, STO-07: inside the write transaction, so it cannot race: null when the import may go on (nothing to
@@ -251,7 +317,7 @@ const holding = (db: Database): Holding => ({ rawSources: 0, answers: count(db, 
 export function needsConfirm(vault: Database, temp: Database, fileSources: string[] | null, replace: boolean): ImportConfirm | null {
   const sources = fileSources !== null;
   const here = { ...holding(vault), rawSources: count(vault, 'raw_source') };
-  const holds = here.answers > 0 || here.settings > 0 || (sources && here.rawSources > 0);
+  const holds = here.answers > 0 || here.settings > 0 || here.facts > 0 || (sources && here.rawSources > 0);
   if (replace || !holds) return null;
   const state = readExportState(vault);
   return { sources, file: { ...holding(temp), rawSources: fileSources?.length ?? 0 },
@@ -265,20 +331,45 @@ export function needsConfirm(vault: Database, temp: Database, fileSources: strin
  * one vault transaction, after `needsConfirm`.
  */
 export function replaceVault(vault: Database, temp: Database, now: number): void {
-  vault.exec('DELETE FROM answer; DELETE FROM setting');
+  vault.exec('DELETE FROM answer; DELETE FROM setting; DELETE FROM history_fact');
   for (const r of temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')) {
     vault.exec({ sql: 'INSERT INTO answer (kind, key, json) VALUES (?, ?, ?)', bind: [r.kind as string, r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
   }
   for (const r of temp.selectObjects('SELECT key, json FROM setting ORDER BY key')) {
     vault.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?)', bind: [r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
   }
+  for (const r of temp.selectObjects('SELECT kind, json FROM history_fact ORDER BY seq')) { // STO-13: the facts travel with the setting
+    vault.exec({ sql: 'INSERT INTO history_fact (kind, json) VALUES (?, ?)', bind: [r.kind as string, JSON.stringify(JSON.parse(r.json as string))] });
+  }
   markExported(vault, now);
+}
+
+/** The seam of the facts a vault holds (the latest in its `file` facts), or null. */
+export const seamOf = (db: Database): number | null => {
+  const v = db.selectValue("SELECT max(json_extract(json, '$.at')) FROM history_fact WHERE kind = 'file'");
+  return typeof v === 'number' ? v : null;
+};
+
+/**
+ * STO-06, STO-13 (h): a vault file cannot bring back raw sources, so it must not drop what stands in for the ones a removal cut.
+ * A fixed text (the date is ours); null when the import may go on.
+ */
+export function historyLoss(vault: Database, temp: Database): string | null {
+  const cut = vault.selectValue('SELECT count(*) FROM raw_source WHERE cut_before IS NOT NULL') as number;
+  if (cut === 0) return null;
+  const mine = seamOf(vault), theirs = seamOf(temp);
+  if (theirs !== null && (mine === null || theirs >= mine)) return null;
+  const zone = vault.selectValue("SELECT json FROM setting WHERE key = 'timeZone'") as string | undefined;
+  const date = mine === null ? 'a removal' : new Intl.DateTimeFormat('en-CA', { timeZone: zone === undefined ? 'UTC' : (JSON.parse(zone) as string) }).format(mine);
+  return `This vault file was made before you removed history older than ${date}. Importing it would lose what was kept from that history. Restore a full backup made after the removal, or the one offered before it.`;
 }
 
 /** STO-06: one vault transaction; the temp database is closed always. Returns the confirmation when one is needed. */
 export function importVaultFile(vault: Database, temp: Database, now: number, replace: boolean): ImportConfirm | null {
   try {
     return vault.transaction(() => {
+      const loss = historyLoss(vault, temp);
+      if (loss !== null) throw new ImportError(loss);
       const confirm = needsConfirm(vault, temp, null, replace);
       if (confirm === null) replaceVault(vault, temp, now);
       return confirm;

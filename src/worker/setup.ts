@@ -74,7 +74,7 @@ export function readSetup(vault: Database, work: Database): SetupIndex {
     if (s.on) officeFound[y] = homes.some((h) => haversineMeters(h.position, s.office) <= HOME_RADIUS_METERS);
   }
   return {
-    timeZone, vehicles: vehiclesOf(inputs.vehicles.vehicles), assumed: inputs.vehicles.vehicles.length === 0, periods: inputs.vehicles.periods, defaults: inputs.vehicles.defaults, readings,
+    timeZone, history: inputs.cutoff, vehicles: vehiclesOf(inputs.vehicles.vehicles), assumed: inputs.vehicles.vehicles.length === 0, periods: inputs.vehicles.periods, defaults: inputs.vehicles.defaults, readings,
     years: [...years].sort((a, b) => b - a),
     homeOffice: Object.fromEntries(homeOffice), acceptedOrders: Object.fromEntries([...accepted].map(([y, s]) => [y, s.on])),
     officeFound, homes,

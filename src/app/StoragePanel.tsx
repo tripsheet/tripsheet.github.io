@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
 import { exportDue, type ImportConfirm } from '../storage/vaultFile';
+import { HistoryPanel } from './HistoryPanel';
 import { ImportPanel } from './ImportPanel';
 import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
 
@@ -20,8 +21,8 @@ const when = (t: number): string => new Date(t).toLocaleString();
 
 /** STO-06, STO-07 (Q1): plain text for the confirmation; every number is ours, nothing comes from the file's text. */
 export function confirmText(c: ImportConfirm): string {
-  const part = (h: { rawSources: number; answers: number; settings: number }): string =>
-    `${h.answers} answers, ${h.settings} settings${c.sources ? `, ${h.rawSources} files` : ''}`;
+  const part = (h: { rawSources: number; answers: number; settings: number; facts: number; cutoff: string | null }): string =>
+    `${h.answers} answers, ${h.settings} settings${c.sources ? `, ${h.rawSources} files` : ''}${h.facts > 0 ? `, ${h.facts} kept history facts${h.cutoff !== null ? `, history cutoff ${h.cutoff}` : ''}` : ''}`;
   const changed = c.here.changedSinceExport
     ? c.here.exportedAt === null
       ? 'This browser has changes that were never exported.'
@@ -119,6 +120,7 @@ export function StoragePanel() {
           </p>
           {error !== null && <p role="alert">{error}</p>}
           <ImportPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
+          <HistoryPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
         </>
       )}
     </section>

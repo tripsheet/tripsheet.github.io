@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { logCsv } from '../core/log';
 import type { LogPage, ReportIndex } from '../worker/protocol';
 import { downloadText, getLog, getReport, watchStorage, type StorageState } from '../worker/client';
-import { localYear, mi, monthDay, noticesOf, percent, plural, usd } from './reportText';
+import { historyNotice, localYear, mi, monthDay, noticesOf, percent, plural, usd } from './reportText';
 import './golden.css';
 import './report.css';
 import './log.css';
@@ -47,7 +47,8 @@ export function Log({ year }: { year: number }) {
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
       <h1>IRS mileage log, {year}</h1>
-      {page !== null && log === null ? <p>No results for {year}. Import files on the home page.</p> : null}
+      {page?.history && tz !== '' ? <p className="note">{historyNotice(page.history, tz)}</p> : null}
+      {page !== null && log === null ? <p>No results for {year}. {page.history !== null && year < Number(page.history.date.slice(0, 4)) ? 'This year is before the history cutoff.' : 'Import files on the home page.'}</p> : null}
       {log !== null && y !== null && index !== null ? (
         <>
           <div className="bar noprint">

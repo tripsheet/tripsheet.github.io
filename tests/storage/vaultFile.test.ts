@@ -81,7 +81,7 @@ describe('vault export and import (STO-05, STO-06)', () => {
 
   it('STO-05 an empty vault exports empty tables and round trips', async () => {
     const text = exportVault(vault, NOW);
-    expect(JSON.parse(text).tables).toEqual({ answer: [], setting: [] });
+    expect(JSON.parse(text).tables).toEqual({ answer: [], setting: [], history_fact: [] });
     const target = await fresh();
     doImport(target, text);
     expect(exportVault(target, NOW)).toBe(text);
@@ -134,9 +134,9 @@ describe('vault export and import (STO-05, STO-06)', () => {
   });
 
   describe('malformed files change nothing', () => {
-    const good = (): { format: string; schema: number; exportedAt: number; tables: { answer: Record<string, unknown>[]; setting: Record<string, unknown>[] } } => ({
+    const good = (): { format: string; schema: number; exportedAt: number; tables: { answer: Record<string, unknown>[]; setting: Record<string, unknown>[]; history_fact: Record<string, unknown>[] } } => ({
       format: 'tripsheet-vault', schema: VAULT_MIGRATIONS.length, exportedAt: NOW,
-      tables: { answer: [{ kind: 'flexMarks', key: '1/2', json: '{"start":1,"end":2}' }], setting: [] },
+      tables: { answer: [{ kind: 'flexMarks', key: '1/2', json: '{"start":1,"end":2}' }], setting: [], history_fact: [] },
     });
     const mutate = (f: (o: ReturnType<typeof good>) => void): string => { const o = good(); f(o); return JSON.stringify(o); };
     const cases: [string, string, RegExp][] = [

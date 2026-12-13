@@ -6,6 +6,8 @@ import type { ClockAnswer } from '../core/dashcam';
 import type { LatLng } from '../core/geo';
 import type { KeptAnswer, PipelineAnswers } from '../core/pipeline';
 import type { GasYes, PlaceLabel } from '../core/places';
+import { localYearStart } from '../core/timelineCompact';
+import { factRows, factsOf, type HistoryFactRow, type PreservedFacts } from '../core/history';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
 import type { ManualVenue } from '../core/venues';
@@ -48,6 +50,17 @@ export const VAULT_MIGRATIONS: readonly string[] = [
   `ALTER TABLE raw_source ADD COLUMN encoding TEXT NOT NULL DEFAULT 'none' CHECK (encoding IN ('none', 'gzip'));
    ALTER TABLE raw_source ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
    UPDATE raw_source SET size = length(bytes);`,
+  // STO-13 (design 0041): the instant a row was cut at (null: never cut), and the facts that stand for removed history. The facts
+  // are vault data (the raw data they stand for is gone), exported with the vault (STO-05) and watched by STO-08's triggers.
+  `ALTER TABLE raw_source ADD COLUMN cut_before INTEGER;
+   CREATE TABLE history_fact (
+     seq  INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL CHECK (kind IN ('file', 'pickup', 'visit', 'clock', 'trip')),
+     json TEXT NOT NULL
+   ) STRICT;
+   CREATE TRIGGER history_fact_changed_insert AFTER INSERT ON history_fact BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER history_fact_changed_update AFTER UPDATE ON history_fact BEGIN UPDATE export_state SET changed = 1; END;
+   CREATE TRIGGER history_fact_changed_delete AFTER DELETE ON history_fact BEGIN UPDATE export_state SET changed = 1; END;`,
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -67,7 +80,8 @@ export function migrateVault(db: Database, migrations: readonly string[] = VAULT
 export type SourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms';
 export type SourceEncoding = 'none' | 'gzip';
 /** STO-12: `bytes` is the row as stored (gzip-compressed for `gzip`); `size` is the length of the stored bytes uncompressed. */
-export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; encoding: SourceEncoding; size: number; bytes: Uint8Array }
+/** STO-13: `cutBefore` is the seam the row was cut at, or null when it never was. */
+export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; encoding: SourceEncoding; size: number; cutBefore: number | null; bytes: Uint8Array }
 /** A raw source without its bytes: what recompute lists before reading the rows one by one (STO-11). */
 export type RawSourceInfo = Omit<RawSource, 'bytes'>;
 
@@ -75,10 +89,10 @@ export type RawSourceInfo = Omit<RawSource, 'bytes'>;
  * STO-01: one row per file; a SHA-256 already stored is ignored, so its import order stays the first one's. Returns whether a row
  * was added. STO-12: `encoding` and `size` default to `none` and the bytes' length.
  */
-export function addRawSource(db: Database, s: Omit<RawSource, 'id' | 'encoding' | 'size'> & { encoding?: SourceEncoding; size?: number }): boolean {
+export function addRawSource(db: Database, s: Omit<RawSource, 'id' | 'encoding' | 'size' | 'cutBefore'> & { encoding?: SourceEncoding; size?: number; cutBefore?: number | null }): boolean {
   db.exec({
-    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes, encoding, size) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes, s.encoding ?? 'none', s.size ?? s.bytes.length],
+    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes, encoding, size, cut_before) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes, s.encoding ?? 'none', s.size ?? s.bytes.length, s.cutBefore ?? null],
   });
   return db.changes() === 1;
 }
@@ -88,10 +102,10 @@ export function replaceRawSourceBytes(db: Database, sha256: string, gz: Uint8Arr
   db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ? WHERE sha256 = ?", bind: [gz, size, sha256] });
 }
 
-const INFO = 'SELECT id, kind, file_name, sha256, imported_at, encoding, size FROM raw_source';
+const INFO = 'SELECT id, kind, file_name, sha256, imported_at, encoding, size, cut_before FROM raw_source';
 const toInfo = (r: Record<string, unknown>): RawSourceInfo => ({
   id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string,
-  importedAt: r.imported_at as number, encoding: r.encoding as SourceEncoding, size: r.size as number,
+  importedAt: r.imported_at as number, encoding: r.encoding as SourceEncoding, size: r.size as number, cutBefore: (r.cut_before as number | null) ?? null,
 });
 
 /** STO-01, STO-11: every raw source in import order (SRC-07) without its bytes; read each by id, so no statement stays open across an await. */
@@ -101,7 +115,7 @@ export function listRawSources(db: Database): RawSourceInfo[] {
 
 /** STO-01, STO-12: one row's stored bytes by id, or null when it is gone. */
 export function readRawSourceById(db: Database, id: number): RawSource | null {
-  const r = db.selectObject(`SELECT id, kind, file_name, sha256, imported_at, encoding, size, bytes FROM raw_source WHERE id = ?`, [id]);
+  const r = db.selectObject(`SELECT id, kind, file_name, sha256, imported_at, encoding, size, cut_before, bytes FROM raw_source WHERE id = ?`, [id]);
   return r === undefined ? null : { ...toInfo(r), bytes: r.bytes as Uint8Array };
 }
 
@@ -115,11 +129,65 @@ export function readRawSource(db: Database, sha256: string): RawSource | null {
  * STO-09 (D-55), STO-12: in one vault transaction, delete the superseded files and replace the bytes of the trimmed ones (each row
  * keeps its id, name, file id, import time and order); the only code that removes or cuts a raw source besides a restore.
  */
-export function supersedeRawSources(db: Database, removed: readonly string[], trimmed: readonly { sha256: string; bytes: Uint8Array; size: number }[]): void {
+export function supersedeRawSources(
+  db: Database, removed: readonly string[], trimmed: readonly { sha256: string; bytes: Uint8Array; size: number }[],
+  /** STO-13 (f): dashcam files cut or removed at the history cutoff, in the same transaction. */
+  atCutoff: { removed: readonly string[]; cut: readonly { sha256: string; bytes: Uint8Array; size: number; cutBefore: number }[] } = { removed: [], cut: [] },
+): void {
   db.transaction(() => {
-    for (const sha256 of removed) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+    for (const sha256 of [...removed, ...atCutoff.removed]) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
     for (const t of trimmed) replaceRawSourceBytes(db, t.sha256, t.bytes, t.size);
+    for (const c of atCutoff.cut) refillRawSource(db, c.sha256, c.bytes, c.size, c.cutBefore);
   });
+}
+
+// ---- STO-13: history cutoff and preserved facts ----
+export const HISTORY_CUTOFF_KEY = 'historyCutoff';
+/** STO-13: `date` is K (a January 1, local), `at` the seam T in epoch ms, `removedAt` the time of the removal. */
+export interface HistoryCutoff { date: string; at: number; removedAt: number }
+
+export function readHistoryCutoff(db: Database): HistoryCutoff | null {
+  const j = db.selectValue('SELECT json FROM setting WHERE key = ?', [HISTORY_CUTOFF_KEY]) as string | undefined;
+  return j === undefined ? null : (JSON.parse(j) as HistoryCutoff);
+}
+
+/** STO-13: the cutoff setting's date as local midnight in the vault's zone (the date keeps, the zone may change); null when none. */
+export function cutoffMs(inputs: { cutoff: HistoryCutoff | null; timeZone: string }): number | null {
+  return inputs.cutoff === null ? null : localYearStart(Number(inputs.cutoff.date.slice(0, 4)), inputs.timeZone).ms;
+}
+
+/** STO-13 (g): a reset deletes the setting only; the facts and their seam stay (design 0041, Q1 option b). */
+export function resetHistoryCutoff(db: Database): void {
+  db.exec({ sql: 'DELETE FROM setting WHERE key = ?', bind: [HISTORY_CUTOFF_KEY] });
+}
+
+/** STO-13: the preserved facts, or null when no removal ever wrote any. */
+export function readPreservedFacts(db: Database): PreservedFacts | null {
+  return factsOf(db.selectObjects('SELECT kind, json FROM history_fact ORDER BY seq').map((r) => ({ kind: r.kind as HistoryFactRow['kind'], json: r.json as string })));
+}
+
+/**
+ * STO-13 (e): the one vault transaction of a removal: delete the removed rows, replace the cut rows' bytes (each keeps its id, name,
+ * file id, import time and order) and set `cut_before`, write the setting, and replace the facts. Any throw changes nothing.
+ */
+export function commitHistoryRemoval(
+  db: Database,
+  c: { removed: readonly string[]; cut: readonly { sha256: string; bytes: Uint8Array; size: number; cutBefore: number }[]; cutoff: HistoryCutoff; facts: PreservedFacts },
+): void {
+  db.transaction(() => {
+    for (const sha256 of c.removed) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+    for (const t of c.cut) {
+      db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ?, cut_before = ? WHERE sha256 = ?", bind: [t.bytes, t.size, t.cutBefore, t.sha256] });
+    }
+    db.exec({ sql: 'INSERT OR REPLACE INTO setting (key, json) VALUES (?, ?)', bind: [HISTORY_CUTOFF_KEY, JSON.stringify(c.cutoff)] });
+    db.exec('DELETE FROM history_fact');
+    for (const r of factRows(c.facts)) db.exec({ sql: 'INSERT INTO history_fact (kind, json) VALUES (?, ?)', bind: [r.kind, r.json] });
+  });
+}
+
+/** STO-13 (f): a cut row refilled in place from a new read (same id, name, import time and order). `cutBefore` null: no longer cut. */
+export function refillRawSource(db: Database, sha256: string, gz: Uint8Array, size: number, cutBefore: number | null): void {
+  db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ?, cut_before = ? WHERE sha256 = ?", bind: [gz, size, cutBefore, sha256] });
 }
 
 // ---- STO-02: answers ----
@@ -205,6 +273,8 @@ export interface VaultInputs {
   answers: PipelineAnswers; labels: PlaceLabel[]; flexMarks: TimeRange[]; timeZone: string;
   /** VEH-01 to VEH-04: each list in save order, latest last. Odometer readings are not pipeline input. */
   vehicles: VehicleInput;
+  /** STO-13: what stands for removed history, and the cutoff setting (null after a reset; the facts stay). */
+  preserved: PreservedFacts | null; cutoff: HistoryCutoff | null;
 }
 
 /** STO-02: every kind in save order, latest last. */
@@ -220,6 +290,7 @@ export function readVaultInputs(db: Database): VaultInputs {
   }
   const of = <K extends AnswerKind>(k: K): AnswerTypes[K][] => (by.get(k) ?? []) as AnswerTypes[K][];
   const tz = db.selectValue("SELECT json FROM setting WHERE key = 'timeZone'") as string | undefined;
+  let cached: { value: PreservedFacts | null } | undefined;
   return {
     answers: {
       clock: of('clock'), stretches: of('stretches'), notHome: of('notHome'), drives: of('drives'),
@@ -228,6 +299,9 @@ export function readVaultInputs(db: Database): VaultInputs {
     labels: of('labels'), flexMarks: of('flexMarks'),
     vehicles: { vehicles: of('vehicles'), periods: of('vehiclePeriods'), defaults: of('overlapDefaults') },
     timeZone: tz === undefined ? DEFAULT_TIME_ZONE : (JSON.parse(tz) as string),
+    // STO-13: the facts can be many rows; most callers only want the zone or the answers, so they are read on first use.
+    get preserved(): PreservedFacts | null { return (cached ??= { value: readPreservedFacts(db) }).value; },
+    cutoff: readHistoryCutoff(db),
   };
 }
 

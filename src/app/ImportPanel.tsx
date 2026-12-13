@@ -9,7 +9,7 @@ function fileLines(r: SourceResult): string[] {
   if (r.outcome === 'refused') return [`${r.fileName}: not imported: ${r.reason}`];
   // SRC-11, STO-10 (D-54): a stored version-1 copy that gained its raw positions.
   if (r.outcome === 'updated') return [`${r.fileName}: already imported; ${r.positions} raw positions added (${KIND_NAME[r.kind]})`];
-  const head = `${r.fileName}: ${r.outcome === 'added' ? 'added' : 'already imported'} (${KIND_NAME[r.kind]})`;
+  const head = `${r.fileName}: ${r.outcome === 'added' ? 'added' : r.outcome === 'refilled' ? 'refilled (it was cut earlier)' : 'already imported'} (${KIND_NAME[r.kind]})`;
   const more = r.moreWarnings > 0 ? [`and ${r.moreWarnings} more warnings`] : [];
   return [
     head, ...r.warnings.map((w) => `Warning: ${w}`), ...more,
@@ -33,6 +33,9 @@ function summaryLines(s: ImportSummary): string[] {
   }
   if (s.replaced.length > 0) lines.push(`Replaced by newer files: ${s.replaced.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
   if (s.trimmed.length > 0) lines.push(`Raw positions kept, the rest replaced by newer files: ${s.trimmed.map((r) => `${r.fileName} (${KIND_NAME[r.kind]})`).join(', ')}`);
+  // STO-13 (f): new dashcam files cut at the history cutoff after the run.
+  if (s.cutAtCutoff.cut.length > 0) lines.push(`Cut at the history cutoff: ${s.cutAtCutoff.cut.map((r) => r.fileName).join(', ')}`);
+  if (s.cutAtCutoff.removed.length > 0) lines.push(`Removed as older than the history cutoff: ${s.cutAtCutoff.removed.map((r) => r.fileName).join(', ')}`);
   if (s.rejected.length > 0) lines.push(`Files that could not be read: ${s.rejected.map((r) => `${r.fileName} — ${r.reason}`).join('; ')}`);
   if (s.outsideData.orders > 0) {
     lines.push(`${s.outsideData.orders} orders on these days have no location data, so no trip carries their miles: ${s.outsideData.days.join(', ')}`);

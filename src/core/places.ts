@@ -78,13 +78,21 @@ function localClock(timeZone: string): (ms: number) => { minute: number; date: s
   };
 }
 
+/** LOC-01: whether a visit starts at night (from 23:00 to 07:00 local), which makes it a home candidate. */
+export function startsAtNight(startMs: number, timeZone: string): boolean {
+  const m = localClock(timeZone)(startMs).minute;
+  return m >= NIGHT_FROM_MINUTE || m < NIGHT_TO_MINUTE;
+}
+
 /**
  * LOC-01 (D-38): every Google HOME place and every home label is a home, with no question; only when there
  * is neither, the largest night cluster (not near a "not my home" answer) is a home with one review.
  * Ids home-1, ...: label homes by label id, Google homes by first visit, then the night home.
  */
 export function findHome(
-  visits: readonly Visit[], labels: readonly PlaceLabel[], notHome: readonly LatLng[], timeZone: string,
+  visits: readonly Pick<Visit, 'start' | 'end' | 'position' | 'semanticType'>[], labels: readonly PlaceLabel[], notHome: readonly LatLng[], timeZone: string,
+  /** STO-13: visits starting before this are kept from removed history; the evidence says so. */
+  preservedAt: number | null = null,
 ): HomeResult {
   const reviews: Review[] = [];
   const found: Omit<Home, 'id'>[] = [];
@@ -112,7 +120,8 @@ export function findHome(
     found.push({
       name: 'Home', value: g.first.position, confidence: HOME_VISIT_CONFIDENCE, source: 'google_home',
       from: g.first.start - HOME_MARGIN_MS, until: g.last + HOME_MARGIN_MS,
-      evidence: [evidence('LOC-01', `Google HOME visit at ${fmtTime(g.first.start)} ${fmtPos(g.first.position)}; ${g.count} HOME visits here, the last ending ${fmtTime(g.last)}; a home from 30 days before the first to 30 days after the last`)],
+      evidence: [evidence('LOC-01', `Google HOME visit at ${fmtTime(g.first.start)} ${fmtPos(g.first.position)}; ${g.count} HOME visits here, the last ending ${fmtTime(g.last)}; a home from 30 days before the first to 30 days after the last`),
+        ...(preservedAt !== null && g.first.start < preservedAt ? [evidence('STO-13', 'the first HOME visit is kept from removed history')] : [])],
     });
   }
 
@@ -139,7 +148,8 @@ export function findHome(
       const firstVisit = best.visits.reduce((a, b) => (b.start < a.start ? b : a));
       found.push({
         name: 'Home', value: best.center, confidence: HOME_NIGHT_CONFIDENCE, source: 'night_visits',
-        evidence: [evidence('LOC-01', `no Google HOME visit and no home label; largest night cluster: ${best.visits.length} visits on ${nights} nights; runner-up ${groups[1]?.visits.length ?? 0} visits`)],
+        evidence: [evidence('LOC-01', `no Google HOME visit and no home label; largest night cluster: ${best.visits.length} visits on ${nights} nights; runner-up ${groups[1]?.visits.length ?? 0} visits`),
+          ...(preservedAt !== null && firstVisit.start < preservedAt ? [evidence('STO-13', 'visits before the seam are kept from removed history')] : [])],
       });
       // The only LOC-01 review: a home found only from night visits is asked once.
       reviews.push({ rule: 'LOC-01', question: 'Is this your home? It was found only from visits at night.', key: reviewKey(firstVisit, best.center) });

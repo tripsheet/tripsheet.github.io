@@ -11,6 +11,7 @@ import { readWorkDay, readWorkDays } from './days';
 import { applyAnswer, readQueue } from './queue';
 import { applySetup, readSetup } from './setup';
 import { readLog, readReport, readTrace } from './report';
+import { planHistory, removeHistory, resetHistory } from './history';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
 const scope = self as unknown as {
@@ -120,6 +121,18 @@ async function main(): Promise<void> {
         case 'log':
           if (!Number.isSafeInteger(req.year)) throw new Error('Not a year.');
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), log: readLog(vault, work, req.year) });
+          break;
+        case 'planHistory':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), plan: await planHistory(vault, work, now) });
+          break;
+        case 'removeHistory': {
+          if (!Number.isSafeInteger(req.year)) throw new Error('Not a year.');
+          const history = await removeHistory(vault, work, now, req.year);
+          scope.postMessage({ id, ok: true, status: history.status, history });
+          break;
+        }
+        case 'resetHistoryCutoff':
+          scope.postMessage({ id, ok: true, status: await resetHistory(vault, work, now) });
           break;
         case 'setupWrite':
           scope.postMessage({ id, ok: true, ...(await applySetup(vault, work, now, () => crypto.randomUUID(), req)) });

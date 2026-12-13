@@ -5,6 +5,7 @@ import type { Activity } from './timeline';
 import { dropOutliers, type TimedPoint } from './track';
 import type { Review } from './segment';
 import { utcFromParts } from './time';
+import type { PreservedClock } from './history';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
 const SECOND_MS = 1000;
@@ -22,8 +23,8 @@ const MAX_DROP_PERCENT = 1;
 /** SRC-06 c: a moving fix is at most this many seconds after the previous one, and faster than this. */
 const MOVING_MAX_STEP_S = 5;
 const MOVING_MIN_MPS = 10;
-/** SRC-06 c: every Nth moving fix votes; matched within a cell of 0.001 degrees and this time window. */
-const VOTE_EVERY = 20;
+/** SRC-06 c: a moving fix whose epoch is a multiple of this many seconds votes (STO-13: never a count, so removing earlier fixes changes no later vote); matched within a cell of 0.001 degrees and this time window. */
+const VOTE_EVERY_S = 20;
 const CELL_SCALE = 1000;
 const VOTE_WINDOW_MS = 12 * 60 * MINUTE_MS;
 const BIN_MS = 15 * MINUTE_MS;
@@ -68,7 +69,8 @@ export interface Fix extends TimedPoint { readonly epoch: number; readonly origi
 
 export interface FixKey { epoch: number; lat: number; lng: number }
 export interface OffsetBin { offsetMs: number; votes: number }
-export interface DayOffset { atEpoch: number; offsetMs: number; votes: number }
+/** `firstEpoch`: the camera epoch of the day's first vote (STO-13 tells which anchors a seam keeps). */
+export interface DayOffset { atEpoch: number; offsetMs: number; votes: number; firstEpoch: number }
 export interface ClockPeriod {
   key: FixKey;
   firstEpoch: number; lastEpoch: number;
@@ -161,6 +163,9 @@ function lowerMedianInPlace(buf: Float64Array, n: number): number {
  * lower median of d over the 3 600 fixes centered on it (all of them in a shorter file). A fix more than 600 s
  * from its block's median is a glitch.
  */
+/** SRC-06 e: more than 1% of a file's `A` fixes were dropped as glitches (`glitches` of `valid + glitches` lines). */
+export const tooManyGlitches = (glitches: number, valid: number): boolean => glitches * 100 > MAX_DROP_PERCENT * (valid + glitches);
+
 function splitGlitches(all: RawFix[]): { fixes: RawFix[]; glitches: RawFix[] } {
   const n = all.length;
   const d = new Float64Array(n);
@@ -275,7 +280,10 @@ function interpolator(anchors: readonly DayOffset[]): OffsetFn {
  */
 export function mergeDashcam(
   files: readonly DashcamFile[], timelinePoints: readonly TimedPoint[], answers: readonly ClockAnswer[],
+  /** STO-13: clock periods a removal cut across its seam. */
+  preserved: readonly PreservedClock[] = [],
 ): DashcamFacts {
+  const keptByKey = new Map(preserved.flatMap((c) => [[keyOf(c.lastKey), c], [keyOf(c.key), c]] as const)); // either fix names the period
   // SRC-06 f: one recording stream. Files ordered by their first kept fix, longer copy first, then file id.
   const order = files.map((_, i) => i).sort((a, b) => {
     const fa = files[a]!, fb = files[b]!;
@@ -332,12 +340,11 @@ export function mergeDashcam(
   }
   for (const list of cells.values()) list.sort((a, b) => a - b);
   const votesOf = new Map<number, number[]>(); // voter stream index -> diffs (Timeline time - epoch x 1000)
-  let moving = 0;
   for (let i = 1; i < n; i++) {
     const prev = stream[i - 1]!, cur = stream[i]!;
     const dt = cur.epoch - prev.epoch;
     if (dt <= 0 || dt > MOVING_MAX_STEP_S || haversineMeters(prev, cur) / dt <= MOVING_MIN_MPS) continue;
-    if (++moving % VOTE_EVERY !== 0) continue;
+    if (cur.epoch % VOTE_EVERY_S !== 0) continue;
     const times = cells.get(cellKey(cur));
     if (!times) continue;
     const t0 = cur.epoch * SECOND_MS;
@@ -454,8 +461,30 @@ export function mergeDashcam(
     const runB = topB ? bestBin(bins, (b) => Math.abs(b - topB.bin) <= 1) : null;
     const top = topB ? { offsetMs: topB.bin * BIN_MS + 0, votes: topB.votes } : null;
     const runnerUp = runB ? { offsetMs: runB.bin * BIN_MS + 0, votes: runB.votes } : null;
-    const hasWinner = top !== null && top.votes >= MIN_WIN_VOTES && top.votes >= WIN_FACTOR * (runnerUp?.votes ?? 0);
-    const winningBinMs = hasWinner ? top.offsetMs : null;
+    const ownWinner = top !== null && top.votes >= MIN_WIN_VOTES && top.votes >= WIN_FACTOR * (runnerUp?.votes ?? 0);
+
+    // STO-13: the clock period a removal cut across its seam is the one that CONTAINS its last fix (a cut never removes it; a longer
+    // copy of the growing file has later fixes after it) or its first.
+    let kept: PreservedClock | null = null;
+    for (const p of pts) {
+      kept = keptByKey.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng })) ?? null;
+      if (kept !== null) break;
+    }
+
+    // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
+    const fileIdxs = new Set<number>();
+    for (let i = s; i < e; i++) fileIdxs.add(fileOf[i]!);
+    const droppedTooMany = [...fileIdxs].some((fi) => tooManyGlitches(files[fi]!.glitches.length, files[fi]!.fixes.length));
+    let answer: ClockAnswer | undefined;
+    for (const p of pts) {
+      const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
+      if (a && (a.offsetMs !== null || ownWinner || kept !== null)) { answer = a; break; }
+    }
+    // STO-13: a kept clock applies to its period as a clock answer does, unless a clock answer applies.
+    // A typed offset replaces the computed ones; "keep the computed offsets" (offsetMs null) keeps the kept anchors in use.
+    const useKept = kept !== null && (answer === undefined || answer.offsetMs === null);
+    const hasWinner = ownWinner || useKept;
+    const winningBinMs = useKept ? kept!.winningBinMs : ownWinner ? top!.offsetMs : null;
 
     // SRC-06 d: fine offsets, day by day from the winning bin.
     const dayOffsets: DayOffset[] = [];
@@ -465,37 +494,34 @@ export function mergeDashcam(
         const list = byDay.get(r.day);
         if (list) list.push(r); else byDay.set(r.day, [r]);
       }
-      const anchor = (sel: Vote[]): DayOffset => ({
+      const firstOf = (votes: readonly Vote[]): number => { let m = Infinity; for (const r of votes) if (r.epoch < m) m = r.epoch; return m; };
+      const anchor = (sel: Vote[], all: readonly Vote[]): DayOffset => ({
         atEpoch: lowerMedian(sel.map((r) => r.epoch)),
         offsetMs: lowerMedian(sel.map((r) => r.diff)),
         votes: sel.length,
+        firstEpoch: firstOf(all),
       });
+      // STO-13: the kept anchors come first; the chain goes on from the last of them, over the days after the kept ones.
       let ref = winningBinMs;
+      if (useKept) {
+        dayOffsets.push(...kept!.anchors);
+        if (kept!.anchors.length > 0) ref = kept!.anchors[kept!.anchors.length - 1]!.offsetMs;
+      }
       for (const day of [...byDay.keys()].sort((a, b) => a - b)) {
-        const sel = byDay.get(day)!.filter((r) => Math.abs(r.diff - ref) <= BIN_MS);
+        const all = byDay.get(day)!;
+        if (useKept && Math.floor(firstOf(all) / 86_400) <= kept!.lastDay) continue;
+        const sel = all.filter((r) => Math.abs(r.diff - ref) <= BIN_MS);
         if (sel.length < MIN_DAY_VOTES) continue;
-        const a = anchor(sel);
+        const a = anchor(sel, all);
         dayOffsets.push(a);
         ref = a.offsetMs;
       }
-      if (dayOffsets.length === 0) dayOffsets.push(anchor(recs.filter((r) => Math.abs(r.diff - winningBinMs) <= BIN_MS)));
+      if (dayOffsets.length === 0) dayOffsets.push(anchor(recs.filter((r) => Math.abs(r.diff - winningBinMs) <= BIN_MS), recs));
     }
 
-    // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
-    const fileIdxs = new Set<number>();
-    for (let i = s; i < e; i++) fileIdxs.add(fileOf[i]!);
-    const droppedTooMany = [...fileIdxs].some((fi) => {
-      const f = files[fi]!;
-      return f.glitches.length * 100 > MAX_DROP_PERCENT * (f.fixes.length + f.glitches.length);
-    });
     const reasons: ClockPeriod['reasons'] = [];
     if (!hasWinner) reasons.push('no-winner');
     if (droppedTooMany) reasons.push('dropped-fixes');
-    let answer: ClockAnswer | undefined;
-    for (const p of pts) {
-      const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
-      if (a && (a.offsetMs !== null || hasWinner)) { answer = a; break; }
-    }
     const computed = hasWinner ? interpolator(dayOffsets) : null;
     let offsetFn: OffsetFn | null;
     let status: ClockPeriod['status'];

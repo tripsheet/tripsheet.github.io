@@ -87,6 +87,19 @@ describe('mergeDashcam: coarse offset from votes (SRC-06 c, d)', () => {
     expectTimesNearTruth(x, facts.periods);
   });
 
+  it('SRC-06 c: removing the first moving fixes of a stream leaves every later vote and offset unchanged', () => {
+    const { x, files } = run(withVotes([{ offsetSec: 28800, count: 120 }]));
+    const full = mergeDashcam(files, x.timeline, []);
+    const cut = (fix: { epoch: number }) => fix.epoch >= files[0]!.fixes[0]!.epoch + 37;
+    const rest = [{ ...files[0]!, fixes: files[0]!.fixes.filter(cut) }];
+    const after = mergeDashcam(rest, x.timeline, []);
+    // The same votes for the fixes both runs have; the votes of the 37 removed seconds are the only difference.
+    const removedVotes = files[0]!.fixes.slice(1, 38).filter((f) => f.epoch % 20 === 0).length;
+    expect(only(after).votes).toBe(only(full).votes - removedVotes);
+    expect(only(after).dayOffsets[0]!.offsetMs).toBe(only(full).dayOffsets[0]!.offsetMs);
+    expect(only(after).fixes.map((f) => f.time)).toEqual(only(full).fixes.filter(cut).map((f) => f.time));
+  });
+
   it('wins with 100 votes against 20 and loses against 21, or with 99 against none', () => {
     const win = only(run(withVotes([{ offsetSec: 28800, count: 100 }, { offsetSec: 10800, count: 20 }])).facts);
     expect(win).toMatchObject({ status: 'settled', votes: 120, winningBinMs: 8 * H });

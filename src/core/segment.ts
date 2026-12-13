@@ -190,6 +190,8 @@ export interface BuildInput {
   venues: readonly ManualVenue[];
   /** SEG-12 (a): whether a Google drive at the edge of camera time starting at `t` may ask; absent means always. Not read by (b), (c), which keep asking on every date (D-60). */
   seg12Asks?: (t: number) => boolean;
+  /** STO-13: before `at` the registry learns from the preserved pickups, from `at` on from this run's. */
+  preserved?: { at: number; pickups: readonly PickupObservation[] } | null;
 }
 
 /** Working items: the output types plus what the build needs and then drops. */
@@ -435,7 +437,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   facts.visits.forEach((v) => see(v.start, v.end));
   facts.activities.forEach((a) => see(a.start, a.end));
   periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
-  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry([], venues, []), unattached: events };
+  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry(input.preserved?.pickups ?? [], venues, []), unattached: events };
 
   const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
   const answerFor = (a: { start: number; end: number }) =>
@@ -800,7 +802,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const out = stitch(all, ctx);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, { ...ctx, periods, storeOf: new Map(orders.map((o) => [o.id, o.store])) });
-  const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences });
+  const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
   return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
 }
 
@@ -942,7 +944,7 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
 }
 
 // ---- Final pass: carry, types, positions, plain output ----
-function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx): { items: Item[]; registry: Registry } {
+function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
   for (const o of overlaps) {
     const at = items.find((i) => i.kind === 'stop' && i.start <= o.end && i.end >= o.end) ?? items.find((i) => i.start <= o.end && i.end >= o.end);
     if (!at) continue;
@@ -1012,7 +1014,9 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       obs.push({ store: storeOf.get(e.order) ?? '', order: e.order, attach: e.rule, stop: { start: s.start, end: s.end }, position: s.position.value, source: s.position.source, visitHome });
     }
   }
-  const registry = buildRegistry(obs, manual, ctx.places.filter((p) => p.kind === 'home')); // VEN-01: any home, during the stop (LOC-01)
+  // STO-13: one partition: stops starting before the seam come from the preserved pickups, from the seam on from this run.
+  const learned = preserved === null ? obs : [...preserved.pickups, ...obs.filter((o) => o.stop.start >= preserved.at)];
+  const registry = buildRegistry(learned, manual, ctx.places.filter((p) => p.kind === 'home'), new Set(preserved?.pickups.map((o) => o.order) ?? [])); // VEN-01: any home, during the stop (LOC-01)
   // VEN-03 with EVT-02: an interpolated stop whose pickups name exactly one store with a learned center moves to it.
   for (const s of stops) {
     if (s.position.source !== 'interpolated') continue;

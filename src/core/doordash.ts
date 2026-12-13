@@ -32,8 +32,10 @@ export type DoorDashParse = { ok: true; file: DoorDashFile } | { ok: false; warn
 
 // ---- CSV (RFC 4180) ----
 /** Records of fields; null on an unclosed quote. A final empty line is not a record. */
-function parseCsv(text: string): string[][] | null {
-  const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+function parseCsv(text: string, spans?: [number, number][]): string[][] | null {
+  const bom = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const s = text.slice(bom);
+  let recStart = 0;
   const records: string[][] = [];
   let rec: string[] = [];
   let field = '';
@@ -57,13 +59,15 @@ function parseCsv(text: string): string[][] | null {
     if (c === ',') { rec.push(field); field = ''; i++; continue; }
     if (c === '\n' || c === '\r') {
       rec.push(field); records.push(rec); rec = []; field = '';
+      spans?.push([bom + recStart, bom + i]);
       i += c === '\r' && s[i + 1] === '\n' ? 2 : 1;
+      recStart = i;
       continue;
     }
     field += c;
     i++;
   }
-  if (field !== '' || rec.length > 0) { rec.push(field); records.push(rec); }
+  if (field !== '' || rec.length > 0) { rec.push(field); records.push(rec); spans?.push([bom + recStart, bom + s.length]); }
   return records;
 }
 
@@ -147,6 +151,31 @@ export function parseDoorDash(fileId: string, text: string): DoorDashParse {
     warnings.push({ code: 'DD_NO_ORDERS', text: 'The file has no delivered orders.' });
   }
   return { ok: true, file: { fileId, orders: collapse([orders]), warnings } };
+}
+
+/**
+ * STO-13 (design 0041, 5.3): the text with every row read as an order delivered before `at` made an empty line, so row numbers
+ * (SRC-05) do not change; the rest is kept byte for byte. `left` counts the orders delivered at or after `at`; null when the
+ * text is not a DoorDash export.
+ */
+export function cutDoorDash(text: string, at: number): { text: string; left: number; changed: boolean } | null {
+  const spans: [number, number][] = [];
+  const records = parseCsv(text, spans);
+  if (records === null || records.length < 2) return null;
+  const header = records[0]!.map((h) => h.trim());
+  const status = header.indexOf('ORDER_STATUS'), del = header.indexOf('ACTUAL_DELIVERY_TIME');
+  if (status < 0 || del < 0) return null;
+  let out = '', last = 0, left = 0, changed = false;
+  records.forEach((rec, r) => {
+    if (r === 0) return;
+    const t = rec[status]?.trim() === DELIVERED ? parseStamp(rec[del] ?? '') : null;
+    if (t === null) return;
+    if (t.ms >= at) { left++; return; }
+    out += text.slice(last, spans[r]![0]);
+    last = spans[r]![1];
+    changed = true;
+  });
+  return { text: changed ? out + text.slice(last) : text, left, changed };
 }
 
 // ---- Merge ----
