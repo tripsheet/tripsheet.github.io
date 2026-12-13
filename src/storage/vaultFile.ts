@@ -69,10 +69,15 @@ const pos = (v: unknown): boolean =>
 const range = (a: Json): boolean => int(a.start) && int(a.end) && (a.start as number) <= (a.end as number);
 const oneOf = (v: unknown, list: readonly string[]): boolean => typeof v === 'string' && list.includes(v);
 
+/** REV-07: kept facts are absent, or at most MAX_KEPT_FACTS distinct strings of the answer's fact kind. */
+const DASHCAM_FACT = /^dashcam:[0-9a-f]{64}$/;
+const keptOk = (v: unknown, fact: RegExp): boolean => v === undefined
+  || (Array.isArray(v) && v.length <= MAX_KEPT_FACTS && new Set(v).size === v.length && v.every((f) => typeof f === 'string' && fact.test(f)));
+
 /** STO-06: the shape of each answer kind's core type (design 0021, Answer shapes). A new kind adds a line here. */
 export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
-  categories: (a) => sameKeys(a, ['start', 'end', 'category']) && range(a) && oneOf(a.category, CATEGORIES),
-  drives: (a) => sameKeys(a, ['start', 'end', 'answer']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']),
+  categories: (a) => hasOnly(a, ['start', 'end', 'category'], ['keptFacts']) && range(a) && oneOf(a.category, CATEGORIES) && keptOk(a.keptFacts, /^order:./s),
+  drives: (a) => hasOnly(a, ['start', 'end', 'answer'], ['keptFacts']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']) && keptOk(a.keptFacts, DASHCAM_FACT),
   halts: (a) => sameKeys(a, ['start', 'end', 'position', 'answer']) && range(a) && pos(a.position) && oneOf(a.answer, ['traffic', 'stop']),
   stretches: (a) => sameKeys(a, ['start', 'end', 'fileId']) && range(a) && typeof a.fileId === 'string' && /^[0-9a-f]{64}$/.test(a.fileId),
   gas: (a) => sameKeys(a, ['start', 'end', 'position', 'placeId']) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
@@ -93,7 +98,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   // Design 0033, VEH-03 (a): `vehicle` may name a vehicle the file does not hold (the deleted-vehicle state round-trips).
   tripVehicles: (a) => hasOnly(a, ['start', 'end', 'vehicle'], ['keptFacts']) && range(a)
     && (oneOf(a.vehicle, RESERVED_VEHICLE_WORDS) || isId(a.vehicle))
-    && (a.keptFacts === undefined || (Array.isArray(a.keptFacts) && a.keptFacts.length <= MAX_KEPT_FACTS && new Set(a.keptFacts).size === a.keptFacts.length && a.keptFacts.every((f) => typeof f === 'string' && /^dashcam:[0-9a-f]{64}$/.test(f)))),
+    && keptOk(a.keptFacts, DASHCAM_FACT),
   odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };
