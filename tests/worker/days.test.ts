@@ -323,6 +323,31 @@ describe('day view requests (STO-03, worker glue)', () => {
     expect(d.items).toHaveLength(4);
   });
 
+  it('EVT-08 d, CAN-06: readWorkDay lists the day\'s texts in time order with their markers and holding items (design 0037)', async () => {
+    const items = chain([[at(4, 22), at(5, 8), true], [at(5, 9), at(5, 12)], [at(5, 21), at(6, 8), true], [at(6, 9), at(6, 10)]]);
+    const text = (kind: string, time: number, store: string | null, others = 0): unknown => ({ kind, time, store, others, origin: { fileId: 'f', index: 0 } });
+    const P = { lat: 41, lng: -91 };
+    const result = {
+      items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] },
+      offers: [{ order: '1|2|Pizza Place', text: text('offer', at(5, 8, 50), 'Pizza Place'), confidence: 0.9, evidence: [] }],
+      info: [text('removed', at(5, 11), null), text('offer', at(5, 10), 'Cafe', 1), text('cancel', at(5, 10), 'Cafe'), text('cancel', at(6, 9, 30), 'Late')],
+      markers: [
+        { time: at(5, 8, 50), store: 'Pizza Place', kind: 'offered', position: P },
+        { time: at(5, 10), store: 'Cafe', kind: 'info', position: P },
+      ],
+    } as unknown as PipelineResult;
+    writeWork(work, result, [], PIPELINE_VERSION, 5000, [], new Map());
+    const d = readWorkDay(vault, work, { computedAt: 5000, first: 0, last: 3 })!;
+    expect(d.texts.map((t) => [t.kind, t.store, t.others, t.seq, t.position])).toEqual([
+      ['offered', 'Pizza Place', 0, 1, P], // inside the trip home -> stop
+      ['offer', 'Cafe', 1, 2, P],
+      ['cancel', 'Cafe', 0, 2, P], // the info marker of the same time and store
+      ['removed', null, 0, 2, null], // no store, no marker
+    ]);
+    const d2 = readWorkDay(vault, work, { computedAt: 5000, first: 4, last: 6 })!;
+    expect(d2.texts.map((t) => [t.kind, t.store, t.position, t.seq])).toEqual([['cancel', 'Late', null, 6]]); // outside the location data: listed, no marker
+  });
+
   it('an empty seq range throws, and only a stale computedAt gives null', async () => {
     add('timeline', 'day.json', day, 'a');
     await recompute(vault, work, 1000);

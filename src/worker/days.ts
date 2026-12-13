@@ -10,9 +10,10 @@ import { isoWeek } from '../core/time';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
+import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { readAnswers, readVaultInputs } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
-import type { Offer, StoredAnswer, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+import type { DayText, Offer, StoredAnswer, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
 const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
@@ -201,6 +202,25 @@ export function flexOffers(r: Review): Offer[] {
   return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
 }
 
+/**
+ * EVT-08 d, CAN-06 (design 0037): the texts whose time `inDay` holds, from the stored offers, information texts and markers.
+ * A marker belongs to the text with the same time, store and kind; `items` start at `first`.
+ */
+export function dayTexts(work: Database, items: readonly Item[], first: number, inDay: (t: number) => boolean): DayText[] {
+  const markers = outputOf<OfferMarker[]>(work, 'markers') ?? [];
+  const holder = (t: number): number | null => {
+    const i = items.findIndex((it, k) => t >= it.start && (t < it.end || k === items.length - 1));
+    return i < 0 ? null : first + i;
+  };
+  const one = (t: DoorDashText, kind: DayText['kind']): DayText => {
+    const m = markers.find((x) => x.time === t.time && x.store === t.store && (x.kind === 'offered') === (kind === 'offered'));
+    return { time: t.time, kind, store: t.store, others: t.others, position: m?.position ?? null, seq: holder(t.time) };
+  };
+  const paired = (outputOf<PairedOffer[]>(work, 'offers') ?? []).map((o) => one(o.text, 'offered'));
+  const info = (outputOf<DoorDashText[]>(work, 'info') ?? []).map((t) => one(t, t.kind));
+  return [...paired, ...info].filter((t) => inDay(t.time)).sort((a, b) => a.time - b.time);
+}
+
 /** Every stored item in order. */
 export const readItems = (work: Database): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
 
@@ -254,5 +274,5 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // FLX-02 (design 0036): the station row's answers, the same as the queue's.
   const flex: Record<number, Offer[]> = {};
   items.forEach((it, i) => { const r = it.reviews.find((x) => x.rule === 'FLX-02'); if (r) flex[req.first + i] = flexOffers(r); });
-  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex };
+  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex, texts: dayTexts(work, items, req.first, inDay) };
 }

@@ -1,7 +1,8 @@
 // Map of one work day (design 0026; D-19). Builds the features, MapView draws them.
-// Rule 7: the map shows no file text; the only label is our own item number.
+// Rule 7: the map shows no file text; the only labels are our own item and text numbers.
 import { useMemo } from 'react';
 import type { WorkDayDetail } from '../worker/protocol';
+import { textLabel } from './dayTexts';
 import MapView, { type MapData, type Pos } from './MapView';
 
 interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void }
@@ -30,6 +31,12 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
       lines.push({ type: 'Feature', properties: { id, selected: isSel, dashed: piece.source !== 'dashcam' }, geometry: { type: 'LineString', coordinates: piece.points.map(([lat, lng]) => [lng, lat]) } });
     }
   });
+  // EVT-08 d, CAN-06 (design 0037): filled for a paired offer, hollow for an information text; the label is our own T<n>.
+  detail.texts.forEach((t, k) => {
+    if (!t.position) return;
+    const id = t.seq === null ? 'text' : String(t.seq);
+    stops.push({ type: 'Feature', properties: { id, label: textLabel(k + 1), selected: t.seq === selected, text: t.kind === 'offered' ? 'offered' : 'info' }, geometry: { type: 'Point', coordinates: [t.position.lng, t.position.lat] } });
+  });
   if (detail.next) { // the next day's opening stop, greyed, and part of the fit; its label is "next"
     const { lat, lng } = detail.next.position.value;
     stops.push({ type: 'Feature', properties: { id: 'next', selected: false, grey: true }, geometry: { type: 'Point', coordinates: [lng, lat] } });
@@ -39,5 +46,5 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
 
 export default function WorkDayMap({ detail, first, scope, selected, onSelect }: Props) {
   const data = useMemo(() => build(detail, first, selected), [detail, first, selected]);
-  return <MapView data={data} scope={scope} onSelect={(id) => { if (id !== 'next') onSelect(Number(id)); }} />;
+  return <MapView data={data} scope={scope} onSelect={(id) => { const seq = Number(id); if (Number.isInteger(seq)) onSelect(seq); }} />;
 }

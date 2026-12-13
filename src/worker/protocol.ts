@@ -166,6 +166,22 @@ export interface WorkDayDetail {
   marks: StoredAnswer[];
   /** FLX-02: seq of the station row to its item's answers (the queue's offers). */
   flexOffers: Record<number, Offer[]>;
+  /** EVT-08 d, CAN-06 (design 0037): the day's DoorDash texts, in time order. */
+  texts: DayText[];
+}
+/** EVT-08 d, CAN-06 (design 0037): one DoorDash text of a day. */
+export interface DayText {
+  time: number;
+  /** 'offered': a paired offer (EVT-08); the rest are information (CAN-06). */
+  kind: 'offered' | 'offer' | 'cancel' | 'removed';
+  /** Untrusted text (CLAUDE.md rule 7); null for a removed text. */
+  store: string | null;
+  /** A stacked offer's n of "and n other stores"; 0 otherwise. */
+  others: number;
+  /** The map marker's position; null without one (no store, or outside the location data, D-39). */
+  position: LatLng | null;
+  /** The day's item holding the text's time. */
+  seq: number | null;
 }
 
 // ---- Review queue (design 0027; REV-05, REV-06) ----

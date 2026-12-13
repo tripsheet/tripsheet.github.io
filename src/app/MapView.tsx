@@ -8,7 +8,8 @@ interface Feature { type: 'Feature'; properties: Record<string, unknown>; geomet
 export interface Collection { type: 'FeatureCollection'; features: Feature[] }
 /**
  * Lines carry `id`, `selected`, `dashed`; stop points carry `id`, `selected`, and optionally `home` (darker circle), `grey` (the next work day's opening stop) or
- * `dot` ('pickup' | 'delivery': a small dot that has no label).
+ * `dot` ('pickup' | 'delivery': a small dot that has no label), or `text` ('offered' | 'info': a DoorDash text marker, filled or hollow,
+ * design 0037) with its own `label` shown in place of the id.
  */
 export interface MapData { lines: Collection; stops: Collection }
 interface Props { data: MapData; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
@@ -54,8 +55,13 @@ export default function MapView({ data, scope, onSelect }: Props) {
           const dot = ['case', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'grey'], true], '#9e9e9e', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
           m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['!', ['get', 'dashed']], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
           m.addLayer({ id: 'lines-dashed', type: 'line', source: 'tracks', filter: ['get', 'dashed'], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3], 'line-dasharray': [2, 2] } });
-          m.addLayer({ id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': ['case', ['has', 'dot'], 4, ['get', 'selected'], 10, 7], 'circle-color': dot, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
-          m.addLayer({ id: 'stop-ids', type: 'symbol', source: 'stops', filter: ['!', ['has', 'dot']], layout: { 'text-field': ['get', 'id'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, 1.4], 'text-allow-overlap': true }, paint: { 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+          const isText = ['has', 'text'] as never;
+          m.addLayer({ id: 'stops', type: 'circle', source: 'stops', paint: {
+            'circle-radius': ['case', ['has', 'dot'], 4, isText, 5, ['get', 'selected'], 10, 7], 'circle-color': ['case', isText, '#f9a825', dot] as never,
+            'circle-opacity': ['case', ['==', ['get', 'text'], 'info'], 0, 1] as never,
+            'circle-stroke-width': ['case', isText, 3, 2] as never, 'circle-stroke-color': ['case', isText, '#f9a825', '#fff'] as never,
+          } });
+          m.addLayer({ id: 'stop-ids', type: 'symbol', source: 'stops', filter: ['!', ['has', 'dot']], layout: { 'text-field': ['coalesce', ['get', 'label'], ['get', 'id']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': ['case', ['has', 'text'], ['literal', [0, -1.4]], ['literal', [0, 1.4]]] as never, 'text-allow-overlap': true }, paint: { 'text-halo-color': '#fff', 'text-halo-width': 2 } });
           m.on('click', (e) => {
             const box: [[number, number], [number, number]] = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
             const hit = m.queryRenderedFeatures(box, { layers: ['stops', 'lines', 'lines-dashed'] })[0];
