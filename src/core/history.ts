@@ -1,5 +1,5 @@
 // STO-13 (design 0041): what stands in for removed history. Pure: no DOM, network, storage, clock or randomness.
-import type { DashcamFacts, DashcamFile, DayOffset, FixKey } from './dashcam';
+import { tooManyGlitches, type DashcamFacts, type DashcamFile, type DayOffset, type FixKey } from './dashcam';
 import { cutDoorDash } from './doordash';
 import type { LatLng } from './geo';
 import type { PipelineResult } from './pipeline';
@@ -132,10 +132,15 @@ export function cutDashcamText(text: string, at: number, fileId: string, parsed:
     if (protectedLine.has(f.origin.line) && firstProtected === n) firstProtected = i;
   });
   if (n === 0) return { kind: 'whole' };
-  if (firstProtected === n && firstAtOrAfter === n && lastKnown < at - VOTE_WINDOW_MS && known.size === n) return { kind: 'remove' };
+  // The file's glitch lines (SRC-06 b) belong to no clock period and carry no time: in a file wholly before the seam they are old too.
+  if (firstProtected === n && firstAtOrAfter === n && lastKnown < at - VOTE_WINDOW_MS && known.size === parsed.fixes.length) return { kind: 'remove' };
   let prefix = Math.floor((Math.floor(firstAtOrAfter / BLOCK) * BLOCK - (WINDOW_SIDE)) / BLOCK) * BLOCK;
   prefix = Math.min(prefix, Math.floor((n - WINDOW) / BLOCK) * BLOCK, Math.floor(firstProtected / BLOCK) * BLOCK);
   if (prefix <= 0) return { kind: 'whole' };
+  // SRC-06 e's glitch percentage must not change with the cut: the glitch lines left decide it as the whole file's did, else the file stays whole.
+  const glitchLines = new Set(parsed.glitches.map((g) => g.origin.line));
+  const left = all.slice(prefix).filter((f) => glitchLines.has(f.origin.line)).length;
+  if (tooManyGlitches(left, n - prefix - left) !== tooManyGlitches(parsed.glitches.length, parsed.fixes.length)) return { kind: 'whole' };
   const lastLine = all[prefix - 1]!.origin.line;
   const lines = text.split('\n');
   for (let k = 1; k < lastLine && k < lines.length; k++) lines[k] = ''; // line number k + 1; line 1 is the `$V02` tag
@@ -173,9 +178,9 @@ export function extractFacts(
   ];
   const clocks: PreservedClock[] = [];
   for (const p of full.dashcam.periods) {
-    if (p.status !== 'settled' || p.winningBinMs === null || p.start >= at || p.end < at) continue;
+    if (p.status === 'review' || p.winningBinMs === null || p.start >= at || p.end < at) continue;
     const anchors = p.dayOffsets.filter((a) => a.firstEpoch * 1000 + a.offsetMs < at);
-    const lastFix = [...p.fixes, ...p.droppedFixes].find((f) => f.epoch === p.lastEpoch);
+    const lastFix = [p.fixes[p.fixes.length - 1], p.droppedFixes[p.droppedFixes.length - 1]].find((f) => f !== undefined && f.epoch === p.lastEpoch); // each list is in time order
     if (lastFix === undefined) continue;
     clocks.push({
       key: p.key, lastKey: { epoch: lastFix.epoch, lat: lastFix.lat, lng: lastFix.lng }, winningBinMs: p.winningBinMs, anchors,

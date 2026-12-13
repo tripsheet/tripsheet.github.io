@@ -128,6 +128,31 @@ describe('STO-13 dashcam cut', () => {
     expect(bare.periods[0]!.dayOffsets).not.toEqual(after.periods[0]!.dayOffsets);
   });
 
+  it('P2: a "keep the computed offsets" answer given after the removal keeps the kept anchors in use', () => {
+    if (cut.kind !== 'cut') throw new Error('not cut');
+    const timeline = x.timeline.filter((p) => p.time >= cutAt - 12 * 3_600_000);
+    const clocks = factsOfClocks(facts, cutAt);
+    const cutFile = parsed(cut.text);
+    const first = cutFile.fixes[0]!; // the period's first fix in the cut copy: the key the question would carry now
+    const plain = mergeDashcam([cutFile], timeline, [], clocks);
+    const answered = mergeDashcam([cutFile], timeline, [{ epoch: first.epoch, lat: first.lat, lng: first.lng, offsetMs: null }], clocks);
+    expect(answered.periods[0]!.status).toBe('answer');
+    expect(answered.periods[0]!.dayOffsets).toEqual(plain.periods[0]!.dayOffsets);
+    expect(answered.periods[0]!.dayOffsets).toEqual(clocks[0]!.anchors.concat(answered.periods[0]!.dayOffsets.slice(clocks[0]!.anchors.length)));
+  });
+
+  it('P2: a file wholly before the seam is removed although it holds glitch lines', () => {
+    const withGlitch: DashcamFile = { ...file, glitches: [{ ...file.fixes[0]!, origin: { ...file.fixes[0]!.origin, line: 100_000 } }] };
+    expect(cutDashcamText(text, D('2024-03-01T00:00:00Z'), 'f', withGlitch, facts)).toEqual({ kind: 'remove' });
+  });
+
+  it('P2: a cut that would change the glitch percentage of the file (SRC-06 e) leaves the file whole', () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...file.fixes[0]!, origin: { ...file.fixes[0]!.origin, line: 100_000 + i } }));
+    // 60 glitch lines after the cut point: 0.4% of the whole file, 1.2% of what would be left.
+    expect(cutDashcamText(text, cutAt, 'f', { ...file, glitches: many }, facts)).toEqual({ kind: 'whole' });
+    expect(cutDashcamText(text, cutAt, 'f', { ...file, glitches: many.slice(0, 5) }, facts).kind).toBe('cut');
+  });
+
   it('without the preserved clock, the cut period loses its anchors before the seam (why the clock is kept)', () => {
     if (cut.kind !== 'cut') throw new Error('not cut');
     const timeline = x.timeline.filter((p) => p.time >= cutAt - 12 * 3_600_000);

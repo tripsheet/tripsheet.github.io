@@ -163,6 +163,9 @@ function lowerMedianInPlace(buf: Float64Array, n: number): number {
  * lower median of d over the 3 600 fixes centered on it (all of them in a shorter file). A fix more than 600 s
  * from its block's median is a glitch.
  */
+/** SRC-06 e: more than 1% of a file's `A` fixes were dropped as glitches (`glitches` of `valid + glitches` lines). */
+export const tooManyGlitches = (glitches: number, valid: number): boolean => glitches * 100 > MAX_DROP_PERCENT * (valid + glitches);
+
 function splitGlitches(all: RawFix[]): { fixes: RawFix[]; glitches: RawFix[] } {
   const n = all.length;
   const d = new Float64Array(n);
@@ -471,17 +474,15 @@ export function mergeDashcam(
     // SRC-06 e: why review, and the answer if any (the one whose key comes first among the period's fixes).
     const fileIdxs = new Set<number>();
     for (let i = s; i < e; i++) fileIdxs.add(fileOf[i]!);
-    const droppedTooMany = [...fileIdxs].some((fi) => {
-      const f = files[fi]!;
-      return f.glitches.length * 100 > MAX_DROP_PERCENT * (f.fixes.length + f.glitches.length);
-    });
+    const droppedTooMany = [...fileIdxs].some((fi) => tooManyGlitches(files[fi]!.glitches.length, files[fi]!.fixes.length));
     let answer: ClockAnswer | undefined;
     for (const p of pts) {
       const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
       if (a && (a.offsetMs !== null || ownWinner || kept !== null)) { answer = a; break; }
     }
     // STO-13: a kept clock applies to its period as a clock answer does, unless a clock answer applies.
-    const useKept = kept !== null && answer === undefined;
+    // A typed offset replaces the computed ones; "keep the computed offsets" (offsetMs null) keeps the kept anchors in use.
+    const useKept = kept !== null && (answer === undefined || answer.offsetMs === null);
     const hasWinner = ownWinner || useKept;
     const winningBinMs = useKept ? kept!.winningBinMs : ownWinner ? top!.offsetMs : null;
 
