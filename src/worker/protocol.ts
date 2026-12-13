@@ -40,6 +40,8 @@ export type WorkerEvent =
   | { type: 'failed'; error: string }
   /** STO-10: the share of a large file read so far; `id` is the addSource request. */
   | { type: 'progress'; id: number; read: number; size: number }
+  /** STO-10, SRC-12: the file inside an archive now read, counted from 1; `id` is the addSource request. */
+  | { type: 'entry'; id: number; index: number; name: string }
   /** STO-12: the startup pass that compresses stored files, `done` of `total` rows. */
   | { type: 'migrating'; done: number; total: number };
 
@@ -247,7 +249,9 @@ export type SourceResult =
       keptFrom: string | null }
   /** SRC-11, STO-01 (D-54): a stored version-1 Timeline copy got its raw positions added in place. */
   | { fileName: string; outcome: 'updated'; kind: 'timeline'; warnings: string[]; moreWarnings: number; dropped: 0; keptFrom: null; positions: number }
-  | { fileName: string; outcome: 'refused'; reason: string };
+  | { fileName: string; outcome: 'refused'; reason: string }
+  /** SRC-12 (D-65, Q1): how many files in this archive were not source files. */
+  | { fileName: string; outcome: 'skipped'; count: number };
 
 /** STO-10: information only, read from the working DB and the vault. */
 export interface ImportSummary {
@@ -271,7 +275,7 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; parts?: ArrayBuffer[] }
   /** An import that would replace data and was not confirmed: nothing was written (STO-06). */
   | { id: number; ok: true; status: StorageStatus; confirm: ImportConfirm }
-  | { id: number; ok: true; status: StorageStatus; source: SourceResult }
+  | { id: number; ok: true; status: StorageStatus; sources: SourceResult[] }
   | { id: number; ok: true; status: StorageStatus; summary: ImportSummary }
   | { id: number; ok: true; status: StorageStatus; days: WorkDayIndex }
   /** `null`: a recompute ran since the index was read. */

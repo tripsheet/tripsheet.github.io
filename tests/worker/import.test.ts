@@ -3,14 +3,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { parseDoorDash, mergeDoorDash } from '../../src/core/doordash';
 import { checkTimeline, type Item } from '../../src/core/segment';
 import { MSG_TOO_LARGE } from '../../src/storage/importError';
+import { MSG_ARCHIVE_DAMAGED, MSG_ENTRY_DAMAGED, MSG_NESTED } from '../../src/storage/archive';
+import { concat, gzip, tar, zip } from '../helpers/archives';
 import { digestHex, makeBackup } from '../../src/storage/backup';
 import { unpackText } from '../../src/storage/gzip';
 import { addRawSource, migrateVault } from '../../src/storage/vault';
 import { readRawSources } from '../helpers/rawSources';
-import { readZip } from '../../src/storage/zip';
+import { readZip, writeZip } from '../../src/storage/zip';
 import { exportVault } from '../../src/storage/vaultFile';
 import { sqlite } from '../helpers/memoryDb';
-import { addSource, finishImport, sniffKind } from '../../src/worker/import';
+import { addSource, finishImport, entryName, importPicked, sniffKind, type FileResult } from '../../src/worker/import';
 import { RecomputeAfterImportError, importFile } from '../../src/worker/transfer';
 import type { SourceResult } from '../../src/worker/protocol';
 import { recompute, startStorage } from '../../src/worker/recompute';
@@ -47,8 +49,8 @@ beforeEach(async () => {
   clock = 1000;
 });
 /** STO-10: one import action; each file gets a later import time. */
-const act = async (...files: [string, Uint8Array | string][]): Promise<SourceResult[]> => {
-  const out: SourceResult[] = [];
+const act = async (...files: [string, Uint8Array | string][]): Promise<FileResult[]> => {
+  const out: FileResult[] = [];
   for (const [name, content] of files) out.push(await addSource(vault, name, blob(content), clock++));
   return out;
 };
@@ -106,8 +108,10 @@ describe('import action (SRC-10, STO-10)', () => {
 
   it('SRC-10 recognition: vault export, zip signature, bad UTF-8, size cap', async () => {
     const vaultText = exportVault(vault, 1);
-    const [a, b, c, d] = await act(['v.json', vaultText], ['z.bin', new Uint8Array([0x50, 0x4b, 3, 4, 9])], ['x.txt', new Uint8Array([0xff, 0xfe, 0xfd])], ['cap.csv', orders]);
-    for (const r of [a, b]) expect(r).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('Import vault or backup') });
+    const [a, c, d] = await act(['v.json', vaultText], ['x.txt', new Uint8Array([0xff, 0xfe, 0xfd])], ['cap.csv', orders]);
+    expect(a).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('Import vault or backup') });
+    // SRC-12: a zip signature is an archive; this one has no directory.
+    expect(await importPicked(vault, 'z.bin', blob(new Uint8Array([0x50, 0x4b, 3, 4, 9])), 1)).toEqual([{ fileName: 'z.bin', outcome: 'refused', reason: MSG_ARCHIVE_DAMAGED }]);
     expect(c).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('UTF-8') });
     expect(d!.outcome).toBe('added');
     expect(await addSource(vault, 'big.csv', blob(orders), 1, 10)).toMatchObject({ outcome: 'refused', reason: MSG_TOO_LARGE });
@@ -260,12 +264,12 @@ describe('import action (SRC-10, STO-10)', () => {
   });
 
   it('SRC-10 over the limit: only a Timeline export is accepted; zip, other kinds, bad UTF-8, bad JSON', async () => {
-    const small = (c: Uint8Array | string): Promise<SourceResult> => addSource(vault, 'x', blob(c), 1000, 10);
+    const small = (c: Uint8Array | string): Promise<FileResult> => addSource(vault, 'x', blob(c), 1000, 10);
     expect(await small(orders)).toMatchObject({ outcome: 'refused', reason: MSG_TOO_LARGE });
     expect(await small(dashcamLines)).toMatchObject({ outcome: 'refused', reason: MSG_TOO_LARGE });
     expect(await small(sms)).toMatchObject({ outcome: 'refused', reason: MSG_TOO_LARGE });
     expect(await small('{"a":1,"bbbbbbbbb":2}')).toMatchObject({ outcome: 'refused', reason: MSG_TOO_LARGE });
-    expect(await small(new Uint8Array([0x50, 0x4b, 3, 4, 9, 9, 9, 9, 9, 9, 9, 9]))).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('Import vault or backup') });
+    expect(await importPicked(vault, 'x', blob(new Uint8Array([0x50, 0x4b, 3, 4, 9, 9, 9, 9, 9, 9, 9, 9])), 1000, 10)).toEqual([{ fileName: 'x', outcome: 'refused', reason: MSG_ARCHIVE_DAMAGED }]);
     expect(await small(new Uint8Array([0x7b, 0xff, 0xfe, 0xfd, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d]))).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('UTF-8') });
     expect(await small(truncated)).toMatchObject({ outcome: 'refused', reason: 'Timeline export: The file is not valid JSON. Nothing was stored.' });
     expect(readRawSources(vault)).toHaveLength(0);
@@ -387,5 +391,45 @@ describe('import action (SRC-10, STO-10)', () => {
     await importFile(target.vault, target.work, await sqlite(), zip, 7000, true);
     expect(items(target.work)).toEqual(items(work));
     expect(readRawSources(target.vault)[0]!.sha256).toBe(await digestHex(enc(day)));
+  });
+});
+
+describe('archives in the import action (SRC-12, D-65)', () => {
+  const pick = (name: string, b: Uint8Array, max?: number): Promise<SourceResult[]> => importPicked(vault, name, blob(b), clock++, max);
+
+  it('main path: a zip with a DoorDash export among other files; the same file unpacked is already imported', async () => {
+    const z = await zip([{ name: 'dd/orders.csv', data: orders }, { name: 'README.html', data: '<p>hi</p>' }, { name: 'img.png', data: new Uint8Array([0x89, 0x50, 0xff, 0xfe]) }]);
+    expect(await pick('dd.zip', z)).toEqual([
+      expect.objectContaining({ fileName: 'dd.zip/dd/orders.csv', outcome: 'added', kind: 'doordash' }),
+      { fileName: 'dd.zip', outcome: 'skipped', count: 2 },
+    ]);
+    const [row] = readRawSources(vault);
+    expect(row!.sha256).toBe(await digestHex(enc(orders))); // STO-01: the file's own id
+    expect(await act(['orders.csv', orders])).toEqual([expect.objectContaining({ outcome: 'already', kind: 'doordash' })]);
+    // tgz and a gzip of one file name their entries the same way.
+    expect(await pick('t.tgz', await gzip(tar([{ name: 'day.json', data: day }])))).toEqual([expect.objectContaining({ fileName: 't.tgz/day.json', outcome: 'added', kind: 'timeline' })]);
+    expect(await pick('g.sms.gz', await gzip(enc(sms)))).toEqual([expect.objectContaining({ fileName: 'g.sms.gz', outcome: 'added', kind: 'sms' })]);
+  });
+
+  it('critical failure: a damaged tar.gz holding a valid export stores nothing', async () => {
+    const gz = await gzip(tar([{ name: 'orders.csv', data: orders }]));
+    gz[gz.length - 6]! ^= 0xff;
+    expect(await pick('dd.tgz', gz)).toEqual([{ fileName: 'dd.tgz', outcome: 'refused', reason: MSG_ARCHIVE_DAMAGED }]);
+    const bad = await zip([{ name: 'orders.csv', data: orders, crc: 7 }]);
+    expect(await pick('dd.zip', bad)).toEqual([{ fileName: 'dd.zip/orders.csv', outcome: 'refused', reason: MSG_ENTRY_DAMAGED }]);
+    expect(readRawSources(vault)).toHaveLength(0);
+  });
+
+  it('a backup zip keeps its pointer; nothing found, a nested archive, a too-large entry streamed by SRC-11', async () => {
+    const backup = concat(writeZip([{ name: 'vault.json', data: enc('{}') }, { name: 'sources.json', data: enc('{}') }]));
+    expect(await pick('b.zip', backup)).toEqual([{ fileName: 'b.zip', outcome: 'refused', reason: expect.stringContaining('Import vault or backup') }]);
+    expect(await pick('e.zip', await zip([]))).toEqual([{ fileName: 'e.zip', outcome: 'refused', reason: expect.stringContaining('No Timeline, DoorDash') }]);
+    expect(await pick('n.tar', tar([{ name: 'in.zip', data: await zip([{ name: 'o.csv', data: orders }]) }]))).toEqual([{ fileName: 'n.tar/in.zip', outcome: 'refused', reason: MSG_NESTED }]);
+    // Over the (test) size limit: only a Timeline export, read as a stream, as a picked file.
+    expect(await pick('big.zip', await zip([{ name: 'day.json', data: day }, { name: 'o.csv', data: orders }]), 10)).toEqual([
+      expect.objectContaining({ fileName: 'big.zip/day.json', outcome: 'added', kind: 'timeline' }),
+      { fileName: 'big.zip/o.csv', outcome: 'refused', reason: MSG_TOO_LARGE },
+    ]);
+    expect(entryName('a.zip', 'x'.repeat(2000))).toHaveLength(1003);
   });
 });

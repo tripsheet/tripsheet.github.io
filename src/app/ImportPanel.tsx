@@ -7,6 +7,8 @@ const KIND_NAME = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'dashca
 /** STO-10: one line per file; names and messages are rendered as text only (CLAUDE.md rule 7). */
 function fileLines(r: SourceResult): string[] {
   if (r.outcome === 'refused') return [`${r.fileName}: not imported: ${r.reason}`];
+  // SRC-12 (D-65, Q1): files in an archive that are not source files are counted, not listed.
+  if (r.outcome === 'skipped') return [`${r.fileName}: ${r.count} other ${r.count === 1 ? 'file was' : 'files were'} not recognized and skipped`];
   // SRC-11, STO-10 (D-54): a stored version-1 copy that gained its raw positions.
   if (r.outcome === 'updated') return [`${r.fileName}: already imported; ${r.positions} raw positions added (${KIND_NAME[r.kind]})`];
   const head = `${r.fileName}: ${r.outcome === 'added' ? 'added' : r.outcome === 'refilled' ? 'refilled (it was cut earlier)' : 'already imported'} (${KIND_NAME[r.kind]})`;
@@ -69,7 +71,7 @@ export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunn
   return (
     <section aria-label="Import files">
       <h2>Import files</h2>
-      <p>Pick Timeline, DoorDash, dashcam and text-message files, any number at once. Tripsheet recognizes each by its content.</p>
+      <p>Pick Timeline, DoorDash, dashcam and text-message files, any number at once, unpacked or in zip, tar, tgz or gz archives. Tripsheet recognizes each by its content.</p>
       <p>
         {/* No accept filter: .sms and GPSData….txt have no standard type, and Android pickers grey out files that do not match. */}
         <button type="button" onClick={() => fileInput.current?.click()} disabled={disabled} style={{ minHeight: 44, padding: '0 1rem' }}>

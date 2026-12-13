@@ -18,9 +18,11 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; source?: SourceResult; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number) => void>();
+/** STO-10, SRC-12: who wants to know which file inside an archive is read. */
+const entryOf = new Map<number, (index: number, name: string) => void>();
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
 
 const set = (s: StorageState): void => { state = s; listeners.forEach((l) => l(s)); };
@@ -34,6 +36,7 @@ function start(): void {
       if (m.type === 'busy') set({ kind: 'busy' });
       else if (m.type === 'migrating') set({ kind: 'starting', compressing: { done: m.done, total: m.total } });
       else if (m.type === 'progress') progressOf.get(m.id)?.(m.read, m.size);
+      else if (m.type === 'entry') entryOf.get(m.id)?.(m.index, m.name);
       else if (m.type === 'ready') set(m.error === undefined ? { kind: 'ready', status: m.status } : { kind: 'ready', status: m.status, error: m.error });
       else set({ kind: 'failed', error: m.error });
       return;
@@ -41,9 +44,10 @@ function start(): void {
     const p = pending.get(m.id);
     pending.delete(m.id);
     progressOf.delete(m.id);
+    entryOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('source' in m ? { source: m.source } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('sources' in m ? { sources: m.sources } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -63,12 +67,13 @@ export function watchStorage(l: Listener): () => void {
 }
 
 type Body<T> = T extends unknown ? Omit<T, 'id'> : never;
-function request(req: Body<StorageRequest>, transfer: Transferable[] = [], onProgress?: (read: number, size: number) => void): Promise<TransferResult> {
+function request(req: Body<StorageRequest>, transfer: Transferable[] = [], onProgress?: (read: number, size: number) => void, onEntry?: (index: number, name: string) => void): Promise<TransferResult> {
   if (!worker) return Promise.reject(new Error('Storage is not started.'));
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     if (onProgress) progressOf.set(id, onProgress);
+    if (onEntry) entryOf.set(id, onEntry);
     worker!.postMessage({ id, ...req } as StorageRequest, transfer);
   });
 }
@@ -176,11 +181,16 @@ export async function importSources(files: readonly File[], onProgress: (text: s
     const label = `${i + 1} of ${files.length}: ${file.name}`;
     onProgress(`Storing ${label}`);
     try {
-      // SRC-10, SRC-11: the worker reads the file (a large Timeline export as a stream) and applies the size limits.
+      // SRC-10, SRC-11, SRC-12: the worker reads the file (a large Timeline export as a stream, an archive file by file)
+      // and applies the size limits.
+      let reading = label;
       const r = await request({ type: 'addSource', fileName: file.name, file }, [], (read, size) => {
-        onProgress(`Reading ${label}, ${Math.floor((read / size) * 100)}%`);
+        onProgress(`Reading ${reading}, ${Math.floor((read / size) * 100)}%`);
+      }, (index, name) => {
+        reading = `${label}, file ${index}: ${name}`;
+        onProgress(`Storing ${reading}`);
       });
-      results.push(r.source ?? { fileName: file.name, outcome: 'refused', reason: 'No answer from storage.' });
+      results.push(...(r.sources ?? [{ fileName: file.name, outcome: 'refused', reason: 'No answer from storage.' }]));
     } catch (e) {
       results.push({ fileName: file.name, outcome: 'refused', reason: e instanceof Error ? e.message : String(e) });
     }
