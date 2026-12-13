@@ -22,8 +22,8 @@ const MAX_DROP_PERCENT = 1;
 /** SRC-06 c: a moving fix is at most this many seconds after the previous one, and faster than this. */
 const MOVING_MAX_STEP_S = 5;
 const MOVING_MIN_MPS = 10;
-/** SRC-06 c: every Nth moving fix votes; matched within a cell of 0.001 degrees and this time window. */
-const VOTE_EVERY = 20;
+/** SRC-06 c: a moving fix whose epoch is a multiple of this many seconds votes (STO-13: never a count, so removing earlier fixes changes no later vote); matched within a cell of 0.001 degrees and this time window. */
+const VOTE_EVERY_S = 20;
 const CELL_SCALE = 1000;
 const VOTE_WINDOW_MS = 12 * 60 * MINUTE_MS;
 const BIN_MS = 15 * MINUTE_MS;
@@ -332,12 +332,11 @@ export function mergeDashcam(
   }
   for (const list of cells.values()) list.sort((a, b) => a - b);
   const votesOf = new Map<number, number[]>(); // voter stream index -> diffs (Timeline time - epoch x 1000)
-  let moving = 0;
   for (let i = 1; i < n; i++) {
     const prev = stream[i - 1]!, cur = stream[i]!;
     const dt = cur.epoch - prev.epoch;
     if (dt <= 0 || dt > MOVING_MAX_STEP_S || haversineMeters(prev, cur) / dt <= MOVING_MIN_MPS) continue;
-    if (++moving % VOTE_EVERY !== 0) continue;
+    if (cur.epoch % VOTE_EVERY_S !== 0) continue;
     const times = cells.get(cellKey(cur));
     if (!times) continue;
     const t0 = cur.epoch * SECOND_MS;

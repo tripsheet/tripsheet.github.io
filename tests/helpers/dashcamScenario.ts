@@ -7,7 +7,7 @@ const METERS_PER_DEG = 111_195;
 const LANE_DEG = 0.5;
 const SPIKE_DEG = 0.02; // about 2 km east
 const TWO_YEARS_S = 63_072_000;
-const VOTE_EVERY = 20; // SRC-06 c
+const VOTE_EVERY_S = 20; // SRC-06 c: a moving fix votes when its epoch is a multiple of this
 
 export interface Spike { at: number; timelineOffsetSec?: number }
 export interface Segment {
@@ -44,7 +44,6 @@ export function expand(scenario: Scenario): Expanded {
   const files: string[][] = [];
   const timeline: TimedPoint[] = [];
   const truth: Expanded['truth'] = [];
-  let moving = 0; // moving fixes so far, in segment order
   scenario.segments.forEach((seg, si) => {
     const lines = (files[seg.file ?? 0] ??= ['$V02']);
     const startMs = Date.parse(seg.utc);
@@ -65,12 +64,11 @@ export function expand(scenario: Scenario): Expanded {
       const epoch = startEpoch + t + (glitchAt.has(t) ? TWO_YEARS_S : 0);
       lines.push(`${epoch},A,${p.lat},${p.lng},0,0,0,0,0,${clipName(startMs + t * 1000 - (seg.clipOffsetSec ?? 18_000) * 1000)},0,0,0`);
       const isMoving = t > 0 || seg.continues === true;
-      if (isMoving) moving++;
       const tl = seg.timeline ?? true;
       const trueMs = startMs + t * 1000;
       if (spike?.timelineOffsetSec !== undefined) timeline.push({ ...p, time: epoch * 1000 + spike.timelineOffsetSec * 1000 });
       else if (votes) {
-        if (isMoving && moving % VOTE_EVERY === 0 && voter < voteOffsets.length) {
+        if (isMoving && epoch % VOTE_EVERY_S === 0 && voter < voteOffsets.length) {
           timeline.push({ ...p, time: epoch * 1000 + voteOffsets[voter++]! * 1000 });
         }
       } else if (tl === true || (typeof tl === 'number' && t < tl)) timeline.push({ ...p, time: trueMs });
