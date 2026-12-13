@@ -3,19 +3,20 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
+import { buildReport, intervalReviews, type IntervalFacts } from '../core/report';
 import { CATEGORIES, type Category } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
-import { answerDates, checkRange, covers, extendPeriods, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { computedAt, flexOffers, localDate, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays } from './days';
+import { computedAt, flexOffers, localDate, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
-import { recompute } from './recompute';
+import { readStatus, recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
-const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock'];
+const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals'];
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
@@ -89,12 +90,33 @@ function clockEvidence(c: ClockQuestion, input: QueueInput): Evidence[] {
   return out;
 }
 
+/** VEH-09, design 0040, 5.5: the "Why" lines of an odometer interval item; vehicle names live in the vault. */
+function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput): Evidence[] {
+  const e = (note: string, rule = 'VEH-09'): Evidence => ({ rule, note });
+  const name = input.vehicles.find((v) => v.id === r.answer.vehicle)?.name ?? 'a deleted vehicle';
+  const f: IntervalFacts | null = r.interval;
+  const at = (ms: number): string => localText(ms, input.timeZone);
+  if (f === null) return [e(`no two readings in a row of ${name} are at these times now; Undo removes the answer`)];
+  const out = [
+    e(`odometer: ${milesText(f.from.miles)} mi on ${at(f.from.at)} (${f.from.source}) to ${milesText(f.to.miles)} mi on ${at(f.to.at)} (${f.to.source}): ${milesText(f.odometer)} mi`),
+    e(`measured: ${milesText(f.measured)} mi in ${f.trips} drives of ${name} starting in this interval`),
+    e(f.dashcam > 0 && f.measured > 0 ? `dashcam share: ${milesText(f.dashcam)} mi of the measured miles (${Math.round(f.dashcam / f.measured * 100)}%)` : 'dashcam share: none'),
+    e(f.ratio === null ? 'the odometer did not move' : `ratio measured / odometer: ${f.ratio.toFixed(2)}; expected 0.75 to 1.03 (Timeline alone gives about 0.85, the dashcam about 0.97)`),
+    e(f.factor === null ? 'no drive miles here to scale' : `odometer-adjusted figure: factor ${f.factor.toFixed(3)} here, marked provisional; Explained makes it factor 1. The primary figure does not change.`, 'OUT-09'),
+  ];
+  return out;
+}
+
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
   const range = { start: r.key.start, end: r.key.end };
   if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null), approve: null };
   if (r.clock !== undefined) return { offers: clockOffers(r.clock), approve: null }; // SRC-06 e: no default, so never approved in bulk (REV-06)
+  // VEH-09 (design 0040, 5.4): one offer, no default, so never approved in bulk (REV-06); a stale answer has Undo only.
+  if (r.odometer !== undefined) {
+    return { offers: r.odometer.interval === null ? [] : [{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: r.odometer.answer }], approve: null };
+  }
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
@@ -177,8 +199,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const seen = new Set<string>();
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
-    const day = seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq);
-    const about = r.clock !== undefined ? { kind: 'clock' as const, key: answerKey('clock', { ...r.clock.key, offsetMs: null }) } : r.about !== undefined ? { kind: r.about.kind, key: r.about.kind === 'categories' ? answerKey('categories', r.about.value) : answerKey('drives', r.about.value) }
+    const day = r.odometer !== undefined ? null : seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq); // VEH-09: an interval covers weeks, so no work day
+    const about = r.odometer !== undefined ? { kind: 'odometerIntervals' as const, key: answerKey('odometerIntervals', r.odometer.answer) } : r.clock !== undefined ? { kind: 'clock' as const, key: answerKey('clock', { ...r.clock.key, offsetMs: null }) } : r.about !== undefined ? { kind: r.about.kind, key: r.about.kind === 'categories' ? answerKey('categories', r.about.value) : answerKey('drives', r.about.value) }
       : r.answer !== undefined ? { kind: 'tripVehicles' as const, key: answerKey('tripVehicles', r.answer as TripVehicleAnswer) } : null;
     const undo = about !== null // VEH-03, REV-07: the stored answer the item is about
       ? input.stored.filter((s) => s.kind === about.kind && s.key === about.key)
@@ -190,7 +212,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
-    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : evidence,
+    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...offersOf(r, carrier, input), undo, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
   items.forEach((it, seq) => {
@@ -221,8 +243,10 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
   if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0 };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
   const veh = readVaultInputs(vault).vehicles;
+  const input = reportInput(vault, work, items);
   return buildQueue({
-    computedAt: index.computedAt, timeZone: index.timeZone, items, others: otherReviews(work),
+    // VEH-09 (design 0040): the interval items are computed here, from the report's own intervals
+    computedAt: index.computedAt, timeZone: index.timeZone, items, others: [...otherReviews(work), ...intervalReviews(buildReport(input), input)],
     homeEvidence: homes.filter((h) => h.source === 'night_visits').flatMap((h) => h.evidence),
     days: index.days, weeks: index.weeks, stored: readAnswers(vault, WRITTEN), sources: readSourceNames(vault),
     vehicles: veh.vehicles, periods: veh.periods,
@@ -295,6 +319,17 @@ export async function applyAnswer(
     return !removed.has(id) && storedNow.get(id)?.[field] === p.value[field];
   };
   const keeps = new Set(put.filter(isKeep));
+  // VEH-09 (design 0040, 5.4): an answer is stored only while its vehicle has two readings in a row at both times. A reading
+  // edit does not change `computedAt`, so the stale check above cannot catch it; checked first, so a refusal writes nothing.
+  const ivPuts = put.filter((p) => p.kind === 'odometerIntervals').map((p) => p.value as unknown as IntervalAnswer);
+  if (ivPuts.length > 0) {
+    const readings = readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading);
+    for (const a of ivPuts) {
+      const times = readings.filter((r) => r.vehicle === a.vehicle).map((r) => r.at).sort((x, y) => x - y);
+      const i = times.indexOf(a.from);
+      if (i < 0 || times[i + 1] !== a.to) throw new Error('These odometer readings changed. Reload the list.');
+    }
+  }
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
     for (const r of remove) deleteAnswer(vault, r.kind, r.key);
@@ -314,6 +349,8 @@ export async function applyAnswer(
       putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
     }
   });
+  // REV-05 (design 0040): the pipeline never reads this kind, so a save that only touches it needs no recompute.
+  if (put.length + remove.length > 0 && put.every((p) => p.kind === 'odometerIntervals') && remove.every((r) => r.kind === 'odometerIntervals')) return readStatus(vault, work);
   try {
     return await recompute(vault, work, now);
   } catch (e) {
