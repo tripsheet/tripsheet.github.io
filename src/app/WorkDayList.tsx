@@ -47,7 +47,7 @@ function VehicleAnswer({ row, trip, timeZone, onOffer, onRemove, busy }: { row: 
       {a !== null ? (
         <p>
           Your answer: {a.text}
-          {wider ? ` (for the drives starting ${new Date(range.start).toLocaleString('en-GB', { timeZone, hour12: false })} - ${new Date(range.end).toLocaleString('en-GB', { timeZone, hour12: false })}; Undo removes it for all of them)` : ''}{' '}
+          {wider ? ` (saved for ${a.stored.day ?? ''} ${timeText(range.start, timeZone)} - ${timeText(range.end, timeZone)}; Undo removes it for every drive starting in that range)` : ''}{' '}
           <button type="button" disabled={busy} onClick={() => onRemove(a.stored)}>Undo</button>
         </p>
       ) : null}

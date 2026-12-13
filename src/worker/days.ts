@@ -10,7 +10,7 @@ import { isoWeek } from '../core/time';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
-import { answerAt, isVehicleTrip, validAnswers, vehiclesOf, type TripVehicleAnswer, type Vehicle } from '../core/vehicles';
+import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { readAnswers, readVaultInputs } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
@@ -211,12 +211,16 @@ export const otherOffer = (r: Range): Offer => ({ label: 'Another vehicle, or on
 
 /**
  * VEH-03 (a) (design 0038): for each drive trip as VEH-03 reads it (not awaiting SEG-12), keyed by seq: the per-trip answers
- * (each vehicle when two or more exist, then no car and other) and the stored answer the trip follows, if any.
+ * (the vehicles unless VEH-01's one car applies, then no car and other) and the stored answer the trip follows, if any.
  */
 function vehicleRows(vault: Database, items: readonly Item[], first: number, timeZone: string): Record<number, VehicleRow> {
-  const vehicles = vehiclesOf(readVaultInputs(vault).vehicles.vehicles);
+  const rows = readAnswers(vault, ['vehicles', 'vehiclePeriods', 'tripVehicles']).reverse(); // one read, save order, latest last
+  const vehicles = vehiclesOf(rows.filter((r) => r.kind === 'vehicles').map((r) => r.value as Vehicle));
+  const periods = rows.filter((r) => r.kind === 'vehiclePeriods').map((r) => r.value as VehiclePeriod);
+  // VEH-01: under the one car a vehicle answer changes nothing; one vehicle with periods can still be named (VEH-04 applies).
+  const pickable = onlyCar(vehicles, periods) === null ? vehicles : [];
   const named = new Map(vehicles.map((v) => [v.id, v.name]));
-  const stored = readAnswers(vault, ['tripVehicles']).reverse(); // save order, latest last
+  const stored = rows.filter((r) => r.kind === 'tripVehicles');
   const valid = validAnswers(stored.map((s) => ({ ...(s.value as TripVehicleAnswer), row: s })), vehicles);
   const out: Record<number, VehicleRow> = {};
   items.forEach((it, i) => {
@@ -224,7 +228,7 @@ function vehicleRows(vault: Database, items: readonly Item[], first: number, tim
     const a = answerAt(valid, it.start);
     const text = a === undefined ? '' : a.vehicle === 'taxi' ? 'no car' : a.vehicle === 'other' ? 'another vehicle' : named.get(a.vehicle)!;
     out[first + i] = {
-      offers: [...(vehicles.length > 1 ? vehicles.map((v) => vehicleOffer(it, v)) : []), noCarOffer(it), otherOffer(it)],
+      offers: [...pickable.map((v) => vehicleOffer(it, v)), noCarOffer(it), otherOffer(it)],
       answer: a === undefined ? null : { stored: { kind: a.row.kind, key: a.row.key, value: a.row.value, day: localDate(a.start, timeZone) }, text },
     };
   });

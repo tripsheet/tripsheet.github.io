@@ -219,4 +219,16 @@ describe('design 0038: "Not my car" in the day view', () => {
     expect(row.offers[0]!.value).toEqual({ start: t.start, end: t.end, vehicle: 'a' });
     expect(row.answer).toBeNull();
   });
+
+  it('one vehicle with a period is offered; an answer wider than the trip is the one shown', async () => {
+    putAnswer(vault, 'vehicles', car('a'));
+    putAnswer(vault, 'vehiclePeriods', { id: 'p1', vehicle: 'a', first: '2026-03-10', last: null });
+    await recompute(vault, work, 2000);
+    const seq = driveSeq();
+    const t = items()[seq] as Trip;
+    putAnswer(vault, 'tripVehicles', { start: t.start - H, end: t.end + H, vehicle: 'other' });
+    const row = theDay().detail.vehicleRows[seq]!;
+    expect(row.offers.map((o) => o.label)).toEqual(['Car a', 'No car (taxi or ride-share)', 'Another vehicle, or on foot']);
+    expect(row.answer).toMatchObject({ text: 'another vehicle', stored: { key: `${t.start - H}/${t.end + H}` } });
+  });
 });

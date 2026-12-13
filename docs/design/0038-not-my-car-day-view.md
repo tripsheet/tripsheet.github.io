@@ -17,15 +17,15 @@ vehicle (src/worker/queue.ts), and the day view already sends answers (`send`, s
 ## 2. Goal and non-goals
 
 Goal: on every drive trip in the day view, "Not my car?" offers no car (`taxi`) and other, plus each
-vehicle when two or more exist; the answer the trip follows is shown with Undo.
+vehicle unless VEH-01's one car applies; the answer the trip follows is shown with Undo.
 
 Non-goals: no core rule change, no new answer kind, no new request, reports (#150), the queue.
 
 ## 3. Rules
 
 - VEH-03, new reading (design 0038): "The day view offers a per-trip answer on every drive trip
-  (as VEH-03 reads it, not awaiting SEG-12): no car, other, and each vehicle when two or more
-  exist; the range is the trip's start to end. It shows the answer that applies to the trip with
+  (as VEH-03 reads it, not awaiting SEG-12): no car, other, and each vehicle unless VEH-01's
+  one car applies; the range is the trip's start to end. It shows the answer that applies to the trip with
   Undo, which removes that stored answer (for every drive in its range)."
 
 No decision changes.
@@ -48,8 +48,9 @@ values. The core exports `answerAt(valid, t)`, the latest valid answer containin
 
 `readWorkDay`: vehicles = `vehiclesOf(stored)` (the assumed car when none); valid answers = those
 naming `taxi`, `other` or an existing vehicle, in save order. For each trip with `isVehicleTrip`
-and `awaiting === null`: offers = (vehicles when two or more) + no car + other, range = the trip;
-answer = `answerAt(valid, trip.start)` with its key and a text ("no car", "another vehicle" or the
+and `awaiting === null`: offers = vehicles + no car + other, range = the trip;
+the vehicles are offered unless `onlyCar` applies (one vehicle
+with in-use periods can be named: VEH-04 runs then); answer = `answerAt(valid, trip.start)` with its key and a text ("no car", "another vehicle" or the
 vehicle's name).
 
 Day view: under the trip row, "Your answer: <text>" (with its range when it is not the trip's own)
@@ -58,10 +59,11 @@ request; the full recompute follows (STO-03).
 
 ## 6. Edge cases
 
-- One car (VEH-01): only no car and other; a vehicle answer would change nothing.
+- One car (VEH-01): only no car and other; a vehicle answer would change nothing. One vehicle
+  with in-use periods is offered, since VEH-04 may make its drives `taxi` or ask.
 - An answer naming a deleted vehicle is not shown here; its VEH-03 item in the queue has Undo.
 - An answer wider than the trip (a day block, a bulk "no car"): shown with its range; Undo
-  removes it for all its drives.
+  removes it for all its drives. A range that differs from the trip's own shows its date and times.
 - A trip made `taxi` by VEH-04 (no vehicle in use): offered too; "No car" makes it certain.
 - A "no car" answer over a dashcam run: applies; REV-07 (c) raises its item (core, unchanged).
 
