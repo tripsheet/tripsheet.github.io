@@ -181,7 +181,7 @@ export function WorkDays() {
                     <h2>DoorDash texts</h2>
                     <ul>{detail.data.texts.map((t, i) => {
                       const line = textLine(t, i + 1, timeText(t.time, index.timeZone));
-                      return <li key={i}>{t.seq === null ? line : <button type="button" onClick={() => setSelected(t.seq)}>{line}</button>}</li>;
+                      return <li key={i}><button type="button" onClick={() => setSelected(t.seq)}>{line}</button></li>;
                     })}</ul>
                   </>
                 ) : null}

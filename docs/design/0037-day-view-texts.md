@@ -42,8 +42,10 @@ its texts file in the private fixtures repository; that is a separate task.
   - a removed text: "Order removed from the app <time> (text message)"; it has no store, so no
     marker.
   Times use the day view's 24-hour local time. A text belongs to the day whose span holds its
-  time (as the day's other reviews). A text outside the location data has no marker (D-39) but is
-  still listed.
+  time (as the day's other reviews); a text outside every work day is not shown in the day view.
+  Tapping a row or a marker selects the item that holds the text: a paired offer's own stop (the
+  offer point, or the stop whose departure is T'), else a stop holding the time, its end
+  included, else the trip, as `offerMarkers` places the marker.
 
 ## 4. Data
 
@@ -55,8 +57,8 @@ interface DayText {
   kind: 'offered' | 'offer' | 'cancel' | 'removed'; // 'offered': paired (EVT-08); the rest CAN-06
   store: string | null;  // untrusted text (rule 7)
   others: number;        // stacked offer: n of "and n other stores"
-  position: LatLng | null; // from `markers`; null without one
-  seq: number | null;    // the day's item holding the time
+  position: LatLng | null; // from `markers`; null for a text with no store
+  seq: number;           // the day's item holding the text (section 3)
 }
 ```
 

@@ -34,8 +34,7 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
   // EVT-08 d, CAN-06 (design 0037): filled for a paired offer, hollow for an information text; the label is our own T<n>.
   detail.texts.forEach((t, k) => {
     if (!t.position) return;
-    const id = t.seq === null ? 'text' : String(t.seq);
-    stops.push({ type: 'Feature', properties: { id, label: textLabel(k + 1), selected: t.seq === selected, text: t.kind === 'offered' ? 'offered' : 'info' }, geometry: { type: 'Point', coordinates: [t.position.lng, t.position.lat] } });
+    stops.push({ type: 'Feature', properties: { id: String(t.seq), label: textLabel(k + 1), selected: t.seq === selected, text: t.kind === 'offered' ? 'offered' : 'info' }, geometry: { type: 'Point', coordinates: [t.position.lng, t.position.lat] } });
   });
   if (detail.next) { // the next day's opening stop, greyed, and part of the fit; its label is "next"
     const { lat, lng } = detail.next.position.value;

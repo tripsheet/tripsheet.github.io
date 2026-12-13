@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { textLine } from '../../src/app/dayTexts';
 import type { DayText } from '../../src/worker/protocol';
 
-const t = (kind: DayText['kind'], store: string | null, others = 0): DayText => ({ time: 0, kind, store, others, position: null, seq: null });
+const t = (kind: DayText['kind'], store: string | null, others = 0): DayText => ({ time: 0, kind, store, others, position: null, seq: 0 });
 
 describe('EVT-08 d, CAN-06: day view text lines (design 0037)', () => {
   it('words each kind, with the stacked count and no store for a removed text', () => {

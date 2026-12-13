@@ -23,7 +23,7 @@ const at = (d: number, h: number, m = 0): number => Date.UTC(2026, 0, d, h + 6, 
 // Synthetic items: only the fields the day view reads.
 const stop = (start: number, end: number, home = false): Item => ({
   kind: 'stop', start, end, type: { value: home ? 'home' : 'venue', confidence: 1, evidence: [], place: home ? 'home-1' : null },
-  position: { value: { lat: 40, lng: -90 }, confidence: 1, evidence: [], source: 'dashcam_fix' }, events: [], reviews: [], confidence: 1, evidence: [],
+  position: { value: { lat: 40, lng: -90 }, confidence: 1, evidence: [], source: 'dashcam_fix' }, events: [], offer: null, offerPoint: false, reviews: [], confidence: 1, evidence: [],
 }) as unknown as Item;
 const trip = (start: number, end: number, o: { mode?: string; category?: string | null; meters?: number | null; awaiting?: string | null; reviews?: number } = {}): Item => ({
   kind: 'trip', start, end, mode: o.mode ?? 'drive', parts: [], awaiting: o.awaiting ?? null,
@@ -345,7 +345,24 @@ describe('day view requests (STO-03, worker glue)', () => {
       ['removed', null, 0, 2, null], // no store, no marker
     ]);
     const d2 = readWorkDay(vault, work, { computedAt: 5000, first: 4, last: 6 })!;
-    expect(d2.texts.map((t) => [t.kind, t.store, t.position, t.seq])).toEqual([['cancel', 'Late', null, 6]]); // outside the location data: listed, no marker
+    expect(d2.texts.map((t) => [t.kind, t.store, t.position, t.seq])).toEqual([['cancel', 'Late', null, 6]]); // no stored marker: listed without one
+  });
+
+  it('design 0037: a paired offer selects its zero-length offer point, and a text on a trip\'s end selects the stop after', async () => {
+    // home, trip, offer point (zero length at 08:30), trip, pickup stop
+    const items = chain([[at(4, 22), at(5, 8), true], [at(5, 8, 30), at(5, 8, 30)], [at(5, 9), at(5, 12)]]);
+    const text = (kind: string, time: number, store: string): unknown => ({ kind, time, store, others: 0, origin: { fileId: 'f', index: 0 } });
+    const offered = text('offer', at(5, 8, 30), 'Pizza Place');
+    (items[2] as unknown as { offer: unknown; offerPoint: boolean }).offer = { order: '1|2|Pizza Place', text: offered, confidence: 0.9, evidence: [] };
+    (items[2] as unknown as { offerPoint: boolean }).offerPoint = true;
+    const result = {
+      items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] },
+      offers: [{ order: '1|2|Pizza Place', text: offered, confidence: 0.9, evidence: [] }],
+      info: [text('cancel', at(5, 9), 'Cafe')], markers: [],
+    } as unknown as PipelineResult;
+    writeWork(work, result, [], PIPELINE_VERSION, 5000, [], new Map());
+    const d = readWorkDay(vault, work, { computedAt: 5000, first: 0, last: 4 })!;
+    expect(d.texts.map((t) => [t.kind, t.seq])).toEqual([['offered', 2], ['cancel', 4]]);
   });
 
   it('an empty seq range throws, and only a stale computedAt gives null', async () => {

@@ -178,10 +178,10 @@ export interface DayText {
   store: string | null;
   /** A stacked offer's n of "and n other stores"; 0 otherwise. */
   others: number;
-  /** The map marker's position; null without one (no store, or outside the location data, D-39). */
+  /** The map marker's position; null for a text with no store. */
   position: LatLng | null;
-  /** The day's item holding the text's time. */
-  seq: number | null;
+  /** The day's item holding the text's time (a paired offer's own stop first). */
+  seq: number;
 }
 
 // ---- Review queue (design 0027; REV-05, REV-06) ----

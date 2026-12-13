@@ -208,13 +208,16 @@ export function flexOffers(r: Review): Offer[] {
  */
 export function dayTexts(work: Database, items: readonly Item[], first: number, inDay: (t: number) => boolean): DayText[] {
   const markers = outputOf<OfferMarker[]>(work, 'markers') ?? [];
-  const holder = (t: number): number | null => {
-    const i = items.findIndex((it, k) => t >= it.start && (t < it.end || k === items.length - 1));
-    return i < 0 ? null : first + i;
+  // As the core's markers (offerMarkers): a paired offer's own stop, else a stop holding t (its end included), else the trip.
+  const holder = (t: DoorDashText, kind: DayText['kind']): number => {
+    const own = kind === 'offered' ? items.findIndex((it) => it.kind === 'stop' && it.offer !== null && it.offer.text.time === t.time && it.offer.text.store === t.store) : -1;
+    const stop = items.findIndex((it) => it.kind === 'stop' && t.time >= it.start && t.time <= it.end);
+    const any = items.findIndex((it) => t.time >= it.start && t.time < it.end);
+    return first + Math.max(0, own >= 0 ? own : stop >= 0 ? stop : any);
   };
   const one = (t: DoorDashText, kind: DayText['kind']): DayText => {
     const m = markers.find((x) => x.time === t.time && x.store === t.store && (x.kind === 'offered') === (kind === 'offered'));
-    return { time: t.time, kind, store: t.store, others: t.others, position: m?.position ?? null, seq: holder(t.time) };
+    return { time: t.time, kind, store: t.store, others: t.others, position: m?.position ?? null, seq: holder(t, kind) };
   };
   const paired = (outputOf<PairedOffer[]>(work, 'offers') ?? []).map((o) => one(o.text, 'offered'));
   const info = (outputOf<DoorDashText[]>(work, 'info') ?? []).map((t) => one(t, t.kind));
