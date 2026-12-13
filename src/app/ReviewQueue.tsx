@@ -1,6 +1,7 @@
 // The review queue (design 0027; REV-05, REV-06): open items with their question, evidence and one-tap answers.
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The page never decides; the worker stores.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import { CATEGORIES } from '../core/golden';
 import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
@@ -17,7 +18,7 @@ const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi o
 const when = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
-interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; name?: string; kind?: string; lat?: number; lng?: number }
+interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; lat?: number; lng?: number }
 function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
   const v = a.value as Value;
   const span = typeof v.start === 'number' && typeof v.end === 'number' ? `${when(v.start, timeZone)} to ${when(v.end, timeZone)}` : '';
@@ -31,6 +32,10 @@ function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: st
       return `Drives ${span}: ${who}`;
     }
     case 'kept': return `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`; // REV-08
+    case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
+      const at = typeof v.epoch === 'number' ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }).format(v.epoch * 1000) : '';
+      return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'computed offsets kept'}`;
+    }
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
   }
@@ -87,6 +92,7 @@ export function ReviewQueue() {
           {queue.weeks.filter((w) => w.open > 0).map((w) => <li key={w.week}>Week of {dayText(w.monday)}: {w.open} to review</li>)}
         </ul>
       ) : null}
+      {queue && queue.unplaced > 0 ? <p>Not in a work day: {queue.unplaced} to review</p> : null}
       {queue ? (
         <>
           <div className="bar">
@@ -117,8 +123,9 @@ export function ReviewQueue() {
                   {i.rule === 'VEH-04' && i.seq === null ? <a href="#setup">Add a vehicle or an in-use period</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
                 </div>
+                {i.clock !== undefined ? <ClockOffset clock={i.clock} zone={zone} busy={busy} onSave={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])} /> : null}
                 {i.undo.filter((u) => u.kind === 'tripVehicles').map((u) => keptNote(u, queue.vehicles)).map((t, k) => (t === null ? null : <p key={k}>{t}</p>))}
-                {i.offers.length === 0 && i.undo.length === 0 && !(i.rule === 'VEH-04' && i.seq === null) ? <p>No answer is available for this question yet.</p> : null}
+                {i.clock === undefined && i.offers.length === 0 && i.undo.length === 0 && !(i.rule === 'VEH-04' && i.seq === null) ? <p>No answer is available for this question yet.</p> : null}
               </li>
             ))}
           </ul>
@@ -131,6 +138,22 @@ export function ReviewQueue() {
           )}
         </>
       ) : null}
+    </div>
+  );
+}
+
+/** SRC-06 (e), design 0039, 5.4: type the offset to add to the camera clock; the preview shows where it puts the recording. */
+function ClockOffset({ clock, zone, busy, onSave }: { clock: ClockQuestion; zone: string; busy: boolean; onSave: (offsetMs: number) => void }) {
+  const [text, setText] = useState('');
+  const ms = parseOffset(text);
+  return (
+    <div>
+      <label>Offset to add to the camera clock (for example +8:00 or -7:30){' '}
+        <input type="text" value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <button type="button" disabled={busy || ms === null} onClick={() => { if (ms !== null) onSave(ms); }}>Save offset</button>
+      {text.trim() !== '' && ms === null ? <p>Type hours and minutes, like +8:00.</p> : null}
+      {ms !== null ? <p>This puts the recording at {when(clock.firstEpoch * 1000 + ms, zone)} to {when(clock.lastEpoch * 1000 + ms, zone)}</p> : null}
     </div>
   );
 }
