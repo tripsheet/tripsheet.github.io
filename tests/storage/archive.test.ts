@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHIVE_LIMITS, MSG_ARCHIVE_DAMAGED, MSG_ENCRYPTED, MSG_ENTRY_DAMAGED, MSG_ENTRY_TOO_LARGE, MSG_METHOD, MSG_NESTED,
-  MSG_SPLIT, MSG_TOO_BIG, MSG_TOO_MANY, MSG_ZIP64, archiveKindOf, listArchive, type ArchiveEntry, type ArchiveLimits,
+  ARCHIVE_LIMITS, MSG_ARCHIVE_DAMAGED, MSG_ENCRYPTED, MSG_ENTRY_DAMAGED, MSG_METHOD, MSG_NESTED,
+  MSG_SPLIT, MSG_TOO_MANY, MSG_ZIP64, archiveKindOf, listArchive, type ArchiveEntry, type ArchiveLimits,
 } from '../../src/storage/archive';
 import { ImportError } from '../../src/storage/importError';
 import { writeZip } from '../../src/storage/zip';
@@ -66,17 +66,13 @@ describe('archives (SRC-12)', () => {
     ]);
   });
 
-  it('bomb: a deflate entry that inflates past its declared size is stopped; limits refuse the whole archive', async () => {
+  it('bomb: a deflate entry that inflates past its declared size is stopped; no size limit otherwise (D-65, Q2)', async () => {
     const big = 'x'.repeat(100_000);
     expect(await read(await zip([{ name: 'b.csv', data: big, usize: 1000 }]))).toEqual([{ path: 'b.csv', refused: MSG_ENTRY_DAMAGED }]);
-    const small: ArchiveLimits = { entries: 2, entryBytes: 50, totalBytes: 100 };
-    expect(await read(await zip([{ name: 'a', data: 'x'.repeat(60) }, { name: 'b', data: 'y' }]), 'a', small)).toEqual([{ path: 'a', refused: MSG_ENTRY_TOO_LARGE }, { path: 'b', text: 'y' }]);
+    const small: ArchiveLimits = { entries: 2 };
     expect(await read(await zip([{ name: 'a', data: '1' }, { name: 'b', data: '2' }, { name: 'c', data: '3' }]), 'a', small)).toEqual({ kind: 'refused', reason: MSG_TOO_MANY });
-    expect(await read(await zip([{ name: 'a', data: 'x'.repeat(50) }, { name: 'b', data: 'y'.repeat(50) }, ]), 'a', { ...small, totalBytes: 90 })).toEqual({ kind: 'refused', reason: MSG_TOO_BIG });
-    expect(await read(await gzip(bytes(big)), 'a', small)).toEqual({ kind: 'refused', reason: MSG_TOO_BIG });
-    expect(await read(await gzip(bytes(big.slice(0, 80))), 'a', small)).toEqual([{ path: 'a', refused: MSG_ENTRY_TOO_LARGE }]);
-    expect(await read(tar([{ name: 'a', data: 'x'.repeat(60) }, { name: 'b', data: 'y' }]), 'a', small)).toEqual([{ path: 'a', refused: MSG_ENTRY_TOO_LARGE }, { path: 'b', text: 'y' }]);
-    expect(ARCHIVE_LIMITS).toEqual({ entries: 10_000, entryBytes: 512 * 1024 * 1024, totalBytes: 2 * 1024 * 1024 * 1024 });
+    expect(await read(tar([{ name: 'a', data: '1' }, { name: 'b', data: '2' }, { name: 'c', data: '3' }]), 'a', small)).toEqual({ kind: 'refused', reason: MSG_TOO_MANY });
+    expect(ARCHIVE_LIMITS).toEqual({ entries: 10_000 });
   });
 
   it('critical failure: a tar.gz with a changed byte is refused whole before any file is given', async () => {

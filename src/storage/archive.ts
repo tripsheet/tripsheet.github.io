@@ -4,9 +4,13 @@
 import { ImportError } from './importError';
 import { crc32 } from './zip';
 
-/** SRC-12: the most files read from one archive, the largest file unpacked from it, and the most it may unpack to in all. */
-export interface ArchiveLimits { entries: number; entryBytes: number; totalBytes: number }
-export const ARCHIVE_LIMITS: ArchiveLimits = { entries: 10_000, entryBytes: 512 * 1024 * 1024, totalBytes: 2 * 1024 * 1024 * 1024 };
+/**
+ * SRC-12: the most files read from one archive. There is no size limit (D-65, Q2): memory is bounded without one, since
+ * SRC-10 reads a file whole only up to its 128 MiB limit and streams a larger Timeline export; a decompression bomb can
+ * only keep the user's own tab busy, as a huge file picked on its own can.
+ */
+export interface ArchiveLimits { entries: number }
+export const ARCHIVE_LIMITS: ArchiveLimits = { entries: 10_000 };
 
 // SRC-12: fixed texts (CLAUDE.md rule 7); never built from the archive's content.
 const cannotRead = (what: string): string => `Tripsheet cannot read this archive (${what}). Unpack it and import the files inside. Nothing was stored.`;
@@ -14,12 +18,10 @@ export const MSG_ARCHIVE_DAMAGED = cannotRead('damaged');
 export const MSG_ZIP64 = cannotRead('a zip64 archive');
 export const MSG_SPLIT = cannotRead('a split archive');
 export const MSG_TOO_MANY = cannotRead('more than 10 000 files');
-export const MSG_TOO_BIG = cannotRead('more than 2 GiB unpacked');
 export const MSG_NESTED = 'This is an archive inside the archive. Unpack it and import the files inside. Nothing was stored.';
 export const MSG_METHOD = 'This file is compressed with a method Tripsheet cannot read. Unpack the archive and import the file itself. Nothing was stored.';
 export const MSG_ENCRYPTED = 'This file is password-protected. Unpack the archive and import the file itself. Nothing was stored.';
 export const MSG_ENTRY_DAMAGED = 'This file is damaged inside the archive. Nothing was stored.';
-export const MSG_ENTRY_TOO_LARGE = 'This file is larger than Tripsheet reads from an archive (512 MiB). Unpack the archive and import the file itself. Nothing was stored.';
 
 export type ArchiveKind = 'zip' | 'gzip' | 'tar';
 
@@ -192,7 +194,6 @@ function cstr(h: Uint8Array, at: number, len: number): Uint8Array {
 }
 
 class Damaged extends Error {}
-class Refused extends Error { constructor(readonly reason: string) { super(reason); } }
 
 /** pax records `<len> key=value\n`: the `path` and `size` this reader uses. */
 function paxFields(b: Uint8Array): { path?: string; size?: number } {
@@ -322,13 +323,11 @@ function streamBytes(stream: ReadableStream<Uint8Array>, onBytes: (n: number) =>
   };
 }
 
-/** SRC-12: the check of a tar walk: limits and per-file refusals, before anything is read for import. */
+/** SRC-12: the check of a tar walk (headers and the file count), before anything is read for import. */
 async function checkTar(input: Bytes, limits: ArchiveLimits): Promise<string | null> {
-  let files = 0, total = 0;
+  let files = 0;
   for await (const f of tarWalk(input)) {
     if (++files > limits.entries) return MSG_TOO_MANY;
-    total += f.size;
-    if (total > limits.totalBytes) return MSG_TOO_BIG;
     await input.skip(f.size);
   }
   return null;
@@ -339,7 +338,6 @@ async function* tarEntries(input: Bytes, limits: ArchiveLimits, fail: () => stri
   const streamed = input.cancel !== undefined;
   try {
     for await (const f of tarWalk(input)) {
-      if (f.size > limits.entryBytes) { await input.skip(f.size); yield { path: f.path, refused: MSG_ENTRY_TOO_LARGE }; continue; }
       const raw = (async function* () {
         try { yield* input.pieces(f.size); } catch (e) { throw e instanceof Damaged ? new ImportError(MSG_ENTRY_DAMAGED) : e; }
       })();
@@ -375,9 +373,7 @@ async function listTar(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> 
  */
 async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promise<ArchiveList> {
   let total = 0;
-  // Headers and padding count too (at most about 2 KiB a file with pax names), so a tar.gz gets that room over the limit;
-  // its file data is held to the limit by checkTar.
-  const input = streamBytes(inflate(sliced(file), 'gzip'), (n) => { total += n; if (total > limits.totalBytes + limits.entries * 2048 + 1024 * 1024) throw new Refused(MSG_TOO_BIG); });
+  const input = streamBytes(inflate(sliced(file), 'gzip'), (n) => { total += n; });
   let tar = false;
   try {
     const first = await input.read(512);
@@ -387,20 +383,17 @@ async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promis
       if (bad !== null) return { kind: 'refused', reason: bad };
     }
     for await (const _ of input.rest()) { /* to the end: the CRC-32 and length are checked there */ }
-  } catch (e) {
-    if (e instanceof Refused) return { kind: 'refused', reason: e.reason };
+  } catch {
     return { kind: 'refused', reason: MSG_ARCHIVE_DAMAGED }; // Damaged, or the decompressor's own error
   } finally {
     await input.cancel();
   }
   if (tar) return { kind: 'ok', single: false, entries: () => tarEntries(streamBytes(inflate(sliced(file), 'gzip')), limits, () => MSG_ARCHIVE_DAMAGED) };
   // One compressed file, listed under the archive's own name.
-  if (total > limits.totalBytes) return { kind: 'refused', reason: MSG_TOO_BIG };
   const size = total;
   return {
     kind: 'ok', single: true,
     async *entries() {
-      if (size > limits.entryBytes) { yield { path: name, refused: MSG_ENTRY_TOO_LARGE }; return; }
       const raw = (async function* () {
         const reader = inflate(sliced(file), 'gzip').getReader();
         let n = 0;
@@ -487,19 +480,15 @@ async function listZip(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> 
   if (names.has('vault.json') && names.has('sources.json')) return { kind: 'backup' };
   const files = dir.filter((e) => !e.path.endsWith('/')); // folders are skipped
   if (files.length > limits.entries) return { kind: 'refused', reason: MSG_TOO_MANY };
-  // Declared sizes; an entry is never read past its declared size, so this bounds the whole archive.
-  const total = files.reduce((n, e) => n + (e.usize === 0xffffffff || e.usize > limits.entryBytes ? 0 : e.usize), 0);
-  if (total > limits.totalBytes) return { kind: 'refused', reason: MSG_TOO_BIG };
-  return { kind: 'ok', single: false, entries: () => zipEntries(file, files, limits) };
+  return { kind: 'ok', single: false, entries: () => zipEntries(file, files) };
 }
 
-async function* zipEntries(file: Blob, files: readonly ZipItem[], limits: ArchiveLimits): AsyncGenerator<ArchiveEntry> {
+async function* zipEntries(file: Blob, files: readonly ZipItem[]): AsyncGenerator<ArchiveEntry> {
   for (const e of files) {
     const refuse = (reason: string): ArchiveEntry => ({ path: e.path, refused: reason });
     if (e.flags & 1) { yield refuse(MSG_ENCRYPTED); continue; }
     if (e.method !== 0 && e.method !== 8) { yield refuse(MSG_METHOD); continue; }
     if (e.csize === 0xffffffff || e.usize === 0xffffffff || e.local === 0xffffffff) { yield refuse(MSG_ZIP64); continue; }
-    if (e.usize > limits.entryBytes) { yield refuse(MSG_ENTRY_TOO_LARGE); continue; }
     const head = await bytesOf(file.slice(e.local, e.local + 30));
     if (head.length < 30) { yield refuse(MSG_ENTRY_DAMAGED); continue; }
     const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
