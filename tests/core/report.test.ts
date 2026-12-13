@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Category } from '../../src/core/golden';
-import { buildReport, clearDrive, figuresOf, rateOn, type Report, type ReportInput, type YearSettings } from '../../src/core/report';
+import { buildReport, clearDrive, figuresOf, intervalReviews, rateOn, type Report, type ReportInput, type YearSettings } from '../../src/core/report';
 import type { Item, Review, Trip, TripChain } from '../../src/core/segment';
 import { utcFromLocal } from '../../src/core/time';
 import type { OdometerReading, Vehicle, VehiclePeriod } from '../../src/core/vehicles';
@@ -50,7 +50,7 @@ const reading = (vehicle: string, day: string, miles: number, time = '00:00'): O
 const cents = (x: number): number => Math.round(x * 100) / 100;
 const on = (o: Partial<YearSettings> = {}): YearSettings => ({ officeHome: null, officeLost: false, acceptedOrders: false, ...o });
 function rep(items: Item[], o: Partial<ReportInput> = {}): Report {
-  return buildReport({ items, timeZone: TZ, vehicles: [veh('car')], periods: [], readings: [], settings: new Map(), homeUnconfirmed: false, ...o });
+  return buildReport({ items, timeZone: TZ, vehicles: [veh('car')], periods: [], readings: [], explained: [], settings: new Map(), homeUnconfirmed: false, ...o });
 }
 const yr = (r: Report, y: number) => r.years.find((x) => x.year === y)!;
 /** OUT-06: ids are unique and every figure's miles are the sum of its trips. */
@@ -304,5 +304,63 @@ describe('OUT-09 report-out09', () => {
     const y = yr(r, 2026);
     expect(y.adjusted.business.miles).toBeCloseTo(y.rows[0]!.total.miles, 6);
     expect(y.rows[0]!.total.miles).toBe(300);
+  });
+});
+
+// ---- Design 0040: VEH-09 interval items and the "explained" answer ----
+describe('VEH-09, OUT-09 report-out09-explained', () => {
+  const car = { vehicles: [veh('car')] };
+  const items = [tr({ day: '2026-01-10', mi: 80 }), tr({ day: '2026-01-11', cat: 'personal', mi: 20 }), tr({ day: '2026-02-10', mi: 10 })];
+  const readings = [reading('car', '2026-01-01', 1000), reading('car', '2026-02-01', 1200)];
+  const answer = { vehicle: 'car', from: utc('2026-01-01', '00:00'), to: utc('2026-02-01', '00:00'), answer: 'explained' as const };
+  const input = (explained: ReportInput['explained']): ReportInput => ({ items, timeZone: TZ, ...car, periods: [], readings, explained, settings: new Map(), homeUnconfirmed: false });
+
+  it('an explained interval uses factor 1, is not provisional and leaves every primary figure as without the answer', () => {
+    const without = buildReport(input([])), withIt = buildReport(input([answer]));
+    expect(withIt.intervals[0]).toMatchObject({ explained: true, inReview: false, factor: 1, check: true, gap: false });
+    const y = yr(withIt, 2026);
+    expect(y.adjusted.business.miles).toBeCloseTo(80 + 10, 6); // measured, unscaled
+    expect(y.adjusted.provisional).toBe(false);
+    expect(y.rows[0]!.alternative.provisional).toBe(false);
+    expect(y.business.miles).toBe(yr(without, 2026).business.miles);
+    expect(y.rows[0]!.line30.miles).toBe(yr(without, 2026).rows[0]!.line30.miles);
+    expect(y.drive.miles).toBe(yr(without, 2026).drive.miles);
+    expect(intervalReviews(withIt, input([answer]))).toEqual([]);
+    traceHolds(withIt);
+  });
+  it('unanswered stays provisional with exactly one VEH-09 item keyed to both reading times, and no default', () => {
+    const r = buildReport(input([]));
+    expect(yr(r, 2026).adjusted.provisional).toBe(true);
+    expect(r.intervals[0]).toMatchObject({ explained: false, inReview: true });
+    const reviews = intervalReviews(r, input([]));
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ rule: 'VEH-09', key: { start: answer.from, end: answer.to }, odometer: { answer, interval: { odometer: 200, trips: 2 } } });
+    expect(reviews[0]!.question).toMatch(/went up 200 mi .* add up to 100 mi/);
+  });
+  it('an answer one ms off matches nothing: the factor stays computed and one stale item with no interval appears', () => {
+    const off = { ...answer, to: answer.to + 1 };
+    const r = buildReport(input([off]));
+    expect(r.intervals[0]).toMatchObject({ explained: false, factor: expect.closeTo(2, 6) });
+    const reviews = intervalReviews(r, input([off]));
+    expect(reviews.map((x) => x.odometer!.interval === null)).toEqual([false, true]);
+    expect(reviews[1]).toMatchObject({ rule: 'VEH-09', key: { start: off.from, end: off.to }, odometer: { answer: off } });
+    expect(reviews[1]!.question).toMatch(/no longer matches two readings in a row/);
+  });
+  it('in band, under 100 mi and gap intervals give no item; high ratio asks the other question', () => {
+    const run = (its: Item[], rs: OdometerReading[], more: Partial<ReportInput> = {}) => {
+      const i: ReportInput = { items: its, timeZone: TZ, ...car, periods: [], readings: rs, explained: [], settings: new Map(), homeUnconfirmed: false, ...more };
+      return intervalReviews(buildReport(i), i);
+    };
+    expect(run([tr({ day: '2026-01-10', mi: 190 })], readings)).toEqual([]); // ratio 0.95
+    expect(run([tr({ day: '2026-01-10', mi: 10 })], [reading('car', '2026-01-01', 1000), reading('car', '2026-02-01', 1050)])).toEqual([]); // under 100 mi
+    expect(run([tr({ day: '2026-01-07', mi: 10 })], [reading('car', '2026-01-05', 1000), reading('car', '2026-01-25', 1400)], { periods: [per('car', '2026-01-01', '2026-01-10'), per('car', '2026-01-20')] })).toEqual([]);
+    const high = run([tr({ day: '2026-01-10', mi: 250 })], readings);
+    expect(high[0]!.question).toMatch(/more than the 200 mi its odometer went up/);
+  });
+  it('the dashcam share counts track and track_gaps trips only', () => {
+    const withSource = (source: string, mi: number): Item => { const t = tr({ day: '2026-01-10', mi }) as Trip; return { ...t, distance: { ...t.distance!, source } } as Item; };
+    const its = [withSource('track', 10), withSource('track_gaps', 20), withSource('line', 40), withSource('google', 5)];
+    const r = buildReport({ items: its, timeZone: TZ, ...car, periods: [], readings, explained: [], settings: new Map(), homeUnconfirmed: false });
+    expect(r.intervals[0]!.dashcam).toBeCloseTo(30, 6);
   });
 });

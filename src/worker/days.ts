@@ -3,16 +3,16 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
-import { clearDrive } from '../core/report';
+import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
-import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
-import { readAnswers, readVaultInputs } from '../storage/vault';
+import { readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
 import type { DayText, Offer, StoredAnswer, VehicleRow, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -313,4 +313,29 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   items.forEach((it, i) => { const r = it.reviews.find((x) => x.rule === 'FLX-02'); if (r) flex[req.first + i] = flexOffers(r); });
   return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone) };
+}
+
+const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01
+
+/** The report's input from the vault and the working DB (design 0034, 5.7). */
+export function reportInput(vault: Database, work: Database, items: readonly Item[]): ReportInput {
+  const inputs = readVaultInputs(vault);
+  const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
+  const office = readYearSettings(vault, 'homeOffice'), accepted = readYearSettings(vault, 'acceptedOrders');
+  const settings = new Map<number, YearSettings>();
+  for (const y of new Set([...office.keys(), ...accepted.keys()])) {
+    const o = office.get(y);
+    // OUT-12: the office home is the home nearest the stored position within 150 m; none means the year counts as no.
+    const near = o?.on === true
+      ? homes.map((h) => ({ id: h.id, m: haversineMeters(h.value, o.office) })).filter((h) => h.m <= HOME_RADIUS_METERS).sort((a, b) => a.m - b.m)[0]
+      : undefined;
+    settings.set(y, { officeHome: near?.id ?? null, officeLost: o?.on === true && near === undefined, acceptedOrders: accepted.get(y)?.on === true });
+  }
+  return {
+    items, timeZone: inputs.timeZone, vehicles: vehiclesOf(inputs.vehicles.vehicles), periods: inputs.vehicles.periods,
+    readings: readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading),
+    explained: readAnswers(vault, ['odometerIntervals']).map((r) => r.value as IntervalAnswer), // VEH-09, design 0040
+    settings,
+    homeUnconfirmed: homes.some((h) => h.source === 'night_visits'), // D-38 (2)
+  };
 }

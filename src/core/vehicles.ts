@@ -16,6 +16,8 @@ export interface VehiclePeriod { id: string; vehicle: string; first: DateText; l
 export interface OverlapDefault { id: string; vehicle: string; first: DateText; last: DateText | null }
 export const ODOMETER_SOURCES = ['photo', 'service_record', 'manual'] as const;
 /** VEH-05: `at` is epoch ms UTC. */
+/** VEH-09: an answer about one interval, keyed to the vehicle and both reading times (design 0040). */
+export interface IntervalAnswer { vehicle: string; from: number; to: number; answer: 'explained' }
 export interface OdometerReading { id: string; vehicle: string; at: number; miles: number; source: (typeof ODOMETER_SOURCES)[number]; note: string }
 /** The pipeline's vehicle input, each list in save order, latest last (STO-02). */
 export interface VehicleInput { vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[] }
@@ -91,7 +93,7 @@ export function localText(ms: number, timeZone: string): string {
   }
   return `${p.month} ${p.day}, ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod}`;
 }
-const milesText = (m: number): string => m.toLocaleString('en-US', { maximumFractionDigits: 1 });
+export const milesText = (m: number): string => m.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 interface Timed { at: number; miles: number }
 /**

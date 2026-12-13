@@ -316,6 +316,29 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     vault.exec('DELETE FROM answer; DELETE FROM setting');
     expect(() => doImport(vault, text, NOW, true)).toThrow(/more than 10000 trip vehicle answers/);
   });
+  // Design 0040, VEH-09: the answer keys to the vehicle and both reading times, not to reading ids.
+  const explained = (o: object = {}) => ({ vehicle: 'v1', from: 1000, to: 2000, answer: 'explained', ...o });
+  it('round trips an odometer interval answer, also one naming a vehicle and times the file lacks (VEH-09)', async () => {
+    fillVehicles(vault);
+    putAnswer(vault, 'odometerIntervals', explained() as never);
+    putAnswer(vault, 'odometerIntervals', explained({ vehicle: 'gone-car', from: 5, to: 9 }) as never);
+    const first = exportVault(vault, NOW);
+    expect(vault.selectValue("SELECT key FROM answer WHERE kind = 'odometerIntervals' ORDER BY seq LIMIT 1")).toBe('v1/1000/2000');
+    const target = await fresh();
+    doImport(target, first);
+    expect(exportVault(target, NOW)).toBe(first);
+  });
+  it.each([
+    ['a wrong answer value', explained({ answer: 'yes' }), 'v1/1000/2000'],
+    ['from not before to', explained({ from: 2000 }), 'v1/2000/2000'],
+    ['an extra field', explained({ more: 1 }), 'v1/1000/2000'],
+    ['a key that does not match', explained(), 'v1/1000/2001'],
+  ])('refuses %s (STO-06)', (_n, row, key) => {
+    const text = mutateFile((t) => { t.answer.push({ kind: 'odometerIntervals', key, json: JSON.stringify(row) }); });
+    vault.exec('DELETE FROM answer; DELETE FROM setting');
+    expect(() => doImport(vault, text, NOW, true)).toThrow(ImportError);
+    expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(0);
+  });
   it('accepts equal readings', () => {
     const text = mutateFile((t) => edit(t, 'r2', { miles: 100 }));
     vault.exec('DELETE FROM answer; DELETE FROM setting');

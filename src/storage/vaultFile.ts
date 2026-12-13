@@ -100,6 +100,9 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   tripVehicles: (a) => hasOnly(a, ['start', 'end', 'vehicle'], ['keptFacts']) && range(a)
     && (oneOf(a.vehicle, RESERVED_VEHICLE_WORDS) || isId(a.vehicle))
     && keptOk(a.keptFacts, DASHCAM_FACT),
+  // Design 0040, VEH-09: `vehicle` and the times may match no reading of the file (a stale answer round-trips).
+  odometerIntervals: (a) => sameKeys(a, ['vehicle', 'from', 'to', 'answer']) && isId(a.vehicle) && isReadingInstant(a.from) && isReadingInstant(a.to)
+    && (a.from as number) < (a.to as number) && a.answer === 'explained',
   odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };

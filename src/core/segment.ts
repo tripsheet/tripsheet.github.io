@@ -5,11 +5,13 @@ import { measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
+import type { IntervalFacts } from './report';
 import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
 import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, mergeStops, splitTrip, stopType, typeOfStop, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, trackMeters, type TimedPoint } from './track';
+import type { IntervalAnswer } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
 /** SEG-12: the evidence note of a drive the user answered; VEH-04 (a) reads it. */
@@ -71,6 +73,8 @@ export interface Review {
   computed?: string | null;
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
   clock?: ClockQuestion;
+  /** VEH-09 (design 0040): the answer "Explained" stores, with the interval's numbers; `interval` null for a stored answer no interval matches. */
+  odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null };
 }
 
 /**
