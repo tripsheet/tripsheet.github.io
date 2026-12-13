@@ -2,7 +2,7 @@
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
-import { cutSource } from '../core/history';
+import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
@@ -102,6 +102,8 @@ async function readLarge(file: Blob, cutoffMs: number, onProgress: ((read: numbe
 /** What an accepted file hands to the parser and the vault. */
 interface Prepared {
   kind: SourceKind; sha256: string; text: string; stored: Uint8Array; dropped: number; keptFrom: string | null; positions: number;
+  /** STO-13 (f): the earliest time this read keeps (epoch ms); a refill is only for a read that starts earlier than the row holds. */
+  from: number;
   /** STO-13 (f): the history cutoff K (local midnight, epoch ms) and its date, or null when none is set. */
   cutoff: { ms: number; date: string } | null;
 }
@@ -124,7 +126,7 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
     const s = await readLarge(file, cut.ms, onProgress);
     if ('refused' in s) return s.refused;
     if (!s.result.ok) return s.result.code === 'TL_ALL_OLD' && isStored(vault, s.sha256) ? { already: true, keptFrom: cut.date } : compactFailure(s.result.code, cut.date, byCutoff);
-    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date, positions: s.result.positions, cutoff };
+    return { kind: 'timeline', sha256: s.sha256, text: s.result.text, stored: new TextEncoder().encode(s.result.text), dropped: s.result.dropped, keptFrom: cut.date, positions: s.result.positions, cutoff, from: cut.ms };
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (isZip(bytes)) return MSG_VAULT; // a backup is binary: before decoding
@@ -134,13 +136,13 @@ async function prepare(vault: Database, file: Blob, now: number, maxBytes: numbe
   if (kind === 'vault') return MSG_VAULT;
   if (kind === null) return MSG_UNKNOWN;
   const sha256 = await digestHex(bytes); // SRC-05: of the original bytes
-  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null, positions: 0, cutoff };
+  if (kind !== 'timeline') return { kind, sha256, text, stored: bytes, dropped: 0, keptFrom: null, positions: 0, cutoff, from: cutoff?.ms ?? 0 };
   // SRC-11: stored as the compact copy; the id stays the original's hash.
   const compactor = createTimelineCompactor(cut.ms, limits);
   compactor.push(text);
   const c = compactor.end();
   if (!c.ok) return c.code === 'TL_ALL_OLD' && isStored(vault, sha256) ? { already: true, keptFrom: cut.date } : compactFailure(c.code, cut.date, byCutoff);
-  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date, positions: c.positions, cutoff };
+  return { kind, sha256, text: c.text, stored: new TextEncoder().encode(c.text), dropped: c.dropped, keptFrom: cut.date, positions: c.positions, cutoff, from: cut.ms };
 }
 
 /**
@@ -178,7 +180,10 @@ export async function addSource(
     // STO-13 (f): a stored row a removal cut is refilled in place from this read when the cutoff now allows earlier data (none, or before the
     // row's seam); it keeps its id, name, import time and order. For Timeline, SRC-11's window still applies, so old years never come back.
     const seam = vault.selectValue('SELECT cut_before FROM raw_source WHERE sha256 = ?', [sha256]) as number | null | undefined;
-    if (typeof seam === 'number' && (p.cutoff === null || p.cutoff.ms < seam)) {
+    // A refill never stores less than the row holds: the new read must start earlier than the row's own start (a Timeline copy
+    // holds from its seam minus SRC-06 c's vote window; the others from the seam).
+    const held = typeof seam === 'number' ? (kind === 'timeline' ? seam - VOTE_WINDOW_MS : seam) : null;
+    if (held !== null && p.from < held) {
       let gz: Uint8Array;
       try { gz = await pack(stored); } catch { return refused(fileName, MSG_UNREADABLE); }
       refillRawSource(vault, sha256, gz, stored.length, cutBefore);

@@ -7,6 +7,7 @@ import type { Item } from '../../src/core/segment';
 import { pack, unpackText } from '../../src/storage/gzip';
 import { addRawSource, listRawSources, migrateVault, putAnswer, readHistoryCutoff, readPreservedFacts } from '../../src/storage/vault';
 import { buildQueue, readQueue } from '../../src/worker/queue';
+import { digestHex } from '../../src/storage/backup';
 import { addSource, finishImport } from '../../src/worker/import';
 import { MSG_NEEDS_RECOMPUTE, MSG_WOULD_CHANGE, planHistory, removeHistory, resetHistory } from '../../src/worker/history';
 import { recompute } from '../../src/worker/recompute';
@@ -158,6 +159,27 @@ describe('STO-13 out of history, reset and the cutoff at import', () => {
     expect(await unpackText(back as never)).toBe(mixed);
     await finishImport(vault, work, NOW + 3);
     expect(readPreservedFacts(vault)).toEqual(facts); // still standing in for what is before the seam
+  });
+
+  it('a refill never stores less than the row holds: with the window moved on, the same Timeline export is already imported (P0)', async () => {
+    // The same export, stored whole earlier (before the window moved) under its real id.
+    vault.exec({ sql: 'DELETE FROM raw_source WHERE kind = ?', bind: ['timeline'] });
+    const doc = JSON.parse(timelineText) as { semanticSegments: unknown[] };
+    doc.semanticSegments.push({ startTime: '2025-06-01T10:00:00Z', endTime: '2025-06-01T11:00:00Z', visit: { topCandidate: { placeId: 'q', semanticType: 'UNKNOWN', placeLocation: { latLng: '10.0000°, 20.0000°' } } } });
+    const text = JSON.stringify(doc); // data from 2025 on too, so a read in 2027 (window from 2025) is not wholly old
+    await add('timeline', 'timeline.json', await digestHex(enc(text)), text, 1);
+    await recompute(vault, work, NOW);
+    const res = await removeHistory(vault, work, NOW, 2024);
+    expect(res.ok ? '' : res.message).toBe('');
+    const held = vault.selectObject("SELECT * FROM raw_source WHERE kind = 'timeline'")!;
+    expect(held.cut_before).not.toBeNull();
+    const heldText = await unpackText(held as never);
+    await resetHistory(vault, work, NOW + 1);
+    const AUG_2027 = Date.UTC(2027, 7, 1, 12); // the window now starts in 2025, later than the row's start
+    expect(await addSource(vault, 'timeline.json', new Blob([text]), AUG_2027)).toMatchObject({ outcome: 'already' });
+    const after = vault.selectObject("SELECT * FROM raw_source WHERE kind = 'timeline'")!;
+    expect(after.cut_before).toBe(held.cut_before);
+    expect(await unpackText(after as never)).toBe(heldText);
   });
 
   it('a Timeline export keeps from the later of the window and the cutoff', async () => {
