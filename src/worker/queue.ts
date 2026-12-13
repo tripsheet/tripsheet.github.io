@@ -39,10 +39,35 @@ export interface QueueInput {
 const evidenceOf = (it: Item): Evidence[] =>
   it.kind === 'trip' ? [...it.evidence, ...(it.category?.evidence ?? []), ...(it.distance?.evidence ?? [])] : [...it.evidence, ...it.type.evidence, ...it.position.evidence];
 
+const DRIVE_OFFERS = [['own_car', 'My own car, camera off'], ['taxi', 'A taxi or ride-share'], ['other', 'Another vehicle, or on foot']] as const;
+
+/**
+ * REV-07 (a) to (c), REV-05: keep the answer (its kept facts gain the item's facts), or change it: the computed value
+ * one tap away, then the other answers of the original question. Never approved in bulk (REV-06).
+ */
+function contradictionOffers(about: NonNullable<Review['about']>, facts: readonly string[], computed: string | null): Offer[] {
+  const range = { start: about.value.start, end: about.value.end };
+  const keptFacts = [...new Set([...(about.value.keptFacts ?? []), ...facts])].sort();
+  if (about.kind === 'categories') {
+    const others = CATEGORIES.filter((c) => !NOT_OFFERED.includes(c) && c !== about.value.category);
+    const first = others.filter((c) => c === computed), rest = others.filter((c) => c !== computed);
+    return [
+      { label: 'Keep my answer', kind: 'categories', value: { ...about.value, keptFacts } },
+      ...first.map((c): Offer => ({ label: `Change to ${label(c)}`, kind: 'categories', value: { ...range, category: c } })),
+      ...rest.map((c): Offer => ({ label: label(c), kind: 'categories', value: { ...range, category: c } })),
+    ];
+  }
+  return [
+    { label: 'Keep my answer', kind: 'drives', value: { ...about.value, keptFacts } },
+    ...DRIVE_OFFERS.filter(([k]) => k !== about.value.answer).map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })),
+  ];
+}
+
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
   const range = { start: r.key.start, end: r.key.end };
+  if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null), approve: null };
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
@@ -87,11 +112,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
       return { offers: [...(live.length > 0 ? live : input.vehicles).map(pick), noCar, other], approve: null };
     }
     case 'SEG-12':
-      return { offers: [
-        { label: 'My own car, camera off', kind: 'drives', value: { ...range, answer: 'own_car' } },
-        { label: 'A taxi or ride-share', kind: 'drives', value: { ...range, answer: 'taxi' } },
-        { label: 'Another vehicle, or on foot', kind: 'drives', value: { ...range, answer: 'other' } },
-      ], approve: null };
+      return { offers: DRIVE_OFFERS.map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })), approve: null };
     case 'SRC-07':
       return { offers: (r.files ?? []).map((id) => {
         const s = input.sources.get(id);
@@ -130,22 +151,24 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq);
-    const undo = r.answer !== undefined // VEH-03, REV-07: the stored answer the item is about
-      ? input.stored.filter((s) => s.kind === 'tripVehicles' && s.key === answerKey('tripVehicles', r.answer as TripVehicleAnswer))
+    const about = r.about !== undefined ? { kind: r.about.kind, key: r.about.kind === 'categories' ? answerKey('categories', r.about.value) : answerKey('drives', r.about.value) }
+      : r.answer !== undefined ? { kind: 'tripVehicles' as const, key: answerKey('tripVehicles', r.answer as TripVehicleAnswer) } : null;
+    const undo = about !== null // VEH-03, REV-07: the stored answer the item is about
+      ? input.stored.filter((s) => s.kind === about.kind && s.key === about.key)
         .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
       : r.rule !== 'CLS-13' ? [] : lost
       .filter((s) => { const v = s.value as { start: number; end: number }; return v.start < r.key.end && v.end > r.key.start; })
       .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
     // Design 0033, 5.4: a block or answer item sits on several trips with one key (as SRC-07 does); the first carrier shows it.
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
-    const once = `${r.rule}/${r.key.start}/${r.key.end}/${r.answer === undefined ? 'q' : 'a'}`;
+    const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence, ...offersOf(r, carrier, input), undo });
   };
   items.forEach((it, seq) => {
     for (const r of it.reviews) {
-      // REV-07 (c): name the camera files by the names the user imported them under.
-      const files = (r.facts ?? []).map((f) => ({ rule: 'REV-07', note: `camera file: ${input.sources.get(f.slice('dashcam:'.length))?.fileName ?? f}` }));
+      // REV-07: name the camera files by the names the user imported them under; the orders are named in the trip's evidence.
+      const files = (r.facts ?? []).filter((f) => f.startsWith('dashcam:')).map((f) => ({ rule: 'REV-07', note: `camera file: ${input.sources.get(f.slice('dashcam:'.length))?.fileName ?? f}` }));
       add(r, seq, [...evidenceOf(it), ...files]);
     }
   });
@@ -232,12 +255,23 @@ export async function applyAnswer(
       }
     }
   }
+  // REV-07 Keep: an answer equal to the stored one of its key but for added kept facts is updated in place, so it keeps its
+  // save order (VEH-03 a) and replaces no other answer (CLS-13). Decided before any delete of this request.
+  const storedNow = new Map(readAnswers(vault, ['categories', 'drives', 'tripVehicles']).map((r) => [`${r.kind}/${r.key}`, r.value as Record<string, unknown>]));
+  const removed = new Set(remove.map((r) => `${r.kind}/${r.key}`));
+  const isKeep = (p: { kind: AnswerKind; value: Record<string, unknown> }): boolean => {
+    const field = p.kind === 'categories' ? 'category' : p.kind === 'drives' ? 'answer' : p.kind === 'tripVehicles' ? 'vehicle' : null;
+    if (field === null || p.value.keptFacts === undefined) return false;
+    const id = `${p.kind}/${answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])}`;
+    return !removed.has(id) && storedNow.get(id)?.[field] === p.value[field];
+  };
+  const keeps = new Set(put.filter(isKeep));
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
     for (const r of remove) deleteAnswer(vault, r.kind, r.key);
     // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
     // never an answer that still matches another trip; all deletes run before any put.
-    const cats = put.filter((p) => p.kind === 'categories').map((p) => p.value as unknown as { start: number; end: number });
+    const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });
     if (cats.length > 0) {
       const stored = readAnswers(vault, ['categories']);
       const lost = new Set(lostAnswers(stored, readItems(work)).map((s) => s.key));
@@ -246,11 +280,8 @@ export async function applyAnswer(
         if (cats.some((p) => v.start < p.end && v.end > p.start && (answerMatches(p, v) || lost.has(s.key)))) deleteAnswer(vault, 'categories', s.key);
       }
     }
-    const storedTrip = new Map(readAnswers(vault, ['tripVehicles']).map((r) => [r.key, r.value as TripVehicleAnswer]));
     for (const p of put) {
-      // REV-07 Keep: the same range and vehicle with kept facts only adds facts; it is updated in place, so the answer keeps its save order (VEH-03 a).
-      const a = p.value as unknown as TripVehicleAnswer;
-      if (p.kind === 'tripVehicles' && a.keptFacts !== undefined && storedTrip.get(answerKey('tripVehicles', a))?.vehicle === a.vehicle && updateAnswer(vault, 'tripVehicles', a)) continue;
+      if (keeps.has(p) && updateAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) continue;
       putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
     }
   });

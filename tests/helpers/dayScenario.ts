@@ -46,7 +46,8 @@ export interface DayScenario {
   /** DIST-10: Timeline points and dashcam fixes the importer dropped, as [minute, x, y]. */
   dropped?: [number, number, number][];
   droppedFixes?: [number, number, number][];
-  drives?: { start: number; end: number; answer: DriveAnswer['answer'] }[];
+  /** `keptFacts`: REV-07's kept facts, `dashcam:file-N` each. */
+  drives?: { start: number; end: number; answer: DriveAnswer['answer']; keptFacts?: string[] }[];
   halts?: { start: number; end: number; at: XY; answer: HaltAnswer['answer'] }[];
   /** Further dashcam periods (their `car` blocks only), for overlap cases. */
   more?: DayScenario[];
@@ -54,7 +55,7 @@ export interface DayScenario {
   /** CLS-14: stops the user answered "gas station" (LOC-04 d), as minutes and a position. */
   gas?: { start: number; end: number; at: XY }[];
   /** CLS-13: the user's category answers, as minutes. */
-  answers?: { start: number; end: number; category: CategoryAnswer['category'] }[];
+  answers?: { start: number; end: number; category: CategoryAnswer['category']; keptFacts?: string[] }[];
   /** Which sessions classify gets: SES-01 to SES-04 (default), `ses01` (orders alone) or none. */
   sessionsFrom?: 'full' | 'ses01' | 'none';
   /** Classification expectations: one category (or null) per trip in order; the review rules raised by classify (sorted). */
@@ -155,13 +156,13 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     periods, facts: { visits, activities, points, positions, droppedPositions: [], track: timelineTrack(points, positions), droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
     sessions: (sc.sessions ?? []).map(([s, e]) => ({ start: at(s), end: at(e) })), places,
     answers: {
-      drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer })),
+      drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer, ...(d.keptFacts ? { keptFacts: d.keptFacts } : {}) })),
       halts: (sc.halts ?? []).map((h) => ({ start: at(h.start), end: at(h.end), position: plane(...h.at), answer: h.answer })),
     },
     venues: (sc.venues ?? []).map((v) => ({ store: v.store, position: plane(...v.at) })),
     carPos,
     gas: (sc.gas ?? []).map((g) => ({ start: at(g.start), end: at(g.end), position: plane(...g.at), placeId: null })),
-    categoryAnswers: (sc.answers ?? []).map((a) => ({ start: at(a.start), end: at(a.end), category: a.category })),
+    categoryAnswers: (sc.answers ?? []).map((a) => ({ start: at(a.start), end: at(a.end), category: a.category, ...(a.keptFacts ? { keptFacts: a.keptFacts } : {}) })),
   };
 }
 

@@ -16,7 +16,8 @@ const CATEGORY_CHOICES = CATEGORIES.filter((c) => c !== 'unknown');
 const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi or ride-share'], ['other', 'another vehicle, or on foot']] as const;
 const when = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(ms);
 
-interface Value { vehicle?: string; start?: number; end?: number; category?: string; answer?: string; name?: string; kind?: string; lat?: number; lng?: number }
+/** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
+interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; name?: string; kind?: string; lat?: number; lng?: number }
 function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
   const v = a.value as Value;
   const span = typeof v.start === 'number' && typeof v.end === 'number' ? `${when(v.start, timeZone)} to ${when(v.end, timeZone)}` : '';
@@ -153,7 +154,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
               {choices.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
               {!choices.some(([k]) => k === current) ? <option value={current ?? ''}>{words(current ?? '')}</option> : null}
             </select>
-            <button type="button" disabled={busy || pick === current} onClick={() => onChange({ ...v, [field]: pick })}>Change</button>
+            <button type="button" disabled={busy || pick === current} onClick={() => { const { keptFacts: _kept, ...rest } = v; onChange({ ...rest, [field]: pick }); }}>Change</button>
           </>
         ) : null}
       </div>

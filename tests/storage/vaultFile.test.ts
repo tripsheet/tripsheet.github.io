@@ -237,6 +237,8 @@ function fillVehicles(db: Database): void {
   putAnswer(db, 'overlapDefaults', { id: 'd1', vehicle: 'v1', first: '2026-02-01', last: '2026-02-28' });
   putAnswer(db, 'tripVehicles', { start: 1000, end: 2000, vehicle: 'taxi', keptFacts: [`dashcam:${HEX}`] }); // VEH-03 (a), REV-07
   putAnswer(db, 'tripVehicles', { start: 3000, end: 4000, vehicle: 'gone-car' }); // names no vehicle of the file: the deleted-vehicle state is valid
+  putAnswer(db, 'categories', { start: 5000, end: 6000, category: 'personal', keptFacts: ['order:a|b|Store'] }); // REV-07 (a)
+  putAnswer(db, 'drives', { start: 7000, end: 8000, answer: 'own_car', keptFacts: [`dashcam:${HEX}`] }); // REV-07 (b)
   putAnswer(db, 'odometer', reading('r1', 'v1', 1000, 100));
   putAnswer(db, 'odometer', reading('r2', 'v1', 2000, 100.5));
   db.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?), (?, ?), (?, ?)', bind: [
@@ -279,6 +281,8 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     ['a trip answer with a repeated fact', (t) => edit(t, '1000/2000', { keptFacts: [`dashcam:${HEX}`, `dashcam:${HEX}`] }), /shape is wrong/],
     ['a trip answer with 501 facts', (t) => edit(t, '1000/2000', { keptFacts: Array.from({ length: 501 }, (_, i) => `dashcam:${i.toString(16).padStart(64, '0')}`) }), /shape is wrong/],
     ['a trip answer with an extra field', (t) => edit(t, '1000/2000', { more: 1 }), /shape is wrong/],
+    ['a category answer with a camera fact', (t) => edit(t, '5000/6000', { keptFacts: [`dashcam:${HEX}`] }), /shape is wrong/],
+    ['a drive answer with an order fact', (t) => edit(t, '7000/8000', { keptFacts: ['order:x'] }), /shape is wrong/],
     ['a vehicle whose id is taxi', (t) => { const row = t.answer.find((r) => r.key === 'v2')!; row.key = 'taxi'; row.json = JSON.stringify({ ...JSON.parse(row.json), id: 'taxi' }); }, /shape is wrong/],
     ['a dangling vehicle id on a period', (t) => edit(t, 'p1', { vehicle: 'gone' }), /answer \d+: names no vehicle/],
     ['a dangling vehicle id on a reading', (t) => edit(t, 'r1', { vehicle: 'gone' }), /names no vehicle/],

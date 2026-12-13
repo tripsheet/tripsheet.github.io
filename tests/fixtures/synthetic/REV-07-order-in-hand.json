@@ -1,0 +1,589 @@
+{
+ "rule": "REV-07",
+ "cases": [
+  {
+   "name": "order in hand, answered personal",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      26
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 16,
+     "category": "personal"
+    }
+   ],
+   "categories": [
+    "personal",
+    "delivery"
+   ],
+   "tripReviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "kept same evidence",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      26
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 16,
+     "category": "personal",
+     "keptFacts": [
+      "order:o0"
+     ]
+    }
+   ],
+   "categories": [
+    "personal",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "new order after keep",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    },
+    {
+     "pickup": 7,
+     "delivery": 35
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      26
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 16,
+     "category": "personal",
+     "keptFacts": [
+      "order:o0"
+     ]
+    }
+   ],
+   "categories": [
+    "personal",
+    "delivery"
+   ],
+   "tripReviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "changed answer",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      26
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 16,
+     "category": "commute_to_dash"
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "delivery"
+   ],
+   "tripReviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "business answer",
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      16,
+      20
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      26
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      26,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 16,
+     "category": "between_orders"
+    }
+   ],
+   "categories": [
+    "between_orders",
+    "delivery"
+   ],
+   "tripReviews": []
+  },
+  {
+   "name": "detour home",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      3000
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      3000
+     ],
+     "meters": 9000
+    },
+    {
+     "visit": [
+      20,
+      25
+     ],
+     "at": [
+      3000,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      3000,
+      3000
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "meters": 9000
+    },
+    {
+     "visit": [
+      35,
+      50
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 20,
+     "category": "personal"
+    }
+   ],
+   "categories": [
+    "personal",
+    "delivery"
+   ],
+   "tripReviews": [
+    "CLS-03"
+   ]
+  },
+  {
+   "name": "delivery to home",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 5,
+     "delivery": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "answers": [
+    {
+     "start": 10,
+     "end": 20,
+     "category": "personal"
+    }
+   ],
+   "categories": [
+    "personal"
+   ],
+   "tripReviews": [
+    "REV-07"
+   ]
+  }
+ ]
+}

@@ -6,7 +6,7 @@ import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
-import type { Evidence, Item, KnownPlace, Review, Stop, Trip, TripChain } from './segment';
+import { contradiction, type Evidence, type Item, type KnownPlace, type Review, type Stop, type Trip, type TripChain } from './segment';
 import type { TimeRange } from './timeline';
 import { pointsIn } from './track';
 import type { DoorDashText } from './sms';
@@ -58,7 +58,8 @@ export interface FlexBlock {
   start: number; end: number;
   evidence: Evidence[];
 }
-export interface CategoryAnswer extends TimeRange { category: Category }
+/** `keptFacts`: REV-07's kept facts, `order:<SRC-04 id>` each. */
+export interface CategoryAnswer extends TimeRange { category: Category; keptFacts?: string[] }
 export interface ClassifyInput {
   items: readonly Item[];
   orders: readonly Order[];
@@ -74,6 +75,8 @@ export interface ClassifyInput {
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
+/** REV-07 (a): answers that an order in hand contradicts (D-26). */
+const NOT_BUSINESS: readonly Category[] = ['personal', 'commute_to_dash', 'commute_from_dash', 'commute_to_flex', 'commute_from_flex', 'commute_accepted'];
 const mi = (m: number): string => (m / MILE_M).toFixed(1);
 
 function lowerBound(xs: readonly number[], t: number): number {
@@ -198,6 +201,7 @@ export function classify(input: ClassifyInput): Item[] {
   });
   // EVT-04 (design 0015 reading): orders in hand at each trip's start, by the stops the events sit on.
   const hand: string[][] = items.map(() => []);
+  const orderById = new Map(orders.map((o) => [o.id, o]));
   for (const o of orders) {
     const ps = pickupStop.get(o.id), ds = deliveryStop.get(o.id);
     const lo = ps !== undefined ? ps + 1 : o.pickup <= items[0]!.start ? 1 : n;
@@ -406,6 +410,7 @@ export function classify(input: ClassifyInput): Item[] {
   for (const k of drives) cat.set(k, base(k));
 
   // ---- Pass 4: CLS-03 detour home with an order in hand ----
+  const detour = new Set<number>(); // REV-07 (a): the two trips around a home stop sent to review
   items.forEach((it, h) => {
     if (it.kind !== 'stop' || !home[h] || deliveries[h]! > 0 || h < 2 || h + 2 > n - 1) return;
     const a = cat.get(h - 1), b = cat.get(h + 1);
@@ -416,6 +421,7 @@ export function classify(input: ClassifyInput): Item[] {
     const sum = d.value + e.value;
     if (sum > DETOUR_RATIO * line && sum - line > DETOUR_EXTRA_M) {
       for (const k of [h - 1, h + 1]) {
+        detour.add(k);
         cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `A detour home with an order in hand: ${mi(sum)} mi around the home stop against ${mi(line)} mi in a straight line. Is the whole drive business?`));
       }
     }
@@ -433,7 +439,14 @@ export function classify(input: ClassifyInput): Item[] {
     }
     if (hit >= 0) {
       const old = cat.get(hit)!;
-      cat.set(hit, { value: a.category, confidence: 1, rule: 'CLS-13', reviews: [], evidence: [ev('CLS-13', `the user answered ${a.category}; computed ${old.value} (${old.confidence})`), ...old.evidence] });
+      // REV-07 (a) (D-26, D-47): a personal or commute answer on a drive with an order in hand, outside CLS-03's detour home.
+      const inHand = NOT_BUSINESS.includes(a.category) && !detour.has(hit) ? hand[hit]!.map((id) => orderById.get(id)!) : [];
+      const rev07 = contradiction(a, inHand.map((o) => `order:${o.id}`),
+        `You said ${a.category.replaceAll('_', ' ')}, but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} in hand on this drive, which makes it business (D-26). Keep your answer?`,
+        { about: { kind: 'categories', value: a }, computed: old.value });
+      const facts = rev07 === null ? [] : [ev('REV-07', 'an order in hand makes a drive business (D-26)'),
+        ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];
+      cat.set(hit, { value: a.category, confidence: 1, rule: 'CLS-13', reviews: rev07 === null ? [] : [rev07], evidence: [ev('CLS-13', `the user answered ${a.category}; computed ${old.value} (${old.confidence})`), ...facts, ...old.evidence] });
       answered.add(hit);
       continue;
     }
@@ -592,7 +605,8 @@ export function classify(input: ClassifyInput): Item[] {
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
-    const confidence = r.reviews.length > 0 ? Math.min(r.confidence, IN_REVIEW) : r.confidence;
+    // REV-07: an answer keeps confidence 1 while its contradiction item is open (design 0019).
+    const confidence = r.reviews.some((x) => x.rule !== 'REV-07') ? Math.min(r.confidence, IN_REVIEW) : r.confidence;
     return { ...it, category: { value: r.value, confidence, evidence: [...r.evidence, ...(textEv.get(i) ?? [])] }, chain: chainOf.get(i) ?? null, reviews: [...it.reviews, ...r.reviews] };
   });
 }
