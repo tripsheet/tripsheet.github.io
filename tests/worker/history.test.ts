@@ -212,4 +212,14 @@ describe('STO-13 a dashcam file is cut at the cutoff after the run that learns i
     expect(cut.split('\n').filter((l) => l !== '').length).toBeLessThan(text.split('\n').length - 9000);
     expect(runCutOff(work)).toBe(false);
   });
+
+  it('P3: with no list of the last run nothing can be told from a new file, so no dashcam file is cut', async () => {
+    const x = expand({ segments: [{ utc: '2024-01-01T01:00:00Z', seconds: 14_000, offsetSec: 28_800 }] });
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('historyCutoff', ?)", bind: [JSON.stringify({ date: '2024-01-01', at: K, removedAt: NOW })] });
+    expect(await addSource(vault, 'cam.txt', new Blob([x.files[0]!]), NOW)).toMatchObject({ outcome: 'added' });
+    work.exec("DELETE FROM meta WHERE key = 'sources'");
+    const summary = await finishImport(vault, work, NOW + 1);
+    expect(summary.cutAtCutoff).toEqual({ cut: [], removed: [] });
+    expect(vault.selectValue('SELECT cut_before FROM raw_source WHERE file_name = ?', ['cam.txt'])).toBeNull();
+  });
 });

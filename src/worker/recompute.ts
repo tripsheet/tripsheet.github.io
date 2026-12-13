@@ -135,15 +135,19 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
 }
 
 async function runAfterImport(vault: Database, work: Database, now: number): Promise<AfterImport> {
-  let l = await load(vault);
+  const l = await load(vault);
   let input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
   let full = runPipeline(input);
   // STO-13 (f): with a history cutoff, a dashcam file new in this import (its corrected time is known only now) is cut at it, and the run
-  // repeats once before STO-09 picks its candidates.
+  // repeats once before STO-09 picks its candidates. The vault rows change only together with STO-09's writes, after the runs succeeded.
   const cutAtCutoff: AfterImport['cutAtCutoff'] = { cut: [], removed: [] };
+  const cutoffCuts = new Map<string, { gz: Uint8Array; size: number; file: DashcamFile }>();
+  const cutoffGone = new Set<string>();
   const k = cutoffMs(readVaultInputs(vault));
-  if (k !== null) {
-    const known = new Set((readComputedSources(work) ?? '').split(',').map((r) => r.split(':')[0]!));
+  const computed = readComputedSources(work);
+  if (k !== null && computed !== null) { // without the list of the last run no file can be told from a new one: none is cut
+    const known = new Set(computed.split(',').map((r) => r.split(':')[0]!));
+    const noted: Record<string, ReplacedSource> = {};
     for (const src of l.stored.values()) {
       if (src.kind !== 'dashcam' || known.has(src.sha256)) continue;
       try {
@@ -153,21 +157,28 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
         const parsed = parseDashcam(src.sha256, text);
         if (!parsed.ok) continue;
         const out = cutDashcamText(text, k, src.sha256, parsed.file, full.dashcam);
-        const summary = { kind: src.kind, fileName: src.fileName, importedAt: src.importedAt };
-        if (out.kind === 'remove') { vault.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [src.sha256] }); cutAtCutoff.removed.push(summary); }
-        else if (out.kind === 'cut' && parseDashcam(src.sha256, out.text).ok) {
+        noted[src.sha256] = { kind: src.kind, fileName: src.fileName, importedAt: src.importedAt };
+        if (out.kind === 'remove') { cutoffGone.add(src.sha256); cutAtCutoff.removed.push(noted[src.sha256]!); }
+        else if (out.kind === 'cut') {
+          const again = parseDashcam(src.sha256, out.text);
+          if (!again.ok) continue;
           const bytes = new TextEncoder().encode(out.text);
-          refillRawSource(vault, src.sha256, await pack(bytes), bytes.length, k);
-          cutAtCutoff.cut.push(summary);
+          cutoffCuts.set(src.sha256, { gz: await pack(bytes), size: bytes.length, file: again.file });
+          cutAtCutoff.cut.push(noted[src.sha256]!);
         }
       } catch { /* STO-13: a file that cannot be cut stays whole */ }
     }
-    if (cutAtCutoff.cut.length + cutAtCutoff.removed.length > 0) {
-      l = await load(vault);
+    if (cutoffCuts.size + cutoffGone.size > 0) {
+      l.files.dashcam = l.files.dashcam.filter((f) => !cutoffGone.has(f.fileId)).map((f) => cutoffCuts.get(f.fileId)?.file ?? f);
       input = { ...l.files, given: l.given, answers: l.answers };
       full = runPipeline(input);
     }
   }
+  /** The working DB's source records after the cutoff's cuts and STO-09's removals and trims. */
+  const recordsOf = (removed: ReadonlySet<string>, trimmed: ReadonlyMap<string, { size: number }>): string[] =>
+    [...l.stored.values()].filter((s) => !removed.has(s.sha256) && !cutoffGone.has(s.sha256))
+      .map((s) => sourceRecord(trimmed.has(s.sha256) ? { sha256: s.sha256, size: trimmed.get(s.sha256)!.size } : cutoffCuts.has(s.sha256) ? { sha256: s.sha256, size: cutoffCuts.get(s.sha256)!.size } : s));
+  const atCutoff = { removed: [...cutoffGone], cut: [...cutoffCuts].map(([sha256, c]) => ({ sha256, bytes: c.gz, size: c.size, cutBefore: k! })) };
   const { remove, trim } = supersededCandidates(l.files, full);
   // STO-09: each trim candidate's positions-only copy; one that is not cut or does not parse leaves its file whole.
   // STO-12: the stored copy is read through unpackText and the cut copy is packed before the vault transaction.
@@ -194,17 +205,18 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (proof === null) {
-    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full));
+    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, recordsOf(new Set(), new Map()), buildTracks(full));
+    try { supersedeRawSources(vault, [], [], atCutoff); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff: { cut: [], removed: [] } }; }
     return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff };
   }
   // STO-03: without the removed files and with the trimmed files' new byte lengths.
-  const records = [...l.stored.values()].filter((s) => !remove.has(s.sha256)).map((s) => sourceRecord(cut.has(s.sha256) ? { sha256: s.sha256, size: cut.get(s.sha256)!.size } : s));
+  const records = recordsOf(remove, cut);
   writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof));
   const byTime = (ids: Iterable<string>): StoredSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   const summary = (r: StoredSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
   const replaced = byTime(remove), trimmed = byTime(cut.keys());
   // STO-09: the working DB already holds the same outcome; a failed transaction leaves the files for the next import.
-  try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.gz, size: cut.get(r.sha256)!.size }))); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff }; }
+  try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.gz, size: cut.get(r.sha256)!.size })), atCutoff); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff: { cut: [], removed: [] } }; }
   return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary), cutAtCutoff };
 }
 
