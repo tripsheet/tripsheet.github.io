@@ -1,8 +1,8 @@
 # 0042 — Import source files from archives (zip, tar, tgz, gz)
 
-Issue #214 (feature). Decisions read: D-08, D-12, D-53, D-58; D-65 (new, proposed). Rules: SRC-12
+Issue #214 (feature). Decisions read: D-08, D-12, D-53, D-58; D-65 (new, accepted). Rules: SRC-12
 (new), SRC-10 and STO-10 (changed). No schema change, no new dependency, no new host.
-Open questions: Q1 (listing of skipped files), section 8. Q2 answered: no size limit.
+Open questions: none. Q1 answered: one count line per archive; Q2 answered: no size limit (section 8).
 
 ## 1. Context
 
@@ -160,7 +160,7 @@ tests/worker/import.test.ts:
 
 Golden impact: none. The same bytes give the same ids and results.
 
-## 8. Open questions
+## 8. Open questions (answered)
 
 **Q1. How to list files inside an archive that are not sources?** A DoorDash download holds many
 CSVs and a README.
@@ -168,8 +168,8 @@ CSVs and a README.
 - (b) Every skipped file on its own line, with its reason.
 
 Recommendation: (a). The list stays short on a phone, and nothing that counts toward a deduction
-is hidden: every recognized or refused source still gets its own line. Built with (a); a switch to
-(b) touches only the lines in the import panel. Affects SRC-12, STO-10.
+is hidden: every recognized or refused source still gets its own line. Answered by Kirill
+(2026-12-13): (a). Affects SRC-12, STO-10.
 
 **Q2. A size limit per file inside an archive?** Answered by Kirill (2026-12-13): no limit. The
 Timeline export is the largest file and compresses well, so it is the one most worth keeping
