@@ -47,7 +47,7 @@ export function Log({ year }: { year: number }) {
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
       <h1>IRS mileage log, {year}</h1>
-      {page?.history ? <p className="note">{historyNotice(page.history)}</p> : null}
+      {page?.history && tz !== '' ? <p className="note">{historyNotice(page.history, tz)}</p> : null}
       {page !== null && log === null ? <p>No results for {year}. {page.history !== null && year < Number(page.history.date.slice(0, 4)) ? 'This year is before the history cutoff.' : 'Import files on the home page.'}</p> : null}
       {log !== null && y !== null && index !== null ? (
         <>

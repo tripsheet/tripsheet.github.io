@@ -63,5 +63,5 @@ const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 /** "January 1, 2024" from a `YYYY-MM-DD` date. */
 export const longDate = (d: string): string => `${LONG_MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
 /** STO-13 (i): the notice under reports and the log; plain text. */
-export const historyNotice = (h: HistoryCutoff): string =>
-  `History before ${longDate(h.date)} was removed from this browser on ${new Date(h.removedAt).toLocaleDateString()}.`;
+export const historyNotice = (h: HistoryCutoff, timeZone: string): string =>
+  `History before ${longDate(h.date)} was removed from this browser on ${new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'long' }).format(h.removedAt)}.`;

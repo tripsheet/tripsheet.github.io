@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { confirmText } from '../../src/app/StoragePanel';
+import { confirmHistoryText } from '../../src/app/HistoryPanel';
+import { historyNotice } from '../../src/app/reportText';
 import type { ImportConfirm } from '../../src/storage/vaultFile';
 
 type Here = ImportConfirm['here'];
@@ -25,5 +27,21 @@ describe('confirmText (STO-06, STO-07)', () => {
     const t = confirmText(base({ here: { facts: 40, cutoff: '2024-01-01' } }));
     expect(t).toContain('40 kept history facts, history cutoff 2024-01-01');
     expect(confirmText(base())).not.toContain('history');
+  });
+});
+
+describe('confirmHistoryText and historyNotice (STO-13, design 0041 5.1)', () => {
+  const t = confirmHistoryText({ year: 2024, date: '2024-01-01', frees: 180_000_000, cut: 3, removed: 1 });
+  it('says it cannot be undone, what stays, and that imports skip the old data until the cutoff is reset', () => {
+    expect(t).toContain('Remove everything before January 1, 2024 from this browser? It frees about 180.0 MB.');
+    expect(t).toContain('This cannot be undone');
+    expect(t).toContain('Answers, settings and odometer readings stay.');
+    expect(t).toContain('Imports will not store data before January 1, 2024 until you reset that in the settings.');
+    expect(t).not.toMatch(/import the old files again/);
+  });
+  it('writes the removal date in the vault time zone', () => {
+    const h = { date: '2024-01-01', at: 0, removedAt: Date.UTC(2026, 11, 14, 2, 0) }; // 21:00 on Dec 13 in New York
+    expect(historyNotice(h, 'America/New_York')).toBe('History before January 1, 2024 was removed from this browser on December 13, 2026.');
+    expect(historyNotice(h, 'Europe/Berlin')).toContain('December 14, 2026');
   });
 });

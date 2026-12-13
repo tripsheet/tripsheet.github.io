@@ -231,7 +231,7 @@ export function Report() {
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
-      {index?.history ? <p role="note">{historyNotice(index.history)}</p> : null}
+      {index?.history ? <p role="note">{historyNotice(index.history, index.timeZone)}</p> : null}
       {index && years.length === 0 ? <p>No results yet. Import files on the home page.</p> : null}
       {ctx && y ? (
         <>

@@ -124,6 +124,8 @@ export interface SetupHome { position: LatLng; name: string; /** A night home st
 export interface SetupReading extends OdometerReading { date: string; time: string; text: string }
 export interface SetupIndex {
   timeZone: string;
+  /** STO-13: the history cutoff in force, or null. */
+  history: HistoryCutoff | null;
   /** With no vehicle stored, the assumed car alone (VEH-01), and `assumed` is true. */
   vehicles: readonly Vehicle[]; assumed: boolean; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[]; readings: SetupReading[];
   /** Local years of the data and of stored settings, newest first. */
@@ -230,7 +232,7 @@ export interface QueueIndex {
 /** What removing everything before January 1 of `year` frees ("about", in stored bytes), and how many files it cuts and removes. */
 export interface HistoryChoice { year: number; date: string; frees: number; cut: number; removed: number }
 /** `cutoff`: the setting now in force, or null. `ok: false`: not offered now (for example "Recompute from scratch first."). */
-export type HistoryPlan = { ok: true; cutoff: HistoryCutoff | null; choices: HistoryChoice[] } | { ok: false; cutoff: HistoryCutoff | null; reason: string };
+export type HistoryPlan = { ok: true; cutoff: HistoryCutoff | null; timeZone: string; choices: HistoryChoice[] } | { ok: false; cutoff: HistoryCutoff | null; timeZone: string; reason: string };
 /** A refused removal changed nothing (`message` says why); a done one lists the files cut and removed by name (untrusted text). */
 export type HistoryResult =
   | { ok: true; status: StorageStatus; freed: number; cut: string[]; removed: string[]; date: string }

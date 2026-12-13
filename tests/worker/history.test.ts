@@ -11,6 +11,7 @@ import { digestHex } from '../../src/storage/backup';
 import { addSource, finishImport } from '../../src/worker/import';
 import { MSG_NEEDS_RECOMPUTE, MSG_WOULD_CHANGE, planHistory, removeHistory, resetHistory } from '../../src/worker/history';
 import { recompute } from '../../src/worker/recompute';
+import { readSetup } from '../../src/worker/setup';
 import { readLog, readReport } from '../../src/worker/report';
 import { memoryDb } from '../helpers/memoryDb';
 import { expand } from '../helpers/dashcamScenario';
@@ -58,7 +59,7 @@ describe('STO-13 plan', () => {
     expect(plan.ok && plan.choices[0]!.frees).toBeGreaterThan(0);
     vault.exec({ sql: "UPDATE raw_source SET imported_at = imported_at + 1 WHERE sha256 = ?", bind: [sha('a')] });
     addRawSource(vault, { kind: 'doordash', fileName: 'x.csv', sha256: sha('d'), importedAt: 9, bytes: enc(doordashText) });
-    expect(await planHistory(vault, work, NOW)).toEqual({ ok: false, cutoff: null, reason: MSG_NEEDS_RECOMPUTE });
+    expect(await planHistory(vault, work, NOW)).toEqual({ ok: false, cutoff: null, timeZone: TZ, reason: MSG_NEEDS_RECOMPUTE });
   });
 });
 
@@ -134,6 +135,7 @@ describe('STO-13 out of history, reset and the cutoff at import', () => {
 
   it('a reset deletes the setting only; the facts and their seam stay, and old data can be imported again (refill)', async () => {
     await removeHistory(vault, work, NOW, 2024);
+    expect(readSetup(vault, work).history).toMatchObject({ date: '2024-01-01' }); // the settings screen reads it from the setup index (P2-9)
     const facts = readPreservedFacts(vault);
     // While the cutoff holds, an old DoorDash file is refused and a mixed one is cut.
     const old = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n2023-11-03 15:10:00,2023-11-03 15:25:00,2023-11-03 16:02:00,Store A,2,1500,Order Delivered\n';
@@ -149,6 +151,7 @@ describe('STO-13 out of history, reset and the cutoff at import', () => {
     // The reset.
     await resetHistory(vault, work, NOW + 1);
     expect(readHistoryCutoff(vault)).toBeNull();
+    expect(readSetup(vault, work).history).toBeNull();
     expect(readPreservedFacts(vault)).toEqual(facts);
     const ids = listRawSources(vault).map((s) => [s.id, s.fileName, s.importedAt]);
     const refilled = await addSource(vault, 'mixed.csv', new Blob([mixed]), NOW + 2);

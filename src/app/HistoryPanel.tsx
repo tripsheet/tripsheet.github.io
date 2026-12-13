@@ -1,6 +1,6 @@
 // Remove old history (STO-13, design 0041): the plan, the confirmation with the backup offer, the result.
 // Every number is ours; file names in the result are untrusted text, rendered as React text only (CLAUDE.md rule 7).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { HistoryChoice, HistoryPlan } from '../worker/protocol';
 import { downloadBackup, getHistoryPlan, removeHistoryBefore } from '../worker/client';
 import { historyNotice, longDate } from './reportText';
@@ -9,9 +9,11 @@ const bytesText = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB
 
 /** The confirmation of one choice: plain text. */
 export function confirmHistoryText(c: HistoryChoice): string {
-  return `Remove everything before ${longDate(c.date)}? About ${bytesText(c.frees)} is freed. ${c.cut} files are cut and ${c.removed} are removed. `
-    + 'Tripsheet keeps what the earlier years need (the places it learned, your home, which dashcam clock was right, and the miles of the trips before the cut), '
-    + 'so your totals do not change. A backup keeps everything, and you can import the old files again later.';
+  const from = longDate(c.date);
+  return `Remove everything before ${from} from this browser? It frees about ${bytesText(c.frees)}. Results for ${c.year} and later years stay the same: `
+    + 'store locations, homes and odometer figures learned from the removed years are kept. Answers, settings and odometer readings stay. '
+    + `Imports will not store data before ${from} until you reset that in the settings. `
+    + `This cannot be undone: download a full backup first if you may need these years.`;
 }
 
 export function HistoryPanel({ disabled, onRunning }: { disabled: boolean; onRunning: (b: boolean) => void }) {
@@ -23,7 +25,6 @@ export function HistoryPanel({ disabled, onRunning }: { disabled: boolean; onRun
   const reload = useCallback((): void => {
     getHistoryPlan().then(setPlan, (e: unknown) => setMessage(e instanceof Error ? e.message : String(e)));
   }, []);
-  useEffect(reload, [reload]);
 
   const job = (what: () => Promise<void>): void => {
     setBusy(true); onRunning(true); setMessage(null);
@@ -41,7 +42,12 @@ export function HistoryPanel({ disabled, onRunning }: { disabled: boolean; onRun
   return (
     <section aria-label="Old history">
       <h3>Old history</h3>
-      {plan?.cutoff ? <p>{historyNotice(plan.cutoff)}</p> : null}
+      {plan === null ? (
+        <p>
+          <button type="button" disabled={off} style={{ minHeight: 44, padding: '0 1rem' }} onClick={reload}>Remove old history…</button>
+        </p>
+      ) : null}
+      {plan?.cutoff ? <p>{historyNotice(plan.cutoff, plan.timeZone)}</p> : null}
       {plan !== null && !plan.ok ? <p>{plan.reason}</p> : null}
       {plan?.ok && plan.choices.length === 0 ? <p>There is nothing older to remove.</p> : null}
       {plan?.ok && picked === null ? (

@@ -73,7 +73,7 @@ async function cutAll(
 export async function planHistory(vault: Database, work: Database, now: number): Promise<HistoryPlan> {
   const inputs = readVaultInputs(vault);
   const cutoff = cutoffMs(inputs);
-  if (!isCurrent(vault, work)) return { ok: false, cutoff: inputs.cutoff, reason: MSG_NEEDS_RECOMPUTE };
+  if (!isCurrent(vault, work)) return { ok: false, cutoff: inputs.cutoff, timeZone: inputs.timeZone, reason: MSG_NEEDS_RECOMPUTE };
   const items = readItems(work);
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
   const dash = outputOf<DashcamFacts>(work, 'dashcam') ?? { periods: [], files: [] };
@@ -90,7 +90,7 @@ export async function planHistory(vault: Database, work: Database, now: number):
     });
     if (choice.cut + choice.removed > 0) choices.push(choice);
   }
-  return { ok: true, cutoff: inputs.cutoff, choices };
+  return { ok: true, cutoff: inputs.cutoff, timeZone: inputs.timeZone, choices };
 }
 
 /** Test hooks: the one place a run on the cut files can be changed, standing for "the results differ". */
