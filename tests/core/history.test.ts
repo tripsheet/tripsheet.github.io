@@ -231,6 +231,10 @@ describe('STO-13 removing history does not change the years kept', () => {
     expect(checkTimeline(R.items)).toEqual([]);
     const reports = { full: buildReport(reportOf(F)), cut: buildReport(reportOf(R, facts)), fromYear: 2024 };
     expect(keptDifference(F, R, T, reports)).toBeNull();
+    // P2: an odometer interval ending at or after the seam is compared too (here: a factor that differs in the last bit).
+    const iv = (factor: number) => ({ years: [], intervals: [{ to: { at: T + 1 }, factor, drive: { miles: 1, trips: [] }, business: { miles: 1, trips: [] } }] });
+    expect(keptDifference(F, R, T, { full: iv(1), cut: iv(1 + Number.EPSILON), fromYear: 2024 })).toBe('odometer intervals');
+    expect(keptDifference(F, R, T, { full: iv(1), cut: iv(1), fromYear: 2024 })).toBeNull();
     // The facts are used and say so (VEN-01, LOC-01, OUT-06).
     expect(R.timeline.registry.venues[0]!.evidence.some((e) => e.rule === 'STO-13')).toBe(true);
     expect(R.home.homes[0]!.evidence.some((e) => e.rule === 'STO-13')).toBe(true);

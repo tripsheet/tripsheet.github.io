@@ -236,7 +236,7 @@ const reviewsOf = (r: PipelineResult, at: number): unknown[] =>
 /**
  * STO-13 (e): whether the run on the cut files, with the preserved facts, gives what the full run gave for the years kept: items
  * starting at or after the seam, review items ending at or after it, homes, the store registry and the report of each year from
- * `fromYear` on (origins included, since items carry them). Null when they are equal, else the name of what differs.
+ * `fromYear` on and the odometer intervals ending at or after it (origins included, since items carry them). Null when they are equal, else the name of what differs.
  * `reports` come from the caller (the report needs the vault's vehicles and settings).
  */
 export function keptDifference(
@@ -249,5 +249,11 @@ export function keptDifference(
   const years = (r: unknown, items: readonly { start: number }[]) =>
     (byStart(r, items) as { years: { year: number }[] }).years.filter((y) => y.year >= reports.fromYear);
   if (!same(years(reports.full, full.items), years(reports.cut, cut.items))) return 'report';
+  // VEH-09, OUT-09: the odometer intervals that end at or after the seam (their trips before it come from the preserved trips).
+  // Their figures compare by miles: the trace of the trips before the seam is one STO-13 line, not one line per trip.
+  const intervals = (r: unknown) =>
+    (r as { intervals: { to: { at: number }; drive: { miles: number }; business: { miles: number } }[] }).intervals
+      .filter((iv) => iv.to.at >= at).map((iv) => ({ ...iv, drive: iv.drive.miles, business: iv.business.miles }));
+  if (!same(intervals(reports.full), intervals(reports.cut))) return 'odometer intervals';
   return null;
 }
