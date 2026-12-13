@@ -139,22 +139,14 @@ const vacc = (p: string): VAcc => ({
 export function buildReport(input: ReportInput): Report { return analyze(input).report; }
 
 /**
- * STO-13: the counted drive trips a removal at `at` must keep, per vehicle those from its last reading before `at` up to `at`
- * (the ones VEH-07, VEH-09 and OUT-09 read across the seam), including trips an earlier removal kept.
+ * STO-13: the counted drive trips a removal at `at` must keep: every one before `at` that has a vehicle (a few numbers each), so
+ * readings added or removed later stay exact (VEH-07, VEH-09, OUT-09), including trips an earlier removal kept.
  */
 export function tripsToPreserve(input: ReportInput, at: number): PreservedTrip[] {
-  const lastBefore = lastReadingBefore(input.readings, at);
   return analyze(input).pool
-    .filter((c) => c.vehicle !== null && c.start < at && c.start >= (lastBefore.get(c.vehicle) ?? Infinity))
+    .filter((c) => c.vehicle !== null && c.start < at)
     .map((c) => ({ vehicle: c.vehicle!, start: c.start, miles: c.miles, dashcam: c.dashcam, business: c.kind === 'business' }))
     .sort((a, b) => (a.vehicle < b.vehicle ? -1 : a.vehicle > b.vehicle ? 1 : a.start - b.start));
-}
-
-/** The time of each vehicle's last odometer reading before `at`. */
-function lastReadingBefore(readings: readonly OdometerReading[], at: number): Map<string, number> {
-  const m = new Map<string, number>();
-  for (const r of readings) if (r.at < at && r.at > (m.get(r.vehicle) ?? -Infinity)) m.set(r.vehicle, r.at);
-  return m;
 }
 
 function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
@@ -215,13 +207,12 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
   });
 
   // STO-13: the odometer rules read one partition: before the seam from the preserved trips, from the seam on from this run. A run's
-  // trip of a vehicle between its last reading before the seam and the seam is context only (a cut leaves it partial).
+  // trip with a vehicle before the seam is context only (a cut leaves it partial).
   const pool: Counted[] = [];
   {
     const pre = input.preserved ?? null;
-    const lastBefore = pre === null ? new Map<string, number>() : lastReadingBefore(input.readings, pre.at);
     for (const c of counted) {
-      if (pre !== null && c.vehicle !== null && c.start < pre.at && c.start >= (lastBefore.get(c.vehicle) ?? Infinity)) continue;
+      if (pre !== null && c.vehicle !== null && c.start < pre.at) continue;
       pool.push(c);
     }
     for (const t of pre?.trips ?? []) {
@@ -229,6 +220,8 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
       const d = date(t.start);
       pool.push({ seq: -1, date: d, year: Number(d.slice(0, 4)), start: t.start, vehicle: t.vehicle, miles: t.miles, open: null, category: null, kind: t.business ? 'business' : null, rule: 'STO-13', fromCommute: false, iv: null, dashcam: t.dashcam });
     }
+    // The full run adds trips in item order (start order), and float sums depend on the order: so does this pool (the sort is stable).
+    pool.sort((a, b) => a.start - b.start);
   }
 
   // ---- 5.5: intervals (VEH-09) over the same counted trips ----

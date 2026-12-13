@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Category } from '../../src/core/golden';
-import { buildReport, clearDrive, figuresOf, intervalReviews, rateOn, type Report, type ReportInput, type YearSettings } from '../../src/core/report';
+import { buildReport, clearDrive, figuresOf, intervalReviews, rateOn, tripsToPreserve, type Report, type ReportInput, type YearSettings } from '../../src/core/report';
 import type { Item, Review, Trip, TripChain } from '../../src/core/segment';
 import { utcFromLocal } from '../../src/core/time';
 import type { OdometerReading, Vehicle, VehiclePeriod } from '../../src/core/vehicles';
@@ -376,5 +376,24 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
     const its = [withSource('track', 10), withSource('track_gaps', 20), withSource('line', 40), withSource('google', 5)];
     const r = buildReport({ items: its, timeZone: TZ, ...car, periods: [], readings, explained: [], settings: new Map(), homeUnconfirmed: false });
     expect(r.intervals[0]!.dashcam).toBeCloseTo(30, 6);
+  });
+});
+
+describe('STO-13, VEH-09 an interval across the seam', () => {
+  it('about 50 fractional trips, half of them preserved: the interval, its factor and the year equal the full run to the last bit', () => {
+    const days = Array.from({ length: 50 }, (_, i) => `2026-0${1 + Math.floor(i / 10)}-${String(1 + (i % 10) * 2).padStart(2, '0')}`);
+    const items = days.map((day, i) => tr({ day, mi: 3.1 + i * 0.37 + (i % 7) / 13 }));
+    const readings = [reading('car', '2026-01-01', 1000, '00:00'), reading('car', '2026-06-30', 1900, '00:00')];
+    const full = rep(items, { readings, periods: [per('car', '2026-01-01')] });
+    const at = utc('2026-03-01', '00:00');
+    const base = { readings, periods: [per('car', '2026-01-01')] };
+    const kept = tripsToPreserve({ items, timeZone: TZ, vehicles: [veh('car')], periods: base.periods, readings, explained: [], settings: new Map(), homeUnconfirmed: false }, at);
+    expect(kept.length).toBeGreaterThan(10);
+    const cut = rep(items.filter((it) => it.start >= at), { ...base, preserved: { at, trips: kept } });
+    for (const [n, iv] of full.intervals.entries()) {
+      expect(cut.intervals[n]!.factor).toBe(iv.factor);
+      expect(cut.intervals[n]!.drive.miles).toBe(iv.drive.miles);
+      expect(cut.intervals[n]!.business.miles).toBe(iv.business.miles);
+    }
   });
 });
