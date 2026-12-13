@@ -446,6 +446,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const wholeStanding = new Map<number, Set<string>>();
   // REV-07 (c): run trips a taxi or other answer applies to, with the camera files of each run.
   const answeredRuns: { trip: WTrip; answer: DriveAnswer; facts: string[] }[] = [];
+  const trafficTrips: WTrip[] = []; // SEG-11 c: halts taken as traffic, part of the drive around them
 
   for (const D of ranges) {
     const fx = periods[D.period]!.fixes;
@@ -591,13 +592,15 @@ export function buildTimeline(input: BuildInput): Timeline {
       const shortHalt = traffic && !ans && he - hs < TRAFFIC_HALT_MS;
       if (traffic && (ans?.answer === 'traffic' || shortHalt)) {
         const ia = h.ia, ib = h.ib;
-        blocks.push({ kind: 'dash', start: hs, end: he, items: [{
+        const traffic: WTrip = {
           kind: 'trip', start: hs, end: he, mode: 'drive', src: 'dash',
           parts: [{ source: 'dashcam', start: hs, end: he, period: D.period, first: ia, last: ib }], activities: [], route: null, awaiting: null,
           carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: shortHalt ? TRAFFIC_CONFIDENCE : DASH_CONFIDENCE,
           evidence: [evidence('SEG-11', shortHalt ? `a halt of ${Math.floor((he - hs) / MINUTE_MS)} min ${Math.floor(((he - hs) % MINUTE_MS) / 1000)} s between two runs, taken as traffic` : 'a short halt between two runs, answered as traffic')],
           reviews: [], from: haltPos, to: haltPos, noMode: false, lost: false, meters: null,
-        }] });
+        };
+        trafficTrips.push(traffic);
+        blocks.push({ kind: 'dash', start: hs, end: he, items: [traffic] });
         return;
       }
       // SEG-12 b and c: Google drives with the camera saying the car stood.
@@ -766,7 +769,10 @@ export function buildTimeline(input: BuildInput): Timeline {
   for (const b of [...blocks, ...outside]) {
     for (const it of b.items) {
       if (it.kind !== 'trip' || runTrips.has(it) || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
-      for (const idx of it.activities) { const d = answerFor(facts.activities[idx]!); if (d !== undefined) used.add(d); }
+      for (const idx of it.activities) { // every answer that could match the activity, whichever of them applied
+        const a = facts.activities[idx]!;
+        for (const d of answers.drives) if (Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS) used.add(d);
+      }
     }
   }
   const applied = answeredRuns.filter((x) => !used.has(x.answer));
@@ -776,6 +782,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   for (const { trip, answer } of applied) {
     trip.mode = answer.answer as 'taxi' | 'other';
     trip.evidence.push(evidence('SEG-12', `the user answered ${answer.answer === 'taxi' ? 'a taxi or ride-share' : 'another vehicle, or on foot'}`));
+    // SEG-11 c: a traffic halt next to the run is part of that drive and takes the answer too, so the trips stay one.
+    for (const t of trafficTrips) if (t.mode === 'drive' && (t.start === trip.end || t.end === trip.start)) t.mode = trip.mode;
     const said = answer.answer === 'taxi' ? 'a taxi' : 'another vehicle';
     const review = contradiction(answer, [...runFacts.get(answer)!], `You said this was ${said}, but the camera recorded your car driving then. Keep your answer?`, { about: { kind: 'drives', value: answer }, computed: 'own_car' });
     if (review === null) continue;
@@ -904,7 +912,8 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   // trip after trip
   const l = last as WTrip;
   const googleSide = l.src === 'google' ? l : n.src === 'google' ? n : null;
-  if (googleSide && (googleSide.mode !== 'drive' || googleSide.awaiting !== null)) {
+  // REV-07 (c): a run a SEG-12 answer made taxi or other meets a trip of another mode the same way; only trips of one mode merge.
+  if ((googleSide && (googleSide.mode !== 'drive' || googleSide.awaiting !== null)) || l.mode !== n.mode) {
     // SEG-13 c: a walk, cycle, other, answered or waiting trip meeting a run keeps a zero-length stop at the run's fix.
     const dashFix = l.src === 'dash' ? l.to : n.from;
     const z = zeroStop(l.end, dashFix, l.src === 'dash' ? 'dashcam_arrival' : 'dashcam_fix', 'a Google trip meets a run trip: a zero-length stop at the run fix', 'dash');
@@ -919,7 +928,8 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   l.activities = [...new Set([...l.activities, ...n.activities])];
   l.confidence = Math.min(l.confidence, n.confidence);
   l.evidence.push(...n.evidence);
-  l.reviews.push(...n.reviews);
+  // REV-07 (c): one answer's item sits on each run it applies to; the merged trip keeps it once.
+  l.reviews.push(...n.reviews.filter((r) => r.rule !== 'REV-07' || !l.reviews.some((x) => x.rule === 'REV-07' && x.key.start === r.key.start && x.key.end === r.key.end && x.about?.kind === r.about?.kind)));
   l.route = l.route ?? n.route;
   l.carryInMeters += n.carryInMeters;
   l.gEnd = n.src === 'google' || (n.src === 'dash' && n.gEnd === true);

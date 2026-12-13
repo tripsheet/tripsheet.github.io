@@ -261,6 +261,177 @@
     "personal"
    ],
    "tripReviews": []
+  },
+  {
+   "name": "taxi run, then an unanswered Google drive",
+   "car": [
+    {
+     "stand": 2
+    },
+    {
+     "drive": 10,
+     "east": 8000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      3,
+      11
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      12,
+      25
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      16000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      25,
+      40
+     ],
+     "at": [
+      16000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 3,
+     "end": 11,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "Google drive, then a taxi run",
+   "carStart": 10,
+   "car": [
+    {
+     "drive": 10,
+     "east": 8000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -20,
+      0
+     ],
+     "at": [
+      -8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      10
+     ],
+     "from": [
+      -8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      11,
+      19
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 11,
+     "end": 19,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "one taxi answer over two runs",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 5,
+     "east": 4000
+    },
+    {
+     "stand": 2
+    },
+    {
+     "off": 0.5,
+     "file": true
+    },
+    {
+     "stand": 2
+    },
+    {
+     "drive": 5,
+     "east": 4000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      19
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 19,
+     "answer": "taxi"
+    }
+   ]
   }
  ]
 }

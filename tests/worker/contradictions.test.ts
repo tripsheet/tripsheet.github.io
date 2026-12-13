@@ -75,4 +75,15 @@ describe('REV-07 Keep is written in place', () => {
     await applyAnswer(vault, work, 3000, () => 'x', { computedAt: q.computedAt, put: [{ kind: 'categories', value: { start: t.start, end: t.end, category: 'delivery' } }], remove: [] });
     expect(readAnswers(vault, ['categories']).map((r) => r.value)).toContainEqual({ start: t.start, end: t.end, category: 'delivery' });
   });
+  it('a drive Keep keeps the row and its seq', async () => {
+    const t = drive();
+    putAnswer(vault, 'drives', { start: t.start, end: t.end, answer: 'own_car' });
+    putAnswer(vault, 'categories', { start: t.start, end: t.end, category: 'personal' }); // saved later
+    const order = (): string[] => vault.selectValues('SELECT kind FROM answer ORDER BY seq') as string[];
+    const before = order();
+    const F = `dashcam:${'c'.repeat(64)}`;
+    await applyAnswer(vault, work, 2000, () => 'x', { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'drives', value: { start: t.start, end: t.end, answer: 'own_car', keptFacts: [F] } }], remove: [] });
+    expect(order()).toEqual(before);
+    expect(readAnswers(vault, ['drives']).map((r) => r.value)).toEqual([{ start: t.start, end: t.end, answer: 'own_car', keptFacts: [F] }]);
+  });
 });

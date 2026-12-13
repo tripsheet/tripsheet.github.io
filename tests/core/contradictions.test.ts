@@ -61,3 +61,19 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(ts.flatMap(rev07)).toEqual([]);
   });
 });
+
+describe('REV-07 (c): a taxi run among other trips (SEG-01)', () => {
+  it('a taxi run never merges with a drive on either side; the drive keeps its miles', () => {
+    for (const name of ['taxi run, then an unanswered Google drive', 'Google drive, then a taxi run']) {
+      const ts = trips(run(pick(cameraFile, name)));
+      expect(ts.map((t) => t.mode).sort(), name).toEqual(['drive', 'taxi']);
+      expect(ts.find((t) => t.mode === 'drive')!.distance!.value, name).toBeGreaterThan(5000);
+      expect(ts.filter((t) => t.mode === 'taxi').flatMap(rev07), name).toHaveLength(1);
+    }
+  });
+  it('one taxi answer over two runs and the traffic halt between them: one taxi trip, one item naming both files', () => {
+    const ts = trips(run(pick(cameraFile, 'one taxi answer over two runs')));
+    expect(ts.map((t) => t.mode)).toEqual(['taxi']);
+    expect(rev07(ts[0]!).map((r) => r.facts)).toEqual([['dashcam:file-0', 'dashcam:file-1']]);
+  });
+});
