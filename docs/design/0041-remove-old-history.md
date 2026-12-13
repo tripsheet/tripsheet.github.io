@@ -195,8 +195,8 @@ From the full run F, everything the pipeline learns from all of history, taken b
 | --- | --- | --- |
 | `pickups` | Store places and sites (VEN-01 to VEN-04, D-51): means over all pickups | Every pickup observation whose stop starts before T, as computed |
 | `visits` | Homes (LOC-01, D-38): Google HOME groups, their first and last visit, night clusters | Every visit that is HOME or starts at night, starting before T |
-| `clocks` | Dashcam offsets (SRC-06 d) of the period crossing T | Its key, winning bin and the day anchors of days that vote before T |
-| `trips` | VEH-07 year-start and year-end odometer estimates, VEH-09 intervals, OUT-09 factors | Per vehicle, the counted drive trips (OUT-01) from its last reading before T up to T: start, miles, dashcam or not, business or not |
+| `clocks` | Dashcam offsets (SRC-06 d) of each period crossing T that is not in review | Its key, last fix key, winning bin, the day anchors of days that vote before T and the last such day |
+| `trips` | VEH-07 year-start and year-end odometer estimates, VEH-09 intervals, OUT-09 factors | Per vehicle, every counted drive trip (OUT-01) before T: start, miles, dashcam or not, business or not (a few numbers each), so readings added or removed later stay exact |
 | `files` | Evidence | The id, kind and name of each file cut or removed |
 
 Nothing else learns from history before T. Checked in src/core/pipeline.ts:74-127: sessions,
@@ -215,7 +215,7 @@ The rule is one partition: before T from the preserved facts, from T on from the
   after T. Evidence: "12 pickups, 5 of them from history removed on 2026-12-13 (STO-13)".
 - LOC-01: `findHome` reads `visits` plus the run's visits starting at or after T. Evidence names
   the visit "kept from removed history (STO-13)".
-- SRC-06: a `clocks` entry applies to the period that contains its key, as a clock answer does,
+- SRC-06: a `clocks` entry applies to the period that contains its key or its last fix key (the first fix is blanked by the cut, and a longer copy of the growing file has later fixes), as a clock answer does,
   unless a clock answer applies. That period uses the kept winning bin; its anchors are the kept
   ones, then the computed ones of days whose first vote is at or after T, the chain starting from
   the last kept anchor. Evidence: "offsets before <T> kept from removed history (STO-13)".
@@ -306,11 +306,13 @@ While the setting is present:
 - The report and IRS log list no year before K's year. The report says "History before
   January 1, 2024 was removed from this browser on <date>." The margin left between T and K is
   context, not a reported year.
+- The day and week lists hide a work day that ends before K, and a week with no day left
+  (Kirill, issue #178).
 - The review queue hides an item whose work day ends before K (with no work day: whose range ends
-  before K). This covers VEH-03 answers whose drives were removed (src/core/vehicles.ts:308),
+  before K), and says nothing about hidden items (Kirill, issue #178). This covers VEH-03 answers whose drives were removed (src/core/vehicles.ts:308),
   VEH-09 intervals wholly before K and clock periods placed before K. Counts follow the list.
 
-A filter at read time (queue, report), not in the pipeline.
+A filter at read time (day and week lists, queue, report, log), not in the pipeline.
 
 ### 5.11 Interactions
 
@@ -318,6 +320,17 @@ A filter at read time (queue, report), not in the pipeline.
   loses them; the next import's STO-09 removes it when covered. A positions-only copy is cut like
   any copy.
 - **STO-11.** Both runs of the removal are under its mark; a cut-off run is not repeated.
+- **STO-06.** A vault JSON import cannot bring back raw sources, so it is refused, with a fixed
+  text, when a local raw row is cut and the file's facts do not cover the local ones (no facts, or a
+  seam before the local one): "This vault file was made before you removed history older than
+  <date>. Importing it would lose what was kept from that history. Restore a full backup made after
+  the removal, or the one offered before it." Otherwise its confirmation names the kept history
+  facts and the cutoff it replaces, and a vault holding only facts asks too. The file's facts are
+  checked against each other: seams in 1900 to 2100 and not decreasing, every fact starting before
+  the seam, bounded miles per trip and clock count, and a cutoff that is not in the future, not
+  before the seam and has file facts.
+- **STO-07.** A manifest `cutBefore` is believed only when the backup's own vault holds the facts
+  of a removal and the time is at most the seam or the cutoff's January 1.
 - **STO-08.** The confirmation offers a full backup (which marks the vault exported); the removal
   then writes allowlisted rows, so the reminder asks for a vault export of the new facts.
 - **STO-12.** Every cut copy is packed and verified before it is written.
