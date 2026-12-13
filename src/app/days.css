@@ -7,3 +7,5 @@
 .golden details.week { margin-bottom: 0.75rem; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
 .golden details.week summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .golden .dayhead { margin: 0 0 0.75rem; }
+.golden .row.picked { background: #e6f0ff; }
+.golden .marks { margin: 0 0 0.75rem; padding-left: 1.25rem; }

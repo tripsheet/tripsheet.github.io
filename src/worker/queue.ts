@@ -9,8 +9,8 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { computedAt, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
-import type { Offer, QueueIndex, QueueItem, StorageStatus, StoredAnswer, WorkDaySummary } from './protocol';
+import { computedAt, flexOffers, localDate, otherReviews, outputOf, readItems, readWorkDays } from './days';
+import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
@@ -62,10 +62,9 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
     // REV-08: "Leave as computed" closes the item and changes nothing else.
     const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
-    const kept: Offer = { label: r.rule === 'FLX-02' ? 'No, not a Flex block' : 'Leave as computed', kind: 'kept', value };
-    if (r.rule !== 'FLX-02') return { offers: [kept], approve: kept };
-    const yes: Offer = { label: 'Yes, a Flex block', kind: 'flexMarks', value: range };
-    return { offers: [yes, kept], approve: yes }; // REV-06: the suggested mark
+    if (r.rule === 'FLX-02') { const offers = flexOffers(r); return { offers, approve: offers[0]! }; } // REV-06: the suggested mark
+    const kept: Offer = { label: 'Leave as computed', kind: 'kept', value };
+    return { offers: [kept], approve: kept };
   }
   switch (r.rule) {
     case 'VEH-03': case 'VEH-04': case 'REV-07': {
@@ -179,7 +178,6 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
   });
 }
 
-export const MSG_CHANGED = 'The results changed; the list was reloaded.';
 const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;

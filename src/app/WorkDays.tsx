@@ -1,8 +1,9 @@
-// The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map. Read-only.
+// The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map; Flex marking (design 0036).
 import { useCallback, useEffect, useState } from 'react';
-import type { Opened, Totals, WorkDayDetail, WorkDayIndex } from '../worker/protocol';
-import { getWorkDay, getWorkDays, watchStorage, type StorageState } from '../worker/client';
-import { dayText, miles, WorkDayList } from './WorkDayList';
+import { MSG_CHANGED, type Offer, type Opened, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
+import { getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { markRange } from './flexMark';
+import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
 import WorkDayMap from './WorkDayMap'; // small; MapView inside it loads lazily
 import './golden.css';
 import './days.css';
@@ -24,6 +25,14 @@ const seqFromHash = (): number | null => {
   return m ? Number(m[1]) : null;
 };
 
+/** FLX-01 (design 0036): the mark's times; the full date and time when it reaches outside the shown day. */
+function markText(m: StoredAnswer, items: WorkDayDetail['items'], timeZone: string): string {
+  const v = m.value as { start: number; end: number };
+  const inside = v.start >= items[0]!.start && v.end <= items[items.length - 1]!.end;
+  const full = (t: number): string => new Date(t).toLocaleString('en-GB', { timeZone, hour12: false });
+  return inside ? `${timeText(v.start, timeZone)} - ${timeText(v.end, timeZone)}` : `${full(v.start)} - ${full(v.end)}`;
+}
+
 function TotalsText({ t }: { t: Totals }) {
   const cats = Object.entries(t.byCategory);
   return (
@@ -41,10 +50,16 @@ export function WorkDays() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [index, setIndex] = useState<WorkDayIndex | null>(null);
   // The last day that arrived stays on screen (and the map mounted) while the next one loads.
-  const [detail, setDetail] = useState<{ key: string; first: number; data: WorkDayDetail } | null>(null);
+  const [detail, setDetail] = useState<{ key: string; first: number; computedAt: number; data: WorkDayDetail } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hashKey, setHashKey] = useState(keyFromHash);
   const [selected, setSelected] = useState<number | null>(seqFromHash);
+
+  // FLX-01 (design 0036): marking mode. `old` is the key of the mark being edited.
+  const [marking, setMarking] = useState<{ a: number | null; b: number | null; old: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  // A save's refusal stays on screen after the reload that follows it.
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => watchStorage(setState), []);
   useEffect(() => {
@@ -69,11 +84,27 @@ export function WorkDays() {
     getWorkDay(index.computedAt, day.first, day.last).then((d) => {
       if (stale) return;
       if (d === null) reload(); // a recompute ran in between: the index is old
-      else { setError(null); setDetail({ key: day.key, first: day.first, data: d }); }
+      else { setError(null); setDetail({ key: day.key, first: day.first, computedAt: index.computedAt, data: d }); }
     }, (e: unknown) => { if (!stale) setError(e instanceof Error ? e.message : String(e)); });
     return () => { stale = true; };
   }, [index, day, reload]);
 
+  // The marking and its rows belong to one day.
+  useEffect(() => { setMarking(null); }, [hashKey, detail]);
+  const pick = (seq: number): void => setMarking((m) => (m === null ? m : m.a === null || m.b !== null ? { ...m, a: seq, b: null } : { ...m, b: seq }));
+  /** FLX-01, FLX-02: one answer request with the shown day's `computedAt`; a refusal reloads the day. */
+  const send = (put: { kind: Offer['kind']; value: unknown }[], remove: { kind: Offer['kind']; key: string }[]): void => {
+    if (!detail || busy) return;
+    setBusy(true);
+    setNotice(null);
+    sendAnswers(detail.computedAt, put, remove)
+      .then(() => setMarking(null))
+      .catch((e: unknown) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        setNotice(msg === MSG_CHANGED ? 'The data changed; try again' : msg);
+      })
+      .finally(() => { setBusy(false); reload(); });
+  };
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;
 
@@ -106,7 +137,38 @@ export function WorkDays() {
           {detail ? (
             <div className="layout">
               <div className="listcol">
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
+                <div className="marks">
+                  {notice !== null ? <p className="err">{notice}</p> : null}
+                  {marking === null ? (
+                    <button type="button" disabled={busy} onClick={() => setMarking({ a: null, b: null, old: null })}>Mark Amazon Flex block</button>
+                  ) : (() => {
+                    const r = markRange(detail.data.items, detail.first, marking.a, marking.b);
+                    const old = marking.old === null ? undefined : detail.data.marks.find((m) => m.key === marking.old);
+                    const oldRange = old?.value as { start: number; end: number } | undefined;
+                    const outside = oldRange === undefined ? null : oldRange.start < detail.data.items[0]!.start ? oldRange.start : oldRange.end > detail.data.items[detail.data.items.length - 1]!.end ? oldRange.end : null;
+                    return (
+                      <>
+                        <p>{marking.old === null ? 'Tap the first and the last row of the block' : 'Editing a block. Tap the first and the last row of the new block'}</p>
+                        <button type="button" disabled={busy || r === null} onClick={() => r && send([{ kind: 'flexMarks', value: { start: r.start, end: r.end } }], marking.old === null ? [] : [{ kind: 'flexMarks', key: marking.old }])}>Save</button>
+                        {r === null && marking.a !== null ? <span> The block needs at least one stop.</span> : null}
+                        {outside !== null ? <p>Editing replaces the whole block, including its part on {new Intl.DateTimeFormat('en-CA', { timeZone: index.timeZone }).format(outside)}.</p> : null}
+                        <button type="button" onClick={() => setMarking(null)}>Cancel</button>
+                      </>
+                    );
+                  })()}
+                  {detail.data.marks.length > 0 ? (
+                    <ul>
+                      {detail.data.marks.map((m) => (
+                        <li key={m.key}>
+                          Amazon Flex block {markText(m, detail.data.items, index.timeZone)}{' '}
+                          <button type="button" disabled={busy} onClick={() => setMarking({ a: null, b: null, old: m.key })}>Edit</button>
+                          <button type="button" disabled={busy} onClick={() => send([], [{ kind: 'flexMarks', key: m.key }])}>Remove</button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={(o) => send([{ kind: o.kind, value: o.value }], [])} busy={busy} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {detail.data.otherReviews.length > 0 ? (
                   <>
                     <h2>Other review items</h2>

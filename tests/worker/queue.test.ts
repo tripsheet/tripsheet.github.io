@@ -6,7 +6,8 @@ import type { Item } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { readItems, readWorkDays } from '../../src/worker/days';
-import { applyAnswer, MSG_CHANGED, readQueue } from '../../src/worker/queue';
+import { MSG_CHANGED } from '../../src/worker/protocol';
+import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -192,6 +193,19 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     const other = { ...(first.value as object), category: 'personal' };
     await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'categories', value: other }], remove: [{ kind: 'categories', key: row.key }] });
     expect(readQueue(vault, work).answers).toMatchObject([{ value: { category: 'personal' } }]);
+  });
+
+  it('FLX-01 (design 0036): Edit is remove plus put; exactly the new mark remains, the old one does not survive', async () => {
+    const q = readQueue(vault, work);
+    const old = { start: 1000, end: 2000 }, edited = { start: 1000, end: 3000 };
+    await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'flexMarks', value: old }], remove: [] });
+    const row = readQueue(vault, work).answers.find((a) => a.kind === 'flexMarks')!;
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'flexMarks', value: edited }], remove: [{ kind: 'flexMarks', key: row.key }] });
+    expect(readQueue(vault, work).answers.filter((a) => a.kind === 'flexMarks').map((a) => a.value)).toEqual([edited]);
+    await applyAnswer(vault, work, 4000, newId, { computedAt: 3000, put: [{ kind: 'flexMarks', value: edited }], remove: [{ kind: 'flexMarks', key: '1000/3000' }] }); // same range: stays
+    expect(readQueue(vault, work).answers.filter((a) => a.kind === 'flexMarks')).toHaveLength(1);
+    await expect(applyAnswer(vault, work, 5000, newId, { computedAt: 3000, put: [], remove: [{ kind: 'flexMarks', key: '1000/3000' }] })).rejects.toThrow(MSG_CHANGED);
+    expect(readQueue(vault, work).answers.filter((a) => a.kind === 'flexMarks')).toHaveLength(1);
   });
 
   it('STO-02: the answer survives a recompute after a PIPELINE_VERSION change', async () => {
