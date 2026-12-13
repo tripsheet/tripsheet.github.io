@@ -244,7 +244,9 @@ export function buildQueue(input: QueueInput): QueueIndex {
   });
   const open = new Map<string, number>();
   for (const q of queue) if (q.day !== null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
-  const weeks = input.weeks.map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
+  // STO-13 (i): a week whose days are all out of history is not listed either.
+  const hiddenDay = (key: string): boolean => { const d = days.find((x) => x.key === key); return input.historyFrom !== undefined && d !== undefined && items[d.last]!.end < input.historyFrom; };
+  const weeks = input.weeks.filter((w) => !w.keys.every(hiddenDay)).map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
   const unplaced = queue.filter((q) => q.day === null).length;
   return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })) };
 }
@@ -252,7 +254,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
 /** The queue of the working DB and the vault; empty when the working DB was never written. */
 export function readQueue(vault: Database, work: Database): QueueIndex {
   const items = readItems(work);
-  const index = readWorkDays(vault, work, items);
+  const index = readWorkDays(vault, work, items, false);
   if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0 };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
   const vaultInputs = readVaultInputs(vault);

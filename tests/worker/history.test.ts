@@ -11,6 +11,7 @@ import { digestHex } from '../../src/storage/backup';
 import { addSource, finishImport } from '../../src/worker/import';
 import { MSG_NEEDS_RECOMPUTE, MSG_WOULD_CHANGE, planHistory, removeHistory, resetHistory } from '../../src/worker/history';
 import { recompute } from '../../src/worker/recompute';
+import { readWorkDays } from '../../src/worker/days';
 import { readSetup } from '../../src/worker/setup';
 import { readLog, readReport } from '../../src/worker/report';
 import { memoryDb } from '../helpers/memoryDb';
@@ -118,7 +119,15 @@ describe('STO-13 remove', () => {
 describe('STO-13 out of history, reset and the cutoff at import', () => {
   it('the report and the IRS log list no year before the cutoff and say so; the queue hides items before it', async () => {
     expect(readReport(vault, work).years.map((y) => y.year)).toContain(2023);
+    const allDays = readWorkDays(vault, work);
+    expect(allDays.days.some((d) => d.date < '2024-01-01')).toBe(true);
     await removeHistory(vault, work, NOW, 2024);
+    // Kirill (issue #178): days and weeks whose work day ends before the cutoff are not listed.
+    const left = readWorkDays(vault, work);
+    expect(left.days.length).toBeGreaterThan(0);
+    expect(left.days.length).toBeLessThan(allDays.days.length);
+    expect(left.weeks.flatMap((w) => w.keys).sort()).toEqual(left.days.map((d) => d.key).sort());
+    expect(readWorkDays(vault, work, undefined, false).days.length).toBeGreaterThanOrEqual(left.days.length);
     const rep = readReport(vault, work);
     expect(rep.years.map((y) => y.year)).not.toContain(2023);
     expect(rep.history).toMatchObject({ date: '2024-01-01' });

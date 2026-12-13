@@ -70,7 +70,7 @@ export function readTrace(vault: Database, work: Database, req: { computedAt: nu
   if (figure === undefined) return null;
   const { timeZone, vehicles } = readVaultInputs(vault);
   const names = new Map(vehiclesOf(vehicles.vehicles).map((v) => [v.id, v.name]));
-  const days = readWorkDays(vault, work, items).days;
+  const days = readWorkDays(vault, work, items, false).days;
   const by = new Map<string, { rule: string; miles: number; trips: number }>();
   for (const t of figure.trips) {
     const b = by.get(t.rule) ?? { rule: t.rule, miles: 0, trips: 0 };
