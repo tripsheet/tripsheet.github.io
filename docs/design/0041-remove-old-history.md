@@ -327,10 +327,10 @@ A filter at read time (day and week lists, queue, report, log), not in the pipel
   the removal, or the one offered before it." Otherwise its confirmation names the kept history
   facts and the cutoff it replaces, and a vault holding only facts asks too. The file's facts are
   checked against each other: seams in 1900 to 2100 and not decreasing, every fact starting before
-  the seam, bounded miles per trip and clock count, and a cutoff that is not in the future, not
+  the seam, a bounded clock count and finite, non-negative miles per trip, and a cutoff that is not in the future, not
   before the seam and has file facts.
 - **STO-07.** A manifest `cutBefore` is believed only when the backup's own vault holds the facts
-  of a removal and the time is at most the seam or the cutoff's January 1.
+  of a removal and the time is not after the backup was made.
 - **STO-08.** The confirmation offers a full backup (which marks the vault exported); the removal
   then writes allowlisted rows, so the reminder asks for a vault export of the new facts.
 - **STO-12.** Every cut copy is packed and verified before it is written.

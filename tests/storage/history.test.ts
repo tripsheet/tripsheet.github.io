@@ -116,6 +116,14 @@ describe('STO-05, STO-06 the setting and the facts travel with the vault', () =>
     expect(readPreservedFacts(vault)).toEqual(facts());
   });
 
+  it('R3: a trip of any finite length is accepted, so the app\'s own export always imports', async () => {
+    const f = facts();
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: { ...f, trips: [{ ...f.trips[0]!, miles: 250_000 }] } });
+    const target = await fresh();
+    importVaultFile(target, loadVaultFile(s3, enc(exportVault(vault, NOW))), NOW + 1, false);
+    expect(readPreservedFacts(target)!.trips[0]!.miles).toBe(250_000);
+  });
+
   it('refuses a bad fact, an unknown fact kind and a bad setting, naming the row', async () => {
     commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
     const edit = (f: (o: { tables: { setting: { key: string; json: string }[]; history_fact: { kind: string; json: string }[] } }) => void): Uint8Array => {
@@ -132,7 +140,7 @@ describe('STO-05, STO-06 the setting and the facts travel with the vault', () =>
     cases.push(
       ['a seam out of range', edit((o) => { o.tables.history_fact[0]!.json = JSON.stringify({ ...JSON.parse(o.tables.history_fact[0]!.json), at: 1e15 }); }), /history_fact 1: its seam is out of range/],
       ['a visit after the seam', fact(2, { start: T + 5, end: T + 6, position: pt, semanticType: 'HOME' }), /history_fact 3: it starts at or after the seam/],
-      ['a trip of 100 000 miles', fact(4, { vehicle: 'my-car', start: T - 100, miles: 100_000, dashcam: false, business: false }), /history_fact 5: more miles/],
+      ['a trip with miles as text', fact(4, { vehicle: 'my-car', start: T - 100, miles: '5', dashcam: false, business: false }), /history_fact 5/],
       ['a cutoff before the facts end', edit((o) => { o.tables.setting = [{ key: 'historyCutoff', json: JSON.stringify({ date: '2024-01-01', at: T - 1000, removedAt: NOW }) }]; }), /the facts end after the history cutoff/],
       ['a cutoff without facts', edit((o) => { o.tables.history_fact = []; }), /a history cutoff without file facts/],
       ['facts without a file fact', edit((o) => { o.tables.history_fact = o.tables.history_fact.slice(1); }), /facts without a file fact/],
@@ -153,6 +161,19 @@ describe('STO-07 backup and restore keep cut rows', () => {
     JSON.parse(new TextDecoder().decode(readZip(zip).find((e) => e.name === 'sources.json')!.data)) as never;
   const withManifest = (zip: Uint8Array, edit: (m: ReturnType<typeof manifest>) => unknown): Uint8Array =>
     join(writeZip(readZip(zip).map((e) => (e.name === 'sources.json' ? { name: e.name, data: enc(JSON.stringify(edit(manifest(zip)))) } : e))));
+
+  it('R1: rows cut at import (cutBefore after the seam) restore after a reset; a cut time after the backup was made is refused', async () => {
+    const K = T + 3 * 86_400_000;
+    addRawSource(vault, { kind: 'doordash', fileName: 'mixed.csv', sha256: 'c'.repeat(64), importedAt: 5, bytes: await pack(enc('cut')), encoding: 'gzip', size: 3, cutBefore: K });
+    commitHistoryRemoval(vault, { removed: [], cut: [], cutoff, facts: facts() });
+    resetHistoryCutoff(vault);
+    const zip = join(await makeBackup(vault, NOW));
+    const target = await fresh();
+    restoreBackup(target, await checkBackup(s3, zip), NOW + 1, true);
+    expect(listRawSources(target).map((r) => r.cutBefore)).toEqual([K]);
+    const future = withManifest(zip, (m) => { m.sources[0]!.cutBefore = NOW + 1; return m; });
+    await expect(checkBackup(s3, future)).rejects.toThrow(/cut time/);
+  });
 
   it('cutBefore is in the manifest of a cut row only, and a restore brings the cut rows, the setting and the facts back', async () => {
     await sourceRows();

@@ -20,10 +20,9 @@ export const EXPORTED_TABLES: readonly { name: string; orderBy: string; omit: re
 
 /** REV-07: a trip answer keeps at most this many facts, none twice. */
 export const MAX_KEPT_FACTS = 500;
-/** STO-13: a seam lies in 1900 to 2100; a removal writes a few clock facts; one trip is not longer than this. */
+/** STO-13: a seam lies in 1900 to 2100; a removal writes a few clock facts. */
 const FACT_FIRST_MS = Date.UTC(1900, 0, 1), FACT_LAST_MS = Date.UTC(2100, 0, 1);
 const MAX_CLOCK_FACTS = 1000;
-const MAX_FACT_TRIP_MILES = 5000;
 export const MAX_VAULT_JSON_BYTES = 16 * 1024 * 1024;
 export const WEEK_MS = 7 * 24 * 3600 * 1000;
 const FORMAT = 'tripsheet-vault';
@@ -269,7 +268,6 @@ function checkRows(temp: Database, now: number): void {
       case 'visit': others++; starts.push({ at, start: v.start as number }); break;
       case 'trip':
         others++; starts.push({ at, start: v.start as number });
-        if ((v.miles as number) > MAX_FACT_TRIP_MILES) throw new ImportError(damaged(`${at}: more miles than one trip can have`));
         break;
     }
   });
