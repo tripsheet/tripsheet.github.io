@@ -291,7 +291,9 @@ the right vehicle, correct a reading).
 - (c) As (b), offered only on low-ratio intervals. A high ratio means the measured trips exceed
   the odometer, which "my own missed trips" cannot explain.
 
-Recommendation: (c). It lets the common case (Timeline missing part of the driving) finish,
+**Answered by Kirill 2026-12-13: option (c)** (D-63). The second answer is stored as `answer: 'computed'`.
+
+Recommendation was: (c). It lets the common case (Timeline missing part of the driving) finish,
 says exactly what the user asserts, and keeps the high-ratio case open until a trip or reading
 is fixed.
 
