@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
 import { getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { markRange } from './flexMark';
+import { textLine } from './dayTexts';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
 import WorkDayMap from './WorkDayMap'; // small; MapView inside it loads lazily
 import './golden.css';
@@ -173,6 +174,15 @@ export function WorkDays() {
                   <>
                     <h2>Other review items</h2>
                     <ul>{detail.data.otherReviews.map((r, i) => <li key={i}><strong>{r.rule}</strong> {r.question}</li>)}</ul>
+                  </>
+                ) : null}
+                {detail.data.texts.length > 0 ? (
+                  <>
+                    <h2>DoorDash texts</h2>
+                    <ul>{detail.data.texts.map((t, i) => {
+                      const line = textLine(t, i + 1, timeText(t.time, index.timeZone));
+                      return <li key={i}><button type="button" onClick={() => setSelected(t.seq)}>{line}</button></li>;
+                    })}</ul>
                   </>
                 ) : null}
                 {detail.data.unattached.length > 0 ? (

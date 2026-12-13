@@ -26,7 +26,7 @@ UTC. v1 had no work days (D-29 is new), so no v1 edge cases exist for OUT-11.
 Goal: `#days` shows the pipeline's result one work day at a time, with a weekly summary, on a
 phone. Read-only.
 
-Non-goals: answering reviews (#148), routed distance (#19), venue lookup, offer markers (#120),
+Non-goals: answering reviews (#148), routed distance (#19), venue lookup, offer markers (#120, design 0037),
 tax reports (calendar dates, OUT-08), changes to the golden screen's behavior, any core rule.
 
 ## 3. Rules
