@@ -134,7 +134,7 @@ Golden impact: none (no pipeline change).
 
 ## 8. Open questions
 
-**Q1. Installed app on iPhone has separate storage (issue #218).** On iOS/iPadOS a home-screen web app keeps its
+**Q1. Installed app on iPhone has separate storage (issue #218).** Answered by Kirill 2026-12-16: (b), D-66. On iOS/iPadOS a home-screen web app keeps its
 own storage, apart from Safari, so the installed Tripsheet starts empty and data does not move
 between the two. Android and desktop Chrome share it. Options: (a) document it only (ARCHITECTURE
 Known limits); (b) also show one line in the storage panel when the app runs installed on iOS:

@@ -123,7 +123,8 @@ The build also emits `sw.js` and ships a web app manifest, so the site can be in
 ## Known limits
 
 - An installed app on iPhone or iPad keeps its own storage, apart from Safari (WebKit), so it starts empty;
-  data does not move between the two except through backup and restore.
+  data does not move between the two except through backup and restore. The installed app says so in its
+  storage panel (D-66).
 - Browser data belongs to one browser on one device; moving between phone and laptop goes through
   export and import.
 - A full backup or restore holds every raw source's compressed bytes in the worker's memory once; a backup cannot pass 4 GiB (no zip64).
