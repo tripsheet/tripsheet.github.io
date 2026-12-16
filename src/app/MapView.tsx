@@ -95,5 +95,5 @@ export default function MapView({ data, scope, onSelect }: Props) {
     if (b) m.fitBounds(b, { padding: 40, maxZoom: 16, duration: 300 });
   }, [data, scope, tick]);
 
-  return failed ? <p className="warn">Map could not load. The list still works.</p> : <div ref={el} />;
+  return failed ? <p className="warn">The map could not load. It needs a network connection; the list still works.</p> : <div ref={el} />;
 }
