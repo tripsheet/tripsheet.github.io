@@ -19,13 +19,13 @@ const RUN_CUT_OFF_TEXT = 'The last recompute did not finish, perhaps because the
 
 const when = (t: number): string => new Date(t).toLocaleString();
 
-/** STO-06, STO-07 (Q1): plain text for the confirmation; every number is ours, nothing comes from the file's text. */
 // STO-14 (D-66, issue #218): on iPhone and iPad an app added to the home screen keeps storage apart from Safari.
 // `navigator.standalone` exists only in Safari on iOS/iPadOS and is true only in such an installed app.
 const IOS_INSTALLED = typeof navigator !== 'undefined' && (navigator as { standalone?: boolean }).standalone === true;
 const IOS_INSTALLED_TEXT =
   'This installed app keeps its own data, apart from Safari. To bring data over, make a full backup in Safari and restore it here.';
 
+/** STO-06, STO-07 (Q1): plain text for the confirmation; every number is ours, nothing comes from the file's text. */
 export function confirmText(c: ImportConfirm): string {
   const part = (h: { rawSources: number; answers: number; settings: number; facts: number; cutoff: string | null }): string =>
     `${h.answers} answers, ${h.settings} settings${c.sources ? `, ${h.rawSources} files` : ''}${h.facts > 0 ? `, ${h.facts} kept history facts${h.cutoff !== null ? `, history cutoff ${h.cutoff}` : ''}` : ''}`;

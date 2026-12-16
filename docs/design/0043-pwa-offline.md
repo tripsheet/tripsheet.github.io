@@ -142,5 +142,5 @@ Known limits); (b) also show one line in the storage panel when the app runs ins
 Safari and restore it here." Recommendation: (b). Until answered, build everything else; (b) is a
 separate small change.
 
-**Q2. Icon.** Proposed: a white "T" on the app's blue (#1565c0), plain, made once and committed as
+**Q2. Icon.** Answered by Kirill 2026-12-16: a car in front of a sign reading "TS", on the app's blue; the PNGs were replaced (issue #218's PR). Proposed: a white "T" on the app's blue (#1565c0), plain, made once and committed as
 PNG. Kirill can replace the files later; nothing else depends on the art.
