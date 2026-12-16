@@ -31,8 +31,11 @@ export interface ZipSpec {
   crc?: number; usize?: number;
 }
 
-/** A zip with stored or deflate entries, written as a zip tool would. */
-export async function zip(entries: readonly ZipSpec[]): Promise<Uint8Array> {
+/**
+ * A zip with stored or deflate entries, written as a zip tool would. `directory` lists the central directory's records
+ * by entry index (by default each entry once, in order); an index may repeat, pointing two records at one local header.
+ */
+export async function zip(entries: readonly ZipSpec[], directory?: readonly number[]): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
@@ -51,12 +54,13 @@ export async function zip(entries: readonly ZipSpec[]): Promise<Uint8Array> {
     cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, flags, true); cd.setUint16(10, method, true);
     cd.setUint32(16, crc, true); cd.setUint32(20, body.length, true); cd.setUint32(24, usize, true); cd.setUint16(28, name.length, true); cd.setUint32(42, offset, true);
     parts.push(new Uint8Array(local.buffer), name, body);
-    central.push(new Uint8Array(cd.buffer), name);
+    central.push(concat([new Uint8Array(cd.buffer), name]));
     offset += 30 + name.length + body.length;
   }
-  const cdBytes = concat(central);
+  const records = (directory ?? entries.map((_, i) => i)).map((i) => central[i]!);
+  const cdBytes = concat(records);
   const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, records.length, true); end.setUint16(10, records.length, true);
   end.setUint32(12, cdBytes.length, true); end.setUint32(16, offset, true);
   return concat([...parts, cdBytes, new Uint8Array(end.buffer)]);
 }

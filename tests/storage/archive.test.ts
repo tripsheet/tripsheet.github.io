@@ -123,3 +123,61 @@ describe('archives (SRC-12): review follow-ups', () => {
     expect(await read(t)).toEqual([{ path: 'longname', text: 'abc' }]);
   });
 });
+
+/** A blob that records its reads: every slice's range and the number of stream() calls (design 0044). */
+function counted(b: Uint8Array): { file: Blob; slices: [number, number][]; streams: () => number } {
+  const inner = blob(b);
+  const slices: [number, number][] = [];
+  let streams = 0;
+  const file = {
+    size: inner.size,
+    slice(start = 0, end = inner.size) { slices.push([start, Math.min(end, inner.size)]); return inner.slice(start, end); },
+    stream() { streams++; return inner.stream(); },
+  } as unknown as Blob;
+  return { file, slices, streams: () => streams };
+}
+async function readAll(file: Blob, name = 'a'): Promise<{ path: string; text?: string; refused?: string }[]> {
+  const list = await listArchive(file, name);
+  if (list?.kind !== 'ok') throw new Error('not ok');
+  const out: { path: string; text?: string; refused?: string }[] = [];
+  for await (const e of list.entries()) out.push(await shown(e));
+  return out;
+}
+
+describe('archives are read in one sequential pass (SRC-12, design 0044)', () => {
+  // Incompressible text, so a zip of about 1 MB.
+  let seed = 1;
+  const noise = (n: number): string => Array.from({ length: n }, () => String.fromCharCode(33 + ((seed = (seed * 48271) % 2147483647) % 90))).join('');
+  const files = [{ name: 'a.txt', data: noise(400_000) }, { name: 'b.txt', data: noise(300_000) }, { name: 'c.txt', data: noise(300_000) }];
+  const want = files.map((f) => ({ path: f.name, text: f.data }));
+
+  it('main path: a zip is one stream plus the head and the directory; a tar and a tar.gz are two streams and the head', async () => {
+    const z = await zip(files);
+    const c = counted(z);
+    expect(await readAll(c.file)).toEqual(want);
+    expect(c.streams()).toBe(1);
+    expect(c.slices.length).toBeLessThanOrEqual(3);
+    const directory = z.length - 22 - files.reduce((n, f) => n + 46 + f.name.length, 0);
+    for (const [start, end] of c.slices) expect(start === 0 ? end <= 512 : start >= directory - 0xffff).toBe(true);
+    for (const t of [tar(files), await gzip(tar(files))]) {
+      const r = counted(t);
+      expect(await readAll(r.file)).toEqual(want);
+      expect(r.streams()).toBe(2);
+      expect(r.slices).toEqual([[0, 512]]);
+    }
+  });
+
+  it('zip entries come in the order of the file, whatever the directory\'s order; an entry left unread is skipped', async () => {
+    const z = await zip([{ name: 'one', data: 'first' }, { name: 'two', data: 'second', method: 0 }, { name: 'three', data: 'third' }], [2, 1, 0]);
+    const list = await listArchive(blob(z), 'z');
+    if (list?.kind !== 'ok') throw new Error('not ok');
+    const got: unknown[] = [];
+    for await (const e of list.entries()) got.push(e.path === 'two' ? 'two:unread' : await shown(e));
+    expect(got).toEqual([{ path: 'one', text: 'first' }, 'two:unread', { path: 'three', text: 'third' }]);
+  });
+
+  it('critical failure: two directory records pointing at one local header; the later is refused, the next entry still reads', async () => {
+    const z = await zip([{ name: 'one', data: 'first' }, { name: 'two', data: 'second' }], [0, 0, 1]);
+    expect(await read(z)).toEqual([{ path: 'one', text: 'first' }, { path: 'one', refused: MSG_ENTRY_DAMAGED }, { path: 'two', text: 'second' }]);
+  });
+});
