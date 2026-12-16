@@ -4,6 +4,12 @@ import { useEffect, useState } from 'react';
  * STO-14 (design 0043): registers the service worker (production only) and shows "update available" while a new
  * build waits. Reload activates it; every tab reloads once when the controller changes. Text only.
  */
+// A newer build may have replaced the one the banner was shown for; tell whichever is waiting now.
+async function activate(shown: ServiceWorker): Promise<void> {
+  const registration = await navigator.serviceWorker.getRegistration();
+  (registration?.waiting ?? shown).postMessage({ type: 'SKIP_WAITING' });
+}
+
 export function UpdateBanner() {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
   useEffect(() => {
@@ -31,7 +37,7 @@ export function UpdateBanner() {
   return (
     <div role="status" style={{ border: '1px solid #b80', background: '#fff8e0', padding: '0.5rem 1rem', borderRadius: 6 }}>
       <p>A new version of Tripsheet is available. Reload to use it; an import still running would stop.</p>
-      <button type="button" onClick={() => waiting.postMessage({ type: 'SKIP_WAITING' })} style={{ minHeight: 44, padding: '0 1rem' }}>
+      <button type="button" onClick={() => void activate(waiting)} style={{ minHeight: 44, padding: '0 1rem' }}>
         Reload
       </button>
     </div>

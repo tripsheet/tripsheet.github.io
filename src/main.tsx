@@ -4,11 +4,17 @@ import { App } from './app/App';
 import { UpdateBanner } from './app/UpdateBanner';
 
 const root = document.getElementById('root');
-if (!root) throw new Error('#root element is missing');
+const update = document.getElementById('update');
+if (!root || !update) throw new Error('#root or #update element is missing');
 
-createRoot(root).render(
+// STO-14: the update prompt has its own root, so a build that crashes while rendering still offers the fix.
+createRoot(update).render(
   <StrictMode>
     <UpdateBanner />
+  </StrictMode>,
+);
+createRoot(root).render(
+  <StrictMode>
     <App />
   </StrictMode>,
 );

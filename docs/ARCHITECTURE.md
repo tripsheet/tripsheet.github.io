@@ -101,8 +101,9 @@ If a single user's history would exceed a policy, the fallback is a provider wit
   of the `tripsheet` organization, so no other site shares its origin `tripsheet.github.io` (D-31). Do
   not publish another Pages site from that organization.
 - The service worker (`/sw.js`, STO-14) answers only same-origin GET requests and caches only the build's own
-  files (the list is fixed at build time); it never stores user data or a service's answer, and never touches
-  cross-origin requests such as the map's.
+  files (the list and each file's SHA-256 are fixed at build time; a file that does not match fails the install);
+  it never stores user data or a service's answer, and never touches cross-origin requests such as the map's.
+  Cached files are not re-checked when served: overwriting them needs script already running in the origin.
 - No HTML from strings: React text rendering only. No `eval`.
 - The AI assistant gets read tools and propose tools; nothing changes until the user accepts. Tool
   results are size-limited, and untrusted text (place names, notes) is delimited as data in prompts.

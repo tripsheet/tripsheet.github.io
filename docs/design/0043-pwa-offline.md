@@ -40,34 +40,44 @@ Files:
   `background_color` "#ffffff"; icons 192, 512 and 512 `maskable` PNG.
 - `public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` (180).
 - `index.html`: `<link rel="manifest">`, `<link rel="apple-touch-icon">`, `<meta name="theme-color">`.
-- `src/pwa/serviceWorker.ts`: pure `serviceWorkerSource(files: string[], version: string): string`.
-- `vite.config.ts`: plugin `service-worker` (build only) emits `sw.js`.
-- `src/app/UpdateBanner.tsx`: registration and the prompt; rendered in `src/main.tsx` above `<App />`
-  so it shows on every screen.
+- `src/pwa/serviceWorker.ts`: pure `cacheUrls(distFiles)` and `serviceWorkerSource(files: Record<url, sha256>, version)`.
+- `vite.config.ts`: plugin `service-worker` (build only) writes `dist/sw.js`.
+- `src/app/UpdateBanner.tsx`: registration and the prompt; rendered in `src/main.tsx` in its own root
+  (`#update`, above `#root`), so it shows on every screen and survives a build that crashes while rendering.
 
 ## 5. Algorithm
 
-**Build.** The plugin's `generateBundle` (`enforce: 'post'`) takes every file name in the bundle and
-every file in `public/`. Correction to the first plan: public files are copied by Vite and are not in
-the bundle (checked), so they are listed from `publicDir`. Worker chunks and the `.wasm` are in the
-bundle (checked). `index.html` becomes `/`. `version` = SHA-256 (node:crypto) of the sorted names and
-their bytes, first 12 hex. It emits `sw.js` (not in public/, not in its own list).
+**Build.** The plugin's `closeBundle` reads every file written to `dist/` (bundle, worker chunks,
+`.wasm` and the copied `public/` files) and writes `dist/sw.js` with each file's URL and the SHA-256 of
+its bytes (`index.html` becomes `/`; `sw.js` is not in its own list). It reads `dist/` rather than the
+bundle in `generateBundle` because public files are not in the bundle and Vite still rewrites chunks
+after that hook (checked: the entry chunk's hash differed). `version` = first 12 hex of the SHA-256 of
+that map.
 
 **Install.** Fetch every listed URL with `cache: 'reload'` (bypass the HTTP cache: Pages sends
-max-age=600, and a stale `index.html` would point at the previous build's assets) and `cache.addAll`
-semantics: one failure fails the install, the old version stays, the browser retries on a later
-load. No `skipWaiting()` here.
+max-age=600). A response that is not OK, was redirected, or whose SHA-256 differs from the listed one
+fails the install (review finding: the Pages CDN can serve the previous `index.html` for minutes after a
+deploy, past `cache: 'reload'`, and caching it would pin a page whose assets are gone until the next
+deploy). Only when every file passed are they put in the cache; a failed put deletes the cache. The old
+version stays, and the browser retries on a later load. No `skipWaiting()` here.
 
 **Activate.** Delete every cache whose name starts with `tripsheet-` other than its own. No
 `clients.claim()`: the first visit stays uncontrolled until its next load, which is fine online, and
 it means `controllerchange` fires only on an update.
 
-**Fetch.** Only same-origin GET. A navigation answers the cached `/` (hash routing: `/` is the only
-page). Another request answers from the cache when it is there. Otherwise the worker does not call
+**Fetch.** Only same-origin GET. A navigation to `/index.html` answers the cached `/`; any other request,
+navigation or not, is answered from the cache only when its path is listed (hash routing: `/` is the
+only page; other paths, such as another site under the same origin, D-31, are not ours to answer). Another request answers from the cache when it is there. Otherwise the worker does not call
 `respondWith`: the request goes to the network untouched and nothing is stored. Cross-origin requests
 (OpenFreeMap) are never touched.
 
-**Message.** `{type: 'SKIP_WAITING'}` from a page calls `skipWaiting()`.
+**Message.** `{type: 'SKIP_WAITING'}` from a page calls `skipWaiting()`. The banner posts it to the
+registration's current `waiting` worker (a newer build may have replaced the one it was shown for).
+
+**Cache contents are trusted once stored.** Script that already runs in the page (an XSS) could
+overwrite a cached file and persist until the next build activates. That needs an XSS first, which would
+already expose everything in the origin, so serving is not re-checked against the hashes (security
+review, accepted).
 
 **Page.** Only when `import.meta.env.PROD` and `'serviceWorker' in navigator`: register `/sw.js`,
 scope `/`. Default `updateViaCache` already bypasses the HTTP cache for `sw.js`, so no option needed.
@@ -124,7 +134,7 @@ Golden impact: none (no pipeline change).
 
 ## 8. Open questions
 
-**Q1. Installed app on iPhone has separate storage.** On iOS/iPadOS a home-screen web app keeps its
+**Q1. Installed app on iPhone has separate storage (issue #218).** On iOS/iPadOS a home-screen web app keeps its
 own storage, apart from Safari, so the installed Tripsheet starts empty and data does not move
 between the two. Android and desktop Chrome share it. Options: (a) document it only (ARCHITECTURE
 Known limits); (b) also show one line in the storage panel when the app runs installed on iOS:

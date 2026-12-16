@@ -2,8 +2,8 @@ import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { cacheUrls, serviceWorkerSource } from './src/pwa/serviceWorker';
 
 // Content Security Policy for the built site. GitHub Pages cannot send HTTP headers,
@@ -35,28 +35,26 @@ const cspMeta = (): Plugin => ({
     html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`),
 });
 
-// STO-14 (design 0043): emits sw.js listing every file of this build. Public files are copied by Vite and are
-// not in the bundle, so they are read from publicDir here. Version = first 12 hex of SHA-256 over sorted names and bytes.
+// STO-14 (design 0043): writes sw.js listing every file of this build, with the SHA-256 of its bytes. It reads
+// dist/ once everything is written (Vite still rewrites chunks after generateBundle, and copies public/ apart from
+// the bundle), so each hash is of the bytes served. Version = first 12 hex of SHA-256 over that map.
 const serviceWorker = (): Plugin => {
-  let publicDir = '';
+  let outDir = '';
   const listFiles = (dir: string, prefix = ''): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? listFiles(join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
+  const sha256 = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex');
   return {
     name: 'service-worker',
     apply: 'build',
-    enforce: 'post',
-    configResolved: (config) => { publicDir = config.publicDir; },
-    generateBundle(_options, bundle) {
-      const bytes = new Map<string, Uint8Array | string>();
-      for (const [name, item] of Object.entries(bundle)) bytes.set(name, item.type === 'chunk' ? item.code : item.source);
-      const publicFiles = publicDir && existsSync(publicDir) ? listFiles(publicDir) : [];
-      for (const name of publicFiles) bytes.set(name, readFileSync(join(publicDir, name)));
-      const hash = createHash('sha256');
-      for (const name of [...bytes.keys()].sort()) hash.update(name).update('\0').update(bytes.get(name) as Uint8Array | string).update('\0');
-      const version = hash.digest('hex').slice(0, 12);
-      const files = cacheUrls([...Object.keys(bundle)], publicFiles);
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: serviceWorkerSource(files, version) });
+    configResolved: (config) => { outDir = resolve(config.root, config.build.outDir); },
+    closeBundle() {
+      const files: Record<string, string> = {};
+      for (const url of cacheUrls(listFiles(outDir))) {
+        files[url] = sha256(readFileSync(join(outDir, url === '/' ? 'index.html' : url.slice(1))));
+      }
+      if (!files['/']) throw new Error('service-worker: no index.html in ' + outDir);
+      writeFileSync(join(outDir, 'sw.js'), serviceWorkerSource(files, sha256(JSON.stringify(files)).slice(0, 12)));
     },
   };
 };
