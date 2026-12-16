@@ -1,7 +1,8 @@
 // Work days, weekly summary and map tracks for the day view (design 0026; OUT-11, OUT-08, STO-03).
 // Pure: items in, summaries out. Runs in the worker and in Node tests.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import type { Category } from '../core/golden';
+import { answerMatches } from '../core/classify';
+import { CATEGORIES, type Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
@@ -15,7 +16,7 @@ import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type Interv
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
-import type { DayText, Offer, StoredAnswer, VehicleRow, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+import type { DayText, Offer, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
 const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
@@ -206,6 +207,11 @@ export function flexOffers(r: Review): Offer[] {
 }
 
 type Range = { start: number; end: number };
+/** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
+export const NOT_OFFERED: readonly Category[] = ['unknown'];
+/** CLS-13 (D-52, design 0045): the category answers of a drive over `r`, every category but `unknown`; the queue and the day view show these. */
+export const categoryOffers = (r: Range): Offer[] =>
+  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: c.replaceAll('_', ' '), kind: 'categories', value: { start: r.start, end: r.end, category: c } }));
 /** VEH-03 (a) (designs 0033, 0038): the answers naming a vehicle, no car and other; the queue and the day view show these. */
 export const vehicleOffer = (r: Range, v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: v.id } });
 export const noCarOffer = (r: Range): Offer => ({ label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: 'taxi' } });
@@ -215,7 +221,7 @@ export const otherOffer = (r: Range): Offer => ({ label: 'Another vehicle, or on
  * VEH-03 (a) (design 0038): for each drive trip as VEH-03 reads it (not awaiting SEG-12), keyed by seq: the per-trip answers
  * (the vehicles unless VEH-01's one car applies, then no car and other) and the stored answer the trip follows, if any.
  */
-function vehicleRows(vault: Database, items: readonly Item[], first: number, timeZone: string): Record<number, VehicleRow> {
+function vehicleRows(vault: Database, items: readonly Item[], first: number, timeZone: string): Record<number, TripAnswers> {
   const rows = readAnswers(vault, ['vehicles', 'vehiclePeriods', 'tripVehicles']).reverse(); // one read, save order, latest last
   const vehicles = vehiclesOf(rows.filter((r) => r.kind === 'vehicles').map((r) => r.value as Vehicle));
   const periods = rows.filter((r) => r.kind === 'vehiclePeriods').map((r) => r.value as VehiclePeriod);
@@ -224,7 +230,7 @@ function vehicleRows(vault: Database, items: readonly Item[], first: number, tim
   const named = new Map(vehicles.map((v) => [v.id, v.name]));
   const stored = rows.filter((r) => r.kind === 'tripVehicles');
   const valid = validAnswers(stored.map((s) => ({ ...(s.value as TripVehicleAnswer), row: s })), vehicles);
-  const out: Record<number, VehicleRow> = {};
+  const out: Record<number, TripAnswers> = {};
   items.forEach((it, i) => {
     if (it.kind !== 'trip' || it.awaiting !== null || !isVehicleTrip(it)) return;
     const a = answerAt(valid, it.start);
@@ -234,6 +240,36 @@ function vehicleRows(vault: Database, items: readonly Item[], first: number, tim
       answer: a === undefined ? null : { stored: { kind: a.row.kind, key: a.row.key, value: a.row.value, day: localDate(a.start, timeZone) }, text },
     };
   });
+  return out;
+}
+
+/**
+ * CLS-13 (design 0045): for each drive trip not awaiting SEG-12 or SRC-07, keyed by seq: the category answers and the stored answer
+ * it follows: the latest that matches the trip and no other drive of the day more closely (as the pass in core/classify.ts).
+ */
+function categoryRows(vault: Database, items: readonly Item[], first: number, timeZone: string): Record<number, TripAnswers> {
+  const stored = readAnswers(vault, ['categories']).reverse(); // save order, latest last
+  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ it, seq: first + i }] : []));
+  const follower = new Map<number, (typeof stored)[number]>(); // the latest answer whose nearest drive is the key
+  for (const s of stored) {
+    const v = s.value as { start: number; end: number };
+    let hit = -1, best = Infinity;
+    for (const d of drives) {
+      const off = Math.abs(d.it.start - v.start) + Math.abs(d.it.end - v.end);
+      if (answerMatches(v, d.it) && off < best) { hit = d.seq; best = off; }
+    }
+    if (hit >= 0) follower.set(hit, s);
+  }
+  const out: Record<number, TripAnswers> = {};
+  for (const { it, seq } of drives) {
+    if (it.kind !== 'trip' || it.awaiting !== null) continue;
+    const a = follower.get(seq);
+    const v = a?.value as { category: string } | undefined;
+    out[seq] = {
+      offers: categoryOffers(it),
+      answer: a === undefined ? null : { stored: { kind: a.kind, key: a.key, value: a.value, day: localDate((a.value as { start: number }).start, timeZone) }, text: v!.category.replaceAll('_', ' ') },
+    };
+  }
   return out;
 }
 
@@ -314,11 +350,9 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   const marks = readAnswers(vault, ['flexMarks']).map((s) => ({ s, v: s.value as { start: number; end: number } }))
     .filter(({ v }) => v.start < end && v.end > start).sort((a, b) => a.v.start - b.v.start)
     .map(({ s, v }): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) }));
-  // FLX-02 (design 0036): the station row's answers, the same as the queue's.
-  const flex: Record<number, Offer[]> = {};
-  items.forEach((it, i) => { const r = it.reviews.find((x) => x.rule === 'FLX-02'); if (r) flex[req.first + i] = flexOffers(r); });
-  return { items, next, tracks, names, stores, unattached, otherReviews: otherReviews(work).filter((r) => inDay(r.key.start)), marks, flexOffers: flex, texts: dayTexts(work, items, req.first, inDay),
-    vehicleRows: vehicleRows(vault, items, req.first, timeZone) };
+  // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
+  return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
+    vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone) };
 }
 
 const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01

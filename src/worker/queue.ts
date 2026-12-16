@@ -4,14 +4,14 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { buildReport, intervalReviews, lowRatio } from '../core/report';
-import { CATEGORIES, type Category } from '../core/golden';
+import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { computedAt, flexOffers, localDate, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { categoryOffers, computedAt, flexOffers, localDate, NOT_OFFERED, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus, recompute } from './recompute';
 
@@ -21,8 +21,6 @@ const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'fl
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
-/** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
-const NOT_OFFERED: readonly Category[] = ['unknown'];
 const HOME_RADIUS_METERS = 150; // LOC-01
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07']);
@@ -127,7 +125,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
-    const offers: Offer[] = CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c) => ({ label: label(c), kind: 'categories', value: { ...range, category: c } }));
+    const offers = categoryOffers(range);
     const computed = carrier.category?.value;
     // REV-06 (D-52): a drive that also carries a CLS-13 item has a lost answer of the user's; bulk approve never replaces it.
     const hasLostAnswer = carrier.reviews.some((x) => x.rule === 'CLS-13');
@@ -185,6 +183,12 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
   }
 }
 
+/** REV-05 (design 0045, D-67): the distance and existence items have no interim answer (D-52 (1)); DIST-09 (issue #19) will give one. */
+const DISTANCE_RULES: ReadonlySet<string> = new Set(['SEG-03', 'SEG-05', 'SEG-06', 'SEG-09', 'SEG-13']);
+const noAnswerText = (rule: string): string => DISTANCE_RULES.has(rule) || rule.startsWith('DIST-')
+  ? "Nothing to answer yet. The app cannot check this trip's distance until it measures road distance (issue #19). Until then the trip stays out of the IRS log."
+  : 'No answer is defined for this question yet.';
+
 /** CLS-13: the stored category answers that match no drive trip (the "lost" set). */
 function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): StoredRow[] {
   const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
@@ -219,8 +223,11 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
+    const answers = offersOf(r, carrier, input);
+    // REV-05 (design 0045, D-67): an item with no answer says why. A VEH-04 item with no carrier has the setup link, so it has an answer.
+    const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && !(r.rule === 'VEH-04' && seq === null);
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
-      ...offersOf(r, carrier, input), undo, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
+      ...answers, undo, noAnswer: answerless ? noAnswerText(r.rule) : null, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
   items.forEach((it, seq) => {
     for (const r of it.reviews) {

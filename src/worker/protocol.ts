@@ -169,18 +169,17 @@ export interface WorkDayDetail {
   stores: Record<string, string>;
   /** D-39: order events inside the day's span that are on no stop. */
   unattached: OrderEvent[];
-  otherReviews: Review[];
   /** FLX-01: the vault's marks that overlap the day's span, by start. */
   marks: StoredAnswer[];
-  /** FLX-02: seq of the station row to its item's answers (the queue's offers). */
-  flexOffers: Record<number, Offer[]>;
   /** EVT-08 d, CAN-06 (design 0037): the day's DoorDash texts, in time order. */
   texts: DayText[];
   /** VEH-03 (a) (design 0038): seq of a drive trip to its per-trip vehicle answers and the stored answer it follows. */
-  vehicleRows: Record<number, VehicleRow>;
+  vehicleRows: Record<number, TripAnswers>;
+  /** CLS-13 (design 0045): seq of a drive trip not awaiting an answer to its category answers and the stored answer it follows. */
+  categoryRows: Record<number, TripAnswers>;
 }
-/** VEH-03 (a) (design 0038): what "Not my car?" offers on one drive trip; `text` names the stored answer's vehicle. */
-export interface VehicleRow { offers: Offer[]; answer: { stored: StoredAnswer; text: string } | null }
+/** VEH-03 (a), CLS-13 (designs 0038, 0045): the per-trip answers a row offers; `text` names the stored answer. */
+export interface TripAnswers { offers: Offer[]; answer: { stored: StoredAnswer; text: string } | null }
 /** EVT-08 d, CAN-06 (design 0037): one DoorDash text of a day. */
 export interface DayText {
   time: number;
@@ -215,6 +214,8 @@ export interface QueueItem {
   approve: Offer | null;
   /** CLS-13 (design 0027, Q3): stored category answers that overlap the item, each of which can be undone. */
   undo: StoredAnswer[];
+  /** REV-05 (design 0045, D-67): why the item has no answer yet, in plain words; null when it has one. */
+  noAnswer: string | null;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;
 }

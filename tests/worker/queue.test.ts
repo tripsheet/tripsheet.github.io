@@ -119,6 +119,19 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(q.items.map((i) => i.rule)).toContain('SEG-09');
   });
 
+  it('REV-05 (design 0045, D-67): an item with no answer says why; an item with an offer, an Undo or a clock has none', async () => {
+    const items = synthetic();
+    items[2] = trip(at(5, 8), at(5, 9), { rules: ['DIST-06'] }); // replaces the CLS-06 trip: no answer is defined for a distance item
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const q = readQueue(vault, work);
+    const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
+    for (const rule of ['DIST-06', 'SEG-09']) {
+      expect(by(rule)).toMatchObject({ offers: [], undo: [] });
+      expect(by(rule).noAnswer).toMatch(/until it measures road distance \(issue #19\).*stays out of the IRS log/);
+    }
+    for (const rule of ['FLX-03', 'CAN-05', 'SEG-12', 'CLS-07']) expect(by(rule).noAnswer, rule).toBeNull();
+  });
+
   it('items know their work day; weekly open counts add up to the open items', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
