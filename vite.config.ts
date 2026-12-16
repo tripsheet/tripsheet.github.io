@@ -37,7 +37,7 @@ const cspMeta = (): Plugin => ({
 
 // STO-14 (design 0043): writes sw.js listing every file of this build, with the SHA-256 of its bytes. It reads
 // dist/ once everything is written (Vite still rewrites chunks after generateBundle, and copies public/ apart from
-// the bundle), so each hash is of the bytes served. Version = first 12 hex of SHA-256 over that map.
+// the bundle), so each hash is of the bytes served. Version = first 12 hex of SHA-256 of the worker's source.
 const serviceWorker = (): Plugin => {
   let outDir = '';
   const listFiles = (dir: string, prefix = ''): string[] =>
@@ -54,7 +54,8 @@ const serviceWorker = (): Plugin => {
         files[url] = sha256(readFileSync(join(outDir, url === '/' ? 'index.html' : url.slice(1))));
       }
       if (!files['/']) throw new Error('service-worker: no index.html in ' + outDir);
-      writeFileSync(join(outDir, 'sw.js'), serviceWorkerSource(files, sha256(JSON.stringify(files)).slice(0, 12)));
+      // The version covers the worker's own code too, so a changed sw.js never reuses the live cache's name.
+      writeFileSync(join(outDir, 'sw.js'), serviceWorkerSource(files, sha256(serviceWorkerSource(files, '')).slice(0, 12)));
     },
   };
 };

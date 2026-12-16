@@ -52,7 +52,7 @@ Files:
 its bytes (`index.html` becomes `/`; `sw.js` is not in its own list). It reads `dist/` rather than the
 bundle in `generateBundle` because public files are not in the bundle and Vite still rewrites chunks
 after that hook (checked: the entry chunk's hash differed). `version` = first 12 hex of the SHA-256 of
-that map.
+the worker's source with that map, so a change to the worker's own code also gets a new cache name.
 
 **Install.** Fetch every listed URL with `cache: 'reload'` (bypass the HTTP cache: Pages sends
 max-age=600). A response that is not OK, was redirected, or whose SHA-256 differs from the listed one
@@ -67,7 +67,7 @@ it means `controllerchange` fires only on an update.
 
 **Fetch.** Only same-origin GET. A navigation to `/index.html` answers the cached `/`; any other request,
 navigation or not, is answered from the cache only when its path is listed (hash routing: `/` is the
-only page; other paths, such as another site under the same origin, D-31, are not ours to answer). Another request answers from the cache when it is there. Otherwise the worker does not call
+only page; other paths, such as another site under the same origin, D-31, are not ours to answer). Otherwise the worker does not call
 `respondWith`: the request goes to the network untouched and nothing is stored. Cross-origin requests
 (OpenFreeMap) are never touched.
 
