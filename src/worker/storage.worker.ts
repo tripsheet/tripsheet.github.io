@@ -84,7 +84,7 @@ async function main(): Promise<void> {
         case 'addSource': {
           if (!(req.file instanceof Blob) || typeof req.fileName !== 'string' || req.fileName.length > 1024) throw new Error('This is not a file.');
           const sources = await importPicked(vault, req.fileName, req.file, now, undefined,
-            (read, size) => scope.postMessage({ type: 'progress', id, read, size }),
+            (read, size, checking) => scope.postMessage({ type: 'progress', id, read, size, ...(checking ? { checking: true } : {}) }),
             (index, name) => scope.postMessage({ type: 'entry', id, index, name }));
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), sources });
           break;

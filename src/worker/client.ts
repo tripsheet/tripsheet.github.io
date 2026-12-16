@@ -20,7 +20,7 @@ let nextId = 1;
 const listeners = new Set<Listener>();
 export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult }
 /** STO-10: who wants the progress of a request. */
-const progressOf = new Map<number, (read: number, size: number) => void>();
+const progressOf = new Map<number, (read: number, size: number, checking: boolean) => void>();
 /** STO-10, SRC-12: who wants to know which file inside an archive is read. */
 const entryOf = new Map<number, (index: number, name: string) => void>();
 const pending = new Map<number, { resolve: (r: TransferResult) => void; reject: (e: Error) => void }>();
@@ -35,7 +35,7 @@ function start(): void {
     if ('type' in m) {
       if (m.type === 'busy') set({ kind: 'busy' });
       else if (m.type === 'migrating') set({ kind: 'starting', compressing: { done: m.done, total: m.total } });
-      else if (m.type === 'progress') progressOf.get(m.id)?.(m.read, m.size);
+      else if (m.type === 'progress') progressOf.get(m.id)?.(m.read, m.size, m.checking === true);
       else if (m.type === 'entry') entryOf.get(m.id)?.(m.index, m.name);
       else if (m.type === 'ready') set(m.error === undefined ? { kind: 'ready', status: m.status } : { kind: 'ready', status: m.status, error: m.error });
       else set({ kind: 'failed', error: m.error });
@@ -67,7 +67,7 @@ export function watchStorage(l: Listener): () => void {
 }
 
 type Body<T> = T extends unknown ? Omit<T, 'id'> : never;
-function request(req: Body<StorageRequest>, transfer: Transferable[] = [], onProgress?: (read: number, size: number) => void, onEntry?: (index: number, name: string) => void): Promise<TransferResult> {
+function request(req: Body<StorageRequest>, transfer: Transferable[] = [], onProgress?: (read: number, size: number, checking: boolean) => void, onEntry?: (index: number, name: string) => void): Promise<TransferResult> {
   if (!worker) return Promise.reject(new Error('Storage is not started.'));
   const id = nextId++;
   return new Promise((resolve, reject) => {
@@ -182,13 +182,11 @@ export async function importSources(files: readonly File[], onProgress: (text: s
     onProgress(`Storing ${label}`);
     try {
       // SRC-10, SRC-11, SRC-12: the worker reads the file (a large Timeline export as a stream, an archive file by file)
-      // and applies the size limits.
-      let reading = label;
-      const r = await request({ type: 'addSource', fileName: file.name, file }, [], (read, size) => {
-        onProgress(`Reading ${reading}, ${Math.floor((read / size) * 100)}%`);
+      // and applies the size limits. STO-10: an archive's percentage is of the archive itself (design 0044).
+      const r = await request({ type: 'addSource', fileName: file.name, file }, [], (read, size, checking) => {
+        onProgress(`${checking ? 'Checking' : 'Reading'} ${label}, ${Math.floor((read / size) * 100)}%`);
       }, (index, name) => {
-        reading = `${label}, file ${index}: ${name}`;
-        onProgress(`Storing ${reading}`);
+        onProgress(`Storing ${label}, file ${index}: ${name}`);
       });
       results.push(...(r.sources ?? [{ fileName: file.name, outcome: 'refused', reason: 'No answer from storage.' }]));
     } catch (e) {

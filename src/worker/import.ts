@@ -6,7 +6,7 @@ import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
-import { listArchive, type ArchiveEntry, type ArchiveFile } from '../storage/archive';
+import { listArchive, type ArchiveEntry, type ArchiveFile, type ArchiveProgress } from '../storage/archive';
 import { ImportError, MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
@@ -238,17 +238,33 @@ export function entryName(archive: string, path: string): string {
   return name.length <= 1024 ? name.join('') : `${name.slice(0, 500).join('')}...${name.slice(-500).join('')}`;
 }
 
+/** STO-10: `done` is called once the file's bytes are all read, before it is checked and stored. */
+function announced(f: ArchiveFile, done: () => void): ArchiveFile {
+  return {
+    size: f.size,
+    async arrayBuffer() { const b = await f.arrayBuffer(); done(); return b; },
+    stream() {
+      const r = f.stream().getReader();
+      return new ReadableStream<Uint8Array>({
+        async pull(c) { const x = await r.read(); if (x.done) { done(); c.close(); } else c.enqueue(x.value); },
+        async cancel(reason) { await r.cancel(reason); },
+      }, { highWaterMark: 0 });
+    },
+  };
+}
+
 /**
  * SRC-10, SRC-12, STO-10: one picked file: an archive gives a line per entry and one count of the files that are not
  * sources; any other file is SRC-10's. Entries share the import time `now` and keep archive order (STO-01).
- * `onEntry(index, name)` is called as each file inside an archive is read.
+ * `onProgress` gets the share read of a large file or, for an archive, of the archive itself (design 0044);
+ * `onEntry(index, name)` is called once each file inside an archive is read, while it is checked and stored.
  */
 export async function importPicked(
   vault: Database, fileName: string, file: Blob, now: number, maxBytes = MAX_SOURCE_BYTES,
-  onProgress?: (read: number, size: number) => void, onEntry?: (index: number, name: string) => void,
+  onProgress?: ArchiveProgress, onEntry?: (index: number, name: string) => void,
 ): Promise<SourceResult[]> {
-  const list = await listArchive(file, fileName);
-  if (list === null) return [await addSource(vault, fileName, file, now, maxBytes, onProgress)];
+  const list = await listArchive(file, fileName, undefined, onProgress);
+  if (list === null) return [await addSource(vault, fileName, file, now, maxBytes, onProgress && ((read, size) => onProgress(read, size, false)))];
   if (list.kind === 'backup') return [refused(fileName, MSG_VAULT)];
   if (list.kind === 'refused') return [refused(fileName, list.reason)];
   const out: SourceResult[] = [];
@@ -267,8 +283,9 @@ export async function importPicked(
     const e = step.value;
     // A gzip of one file is listed under the archive's own name.
     const name = list.single ? (fileName === '' ? 'unnamed file' : fileName) : entryName(fileName, e.path);
-    onEntry?.(++index, name);
-    const r = 'refused' in e ? refused(name, e.refused) : await addSource(vault, name, e.file, now, maxBytes, onProgress);
+    const i = ++index;
+    // STO-10: inside an archive the archive's own progress is shown, never SRC-11's share of the entry.
+    const r = 'refused' in e ? refused(name, e.refused) : await addSource(vault, name, announced(e.file, () => onEntry?.(i, name)), now, maxBytes);
     if (r.outcome === 'refused' && NOT_A_SOURCE.has(r.reason)) skipped++;
     else out.push(r);
   }

@@ -1,6 +1,8 @@
 // Archives of source files (design 0042; SRC-12): zip (stored or deflate entries), gzip, tar and tar.gz. Read with the
 // browser's own DecompressionStream (D-08: no dependency), so the worker and Node tests run the same code. This module
 // only unpacks: each file it gives is imported as if picked on its own (SRC-10); the archive itself is never stored.
+// Every pass over an archive is one sequential read of `file.stream()` (design 0044): on Android a picked file usually
+// cannot seek, so many small reads at offsets each read the file from its start.
 import { ImportError } from './importError';
 import { crc32 } from './zip';
 
@@ -34,6 +36,12 @@ export interface ArchiveFile { size: number; stream(): ReadableStream<Uint8Array
 /** One entry: a file to import, or its refusal; `path` is the name inside the archive, shown as text only. */
 export type ArchiveEntry = { path: string; file: ArchiveFile } | { path: string; refused: string };
 
+/** What SRC-12 reads of a picked file: its head and a zip's tail at offsets, everything else as one stream. */
+export type ArchiveSource = Pick<Blob, 'size' | 'slice' | 'stream'>;
+
+/** STO-10: the archive's own bytes read so far in this pass; `checking` in the pass that checks it whole. */
+export type ArchiveProgress = (read: number, size: number, checking: boolean) => void;
+
 export type ArchiveList =
   /** STO-07: a Tripsheet backup; nothing in it is read. */
   | { kind: 'backup' }
@@ -65,7 +73,7 @@ export function archiveKindOf(head: Uint8Array): ArchiveKind | null {
   return isTarHeader(head) ? 'tar' : null;
 }
 
-async function bytesOf(b: Blob): Promise<Uint8Array> { return new Uint8Array(await b.arrayBuffer()); }
+async function bytesOf(b: Pick<Blob, 'arrayBuffer'>): Promise<Uint8Array> { return new Uint8Array(await b.arrayBuffer()); }
 
 /** A zip name: UTF-8 when flag bit 11 says so, else Latin-1. A tar name: UTF-8 when valid, else Latin-1. */
 function nameOf(b: Uint8Array, utf8: boolean): string {
@@ -76,15 +84,28 @@ function tarName(b: Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return latin1.decode(b); }
 }
 
-/** A stream over the blob in 16 KiB slices, pulled only as fast as it is read. */
-function sliced(b: Blob): ReadableStream<Uint8Array> {
-  let at = 0;
+/**
+ * SRC-12, STO-10: the file read once, in order, cut into pieces of at most 16 KiB (no copy) and pulled only as fast as
+ * they are read. `progress` sees the bytes handed on, once per whole percent.
+ */
+function fileStream(file: ArchiveSource, checking: boolean, onProgress: ArchiveProgress | undefined): ReadableStream<Uint8Array> {
+  const reader = file.stream().getReader();
+  let held = new Uint8Array(0), read = 0, percent = -1;
   return new ReadableStream<Uint8Array>({
     async pull(c) {
-      if (at >= b.size) { c.close(); return; }
-      c.enqueue(await bytesOf(b.slice(at, at + SLICE)));
-      at += SLICE;
+      while (held.length === 0) {
+        const r = await reader.read();
+        if (r.done) { c.close(); return; }
+        held = r.value;
+      }
+      const piece = held.subarray(0, SLICE);
+      held = held.subarray(piece.length);
+      read += piece.length;
+      const p = Math.floor((read / file.size) * 100);
+      if (p !== percent) { percent = p; onProgress?.(read, file.size, checking); }
+      c.enqueue(piece);
     },
+    async cancel(reason) { await reader.cancel(reason); },
   }, { highWaterMark: 0 });
 }
 const inflate = (s: ReadableStream<Uint8Array>, format: 'gzip' | 'deflate-raw'): ReadableStream<Uint8Array> =>
@@ -144,28 +165,41 @@ async function withHead(pieces: AsyncIterator<Uint8Array>): Promise<{ head: Uint
 
 /**
  * SRC-12: one entry's pieces as an ArchiveEntry: an archive inside the archive is refused (one level only). `drain`
- * ends the entry before the next one. In a stream (`streamed`, a tar.gz) it reads what the reader left unread, so a
- * reader that stops early never stops the archive; elsewhere entries are independent slices and the rest is not read.
+ * ends the entry before the next one: it stops what the reader left unread and calls `skipRest`, which reads the rest
+ * of the entry's own bytes from the archive's stream (never decompressing them), so the archive goes on.
  */
-async function entryOf(path: string, size: number, raw: AsyncIterator<Uint8Array>, streamed: boolean): Promise<{ entry: ArchiveEntry; drain: () => Promise<void> }> {
-  const drainOf = (it: AsyncIterator<Uint8Array>) => async (): Promise<void> => {
-    if (!streamed) { await raw.return?.().catch(() => undefined); return; }
-    try { for (;;) { if ((await it.next()).done) return; } } catch { /* the reader saw the error already, or never asked */ }
-  };
+async function entryOf(path: string, size: number, raw: AsyncGenerator<Uint8Array>, skipRest: () => Promise<void>): Promise<{ entry: ArchiveEntry; drain: () => Promise<void> }> {
+  const drain = async (): Promise<void> => { await raw.return(undefined).catch(() => undefined); await skipRest(); };
   let head: Uint8Array, pieces: AsyncIterator<Uint8Array>;
   try { ({ head, pieces } = await withHead(raw)); } catch (e) {
-    return { entry: { path, refused: e instanceof ImportError ? e.message : MSG_ENTRY_DAMAGED }, drain: drainOf(raw) };
+    return { entry: { path, refused: e instanceof ImportError ? e.message : MSG_ENTRY_DAMAGED }, drain };
   }
-  if (archiveKindOf(head) !== null) return { entry: { path, refused: MSG_NESTED }, drain: drainOf(pieces) };
-  return { entry: { path, file: fileOf(size, pieces) }, drain: drainOf(pieces) };
+  if (archiveKindOf(head) !== null) return { entry: { path, refused: MSG_NESTED }, drain };
+  return { entry: { path, file: fileOf(size, pieces) }, drain };
+}
+
+/** The rest of a range, read and dropped. */
+const skipAll = (range: AsyncGenerator<Uint8Array>) => async (): Promise<void> => { for (;;) { if ((await range.next()).done) return; } };
+
+/**
+ * A range's pieces, ended by a fixed text on an early end. Read with next() rather than yield*, so stopping this
+ * generator leaves the range itself to skipAll.
+ */
+async function* rangePieces(range: AsyncGenerator<Uint8Array>, onShort: () => void = () => undefined): AsyncGenerator<Uint8Array> {
+  for (;;) {
+    let r: IteratorResult<Uint8Array>;
+    try { r = await range.next(); } catch (e) { if (e instanceof Damaged) { onShort(); throw new ImportError(MSG_ENTRY_DAMAGED); } throw e; }
+    if (r.done) return;
+    yield r.value;
+  }
 }
 
 /** SRC-12: recognize the archive by its first 512 bytes and check it whole; null when it is not an archive. */
-export async function listArchive(file: Blob, name: string, limits: ArchiveLimits = ARCHIVE_LIMITS): Promise<ArchiveList | null> {
+export async function listArchive(file: ArchiveSource, name: string, limits: ArchiveLimits = ARCHIVE_LIMITS, onProgress?: ArchiveProgress): Promise<ArchiveList | null> {
   const kind = archiveKindOf(await bytesOf(file.slice(0, 512)));
-  if (kind === 'zip') return listZip(file, limits);
-  if (kind === 'tar') return listTar(file, limits);
-  if (kind === 'gzip') return listGzip(file, name, limits);
+  if (kind === 'zip') return listZip(file, limits, onProgress);
+  if (kind === 'tar') return listTar(file, limits, onProgress);
+  if (kind === 'gzip') return listGzip(file, name, limits, onProgress);
   return null;
 }
 
@@ -227,7 +261,7 @@ interface Bytes {
   /** The next `n` bytes as pieces; throws Damaged at an early end. */
   pieces(n: number): AsyncGenerator<Uint8Array>;
   skip(n: number): Promise<void>;
-  /** A stream: what is left unread must still be read (SRC-12 drain); release it when done. */
+  /** Release the stream when done. */
   cancel?(): Promise<void>;
 }
 
@@ -271,18 +305,7 @@ async function* tarWalk(input: Bytes): AsyncGenerator<{ path: string; size: numb
   }
 }
 
-/** A tar file in a Blob: random access, so its files are slices and nothing is unpacked. */
-function blobBytes(file: Blob): Bytes & { at: number } {
-  const b = {
-    at: 0,
-    async read(n: number) { const out = await bytesOf(file.slice(b.at, b.at + n)); b.at += out.length; return out; },
-    async *pieces(n: number) { if (b.at + n > file.size) throw new Damaged(); for (let i = 0; i < n; i += SLICE) yield await b.read(Math.min(SLICE, n - i)); },
-    async skip(n: number) { if (b.at + n > file.size) throw new Damaged(); b.at += n; },
-  };
-  return b;
-}
-
-/** A stream read exactly as asked (a tar.gz); `onBytes` sees every byte that comes out of it. */
+/** A stream read exactly as asked; `onBytes` sees every byte that comes out of it. */
 function streamBytes(stream: ReadableStream<Uint8Array>, onBytes: (n: number) => void = () => undefined): Bytes & { cancel(): Promise<void>; rest(): AsyncGenerator<Uint8Array> } {
   const reader = stream.getReader();
   const buf: Uint8Array[] = [];
@@ -334,35 +357,37 @@ async function checkTar(input: Bytes, limits: ArchiveLimits): Promise<string | n
 }
 
 /** The entries of a tar walk. */
-async function* tarEntries(input: Bytes, fail: () => string): AsyncGenerator<ArchiveEntry> {
-  const streamed = input.cancel !== undefined;
+async function* tarEntries(input: Bytes): AsyncGenerator<ArchiveEntry> {
   try {
     for await (const f of tarWalk(input)) {
-      const raw = (async function* () {
-        try { yield* input.pieces(f.size); } catch (e) { throw e instanceof Damaged ? new ImportError(MSG_ENTRY_DAMAGED) : e; }
-      })();
-      const { entry, drain } = await entryOf(f.path, f.size, raw, streamed);
+      const range = input.pieces(f.size);
+      let short = false;
+      const { entry, drain } = await entryOf(f.path, f.size, rangePieces(range, () => { short = true; }), skipAll(range));
       yield entry;
       await drain();
+      if (short) throw new Damaged(); // the input ended inside this entry: the rest of the archive is gone
     }
   } catch (e) {
     // The check passed, so the second read of the same bytes cannot differ; if it does, the import stops here.
-    if (e instanceof Damaged) throw new ImportError(fail());
+    if (e instanceof Damaged) throw new ImportError(MSG_ARCHIVE_DAMAGED);
     throw e;
   } finally {
     await input.cancel?.();
   }
 }
 
-async function listTar(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> {
+async function listTar(file: ArchiveSource, limits: ArchiveLimits, onProgress: ArchiveProgress | undefined): Promise<ArchiveList> {
+  const input = streamBytes(fileStream(file, true, onProgress));
   try {
-    const bad = await checkTar(blobBytes(file), limits);
+    const bad = await checkTar(input, limits);
     if (bad !== null) return { kind: 'refused', reason: bad };
   } catch (e) {
     if (e instanceof Damaged) return { kind: 'refused', reason: MSG_ARCHIVE_DAMAGED };
     throw e;
+  } finally {
+    await input.cancel();
   }
-  return { kind: 'ok', single: false, entries: () => tarEntries(blobBytes(file), () => MSG_ARCHIVE_DAMAGED) };
+  return { kind: 'ok', single: false, entries: () => tarEntries(streamBytes(fileStream(file, false, onProgress))) };
 }
 
 // --- gzip and tar.gz ------------------------------------------------------------------------------------------
@@ -371,9 +396,9 @@ async function listTar(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> 
  * SRC-12: one pass decompresses it all (gzip checks its CRC-32 and length only at the end of the stream), counting the
  * bytes and walking the tar headers when it is a tar.gz. Only then are its files read, in a second pass.
  */
-async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promise<ArchiveList> {
+async function listGzip(file: ArchiveSource, name: string, limits: ArchiveLimits, onProgress: ArchiveProgress | undefined): Promise<ArchiveList> {
   let total = 0;
-  const input = streamBytes(inflate(sliced(file), 'gzip'), (n) => { total += n; });
+  const input = streamBytes(inflate(fileStream(file, true, onProgress), 'gzip'), (n) => { total += n; });
   let tar = false;
   try {
     const first = await input.read(512);
@@ -388,14 +413,14 @@ async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promis
   } finally {
     await input.cancel();
   }
-  if (tar) return { kind: 'ok', single: false, entries: () => tarEntries(streamBytes(inflate(sliced(file), 'gzip')), () => MSG_ARCHIVE_DAMAGED) };
+  if (tar) return { kind: 'ok', single: false, entries: () => tarEntries(streamBytes(inflate(fileStream(file, false, onProgress), 'gzip'))) };
   // One compressed file, listed under the archive's own name.
   const size = total;
   return {
     kind: 'ok', single: true,
     async *entries() {
       const raw = (async function* () {
-        const reader = inflate(sliced(file), 'gzip').getReader();
+        const reader = inflate(fileStream(file, false, onProgress), 'gzip').getReader();
         let n = 0;
         try {
           for (;;) {
@@ -409,7 +434,7 @@ async function listGzip(file: Blob, name: string, limits: ArchiveLimits): Promis
           if (n !== size) throw new ImportError(MSG_ENTRY_DAMAGED);
         } finally { await reader.cancel().catch(() => undefined); }
       })();
-      const { entry, drain } = await entryOf(name, size, raw, true);
+      const { entry, drain } = await entryOf(name, size, raw, async () => undefined); // the last bytes of the archive
       yield entry;
       await drain();
     },
@@ -437,8 +462,8 @@ function prepend(head: Uint8Array, input: Bytes): Bytes {
 
 interface ZipItem { path: string; flags: number; method: number; crc: number; csize: number; usize: number; local: number }
 
-/** SRC-12: the central directory, read with Blob.slice, so the archive is never loaded whole. */
-async function zipDirectory(file: Blob): Promise<ZipItem[] | string> {
+/** SRC-12: the central directory, read with two slices at the end of the file, so the archive is never loaded whole. */
+async function zipDirectory(file: ArchiveSource): Promise<ZipItem[] | string> {
   const tailStart = Math.max(0, file.size - 22 - 0xffff);
   const tail = await bytesOf(file.slice(tailStart));
   const dv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
@@ -472,7 +497,7 @@ async function zipDirectory(file: Blob): Promise<ZipItem[] | string> {
   return out;
 }
 
-async function listZip(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> {
+async function listZip(file: ArchiveSource, limits: ArchiveLimits, onProgress: ArchiveProgress | undefined): Promise<ArchiveList> {
   const dir = await zipDirectory(file);
   if (typeof dir === 'string') return { kind: 'refused', reason: dir };
   // STO-07: a Tripsheet backup goes to "Import vault or backup".
@@ -480,40 +505,69 @@ async function listZip(file: Blob, limits: ArchiveLimits): Promise<ArchiveList> 
   if (names.has('vault.json') && names.has('sources.json')) return { kind: 'backup' };
   const files = dir.filter((e) => !e.path.endsWith('/')); // folders are skipped
   if (files.length > limits.entries) return { kind: 'refused', reason: MSG_TOO_MANY };
-  return { kind: 'ok', single: false, entries: () => zipEntries(file, files) };
+  return { kind: 'ok', single: false, entries: () => zipEntries(file, files, onProgress) };
 }
 
-async function* zipEntries(file: Blob, files: readonly ZipItem[]): AsyncGenerator<ArchiveEntry> {
-  for (const e of files) {
-    const refuse = (reason: string): ArchiveEntry => ({ path: e.path, refused: reason });
-    if (e.flags & 1) { yield refuse(MSG_ENCRYPTED); continue; }
-    if (e.method !== 0 && e.method !== 8) { yield refuse(MSG_METHOD); continue; }
-    if (e.csize === 0xffffffff || e.usize === 0xffffffff || e.local === 0xffffffff) { yield refuse(MSG_ZIP64); continue; }
-    const head = await bytesOf(file.slice(e.local, e.local + 30));
-    if (head.length < 30) { yield refuse(MSG_ENTRY_DAMAGED); continue; }
-    const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
-    const start = e.local + 30 + hv.getUint16(26, true) + hv.getUint16(28, true);
-    if (hv.getUint32(0, true) !== SIG_LOCAL || start + e.csize > file.size || (e.method === 0 && e.csize !== e.usize)) { yield refuse(MSG_ENTRY_DAMAGED); continue; }
-    const data = file.slice(start, start + e.csize);
-    // SRC-12: counted and CRC-checked as it is read; more than declared stops the inflating at once.
-    const raw = (async function* () {
-      const reader = (e.method === 0 ? sliced(data) : inflate(sliced(data), 'deflate-raw')).getReader();
-      let n = 0, crc = 0;
-      try {
-        for (;;) {
-          let r: ReadableStreamReadResult<Uint8Array>;
-          try { r = await reader.read(); } catch { throw new ImportError(MSG_ENTRY_DAMAGED); }
-          if (r.done) break;
-          n += r.value.length;
-          if (n > e.usize) throw new ImportError(MSG_ENTRY_DAMAGED);
-          crc = crc32(r.value, crc);
-          yield r.value;
-        }
-        if (n !== e.usize || crc !== e.crc) throw new ImportError(MSG_ENTRY_DAMAGED);
-      } finally { await reader.cancel().catch(() => undefined); }
-    })();
-    const { entry, drain } = await entryOf(e.path, e.usize, raw, false);
-    yield entry;
-    await drain();
+/**
+ * SRC-12: one pass over the file, entries in the order of their local headers (design 0044). An entry that starts
+ * before the end of the previous one's data (overlapping entries, a known bomb shape) is refused as damaged.
+ */
+async function* zipEntries(file: ArchiveSource, files: readonly ZipItem[], onProgress: ArchiveProgress | undefined): AsyncGenerator<ArchiveEntry> {
+  const order = files.map((e, i) => ({ e, i })).sort((a, b) => a.e.local - b.e.local || a.i - b.i).map((x) => x.e);
+  let input: ReturnType<typeof streamBytes> | null = null;
+  let at = 0; // the position of `input` in the file
+  try {
+    for (const e of order) {
+      const refuse = (reason: string): ArchiveEntry => ({ path: e.path, refused: reason });
+      if (e.flags & 1) { yield refuse(MSG_ENCRYPTED); continue; }
+      if (e.method !== 0 && e.method !== 8) { yield refuse(MSG_METHOD); continue; }
+      if (e.csize === 0xffffffff || e.usize === 0xffffffff || e.local === 0xffffffff) { yield refuse(MSG_ZIP64); continue; }
+      if (e.local < at || e.local + 30 > file.size) { yield refuse(MSG_ENTRY_DAMAGED); continue; }
+      input ??= streamBytes(fileStream(file, false, onProgress));
+      await input.skip(e.local - at);
+      const head = await input.read(30);
+      at = e.local + head.length;
+      const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+      if (head.length < 30 || hv.getUint32(0, true) !== SIG_LOCAL) { yield refuse(MSG_ENTRY_DAMAGED); continue; }
+      const extra = hv.getUint16(26, true) + hv.getUint16(28, true);
+      const start = at + extra;
+      if (start + e.csize > file.size || (e.method === 0 && e.csize !== e.usize)) { yield refuse(MSG_ENTRY_DAMAGED); continue; }
+      await input.skip(extra);
+      const range = input.pieces(e.csize);
+      at = start + e.csize; // reached by the drain
+      const data = new ReadableStream<Uint8Array>({ // no cancel: the rest of the range is the drain's
+        async pull(c) {
+          let r: IteratorResult<Uint8Array>;
+          try { r = await range.next(); } catch { c.error(new ImportError(MSG_ENTRY_DAMAGED)); return; }
+          if (r.done) c.close(); else c.enqueue(r.value);
+        },
+      }, { highWaterMark: 0 });
+      // SRC-12: counted and CRC-checked as it is read; more than declared stops the inflating at once.
+      const raw = (async function* () {
+        const reader = (e.method === 0 ? data : inflate(data, 'deflate-raw')).getReader();
+        let n = 0, crc = 0;
+        try {
+          for (;;) {
+            let r: ReadableStreamReadResult<Uint8Array>;
+            try { r = await reader.read(); } catch { throw new ImportError(MSG_ENTRY_DAMAGED); }
+            if (r.done) break;
+            n += r.value.length;
+            if (n > e.usize) throw new ImportError(MSG_ENTRY_DAMAGED);
+            crc = crc32(r.value, crc);
+            yield r.value;
+          }
+          if (n !== e.usize || crc !== e.crc) throw new ImportError(MSG_ENTRY_DAMAGED);
+        } finally { await reader.cancel().catch(() => undefined); }
+      })();
+      const { entry, drain } = await entryOf(e.path, e.usize, raw, skipAll(range));
+      yield entry;
+      await drain();
+    }
+  } catch (e) {
+    // The directory was checked against the file's size, so the stream cannot end early unless the file changed.
+    if (e instanceof Damaged) throw new ImportError(MSG_ARCHIVE_DAMAGED);
+    throw e;
+  } finally {
+    await input?.cancel();
   }
 }

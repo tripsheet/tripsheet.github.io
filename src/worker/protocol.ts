@@ -38,9 +38,9 @@ export type WorkerEvent =
   /** `error`: the startup recompute failed; storage is open, the previous working DB stays (STO-03). */
   | { type: 'ready'; status: StorageStatus; error?: string }
   | { type: 'failed'; error: string }
-  /** STO-10: the share of a large file read so far; `id` is the addSource request. */
-  | { type: 'progress'; id: number; read: number; size: number }
-  /** STO-10, SRC-12: the file inside an archive now read, counted from 1; `id` is the addSource request. */
+  /** STO-10: the share of a large file or of an archive read so far; `checking`: an archive's check pass; `id` is the addSource request. */
+  | { type: 'progress'; id: number; read: number; size: number; checking?: true }
+  /** STO-10, SRC-12: the file inside an archive just read, now checked and stored, counted from 1; `id` is the addSource request. */
   | { type: 'entry'; id: number; index: number; name: string }
   /** STO-12: the startup pass that compresses stored files, `done` of `total` rows. */
   | { type: 'migrating'; done: number; total: number };
