@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { cacheUrls, serviceWorkerSource } from './src/pwa/serviceWorker';
 
 // Content Security Policy for the built site. GitHub Pages cannot send HTTP headers,
 // so the policy ships as a <meta> tag. It is added at build time only, because the
@@ -31,10 +35,35 @@ const cspMeta = (): Plugin => ({
     html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`),
 });
 
+// STO-14 (design 0043): writes sw.js listing every file of this build, with the SHA-256 of its bytes. It reads
+// dist/ once everything is written (Vite still rewrites chunks after generateBundle, and copies public/ apart from
+// the bundle), so each hash is of the bytes served. Version = first 12 hex of SHA-256 of the worker's source.
+const serviceWorker = (): Plugin => {
+  let outDir = '';
+  const listFiles = (dir: string, prefix = ''): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? listFiles(join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
+  const sha256 = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex');
+  return {
+    name: 'service-worker',
+    apply: 'build',
+    configResolved: (config) => { outDir = resolve(config.root, config.build.outDir); },
+    closeBundle() {
+      const files: Record<string, string> = {};
+      for (const url of cacheUrls(listFiles(outDir))) {
+        files[url] = sha256(readFileSync(join(outDir, url === '/' ? 'index.html' : url.slice(1))));
+      }
+      if (!files['/']) throw new Error('service-worker: no index.html in ' + outDir);
+      // The version covers the worker's own code too, so a changed sw.js never reuses the live cache's name.
+      writeFileSync(join(outDir, 'sw.js'), serviceWorkerSource(files, sha256(serviceWorkerSource(files, '')).slice(0, 12)));
+    },
+  };
+};
+
 export default defineConfig({
   // tripsheet.github.io is an organization Pages site, served from the domain root.
   base: '/',
-  plugins: [react(), cspMeta()],
+  plugins: [react(), cspMeta(), serviceWorker()],
   // D-13: the official SQLite WASM build loads its own .wasm and worker files, so Vite must not pre-bundle it.
   optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   // The storage worker is an ES module worker (it imports the app's modules).

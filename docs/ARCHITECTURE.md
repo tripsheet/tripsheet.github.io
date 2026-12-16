@@ -100,6 +100,10 @@ If a single user's history would exceed a policy, the fallback is a provider wit
 - Browser storage belongs to the whole origin, not to a path. Tripsheet is the only GitHub Pages site
   of the `tripsheet` organization, so no other site shares its origin `tripsheet.github.io` (D-31). Do
   not publish another Pages site from that organization.
+- The service worker (`/sw.js`, STO-14) answers only same-origin GET requests and caches only the build's own
+  files (the list and each file's SHA-256 are fixed at build time; a file that does not match fails the install);
+  it never stores user data or a service's answer, and never touches cross-origin requests such as the map's.
+  Cached files are not re-checked when served: overwriting them needs script already running in the origin.
 - No HTML from strings: React text rendering only. No `eval`.
 - The AI assistant gets read tools and propose tools; nothing changes until the user accepts. Tool
   results are size-limited, and untrusted text (place names, notes) is delimited as data in prompts.
@@ -113,8 +117,13 @@ GitHub Pages, deployed by .github/workflows/pages.yml on every push to `main`. T
 `https://tripsheet.github.io/`, so the build uses base path `/`. GitHub Pages has no built-in preview per pull
 request; if previews become important, add a workflow for them in a separate task.
 
+The build also emits `sw.js` and ships a web app manifest, so the site can be installed and opens offline
+(STO-14, design 0043). A new deploy waits: the app shows an update prompt and switches only on "Reload".
+
 ## Known limits
 
+- An installed app on iPhone or iPad keeps its own storage, apart from Safari (WebKit), so it starts empty;
+  data does not move between the two except through backup and restore.
 - Browser data belongs to one browser on one device; moving between phone and laptop goes through
   export and import.
 - A full backup or restore holds every raw source's compressed bytes in the worker's memory once; a backup cannot pass 4 GiB (no zip64).
