@@ -1,7 +1,7 @@
 // Work days, weekly summary and map tracks for the day view (design 0026; OUT-11, OUT-08, STO-03).
 // Pure: items in, summaries out. Runs in the worker and in Node tests.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { answerMatches } from '../core/classify';
+import { answerTargets } from '../core/classify';
 import { CATEGORIES, type Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
@@ -251,15 +251,7 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
   const stored = readAnswers(vault, ['categories']).reverse(); // save order, latest last
   const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ it, seq: first + i }] : []));
   const follower = new Map<number, (typeof stored)[number]>(); // the latest answer whose nearest drive is the key
-  for (const s of stored) {
-    const v = s.value as { start: number; end: number };
-    let hit = -1, best = Infinity;
-    for (const d of drives) {
-      const off = Math.abs(d.it.start - v.start) + Math.abs(d.it.end - v.end);
-      if (answerMatches(v, d.it) && off < best) { hit = d.seq; best = off; }
-    }
-    if (hit >= 0) follower.set(hit, s);
-  }
+  answerTargets(stored.map((s) => s.value as { start: number; end: number }), drives.map((d) => d.it)).forEach((x, k) => { if (x >= 0) follower.set(drives[x]!.seq, stored[k]!); });
   const out: Record<number, TripAnswers> = {};
   for (const { it, seq } of drives) {
     if (it.kind !== 'trip' || it.awaiting !== null) continue;

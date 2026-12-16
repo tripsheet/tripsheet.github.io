@@ -446,4 +446,25 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
     expect(rows[1]!.answer).toBeNull();
     expect(rows[3]!.answer).toMatchObject({ text: 'personal' });
   });
+
+  it('regression: a row shows an answer exactly when the pipeline applied one (CLS-13), with the same category, even with a close second answer', async () => {
+    add(vault, 'day.json', day, 'a');
+    await recompute(vault, work, 1000);
+    const drives = items().flatMap((it, seq) => (it.kind === 'trip' && it.mode === 'drive' ? [{ it, seq }] : []));
+    expect(drives.length).toBeGreaterThan(0);
+    const first = drives[0]!.it as Trip;
+    // two answers 1 min apart for the one drive: the nearer one is the one that applies, the other is lost
+    putAnswer(vault, 'categories', { start: first.start + 60_000, end: first.end + 60_000, category: 'refuel' });
+    putAnswer(vault, 'categories', { start: first.start, end: first.end, category: 'personal' });
+    await recompute(vault, work, 2000);
+    for (const { seq } of drives) {
+      const t = items()[seq] as Trip;
+      const row = theDay(seq).detail.categoryRows[seq];
+      if (row === undefined) continue; // awaiting an answer
+      const cls13 = t.category?.evidence.some((e) => e.rule === 'CLS-13') === true;
+      expect(row.answer !== null, `drive ${seq}`).toBe(cls13);
+      if (row.answer !== null) expect(row.answer.text).toBe(t.category!.value.replaceAll('_', ' '));
+    }
+    expect((items()[drives[0]!.seq] as Trip).category!.value).toBe('personal');
+  });
 });

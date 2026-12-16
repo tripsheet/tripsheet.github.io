@@ -39,6 +39,21 @@ const ANSWER_M = 200;
 export const CANCEL_EVIDENCE_MS = 60 * MINUTE_MS;
 /** CLS-13: an answer matches a drive when its start and end each lie within 2 min of the drive's (SEG-12 uses the same tolerance). */
 export const answerMatches = (a: TimeRange, t: TimeRange): boolean => Math.abs(t.start - a.start) <= ANSWER_MS && Math.abs(t.end - a.end) <= ANSWER_MS;
+/**
+ * CLS-13: for each answer, the index in `drives` (sorted by start) of the drive it applies to: of the drives it matches, the one with the
+ * smallest total offset (the first on a tie); -1 when it matches none. Pass 5, the day view and the queue's lost answers all use this.
+ */
+export function answerTargets(answers: readonly TimeRange[], drives: readonly TimeRange[]): number[] {
+  const starts = drives.map((d) => d.start);
+  return answers.map((a) => {
+    let hit = -1, best = Infinity;
+    for (let x = lowerBound(starts, a.start - ANSWER_MS); x < drives.length && drives[x]!.start <= a.start + ANSWER_MS; x++) {
+      const off = Math.abs(drives[x]!.start - a.start) + Math.abs(drives[x]!.end - a.end);
+      if (answerMatches(a, drives[x]!) && off < best) { hit = x; best = off; }
+    }
+    return hit;
+  });
+}
 /** FLX-02. */
 const FLEX_SHORT_STOP_MS = 10 * MINUTE_MS;
 const FLEX_MIN_STOPS = 3;
@@ -429,14 +444,10 @@ export function classify(input: ClassifyInput): Item[] {
 
   // ---- Pass 5: CLS-13 answers ----
   const answered = new Set<number>();
-  const driveStarts = drives.map((k) => items[k]!.start);
   const orphans: CategoryAnswer[] = [];
-  for (const a of answers) {
-    let hit = -1, best = Infinity;
-    for (let x = lowerBound(driveStarts, a.start - ANSWER_MS); x < drives.length && items[drives[x]!]!.start <= a.start + ANSWER_MS; x++) {
-      const k = drives[x]!, off = Math.abs(items[k]!.start - a.start) + Math.abs(items[k]!.end - a.end);
-      if (answerMatches(a, items[k]!) && off < best) { hit = k; best = off; }
-    }
+  const targets = answerTargets(answers, drives.map((k) => items[k]!));
+  for (const [ai, a] of answers.entries()) {
+    const hit = targets[ai]! >= 0 ? drives[targets[ai]!]! : -1;
     if (hit >= 0) {
       const old = cat.get(hit)!;
       // REV-07 (a) (D-26, D-47): a personal or commute answer on a drive with an order in hand, outside CLS-03's detour home.

@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { answerMatches } from '../core/classify';
+import { answerMatches, answerTargets } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
@@ -192,7 +192,9 @@ const noAnswerText = (rule: string): string => DISTANCE_RULES.has(rule) || rule.
 /** CLS-13: the stored category answers that match no drive trip (the "lost" set). */
 function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): StoredRow[] {
   const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
-  return stored.filter((s) => s.kind === 'categories' && !drives.some((t) => answerMatches(s.value as { start: number; end: number }, t)));
+  const cats = stored.filter((s) => s.kind === 'categories');
+  const targets = answerTargets(cats.map((s) => s.value as { start: number; end: number }), drives);
+  return cats.filter((_, k) => targets[k]! < 0);
 }
 
 /** Design 0027, section 5: every open review item with its day, offers and approve, the stored answers and the weekly counts. */
