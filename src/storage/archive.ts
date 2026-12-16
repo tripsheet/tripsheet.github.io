@@ -185,10 +185,10 @@ const skipAll = (range: AsyncGenerator<Uint8Array>) => async (): Promise<void> =
  * A range's pieces, ended by a fixed text on an early end. Read with next() rather than yield*, so stopping this
  * generator leaves the range itself to skipAll.
  */
-async function* rangePieces(range: AsyncGenerator<Uint8Array>): AsyncGenerator<Uint8Array> {
+async function* rangePieces(range: AsyncGenerator<Uint8Array>, onShort: () => void = () => undefined): AsyncGenerator<Uint8Array> {
   for (;;) {
     let r: IteratorResult<Uint8Array>;
-    try { r = await range.next(); } catch (e) { throw e instanceof Damaged ? new ImportError(MSG_ENTRY_DAMAGED) : e; }
+    try { r = await range.next(); } catch (e) { if (e instanceof Damaged) { onShort(); throw new ImportError(MSG_ENTRY_DAMAGED); } throw e; }
     if (r.done) return;
     yield r.value;
   }
@@ -361,9 +361,11 @@ async function* tarEntries(input: Bytes): AsyncGenerator<ArchiveEntry> {
   try {
     for await (const f of tarWalk(input)) {
       const range = input.pieces(f.size);
-      const { entry, drain } = await entryOf(f.path, f.size, rangePieces(range), skipAll(range));
+      let short = false;
+      const { entry, drain } = await entryOf(f.path, f.size, rangePieces(range, () => { short = true; }), skipAll(range));
       yield entry;
       await drain();
+      if (short) throw new Damaged(); // the input ended inside this entry: the rest of the archive is gone
     }
   } catch (e) {
     // The check passed, so the second read of the same bytes cannot differ; if it does, the import stops here.

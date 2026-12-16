@@ -176,6 +176,23 @@ describe('archives are read in one sequential pass (SRC-12, design 0044)', () =>
     expect(got).toEqual([{ path: 'one', text: 'first' }, 'two:unread', { path: 'three', text: 'third' }]);
   });
 
+  it('a large deflate entry stopped after one piece, or with a read pending, leaves the next entry whole', async () => {
+    const z = await zip([{ name: 'big', data: noise(200_000) }, { name: 'next', data: 'after' }]);
+    for (const stop of ['cancel', 'pending'] as const) {
+      const list = await listArchive(blob(z), 'z');
+      if (list?.kind !== 'ok') throw new Error('not ok');
+      const got: unknown[] = [];
+      for await (const e of list.entries()) {
+        if (e.path !== 'big' || 'refused' in e) { got.push(await shown(e)); continue; }
+        const r = e.file.stream().getReader();
+        await r.read();
+        if (stop === 'cancel') await r.cancel(); else void r.read().catch(() => undefined);
+        got.push('big:stopped');
+      }
+      expect(got).toEqual(['big:stopped', { path: 'next', text: 'after' }]);
+    }
+  });
+
   it('critical failure: two directory records pointing at one local header; the later is refused, the next entry still reads', async () => {
     const z = await zip([{ name: 'one', data: 'first' }, { name: 'two', data: 'second' }], [0, 0, 1]);
     expect(await read(z)).toEqual([{ path: 'one', text: 'first' }, { path: 'one', refused: MSG_ENTRY_DAMAGED }, { path: 'two', text: 'second' }]);

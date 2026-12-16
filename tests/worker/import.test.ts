@@ -480,5 +480,9 @@ describe('archive progress (STO-10, design 0044)', () => {
     expect(reads(calls).every((c) => c.size === z.length && !c.checking)).toBe(true);
     // The CSV is refused as too large while it is read, so only the Timeline file gets its storing step.
     expect(calls.filter((c) => 'entry' in c)).toEqual([{ entry: 1, name: 'big.zip/day.json' }]);
+    // Announced once its bytes are read: after the progress of those bytes, before the next file's.
+    const at = calls.findIndex((c) => 'entry' in c);
+    expect(at).toBeGreaterThan(0);
+    expect('read' in calls[at - 1]!).toBe(true);
   });
 });
