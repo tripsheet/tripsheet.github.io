@@ -5,6 +5,7 @@ import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { ItemAnswers } from './ItemAnswers';
+import { controlHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
@@ -135,8 +136,11 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 {it.events.map((e, k) => <li key={k}>{timeText(e.time, timeZone)} {e.kind} {detail.stores[e.order] ?? ''}</li>)}
               </ul>
             ) : null}
-            {rowItems.length === 0 && queueItems === null ? it.reviews.map((r, k) => (
-              <p key={k} className="reviewitem"><strong>{r.rule}</strong> {r.question}</p>
+            {queueItems === null ? it.reviews.map((r, k) => (
+              <p key={k} className="reviewitem">
+                <strong>{r.rule}</strong> {r.question}
+                {r.rule === 'FLX-02' ? ` Suggested block ${timeText(r.key.start, timeZone)} - ${timeText(r.key.end, timeZone)}` : ''}
+              </p>
             )) : null}
             {queueItems !== null ? rowItems.map((q, k) => (
               <div key={k} className="reviewitem">
@@ -148,6 +152,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               </div>
             )) : null}
             {queueItems !== null ? it.reviews.filter((r) => !rowItems.some((q) => same(q, r))).map((r, k) => {
+              // Only this day's items are searched: an item of another day is answered on that day or on the Review page.
               const there = queueItems.find((q) => q.seq !== null && q.seq !== seq && same(q, r)); // REV-05: shown on an earlier row of the same key (design 0033, 5.4)
               return (
                 <p key={k} className="reviewitem">
@@ -156,12 +161,11 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 </p>
               );
             }) : null}
-            {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Not my car?" yours="Your answer" wider /> : null}
+            {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Not my car?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
             {/* CLS-13 (design 0045): the category control; a category item on the row already has these buttons and its own Undo. */}
             {it.kind === 'trip' && detail.categoryRows[seq] ? (
               <TripAnswer row={detail.categoryRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Change category" yours="Your category"
-                showAnswer={!rowItems.some((q) => q.undo.some((u) => u.kind === 'categories' && u.key === detail.categoryRows[seq]!.answer?.stored.key))}
-                showOffers={!rowItems.some((q) => q.offers.some((o) => o.kind === 'categories'))} />
+                {...controlHidden(rowItems, 'categories', detail.categoryRows[seq].answer?.stored.key)} />
             ) : null}
             <details className="why">
               <summary>Why</summary>

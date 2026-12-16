@@ -3,7 +3,8 @@ export interface Position { day: string; seq: number | null }
 
 /**
  * REV-05: the first open item after `at` in work-day and row order (an item with no row, `seq` null, comes after the day's rows),
- * wrapping to the first; null when none is open. `at` is the selected row, or the day alone (then the whole day counts, from its start).
+ * wrapping to the first; null when none is open. `at` is the selected row; a null `seq` is the day alone (the whole day counts, from its start);
+ * `Infinity` is after all of the day's rows and its row-less items, so the next stop is the next day.
  * Items outside `dayKeys` (no work day, or hidden by the history cutoff) are ignored; items on one position count once.
  */
 export function nextOpen(items: readonly { day: string | null; seq: number | null }[], dayKeys: readonly string[], at: Position): Position | null {

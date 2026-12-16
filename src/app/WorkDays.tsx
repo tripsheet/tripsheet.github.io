@@ -1,6 +1,6 @@
 // The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map; Flex marking (design 0036);
 // "Not my car" on drive trips (design 0038); every review item's answers and the category answer on its row (design 0045; REV-05, CLS-13).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type QueueIndex, type QueueItem, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
 import { getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { markRange } from './flexMark';
@@ -59,6 +59,10 @@ export function WorkDays() {
   const [error, setError] = useState<string | null>(null);
   const [hashKey, setHashKey] = useState(keyFromHash);
   const [selected, setSelected] = useState<number | null>(seqFromHash);
+  // REV-05 (design 0045): where Next to review stands after landing on an item with no row (seq Infinity: after the day's rows).
+  // Cleared by a row tap or a hash change of the user's own.
+  const [cursor, setCursor] = useState<{ day: string; seq: number } | null>(null);
+  const ownHash = useRef<string | null>(null);
 
   // FLX-01 (design 0036): marking mode. `old` is the key of the mark being edited.
   const [marking, setMarking] = useState<{ a: number | null; b: number | null; old: string | null } | null>(null);
@@ -68,7 +72,11 @@ export function WorkDays() {
 
   useEffect(() => watchStorage(setState), []);
   useEffect(() => {
-    const on = (): void => { setHashKey(keyFromHash()); setSelected(seqFromHash()); };
+    const on = (): void => {
+      setHashKey(keyFromHash()); setSelected(seqFromHash());
+      if (window.location.hash !== ownHash.current) setCursor(null);
+      ownHash.current = null;
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -116,7 +124,17 @@ export function WorkDays() {
   const dayItems: QueueItem[] | null = live ? queue.items.filter((i) => i.day === detail.key) : null;
   const dayKeys = days.map((d) => d.key);
   const open = queue === null ? [] : queue.items.filter((i) => i.day !== null && dayKeys.includes(i.day));
-  const nextRow = day ? nextOpen(open, dayKeys, { day: day.key, seq: selected }) : null;
+  const from = cursor !== null && cursor.day === day?.key ? cursor : day ? { day: day.key, seq: selected } : null;
+  const nextRow = from ? nextOpen(open, dayKeys, from) : null;
+  const select = (seq: number | null): void => { setCursor(null); setSelected(seq); };
+  const goNext = (): void => {
+    if (!nextRow) return;
+    const hash = `#days/${encodeURIComponent(nextRow.day)}${nextRow.seq === null ? '' : `/${nextRow.seq}`}`;
+    ownHash.current = hash;
+    setCursor(nextRow.seq === null ? { day: nextRow.day, seq: Number.POSITIVE_INFINITY } : null);
+    window.location.hash = hash;
+    setHashKey(nextRow.day); setSelected(nextRow.seq); // the target may equal the current hash, which fires no hashchange
+  };
   const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }], []);
   const sendClock = (q: QueueItem, offsetMs: number): void => send([{ kind: 'clock', value: { ...q.clock!.key, offsetMs } }], []);
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
@@ -183,13 +201,13 @@ export function WorkDays() {
                   ) : null}
                 </div>
                 <div className="marks">
-                  <button type="button" disabled={nextRow === null} onClick={() => { if (nextRow) window.location.hash = `#days/${encodeURIComponent(nextRow.day)}${nextRow.seq === null ? '' : `/${nextRow.seq}`}`; }}>
+                  <button type="button" disabled={nextRow === null} onClick={goNext}>
                     {nextRow === null ? 'Nothing to review' : `Next to review (${open.length} open)`}
                   </button>
                   {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
                 </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>
                     <h2>Other review items</h2>
@@ -209,7 +227,7 @@ export function WorkDays() {
                     <h2>DoorDash texts</h2>
                     <ul>{detail.data.texts.map((t, i) => {
                       const line = textLine(t, i + 1, timeText(t.time, index.timeZone));
-                      return <li key={i}><button type="button" onClick={() => setSelected(t.seq)}>{line}</button></li>;
+                      return <li key={i}><button type="button" onClick={() => select(t.seq)}>{line}</button></li>;
                     })}</ul>
                   </>
                 ) : null}
@@ -221,7 +239,7 @@ export function WorkDays() {
                 ) : null}
               </div>
               <div className="map">
-                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={setSelected} />
+                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} />
               </div>
             </div>
           ) : <p>Loading the day...</p>}

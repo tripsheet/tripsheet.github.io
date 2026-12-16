@@ -27,4 +27,15 @@ describe('nextOpen', () => {
     expect(nextOpen([{ day: null, seq: null }, { day: '2025-12-31', seq: 1 }], KEYS, { day: '2026-01-05', seq: 3 })).toBeNull();
     expect(nextOpen([{ day: null, seq: null }, { day: '2026-01-06', seq: 1 }], KEYS, { day: '2026-01-07', seq: 3 })).toEqual({ day: '2026-01-06', seq: 1 });
   });
+  it('after the rows of a day (seq Infinity) the next stop is the next day, even when the day has row-less items', () => {
+    const items = [{ day: '2026-01-05', seq: 2 }, { day: '2026-01-05', seq: null }, { day: '2026-01-06', seq: 4 }];
+    expect(nextOpen(items, KEYS, { day: '2026-01-05', seq: Number.POSITIVE_INFINITY })).toEqual({ day: '2026-01-06', seq: 4 });
+    expect(nextOpen(items, KEYS, { day: '2026-01-05', seq: 2 })).toEqual({ day: '2026-01-05', seq: null });
+  });
+  it('a day with only row-less items is visited once, then Next moves on', () => {
+    const items = [{ day: '2026-01-05', seq: null }, { day: '2026-01-06', seq: 4 }];
+    const first = nextOpen(items, KEYS, { day: '2026-01-05', seq: 0 });
+    expect(first).toEqual({ day: '2026-01-05', seq: null });
+    expect(nextOpen(items, KEYS, { day: first!.day, seq: Number.POSITIVE_INFINITY })).toEqual({ day: '2026-01-06', seq: 4 });
+  });
 });
