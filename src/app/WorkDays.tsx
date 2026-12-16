@@ -170,6 +170,7 @@ export function WorkDays() {
                     </ul>
                   ) : null}
                 </div>
+                <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
                 <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={(o) => send([{ kind: o.kind, value: o.value }], [])} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {detail.data.otherReviews.length > 0 ? (
                   <>

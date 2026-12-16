@@ -11,5 +11,9 @@
 .golden details.week { margin-bottom: 0.75rem; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
 .golden details.week summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .golden .dayhead { margin: 0 0 0.75rem; }
-.golden .row.picked { background: #e6f0ff; }
+.golden .c-work { background: #dff2dc; }
+.golden .c-commute { background: #fff3b8; }
+.golden .c-personal { background: #dde9fb; }
+.golden .legend span { padding: 0 0.4rem; border-radius: 4px; }
+.golden .row.picked { background: #e3d5f5; box-shadow: inset 6px 0 0 #6a1b9a; }
 .golden .marks { margin: 0 0 0.75rem; padding-left: 1.25rem; }
