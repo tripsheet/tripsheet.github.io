@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, StoredAnswer, VehicleRow, WorkDayDetail } from '../worker/protocol';
+import { rowColor } from './rowColor';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line',
@@ -95,8 +96,9 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const picked = lo !== null && hi !== null && seq >= lo && seq <= hi;
         const why = evidenceOf(it);
         const rules = [...new Set(why.map((e) => e.rule))];
+        const color = rowColor(detail.items, i);
         return (
-          <li key={seq} className={`row${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
+          <li key={seq} className={`row${color ? ` c-${color}` : ''}${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
               <span className="num">{seq}</span>{' '}
               {it.kind === 'stop' ? <StopRow it={it} detail={detail} timeZone={timeZone} /> : <>{timeText(it.start, timeZone)} – {timeText(it.end, timeZone)} <TripRow it={it} /></>}

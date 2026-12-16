@@ -34,8 +34,9 @@ export function UpdateBanner() {
     return () => sw.removeEventListener('controllerchange', onControllerChange);
   }, []);
   if (!waiting) return null;
+  // Above the day view's fixed map on a phone (issue #223).
   return (
-    <div role="status" style={{ border: '1px solid #b80', background: '#fff8e0', padding: '0.5rem 1rem', borderRadius: 6 }}>
+    <div role="status" style={{ position: 'relative', zIndex: 2, border: '1px solid #b80', background: '#fff8e0', padding: '0.5rem 1rem', borderRadius: 6 }}>
       <p>A new version of Tripsheet is available. Reload to use it; an import still running would stop.</p>
       <button type="button" onClick={() => void activate(waiting)} style={{ minHeight: 44, padding: '0 1rem' }}>
         Reload
