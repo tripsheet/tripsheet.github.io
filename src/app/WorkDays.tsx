@@ -1,10 +1,12 @@
 // The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map; Flex marking (design 0036);
-// "Not my car" on drive trips (design 0038).
+// "Not my car" on drive trips (design 0038); every review item's answers and the category answer on its row (design 0045; REV-05, CLS-13).
 import { useCallback, useEffect, useState } from 'react';
-import { MSG_CHANGED, type Offer, type Opened, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
-import { getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { MSG_CHANGED, type Offer, type Opened, type QueueIndex, type QueueItem, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
+import { getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
+import { ItemAnswers } from './ItemAnswers';
+import { nextOpen } from './nextReview';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
 import WorkDayMap from './WorkDayMap'; // small; MapView inside it loads lazily
 import './golden.css';
@@ -53,6 +55,7 @@ export function WorkDays() {
   const [index, setIndex] = useState<WorkDayIndex | null>(null);
   // The last day that arrived stays on screen (and the map mounted) while the next one loads.
   const [detail, setDetail] = useState<{ key: string; first: number; computedAt: number; data: WorkDayDetail } | null>(null);
+  const [queue, setQueue] = useState<QueueIndex | null>(null); // REV-05 (design 0045): the answers of every open item
   const [error, setError] = useState<string | null>(null);
   const [hashKey, setHashKey] = useState(keyFromHash);
   const [selected, setSelected] = useState<number | null>(seqFromHash);
@@ -74,6 +77,7 @@ export function WorkDays() {
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   const reload = useCallback((): void => {
     getWorkDays().then((i) => { setError(null); setIndex(i); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    getQueue().then(setQueue, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 
@@ -107,6 +111,14 @@ export function WorkDays() {
       })
       .finally(() => { setBusy(false); reload(); });
   };
+  /** REV-05 (design 0045): answers show only while the queue and the day come from one computation. */
+  const live = detail !== null && queue !== null && queue.computedAt === detail.computedAt;
+  const dayItems: QueueItem[] | null = live ? queue.items.filter((i) => i.day === detail.key) : null;
+  const dayKeys = days.map((d) => d.key);
+  const open = queue === null ? [] : queue.items.filter((i) => i.day !== null && dayKeys.includes(i.day));
+  const nextRow = day ? nextOpen(open, dayKeys, { day: day.key, seq: selected }) : null;
+  const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }], []);
+  const sendClock = (q: QueueItem, offsetMs: number): void => send([{ kind: 'clock', value: { ...q.clock!.key, offsetMs } }], []);
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;
 
@@ -170,12 +182,26 @@ export function WorkDays() {
                     </ul>
                   ) : null}
                 </div>
+                <div className="marks">
+                  <button type="button" disabled={nextRow === null} onClick={() => { if (nextRow) window.location.hash = `#days/${encodeURIComponent(nextRow.day)}${nextRow.seq === null ? '' : `/${nextRow.seq}`}`; }}>
+                    {nextRow === null ? 'Nothing to review' : `Next to review (${open.length} open)`}
+                  </button>
+                  {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
+                </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={(o) => send([{ kind: o.kind, value: o.value }], [])} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
-                {detail.data.otherReviews.length > 0 ? (
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={setSelected} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
+                {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>
                     <h2>Other review items</h2>
-                    <ul>{detail.data.otherReviews.map((r, i) => <li key={i}><strong>{r.rule}</strong> {r.question}</li>)}</ul>
+                    <ul>
+                      {dayItems.filter((q) => q.seq === null).map((q, i) => (
+                        <li key={i}>
+                          <p><strong>{q.rule}</strong> {q.question}</p>
+                          <details className="why"><summary>Why</summary><ul>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul></details>
+                          <ItemAnswers item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} busy={busy} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} onClock={(ms) => sendClock(q, ms)} />
+                        </li>
+                      ))}
+                    </ul>
                   </>
                 ) : null}
                 {detail.data.texts.length > 0 ? (
