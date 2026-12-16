@@ -448,3 +448,37 @@ describe('archives in the import action (SRC-12): review follow-ups', () => {
     expect(await importPicked(vault, 'p.zip', blob(z), 1)).toEqual([{ fileName: 'p.zip', outcome: 'refused', reason: expect.stringContaining('No Timeline, DoorDash') }]);
   });
 });
+
+describe('archive progress (STO-10, design 0044)', () => {
+  type Call = { read: number; size: number; checking: boolean } | { entry: number; name: string };
+  const track = async (name: string, b: Uint8Array, max?: number): Promise<{ calls: Call[]; results: SourceResult[] }> => {
+    const calls: Call[] = [];
+    const results = await importPicked(vault, name, blob(b), clock++, max, (read, size, checking) => calls.push({ read, size, checking }), (entry, n) => calls.push({ entry, name: n }));
+    return { calls, results };
+  };
+  const reads = (calls: Call[]): { read: number; size: number; checking: boolean }[] => calls.filter((c): c is { read: number; size: number; checking: boolean } => 'read' in c);
+
+  it('main path: a tar.gz is checked, then read, with the archive\'s own size; each file is announced once read', async () => {
+    const t = await gzip(tar([{ name: 'orders.csv', data: orders }, { name: 'texts.sms', data: sms }]));
+    const { calls, results } = await track('a.tgz', t);
+    expect(results).toEqual([expect.objectContaining({ outcome: 'added', kind: 'doordash' }), expect.objectContaining({ outcome: 'added', kind: 'sms' })]);
+    const r = reads(calls);
+    expect(r.every((c) => c.size === t.length)).toBe(true);
+    const firstReading = r.findIndex((c) => !c.checking);
+    expect(r.slice(firstReading).every((c) => !c.checking)).toBe(true);
+    const checking = r.slice(0, firstReading);
+    expect(checking.at(-1)!.read).toBe(t.length);
+    for (const pass of [checking, r.slice(firstReading)]) for (let i = 1; i < pass.length; i++) expect(pass[i]!.read).toBeGreaterThan(pass[i - 1]!.read);
+    expect(calls.filter((c) => 'entry' in c)).toEqual([{ entry: 1, name: 'a.tgz/orders.csv' }, { entry: 2, name: 'a.tgz/texts.sms' }]);
+    expect('entry' in calls.at(-1)!).toBe(true);
+  });
+
+  it('a Timeline entry over the size limit shows the archive\'s progress, never its own', async () => {
+    const z = await zip([{ name: 'day.json', data: day }, { name: 'o.csv', data: orders }]);
+    const { calls } = await track('big.zip', z, 10);
+    expect(reads(calls).length).toBeGreaterThan(0);
+    expect(reads(calls).every((c) => c.size === z.length && !c.checking)).toBe(true);
+    // The CSV is refused as too large while it is read, so only the Timeline file gets its storing step.
+    expect(calls.filter((c) => 'entry' in c)).toEqual([{ entry: 1, name: 'big.zip/day.json' }]);
+  });
+});
