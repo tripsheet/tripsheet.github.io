@@ -140,7 +140,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.41 | Stop named after a store by proximity alone, with no order | SEG-10, VEN-06 |
 | T6.42 | Name stops from nearby stores outside a dash too; cancelled-order flag only during a dash | VEN-06, CAN-01 |
 | T6.43, T6.48 | Open issues of "apply a label to nearby stops" | LOC-03: labels apply on every recomputation, no bulk endpoint |
-| T6.44 | Review context on the map; fix a neighbor in place | Not applicable: v1 review UI |
+| T6.44 | Review context on the map; fix a neighbor in place | REV-05, CLS-13 (design 0045: review items and category answers on their day-view row, next to the map; D-67) |
 | T6.45 | Reprocess sweep and import window disagreed, making duplicate trips | Dropped: no partial reprocessing (D-12, STO-03) |
 | T6.46 | Import crash safety: duplicates on retry, lost trips | Not applicable: disposable working DB rebuilt from sources (D-12) |
 | T6.47 | Weekly summary bucketed by UTC date | OUT-08 |

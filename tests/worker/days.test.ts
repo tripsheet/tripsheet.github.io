@@ -2,13 +2,13 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mergeDoorDash, parseDoorDash } from '../../src/core/doordash';
 import type { PipelineResult } from '../../src/core/pipeline';
-import type { Item } from '../../src/core/segment';
-import { addRawSource, migrateVault } from '../../src/storage/vault';
+import type { Item, Trip } from '../../src/core/segment';
+import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { PIPELINE_VERSION } from '../../src/core/pipeline';
 import { buildTracks, downsample, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
 import { storeOf } from '../../src/core/doordash';
 import { writeWork } from '../../src/storage/work';
-import { readQueue } from '../../src/worker/queue';
+import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import dashcamLines from '../fixtures/synthetic/SRC-06-lines.txt?raw';
@@ -38,6 +38,10 @@ const chain = (stops: [number, number, boolean?][]): Item[] =>
     const next = stops[i + 1];
     return next ? [st, trip(e, next[0])] : [st];
   });
+
+const add = (vault: Database, name: string, text: string, c: string): void => {
+  addRawSource(vault, { kind: 'timeline', fileName: name, sha256: c.repeat(64), importedAt: c.charCodeAt(0), bytes: new TextEncoder().encode(text) });
+};
 
 describe('OUT-11 work days', () => {
   it('main path: two home stops make two days dated by the mornings; every item in exactly one day', async () => {
@@ -291,10 +295,11 @@ describe('day view requests (STO-03, worker glue)', () => {
     const idx = readWorkDays(vault, work);
     const d1 = readWorkDay(vault, work, { computedAt: idx.computedAt, first: idx.days[0]!.first, last: idx.days[0]!.last })!;
     expect(d1.marks.map((m) => m.key)).toEqual([`${at(5, 9)}/${at(5, 11)}`]);
-    expect(d1.flexOffers[2]!.map((o) => [o.label, o.kind])).toEqual([['Yes, a Flex block', 'flexMarks'], ['No, not a Flex block', 'kept']]);
-    expect(Object.keys(d1.flexOffers)).toEqual(['2']);
-    const queueOffers = readQueue(vault, work).items.find((i) => i.rule === 'FLX-02')!.offers;
-    expect(d1.flexOffers[2]).toEqual(queueOffers);
+    // REV-05 (design 0045): the day view reads the station row's answers from the queue.
+    const queued = readQueue(vault, work).items.filter((i) => i.day === idx.days[0]!.key && i.seq !== null);
+    expect(queued.map((i) => [i.rule, i.seq])).toEqual([['FLX-02', 2]]);
+    expect(queued[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, a Flex block', 'flexMarks'], ['No, not a Flex block', 'kept']]);
+    expect(queued[0]!.noAnswer).toBeNull();
     const d2 = readWorkDay(vault, work, { computedAt: idx.computedAt, first: idx.days[1]!.first, last: idx.days[1]!.last })!;
     expect(d2.marks.map((m) => m.key)).toEqual([`${at(6, 9)}/${at(6, 10)}`]);
   });
@@ -318,7 +323,8 @@ describe('day view requests (STO-03, worker glue)', () => {
     expect(d.names).toEqual({ 'home-1': 'Home A', 'lab-1': 'Gym' });
     expect(d.stores).toEqual({ '1|2|Store X': 'Store X', '3|4|Other': 'Other' });
     expect(d.unattached.map((e) => e.order)).toEqual(['3|4|Other']);
-    expect(d.otherReviews.map((r) => r.key.start)).toEqual([at(5, 9), at(5, 10)]);
+    // REV-05 (design 0045): the day's other review items are the queue's items of this day with no row.
+    expect(readQueue(vault, work).items.filter((i) => i.day === idx.days[0]!.key && i.seq === null).map((i) => i.key.start)).toEqual([at(5, 9), at(5, 10)]);
     expect(d.next?.start).toBe(at(5, 21));
     expect(d.items).toHaveLength(4);
   });
@@ -370,5 +376,95 @@ describe('day view requests (STO-03, worker glue)', () => {
     await recompute(vault, work, 1000);
     expect(() => readWorkDay(vault, work, { computedAt: 1000, first: 9999, last: 9999 })).toThrow();
     expect(readWorkDay(vault, work, { computedAt: 1, first: 9999, last: 9999 })).toBeNull();
+  });
+});
+
+describe('CLS-13 (design 0045): category answers on every drive row', () => {
+  let vault: Database;
+  let work: Database;
+  const newId = (): string => 'id';
+  beforeEach(async () => {
+    vault = await memoryDb();
+    work = await memoryDb();
+    migrateVault(vault);
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
+  });
+  const items = (): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
+  const theDay = (seq: number) => {
+    const idx = readWorkDays(vault, work);
+    const d = idx.days.find((x) => seq >= x.first && seq <= x.last)!;
+    return { idx, detail: readWorkDay(vault, work, { computedAt: idx.computedAt, first: d.first, last: d.last })! };
+  };
+  const write = (its: Item[]): void => {
+    writeWork(work, { items: its, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+  };
+
+  it('main path: a drive not in review offers every category but unknown over its range; a put makes it CLS-13 and shows the answer; Undo restores', async () => {
+    add(vault, 'day.json', day, 'a');
+    await recompute(vault, work, 1000);
+    const seq = items().findIndex((i) => i.kind === 'trip' && i.mode === 'drive');
+    const t = items()[seq] as Trip;
+    const before = theDay(seq);
+    const row = before.detail.categoryRows[seq]!;
+    expect(row.answer).toBeNull();
+    expect(row.offers).toHaveLength(13);
+    expect(row.offers.map((o) => (o.value as { category: string }).category)).not.toContain('unknown');
+    expect(row.offers.every((o) => o.kind === 'categories' && (o.value as { start: number }).start === t.start && (o.value as { end: number }).end === t.end)).toBe(true);
+
+    const pick = row.offers.find((o) => (o.value as { category: string }).category !== t.category!.value)!;
+    const chosen = (pick.value as { category: string }).category;
+    await applyAnswer(vault, work, 2000, newId, { computedAt: before.idx.computedAt, put: [{ kind: pick.kind, value: pick.value }], remove: [] });
+    const after = items()[seq] as Trip;
+    expect(after.category!.value).toBe(chosen);
+    expect(after.category!.evidence.map((e) => e.rule)).toContain('CLS-13');
+    const shown = theDay(seq).detail.categoryRows[seq]!.answer!;
+    expect(shown.text).toBe(chosen.replaceAll('_', ' '));
+    expect(shown.stored.value).toEqual(pick.value);
+
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [], remove: [{ kind: shown.stored.kind, key: shown.stored.key }] });
+    expect((items()[seq] as Trip).category!.value).toBe(t.category!.value);
+    expect(theDay(seq).detail.categoryRows[seq]!.answer).toBeNull();
+  });
+
+  it('failure path: a trip awaiting SEG-12 and a walk trip have no category row', () => {
+    const its = chain([[at(5, 8), at(5, 9)], [at(5, 10), at(5, 11)], [at(5, 12), at(5, 13)], [at(5, 14), at(5, 15)]]);
+    its[1] = trip(at(5, 9), at(5, 10), { awaiting: 'SEG-12' });
+    its[3] = trip(at(5, 11), at(5, 12), { mode: 'walk', category: null });
+    write(its);
+    const rows = theDay(0).detail.categoryRows;
+    expect(Object.keys(rows)).toEqual(['5']);
+  });
+
+  it('failure path: of two drives matching one answer only the nearer shows it', () => {
+    const its = chain([[at(5, 8), at(5, 9)], [at(5, 9, 1), at(5, 10)], [at(5, 11), at(5, 12)]]);
+    // both drives lie within 2 min of the answer; the second is exactly at it
+    its[1] = trip(at(5, 9), at(5, 10));
+    its[3] = trip(at(5, 9, 1), at(5, 10, 1));
+    putAnswer(vault, 'categories', { start: at(5, 9, 1), end: at(5, 10, 1), category: 'personal' });
+    write(its);
+    const rows = theDay(0).detail.categoryRows;
+    expect(rows[1]!.answer).toBeNull();
+    expect(rows[3]!.answer).toMatchObject({ text: 'personal' });
+  });
+
+  it('regression: a row shows an answer exactly when the pipeline applied one (CLS-13), with the same category, even with a close second answer', async () => {
+    add(vault, 'day.json', day, 'a');
+    await recompute(vault, work, 1000);
+    const drives = items().flatMap((it, seq) => (it.kind === 'trip' && it.mode === 'drive' ? [{ it, seq }] : []));
+    expect(drives.length).toBeGreaterThan(0);
+    const first = drives[0]!.it as Trip;
+    // two answers 1 min apart for the one drive: the nearer one is the one that applies, the other is lost
+    putAnswer(vault, 'categories', { start: first.start + 60_000, end: first.end + 60_000, category: 'refuel' });
+    putAnswer(vault, 'categories', { start: first.start, end: first.end, category: 'personal' });
+    await recompute(vault, work, 2000);
+    for (const { seq } of drives) {
+      const t = items()[seq] as Trip;
+      const row = theDay(seq).detail.categoryRows[seq];
+      if (row === undefined) continue; // awaiting an answer
+      const cls13 = t.category?.evidence.some((e) => e.rule === 'CLS-13') === true;
+      expect(row.answer !== null, `drive ${seq}`).toBe(cls13);
+      if (row.answer !== null) expect(row.answer.text).toBe(t.category!.value.replaceAll('_', ' '));
+    }
+    expect((items()[drives[0]!.seq] as Trip).category!.value).toBe('personal');
   });
 });

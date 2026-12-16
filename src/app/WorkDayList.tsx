@@ -3,7 +3,9 @@
 import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
-import type { Offer, StoredAnswer, VehicleRow, WorkDayDetail } from '../worker/protocol';
+import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
+import { ItemAnswers } from './ItemAnswers';
+import { controlHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
@@ -36,26 +38,43 @@ interface Props {
   onOffer: (o: Offer) => void; busy: boolean;
   /** VEH-03 (a) (design 0038): Undo of the vehicle answer a trip follows. */
   onRemove: (a: StoredAnswer) => void;
+  /**
+   * REV-05 (design 0045): this day's review items from the queue, answered on their rows; null while the queue is not the day's
+   * (then the questions show without buttons).
+   */
+  queueItems: QueueItem[] | null;
+  vehicles: readonly { id: string; name: string }[];
+  /** SRC-06 (e): a typed clock offset. */
+  onClock: (item: QueueItem, offsetMs: number) => void;
 }
 
-/** VEH-03 (a) (design 0038): the answer a drive trip follows, with Undo, and "Not my car?" with the per-trip answers. */
-function VehicleAnswer({ row, trip, timeZone, onOffer, onRemove, busy }: { row: VehicleRow; trip: Trip; timeZone: string; onOffer: (o: Offer) => void; onRemove: (a: StoredAnswer) => void; busy: boolean }) {
-  const a = row.answer;
+/**
+ * VEH-03 (a), CLS-13 (designs 0038, 0045): the answer a drive trip follows, with Undo, and a collapsed list of the per-trip answers.
+ * `wider` (vehicles only): an answer saved for a wider range says so, since Undo removes it for every drive in that range.
+ */
+function TripAnswer({ row, trip, timeZone, onOffer, onRemove, busy, summary, yours, showAnswer = true, showOffers = true, wider = false }: {
+  row: TripAnswers; trip: Trip; timeZone: string; onOffer: (o: Offer) => void; onRemove: (a: StoredAnswer) => void; busy: boolean;
+  summary: string; yours: string; showAnswer?: boolean; showOffers?: boolean; wider?: boolean;
+}) {
+  const a = showAnswer ? row.answer : null;
   const range = a === null ? null : (a.stored.value as { start: number; end: number });
-  const wider = range !== null && (range.start !== trip.start || range.end !== trip.end);
+  const differs = wider && range !== null && (range.start !== trip.start || range.end !== trip.end);
+  if (a === null && !showOffers) return null;
   return (
     <div className="vehicleanswer">
       {a !== null ? (
         <p>
-          Your answer: {a.text}
-          {wider ? ` (saved for ${a.stored.day ?? ''} ${timeText(range.start, timeZone)} - ${timeText(range.end, timeZone)}; Undo removes it for every drive starting in that range)` : ''}{' '}
+          {yours}: {a.text}
+          {differs ? ` (saved for ${a.stored.day ?? ''} ${timeText(range!.start, timeZone)} - ${timeText(range!.end, timeZone)}; Undo removes it for every drive starting in that range)` : ''}{' '}
           <button type="button" disabled={busy} onClick={() => onRemove(a.stored)}>Undo</button>
         </p>
       ) : null}
-      <details>
-        <summary>Not my car?</summary>
-        {row.offers.map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
-      </details>
+      {showOffers ? (
+        <details>
+          <summary>{summary}</summary>
+          {row.offers.map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -83,7 +102,10 @@ function TripRow({ it }: { it: Trip }) {
   );
 }
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy }: Props) {
+/** The queue item is the review: the same rule and key range. */
+const same = (q: QueueItem, r: { rule: string; key: { start: number; end: number } }): boolean => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end;
+
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, vehicles, onClock }: Props) {
   const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
   const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
@@ -97,6 +119,10 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const why = evidenceOf(it);
         const rules = [...new Set(why.map((e) => e.rule))];
         const color = rowColor(detail.items, i);
+        const rowItems = (queueItems ?? []).filter((q) => q.seq === seq);
+        // REV-07 (design 0045): evidence of the row's items that "Why" lacks, such as the camera file names.
+        const known = new Set(why.map((e) => `${e.rule}: ${e.note}`));
+        const extra = [...new Set(rowItems.flatMap((q) => q.evidence.map((e) => `${e.rule}: ${e.note}`)).filter((t) => !known.has(t)))];
         return (
           <li key={seq} className={`row${color ? ` c-${color}` : ''}${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
@@ -110,17 +136,40 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 {it.events.map((e, k) => <li key={k}>{timeText(e.time, timeZone)} {e.kind} {detail.stores[e.order] ?? ''}</li>)}
               </ul>
             ) : null}
-            {it.reviews.map((r, k) => (
+            {queueItems === null ? it.reviews.map((r, k) => (
               <p key={k} className="reviewitem">
                 <strong>{r.rule}</strong> {r.question}
                 {r.rule === 'FLX-02' ? ` Suggested block ${timeText(r.key.start, timeZone)} - ${timeText(r.key.end, timeZone)}` : ''}
-                {r.rule === 'FLX-02' ? (detail.flexOffers[seq] ?? []).map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>) : null}
               </p>
-            ))}
-            {it.kind === 'trip' && detail.vehicleRows[seq] ? <VehicleAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} /> : null}
+            )) : null}
+            {queueItems !== null ? rowItems.map((q, k) => (
+              <div key={k} className="reviewitem">
+                <p>
+                  <strong>{q.rule}</strong> {q.question}
+                  {q.rule === 'FLX-02' ? ` Suggested block ${timeText(q.key.start, timeZone)} - ${timeText(q.key.end, timeZone)}` : ''}
+                </p>
+                <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)} />
+              </div>
+            )) : null}
+            {queueItems !== null ? it.reviews.filter((r) => !rowItems.some((q) => same(q, r))).map((r, k) => {
+              // Only this day's items are searched: an item of another day is answered on that day or on the Review page.
+              const there = queueItems.find((q) => q.seq !== null && q.seq !== seq && same(q, r)); // REV-05: shown on an earlier row of the same key (design 0033, 5.4)
+              return (
+                <p key={k} className="reviewitem">
+                  <strong>{r.rule}</strong> {r.question}{' '}
+                  {there ? <button type="button" onClick={() => onSelect(there.seq!)}>Answer it on row {there.seq}</button> : null}
+                </p>
+              );
+            }) : null}
+            {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Not my car?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
+            {/* CLS-13 (design 0045): the category control; a category item on the row already has these buttons and its own Undo. */}
+            {it.kind === 'trip' && detail.categoryRows[seq] ? (
+              <TripAnswer row={detail.categoryRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Change category" yours="Your category"
+                {...controlHidden(rowItems, 'categories', detail.categoryRows[seq].answer?.stored.key)} />
+            ) : null}
             <details className="why">
               <summary>Why</summary>
-              <ul>{why.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>
+              <ul>{[...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>
             </details>
           </li>
         );
