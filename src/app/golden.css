@@ -1,5 +1,9 @@
 .golden { font-family: system-ui, sans-serif; line-height: 1.4; padding: 0.75rem; max-width: 1200px; margin: 0 auto; }
 .golden button, .golden select, .golden input[type='text'], .golden textarea { min-height: 44px; font: inherit; padding: 0 0.75rem; }
+/* Nothing may be wider than the screen (issue #223): a page wider than a phone makes Chrome's layout viewport taller
+   than the screen, and the pinned map then slides partly off it. A day's select text is long. */
+.golden select { max-width: 100%; }
+.golden .rowbtn, .golden .dayhead { overflow-wrap: break-word; }
 .golden textarea { padding: 0.5rem 0.75rem; width: 100%; box-sizing: border-box; }
 .golden .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
 .golden .err { color: #b00020; }
