@@ -42,8 +42,10 @@ approve in the day view (REV-06 stays on the Review page). The Review page keeps
   the day's other review items; an item outside every work day is answered on the Review page only.
   A row whose item is shown on an earlier row of the same key (design 0033, 5.4) points to that
   row. An item whose rule defines no answer says why: the distance and existence items (SEG-03,
-  SEG-05, SEG-06, SEG-09, SEG-13, DIST-*) say that the trip stays out of the IRS log until road
-  distance is checked (DIST-09, issue #19), with no interim answer (D-52 (1)). The day view's
+  SEG-05, SEG-06, SEG-09, SEG-13, DIST-*) have no interim answer (D-52 (1)) and say so: SEG-03,
+  SEG-06, SEG-13 and DIST-* say the trip stays out of the IRS log until road distance is checked
+  (DIST-09, issue #19); SEG-05 says the absorbed miles are not counted until then; SEG-09 says the
+  app cannot tell whether it was a drive, so it is not counted as one. The day view's
   Next to review selects the row of the first open item after the selected row, in work-day and
   row order (items with no row after the day's rows), wrapping to the first; it counts the items
   outside every work day and links to the Review page."
@@ -82,9 +84,12 @@ Nothing new in the vault or the working DB. No new request: the day view calls `
 Worker:
 
 - `buildQueue`: after `offersOf`, `noAnswer` = null when the item has an offer, an Undo or a clock;
-  else, for SEG-03, SEG-05, SEG-06, SEG-09, SEG-13 and DIST-*: "Nothing to answer yet. The app
-  cannot check this trip's distance until it measures road distance (issue #19). Until then the
-  trip stays out of the IRS log." Any other rule: "No answer is defined for this question yet."
+  else, for SEG-03, SEG-06, SEG-13 and DIST-*: "Nothing to answer yet. The app cannot check this
+  trip's distance until it measures road distance (issue #19). Until then the trip stays out of the
+  IRS log."; for SEG-05: "Nothing to answer yet. These absorbed miles are not counted until the app
+  measures road distance (issue #19)."; for SEG-09: "Nothing to answer yet. The app cannot tell
+  whether this was a drive, so it is not counted as one; an answer comes with road distance (issue
+  #19)." Any other rule: "No answer is defined for this question yet."
   (unreachable today; kept as a guard).
 - `readWorkDay`: for each drive trip with `awaiting === null`: offers = `categoryOffers(trip)`;
   answer = the latest stored `categories` answer that `answerMatches` the trip and no other drive

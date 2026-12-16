@@ -184,10 +184,12 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
 }
 
 /** REV-05 (design 0045, D-67): the distance and existence items have no interim answer (D-52 (1)); DIST-09 (issue #19) will give one. */
-const DISTANCE_RULES: ReadonlySet<string> = new Set(['SEG-03', 'SEG-05', 'SEG-06', 'SEG-09', 'SEG-13']);
-const noAnswerText = (rule: string): string => DISTANCE_RULES.has(rule) || rule.startsWith('DIST-')
-  ? "Nothing to answer yet. The app cannot check this trip's distance until it measures road distance (issue #19). Until then the trip stays out of the IRS log."
-  : 'No answer is defined for this question yet.';
+const DISTANCE_TEXT = "Nothing to answer yet. The app cannot check this trip's distance until it measures road distance (issue #19). Until then the trip stays out of the IRS log.";
+const noAnswerText = (rule: string): string => {
+  if (rule === 'SEG-05') return 'Nothing to answer yet. These absorbed miles are not counted until the app measures road distance (issue #19).';
+  if (rule === 'SEG-09') return 'Nothing to answer yet. The app cannot tell whether this was a drive, so it is not counted as one; an answer comes with road distance (issue #19).';
+  return rule === 'SEG-03' || rule === 'SEG-06' || rule === 'SEG-13' || rule.startsWith('DIST-') ? DISTANCE_TEXT : 'No answer is defined for this question yet.';
+};
 
 /** CLS-13: the stored category answers that match no drive trip (the "lost" set). */
 function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): StoredRow[] {
@@ -226,8 +228,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
     const answers = offersOf(r, carrier, input);
-    // REV-05 (design 0045, D-67): an item with no answer says why. A VEH-04 item with no carrier has the setup link, so it has an answer.
-    const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && !(r.rule === 'VEH-04' && seq === null);
+    // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
+    const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, noAnswer: answerless ? noAnswerText(r.rule) : null, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };

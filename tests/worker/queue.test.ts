@@ -121,15 +121,21 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
 
   it('REV-05 (design 0045, D-67): an item with no answer says why; an item with an offer, an Undo or a clock has none', async () => {
     const items = synthetic();
-    items[2] = trip(at(5, 8), at(5, 9), { rules: ['DIST-06'] }); // replaces the CLS-06 trip: no answer is defined for a distance item
+    items[1] = trip(at(5, 8), at(5, 9), { rules: ['DIST-06'] }); // replaces the CLS-06 trip: no answer is defined for a distance item
+    items[9] = trip(at(5, 12), at(5, 13), { rules: ['SEG-03'] }); // replaces the SEG-12 trip
+    items[11] = { ...trip(at(5, 13), at(5, 14), { rules: ['CLS-13'] }), mode: 'walk' } as Item; // no drive to answer: only the lost answer's Undo
+    putAnswer(vault, 'categories', { start: at(5, 13), end: at(5, 14), category: 'delivery' });
     writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
     const q = readQueue(vault, work);
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
-    for (const rule of ['DIST-06', 'SEG-09']) {
+    for (const rule of ['DIST-06', 'SEG-03']) {
       expect(by(rule)).toMatchObject({ offers: [], undo: [] });
       expect(by(rule).noAnswer).toMatch(/until it measures road distance \(issue #19\).*stays out of the IRS log/);
     }
-    for (const rule of ['FLX-03', 'CAN-05', 'SEG-12', 'CLS-07']) expect(by(rule).noAnswer, rule).toBeNull();
+    expect(by('SEG-09').noAnswer).toMatch(/cannot tell whether this was a drive/);
+    expect(by('CLS-13')).toMatchObject({ offers: [], noAnswer: null }); // Undo only
+    expect(by('CLS-13').undo).toHaveLength(1);
+    for (const rule of ['FLX-03', 'CAN-05', 'CLS-07']) expect(by(rule).noAnswer, rule).toBeNull();
   });
 
   it('items know their work day; weekly open counts add up to the open items', async () => {
@@ -341,6 +347,7 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     writeWithClock([clockItem(at(5, 10), { proposalMs: null }), clockItem(at(6, 9), { reasons: ['dropped-fixes'] }), clockItem(at(6, 12), { reasons: ['no-winner', 'dropped-fixes'] })]);
     const [a, b, c] = readQueue(vault, work).items.filter((i) => i.clock !== undefined);
     expect(a!.offers).toEqual([]);
+    expect(a!.noAnswer).toBeNull(); // the typed offset is its answer
     expect(a!.evidence.at(-1)!.note).toMatch(/^no proposal/);
     expect(b!.offers.map((o) => [o.label, (o.value as { offsetMs: unknown }).offsetMs])).toEqual([['Keep the computed offsets', null]]);
     expect(c!.offers.map((o) => (o.value as { offsetMs: unknown }).offsetMs)).toEqual([8 * 3_600_000]);
