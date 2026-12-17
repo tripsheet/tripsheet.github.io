@@ -163,6 +163,15 @@ describe('REV-08: a kept answer closes its review item and nothing else (design 
     expect(checkTimeline(r.items)).toEqual([]);
   });
 
+  it('design 0048: an answer with noStop resolves nothing in the REV-08 step and stays in the input untouched', () => {
+    const kept = [{ ...answer, noStop: true as const }];
+    const copy = JSON.parse(JSON.stringify(kept));
+    const r = withKept(kept);
+    expect(rules(r)).toEqual(rules(plain));
+    expect(kept).toEqual(copy);
+    expect(r.items.some((i) => i.evidence.some((e) => e.rule === 'REV-08'))).toBe(false);
+  });
+
   it('a shift over 2 min, over 200 m, another rule or a rule outside KEPT_RULES leaves the item', () => {
     const open = rules(plain);
     expect(rules(withKept([{ ...answer, start: answer.start + 121_000 }]))).toEqual(open);

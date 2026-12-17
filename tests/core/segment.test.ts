@@ -423,6 +423,59 @@ describe('rule details', () => {
     expect(trips(items)).toHaveLength(2);
   });
 
+  // Design 0048, issue #237: "No stop here".
+  const NS = 'SEG-07-no-stop';
+  const noStopCase = (name: string): Case => fixture(NS, name);
+
+  it('SEG-07: a stay answered No stop here makes no stop; the drive is one trip with the reason (design 0048)', () => {
+    const items = run(NS, 'case 1 with the stay answered No stop here (design 0048)');
+    expect(pattern(items)).toBe('S T S');
+    expect(trips(items)[0]).toMatchObject({ start: at(0), end: at(60) });
+    expect(reviewsOf(items)).not.toContain('SEG-07');
+    expect(trips(items)[0]!.evidence.some((e) => e.rule === 'SEG-07' && e.note.includes('No stop here'))).toBe(true);
+    expect(checkTimeline(items)).toEqual([]);
+  });
+
+  it('SEG-07: an answer 3 min off its stay no longer matches, so the stop and its item come back (design 0048)', () => {
+    const items = run(NS, 'case 1 with an answer whose start is 3 min off: the stop comes back (design 0048)');
+    expect(pattern(items)).toBe('S T S T S');
+    expect(reviewsOf(items)).toContain('SEG-07');
+  });
+
+  it('SEG-07 (miles regression): the joined drive measures as the unsplit drive does, and it has no standing time (design 0048)', () => {
+    const c = noStopCase("a stay at home with Google's distance trusted, answered No stop here (design 0048)");
+    const joined = trips(build(c).items);
+    expect(joined).toHaveLength(1);
+    expect(joined[0]!.distance!.value).toBeCloseTo(6000, 0); // equals the two split pieces' sum
+    // The same drive with no stay at all: the stay's points moved off home.
+    const plain = trips(build({ ...fixture('SEG-07-known-place', "a stay at home with Google's distance trusted: the pieces add up (issue #228, DIST-05)"), places: [], noStops: [] }).items);
+    expect(plain).toHaveLength(1);
+    expect(joined[0]!.distance!.value).toBe(plain[0]!.distance!.value);
+    // Case 1, measured by the track: the joined distance equals the drive measured with SEG-07 finding nothing.
+    const c1 = fixture('SEG-07-known-place', 'one point at home, then a gap: a home stop near the end (issue #228, case 1)');
+    const whole = trips(build({ ...c1, places: [] }).items);
+    const rejected = trips(build(noStopCase('case 1 with the stay answered No stop here (design 0048)')).items);
+    expect(whole).toHaveLength(1);
+    expect(rejected[0]!.distance).toEqual(whole[0]!.distance);
+  });
+
+  it('SEG-08: waypoints inside a stay answered No stop here are not candidates (design 0048)', () => {
+    const c = noStopCase('a loop through home with the stay answered No stop here: SEG-08 does not put the stop back (design 0048)');
+    expect(reviewsOf(build(c).items)).not.toContain('SEG-08');
+    // Without the answer SEG-07 splits at the stay: the fixture really has one.
+    expect(reviewsOf(build({ ...c, noStops: [] }).items)).toContain('SEG-07');
+  });
+
+  it('SEG-07: with two stays, the longer answered No stop here, the shorter becomes the stop (design 0048)', () => {
+    const c = noStopCase('two stays in one drive: the longer is answered No stop here, the shorter becomes the stop (design 0048)');
+    const items = build(c).items;
+    expect(pattern(items)).toBe('S T S T S');
+    const mid = stops(items)[1]!;
+    expect(mid.start).toBeGreaterThanOrEqual(at(34));
+    expect(haversineMeters(mid.position.value, plane(7000, 0))).toBeLessThan(5);
+    expect(build({ ...c, noStops: [] }).items.filter((i) => i.kind === 'stop').some((x) => haversineMeters((x as Stop).position.value, home) < 5)).toBe(true);
+  });
+
   it('SEG-07 a: 4 min at home, and driving past home, stay in the drive; 10 min away from known places too (issue #228)', () => {
     for (const name of ['4 min at home stays in the drive (issue #228)', 'driving past home with points 1 min apart: no stop (issue #228)', 'slow traffic, one waypoint at home, gaps of 3 to 4 min on both sides: no stop (issue #228)', 'a 10 min standstill away from known places stays in the drive (issue #228)']) {
       const items = run('SEG-07-known-place', name);
