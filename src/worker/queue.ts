@@ -143,6 +143,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers:
     const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
     if (r.rule === 'FLX-02') { const offers = flexOffers(r); return { offers, approve: offers[0]! }; } // REV-06: the suggested mark
     const kept: Offer = { label: 'Leave as computed', kind: 'kept', value };
+    // REV-05, REV-06 (design 0048): a SEG-07 item also offers "No stop here"; approve stays "Leave as computed".
+    if (r.rule === 'SEG-07' && r.key.position) return { offers: [kept, { label: 'No stop here', kind: 'kept', value: { ...value, noStop: true } }], approve: kept };
     return { offers: [kept], approve: kept };
   }
   switch (r.rule) {

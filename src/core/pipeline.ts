@@ -3,11 +3,12 @@
 import { classify, flexBlocks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
-import { haversineMeters, type LatLng } from './geo';
+import type { LatLng } from './geo';
 import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
+import { keptKeyMatches, type NoStop } from './segment-google';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
 import { assignVehicles, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
@@ -17,7 +18,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 17;
+export const PIPELINE_VERSION = 18;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -29,9 +30,8 @@ export interface PipelineAnswers {
 }
 /** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"). */
 export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02'] as const;
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng }
-const KEPT_TOLERANCE_MS = 2 * 60_000;
-const KEPT_RADIUS_METERS = 200;
+/** `noStop` (design 0048): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true }
 export const NO_ANSWERS: PipelineAnswers = {
   clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [],
 };
@@ -64,16 +64,17 @@ export interface PipelineResult {
 
 /** REV-08: a `kept` answer matches an item of its rule by start and end within 2 min and position within 200 m. */
 const keptMatches = (k: KeptAnswer, r: Review): boolean =>
-  k.rule === r.rule && Math.abs(k.start - r.key.start) <= KEPT_TOLERANCE_MS && Math.abs(k.end - r.key.end) <= KEPT_TOLERANCE_MS
-  && (k.position === undefined ? r.key.position === undefined
-    : r.key.position !== undefined && haversineMeters(k.position, r.key.position) <= KEPT_RADIUS_METERS);
+  k.rule === r.rule && keptKeyMatches(k, r.key);
 
 /** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
 export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
   r.clock === undefined && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
 export function runPipeline(input: PipelineInput): PipelineResult {
-  const { given, answers } = input;
+  const { given } = input;
+  // REV-08 and SEG-07 (design 0048): "No stop here" answers go to SEG-07; the last step reads the others.
+  const noStops: NoStop[] = input.answers.kept.flatMap((k) => (k.noStop && k.position ? [{ start: k.start, end: k.end, position: k.position }] : []));
+  const answers = { ...input.answers, kept: input.answers.kept.filter((k) => !k.noStop) };
   // 1. DoorDash orders.
   const orders = mergeDoorDash(input.doordash);
   const eventTimes = orderEventTimes(orders);
@@ -101,7 +102,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
   const { items: timelineItems, ...rest } = buildTimeline({
     periods: dashcam.periods, facts, orders, sessions: spans, places,
-    answers: { drives: answers.drives, halts: answers.halts }, venues: answers.venues,
+    answers: { drives: answers.drives, halts: answers.halts, noStops }, venues: answers.venues,
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
     preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
   });

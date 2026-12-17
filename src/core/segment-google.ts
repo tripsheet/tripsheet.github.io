@@ -63,7 +63,20 @@ export interface GoogleCtx {
   sessions: readonly TimeRange[];
   places: readonly KnownPlace[];
   drives: readonly DriveAnswer[];
+  /** SEG-07, REV-08: the stays the user answered "No stop here" to. */
+  noStops: readonly NoStop[];
 }
+/** REV-08: an answer's (or an item's) time range and position. */
+export interface KeptKey { start: number; end: number; position?: LatLng }
+/** SEG-07 (design 0048): a rejected stay; the answer always has a position. */
+export interface NoStop { start: number; end: number; position: LatLng }
+const KEPT_TOLERANCE_MS = 2 * 60_000;
+const KEPT_RADIUS_METERS = 200;
+/** REV-08: an answer matches an item by start and end within 2 min and position within 200 m; one matcher for REV-08, SEG-07 and SEG-08. */
+export const keptKeyMatches = (a: KeptKey, b: KeptKey): boolean =>
+  Math.abs(a.start - b.start) <= KEPT_TOLERANCE_MS && Math.abs(a.end - b.end) <= KEPT_TOLERANCE_MS
+  && (a.position === undefined ? b.position === undefined
+    : b.position !== undefined && haversineMeters(a.position, b.position) <= KEPT_RADIUS_METERS);
 export interface RangeSpec {
   start: number; end: number;
   left: 'data' | 'seam'; right: 'data' | 'seam';
@@ -634,6 +647,7 @@ function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   if (haversineMeters(from, to) >= LOOP_METERS || !dist02Applies(a, ctx.facts.points)) return null;
   let best: { p: PathPoint; d: number } | null = null;
   for (const p of pointsIn(ctx.facts.points, t.start, t.end)) {
+    if (ctx.noStops.some((n) => p.time >= n.start && p.time <= n.end)) continue; // SEG-08: not inside a stay answered "No stop here"
     if (haversineMeters(p, from) <= LOOP_END_METERS || haversineMeters(p, to) <= LOOP_END_METERS) continue;
     for (const k of ctx.places) {
       if (!placeHolds(k, p, p.time, p.time)) continue; // LOC-01: a home only within its window (issue #85)
@@ -794,9 +808,22 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
     }
     flush(wp.length - 1);
   }
+  const meanOf = (p: Period): LatLng => {
+    const r = wp.slice(p.from, p.to + 1);
+    return { lat: r.reduce((x, q) => x + q.lat, 0) / r.length, lng: r.reduce((x, q) => x + q.lng, 0) / r.length };
+  };
+  // SEG-07 (design 0048): a period the user answered "No stop here" to does not count.
+  const rejected = periods.filter((p) => ctx.noStops.some((n) => keptKeyMatches(n, { start: p.start, end: p.end, position: meanOf(p) })));
+  if (rejected.length > 0) periods.splice(0, periods.length, ...periods.filter((p) => !rejected.includes(p)));
   let best: Period | null = null;
   for (const p of periods) if (!best || p.end - p.start > best.end - best.start) best = p;
-  if (!best) return null;
+  if (!best) {
+    if (rejected.length > 0) {
+      const r = rejected.reduce((x, y) => (y.end - y.start > x.end - x.start ? y : x));
+      t.evidence = [...t.evidence, ev('SEG-07', `no stop for the stay of ${Math.round((r.end - r.start) / MINUTE_MS)} min inside this drive, by your answer (No stop here)`)];
+    }
+    return null;
+  }
   const b: Period = best;
   const run = wp.slice(b.from, b.to + 1);
   const mean = { lat: run.reduce((s, p) => s + p.lat, 0) / run.length, lng: run.reduce((s, p) => s + p.lng, 0) / run.length };
