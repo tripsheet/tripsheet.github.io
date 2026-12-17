@@ -7,7 +7,7 @@ import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
-import { absorbs, buildGoogleRange, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx } from './segment-google';
+import { absorbs, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -37,8 +37,6 @@ const TRAFFIC_HALT_MS = 5 * MINUTE_MS;
 const GAP_MS = 60 * SECOND_MS;
 /** SEG-13 a: the car moved when the fixes around a silence are farther apart than this. */
 const MOVED_METERS = 150;
-/** SEG-13 e (4), D-43: the camera needs about 90 s to get GPS after the car starts (Kirill, issue #228). */
-const CAMERA_INIT_MS = 90_000;
 /** SEG-13 b: a Google drive reaching at most this far into a silence from a closed side is cut off. */
 const CUT_MS = 3 * MINUTE_MS;
 /** SEG-11, SEG-14 b (D-43): a standstill shorter than this after a silence is not a stop: the camera was acquiring GPS. */
@@ -239,6 +237,8 @@ export function checkTimeline(items: readonly Item[]): string[] {
       let tiles = it.parts.length > 0;
       for (const p of it.parts) { if (p.start !== at || p.end < p.start) tiles = false; at = p.end; }
       if (!tiles || at !== it.end) problems.push(`trip ${i} has parts that do not tile it`);
+      // SEG-01, SEG-16: a drive with distance has a positive duration.
+      if (it.mode === 'drive' && it.distance !== null && it.distance.value > 0 && it.end <= it.start) problems.push(`drive ${i} covers ${Math.round(it.distance.value)} m in no time`);
     }
   });
   return problems;
@@ -902,6 +902,31 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
         reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
         from, to, noMode: false, lost: false, meters: null,
       });
+      // SEG-16: set the drive's time and the stops' edges from the result; the evidence names the stops that gave.
+      const giveTime = (drive: WTrip, r: SeamTime, earlier: WStop | null, later: WStop | null): void => {
+        const note = seamEvidence(r);
+        drive.start = r.start; drive.end = r.end;
+        drive.parts = [{ source: 'timeline', start: r.start, end: r.end }];
+        drive.evidence.push(note.drive);
+        drive.reviews = drive.reviews.map((x) => ({ ...x, key: { start: r.start, end: r.end } }));
+        if (earlier && note.earlier) { earlier.end = r.start; earlier.evidence.push(note.earlier); }
+        if (later && note.later) { later.start = r.end; later.evidence.push(note.later); }
+      };
+      // SEG-16: the drive between the camera side and the Google stop `only` that fills the stretch's edge there.
+      const seamDriveAt = (only: WStop, gives: 'earlier' | 'later', camPos: LatLng, farOpen: boolean): WItem[] => {
+        const seam = gives === 'later' ? only.start : only.end;
+        const cam: SeamSide = { start: seam, end: seam, pos: camPos, fixed: true };
+        const g: SeamSide = { start: only.start, end: only.end, pos: only.position.value, fixed: false };
+        const r = gives === 'later' ? seamTime(ctx, cam, g, seam, null) : seamTime(ctx, g, cam, seam, null);
+        const drive = gives === 'later' ? mk(seam, seam, camPos, only.position.value) : mk(seam, seam, only.position.value, camPos);
+        if (r.end <= r.start) return gives === 'later' ? [drive, only] : [only, drive];
+        giveTime(drive, r, gives === 'earlier' ? only : null, gives === 'later' ? only : null);
+        // A stop that gave all its time is dropped; the drive runs to the camera side.
+        const gone = gives === 'later' ? only.start >= only.end : only.end <= only.start;
+        // SEG-13 c: with the other side open the empty stretch extends that run instead; no DIST-06 drive.
+        if (gone) return farOpen ? [] : [drive];
+        return gives === 'later' ? [drive, only] : [only, drive];
+      };
       if (!items.some(isDriveTrip)) {
         const stops = items.filter((i): i is WStop => i.kind === 'stop');
         const posOf = (it: WItem | undefined, side: 'prev' | 'next'): LatLng | null =>
@@ -921,12 +946,24 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           // SEG-13 d: the car moved, so a drive joins the Google stop to the dashcam side farther from it; an open far side keeps the stop alone.
           const only = stops[0]!;
           const farLeft = haversineMeters(only.position.value, pl) >= haversineMeters(only.position.value, pr);
-          if (farLeft) items = openL ? [only] : [mk(block.start, only.start, pl, only.position.value), only];
-          else items = openR ? [only] : [only, mk(only.end, s.end, only.position.value, pr)];
+          // SEG-16: when the Google stop reaches the stretch's edge there, the drive has no time; the stop gives it. The camera side is fixed.
+          if (farLeft) {
+            if (openL) items = [only];
+            else if (block.start === only.start && haversineMeters(pl, only.position.value) > 0) items = seamDriveAt(only, 'later', pl, openR);
+            else items = [mk(block.start, only.start, pl, only.position.value), only];
+          } else if (openR) items = [only];
+          else if (only.end === s.end && haversineMeters(pr, only.position.value) > 0) items = seamDriveAt(only, 'earlier', pr, openL);
+          else items = [only, mk(only.end, s.end, only.position.value, pr)];
         } else if (stops.length >= 2) {
           const first = stops[0]!, last = stops[stops.length - 1]!;
           const a = items.indexOf(first), b = items.indexOf(last);
-          items = [...items.slice(0, a + 1), mk(first.end, last.start, first.position.value, last.position.value), ...items.slice(b)];
+          const drive = mk(first.end, last.start, first.position.value, last.position.value);
+          // SEG-16: touching Google stops, both free: the earlier gives first.
+          if (drive.start === drive.end && haversineMeters(drive.from, drive.to) > 0) {
+            const r = seamTime(ctx, { start: first.start, end: first.end, pos: drive.from, fixed: false }, { start: last.start, end: last.end, pos: drive.to, fixed: false }, drive.start, null);
+            if (r.end > r.start) giveTime(drive, r, first, last);
+          }
+          items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
       }
     }

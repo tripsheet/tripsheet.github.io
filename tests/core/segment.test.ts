@@ -149,6 +149,45 @@ describe('rule details', () => {
     expect(trips(items)[0]).toMatchObject({ mode: 'drive', route: null });
   });
 
+  // SEG-16: two touching visits 2 km apart: the drive takes the straight line at 25 mph (2000 m, 179 s) from the earlier visit.
+  it('SEG-16: a gap trip between touching visits takes its time from the earlier visit first, and the evidence says so', () => {
+    const items = run('SEG-03-gap-no-points', '2 km: drive');
+    const line = haversineMeters(stops(items)[0]!.position.value, stops(items)[1]!.position.value);
+    const ms = Math.round((line / (25 * 0.44704)) * 1000);
+    expect(ms).toBeGreaterThan(178_500); expect(ms).toBeLessThan(179_500);
+    expect(trips(items)[0]).toMatchObject({ mode: 'drive', start: at(30) - ms, end: at(30) });
+    expect(stops(items).map((x) => [x.start, x.end])).toEqual([[at(0), at(30) - ms], [at(30), at(50)]]);
+    for (const x of [trips(items)[0]!, stops(items)[0]!]) expect(x.evidence.some((e) => e.rule === 'SEG-16'), x.kind).toBe(true);
+    expect(stops(items)[1]!.evidence.some((e) => e.rule === 'SEG-16')).toBe(false);
+  });
+
+  it('SEG-16: a stop keeps its order events: a pickup 30 s before the seam and a delivery 60 s after bound the drive', () => {
+    const items = run('SEG-03-gap-no-points', 'touching visits 2 km apart, a pickup 30 s before the seam and a delivery 60 s after (SEG-16)');
+    expect(trips(items)[0]).toMatchObject({ mode: 'drive', start: at(29.5), end: at(31) });
+    expect(trips(items)[0]!.distance!.value).toBeCloseTo(2000, -1);
+    expect(stops(items)[0]!.events.map((e) => e.kind)).toEqual(['pickup']);
+    expect(stops(items)[1]!.events.map((e) => e.kind)).toEqual(['delivery']);
+    expect(stops(items).map((x) => [x.start, x.end])).toEqual([[at(0), at(29.5)], [at(31), at(50)]]);
+  });
+
+  // SEG-16 with SEG-03 (design 0047): the drive gets a window between the points p and q, so the points inside it are its path.
+  it('SEG-16, DIST: a points drive between touching visits measures the path through the points, not the straight line', () => {
+    const items = run('SEG-04-merges', 'touching visits 1000 m apart, points between the seam time and the move lie off the straight line (SEG-16)');
+    const d = trips(items)[0]!;
+    expect(d).toMatchObject({ mode: 'drive', route: null });
+    expect(d.end).toBeGreaterThan(d.start);
+    const path = 2 * Math.hypot(500, 400);
+    expect(d.distance!.value).toBeGreaterThan(1050);
+    expect(d.distance!.value).toBeCloseTo(path, -1);
+  });
+
+  it('SEG-13 c with SEG-16: a Google stop that gives all its time at a stretch edge next to an open side extends the run, with no DIST-06 drive', () => {
+    const sc: DayScenario = { car: [{ stand: 10 }, { drive: 2, east: 1000 }, { off: 10, east: 250 }, { stand: 10 }], google: [{ visit: [20.5, 22], at: [1110, 0] }] };
+    const tl = build(sc);
+    expect(checkTimeline(tl.items)).toEqual([]);
+    expect(tl.items.some((i) => i.reviews.some((r) => r.rule === 'DIST-06'))).toBe(false);
+  });
+
   it('SEG-03: no points means DIST-06 over 800 m, other when shorter, other at home', () => {
     expect(trips(run('SEG-03-gap-no-points', '2 km: drive'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(trips(run('SEG-03-gap-no-points', '600 m after 15 min: other'))[0]!.mode).toBe('other');
@@ -173,8 +212,9 @@ describe('rule details', () => {
     expect(viaPoints).toMatchObject({ mode: 'drive', route: null });
     expect(viaPoints.distance!.value).toBeCloseTo(300, -1);
     const touching = run('SEG-04-merges', 'touching visits 300 m apart, points inside each near its own center: kept (D-44, PR #109)');
-    expect(stops(touching).map((x) => [x.start, x.end])).toEqual([[at(0), at(6)], [at(6), at(40)]]);
-    expect(trips(touching)[0]!).toMatchObject({ mode: 'drive' });
+    expect(stops(touching).map((x) => [x.start, x.end])).toEqual([[at(0), at(5)], [at(6.5), at(40)]]);
+    // SEG-16: the raw points bound the drive (the point at minute 5), then the later visit gives 30 s.
+    expect(trips(touching)[0]!).toMatchObject({ mode: 'drive', start: at(5), end: at(6.5) });
     expect(trips(touching)[0]!.distance!.value).toBeCloseTo(300, -1);
     expect(stops(touching)[1]!.events).toHaveLength(1);
     expect(stops(run('SEG-04-merges', 'one fix at each stay: kept, the stays keep their times (D-44)')).map((x) => [x.start, x.end])).toEqual([[at(0), at(10)], [at(15), at(30)]]);
@@ -432,12 +472,9 @@ describe('rule details', () => {
     expect(trips(items)[0]!.end).toBeGreaterThan(trips(items)[0]!.start);
   });
 
-  // Pre-existing: a Google stop that fills the silence up to its end leaves SEG-13 d's drive no time (SEG-13 d's mk with equal
-  // start and end). Fixing it needs a rule for where the move happened; reported on issue #228, not changed here.
-  const ZERO_TIME = ['visit over the whole 400 m silence', 'a far-side visit that starts before the last point at the stop drops the departure (the zero-length drive is pre-existing, as in the 400 m case) (issue #228)'];
-  it('SEG-13 e: no drive of the silence cases carries miles in zero time (issue #228)', () => {
+  it('SEG-16: no drive of the silence cases carries miles in zero time (issue #228)', () => {
     for (const c of all.filter((x) => x.file === 'SEG-13-silence-at-stop' || x.file === 'SEG-13-moved-single-stop')) {
-      for (const t of trips(build(c).items)) if (t.mode === 'drive' && t.distance!.value > 0 && !ZERO_TIME.includes(c.name)) expect(t.end, c.name).toBeGreaterThan(t.start);
+      for (const t of trips(build(c).items)) if (t.mode === 'drive' && t.distance!.value > 0) expect(t.end, c.name).toBeGreaterThan(t.start);
     }
   });
 
@@ -660,6 +697,9 @@ describe('checkTimeline (SEG-01)', () => {
     expect(checkTimeline([a, { ...t, parts: [] }, b]).join()).toContain('do not tile');
     expect(checkTimeline([{ ...a, confidence: 2 }, t, b]).join()).toContain('confidence');
     expect(checkTimeline([a, { ...t, evidence: [] }, b]).join()).toContain('no evidence');
+    // SEG-16: a drive with distance has a positive duration.
+    const drive = { ...t, mode: 'drive' as const, distance: { ...t.distance!, value: 500 } };
+    expect(checkTimeline([a, { ...drive, end: drive.start, parts: [{ source: 'timeline', start: drive.start, end: drive.start }] }, b]).join()).toContain('in no time');
   });
 
   it('splitTrip keeps the invariant and cuts the parts at the stop', () => {
@@ -713,6 +753,18 @@ describe('review fixes (design 0011)', () => {
     expect(trips(run('SEG-13-joins', 'stop and stop'))[0]!.route).toBe('DIST-06');
   });
 
+  it('SEG-16: a Google stop that fills a moved silence gives its time to the drive (stop and stop; visit over the whole 400 m silence; the 150 to 200 m case)', () => {
+    const joins = run('SEG-13-joins', 'stop and stop');
+    // The departure is 90 s before the first fix (D-68 (3)); the Google visit held only those 90 s and is gone.
+    expect(trips(joins)[0]).toMatchObject({ start: at(38.5), end: at(40) });
+    expect(trips(joins)[0]!.evidence.some((e) => e.rule === 'SEG-16')).toBe(true);
+    const whole = run('SEG-13-moved-single-stop', 'visit over the whole 400 m silence');
+    expect(trips(whole)[0]).toMatchObject({ start: at(10), end: at(11.5) });
+    expect(stops(whole).find((x) => x.start === at(11.5))!.evidence.some((e) => e.rule === 'SEG-16')).toBe(true);
+    const midway = run('SEG-13-silence-at-stop', 'a far-side visit that starts before the last point at the stop drops the departure (issue #228, SEG-16)');
+    expect(trips(midway)[0]).toMatchObject({ start: at(63.5), end: at(65) });
+  });
+
   it('SEG-13 c: an empty silence next to an open side extends that run across it', () => {
     const a = run('SEG-13-empty-open-side', 'closed then open');
     expect(trips(a)[0]!.start).toBe(at(10));
@@ -753,6 +805,18 @@ describe('second review fixes (design 0011)', () => {
     const t = trips(run('SEG-14-positions', 'far visit is not the same stay'));
     expect(t.some((x) => x.route === 'DIST-06' && x.mode === 'drive')).toBe(true);
     expect(trips(run('SEG-14-positions', 'far visit is not the same stay')).length).toBe(2);
+  });
+
+  it('SEG-16: the camera saw the car standing to the seam, so the far Google visit starts later (D-19)', () => {
+    const items = run('SEG-14-positions', 'far visit is not the same stay');
+    const drive = trips(items).find((x) => x.route === 'DIST-06' && x.mode === 'drive')!;
+    const line = haversineMeters(stops(items)[0]!.position.value, stops(items)[1]!.position.value);
+    const ms = Math.round((line / (25 * 0.44704)) * 1000);
+    expect(drive).toMatchObject({ start: at(10), end: at(10) + ms });
+    expect(ms).toBeGreaterThan(446_000); expect(ms).toBeLessThan(448_000);
+    expect(stops(items)[0]!.end).toBe(at(10));
+    expect(stops(items)[1]!.start).toBe(drive.end);
+    expect(stops(items)[1]!.evidence.some((e) => e.rule === 'SEG-16')).toBe(true);
   });
 
   it('SEG-03: the camera ending 300 m from home keeps a zero-length other gap trip in review (issue #80, D-46)', () => {

@@ -408,7 +408,7 @@
    "reviews": []
   },
   {
-   "name": "a far-side visit that starts before the last point at the stop drops the departure (the zero-length drive is pre-existing, as in the 400 m case) (issue #228)",
+   "name": "a far-side visit that starts before the last point at the stop drops the departure (issue #228, SEG-16)",
    "places": [
     {
      "kind": "home",

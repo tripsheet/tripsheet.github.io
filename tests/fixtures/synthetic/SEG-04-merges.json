@@ -759,6 +759,62 @@
    ],
    "expect": "S",
    "reviews": []
+  },
+  {
+   "name": "touching visits 1000 m apart, points between the seam time and the move lie off the straight line (SEG-16)",
+   "google": [
+    {
+     "visit": [
+      0,
+      6
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      6,
+      40
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     1,
+     0,
+     0
+    ],
+    [
+     5,
+     0,
+     0
+    ],
+    [
+     5.5,
+     500,
+     400
+    ],
+    [
+     6.4,
+     1000,
+     0
+    ],
+    [
+     8,
+     1000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }
