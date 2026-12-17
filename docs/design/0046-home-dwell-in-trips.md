@@ -90,8 +90,8 @@ starting values to check on golden data.
 - **SEG-07** (changed). Two kinds of period. (a) At a known place: the consecutive waypoints
   inside the place's radius, one is enough, stretched into the gaps on both sides as SEG-15's
   gap clause does (the neighbouring waypoint's time, less or plus the straight line at 25 mph,
-  never past the period's own first or last waypoint); it counts from 5 min, whatever the
-  trip's length. (b) Elsewhere: unchanged (3 mph steps, 20 min, in a trip of 20 min or more).
+  never past the period's own first or last waypoint), but only into a gap of 5 min or more
+  with no waypoint; it counts from 5 min, whatever the trip's length. (b) Elsewhere: unchanged (3 mph steps, 20 min, in a trip of 20 min or more).
   Every waypoint of a period lies more than 200 m from both end stops; a period that reaches
   the trip's start or end is SEG-15's. A (b) period that overlaps an (a) period is dropped.
   The stop sits at the mean of the period's waypoints, so it lands at home. Review as before.
@@ -136,9 +136,10 @@ SEG-07 (a), per drive piece of a Google range, before SEG-08:
 
 1. Walk the waypoints; collect each run of consecutive waypoints inside one known place
    that are all more than 200 m from both end stops.
-2. Arrival: the previous vertex's time plus the straight line to the first waypoint at 25 mph,
-   at most that waypoint's time. Departure: the next vertex's time (the end stop when none)
-   less the straight line from the last waypoint, at least that waypoint's time.
+2. Arrival: when the gap before the first waypoint is 5 min or more, the previous vertex's
+   time plus the straight line to the first waypoint at 25 mph, at most that waypoint's time;
+   otherwise the first waypoint's time. Departure: the same on the other side, with the next
+   vertex (the end stop when none) less the travel, at least the last waypoint's time.
 3. Keep runs of 5 min or more that end before the trip's end and start after its start. Take
    the longest of these and of the (b) periods that overlap none of them; split as today.
 
@@ -151,8 +152,14 @@ the points of each silence: linear in points and fixes, as today.
 - **Morning departures.** Google's home visit ends at the departure and the camera gets a fix
   1 to 4 min later. The standing part is under 5 min (largest seen: 3.8 min), so D-43 still
   gives that time to the trip.
-- **Driving past home.** Points 1 to 2 min apart leave a period of 0 to 2 min after the 25 mph
-  allowance: no stop. Most of the drives through home in the export are like this.
+- **Driving past home.** Points 1 to 2 min apart are no gap: the period is the one waypoint,
+  0 min. Most of the drives through home in the export are like this.
+- **Slow traffic with sparse points.** Points 3 to 4 min apart on both sides of one waypoint
+  at home, with the car crawling, would leave 5 min or more after a 25 mph allowance on each
+  side. Only a gap of 5 min or more is stretched into, so this is no stay. A phone logs path
+  points about once a minute while moving and stops while standing; in the dashcam period,
+  every waypoint at home followed by such a gap (54 of them) had the camera showing the car
+  standing at home or silent, none driving.
 - **Short trips that only look like a pass.** A period that reaches the trip's start or end is
   left to SEG-15 (a Google visit pinned 200 m from home is SEG-15's, not SEG-07's).
 - **Moved 150 to 200 m.** The first fix after the silence is near the stop: the walk reaches it
@@ -197,6 +204,29 @@ Golden (`npm run golden`; detail locally only). Expected, from the simulation:
 - Whole export: about 33 dashcam trips start later (5 of them need the 5 min minimum), about
   60 Google drives gain a home stop (about 40 of them under 20 min), about 20 Google drives
   get a SEG-15 trim at home between 5 and 20 min.
+
+### Golden check after implementation
+
+The first golden run on the implementation left 7 rows unexplained. None is a false stay;
+all follow from rules Kirill already agreed, and the private notes must say so:
+
+- p01, case 3 row (one `time` row): the camera saw the car at home on both sides of a 46 min
+  silence; the trip now starts at the first fix. Right; new agreed-change note (#228, D-68).
+- p01 K5 row (`category`): golden to_pickup, v2 commute_to_dash by CLS-01, with no offer text
+  for that order. v2 gave the same category before; the trip was in review (DIST-07 d), which
+  hid it. Same reading as K10 (D-34, D-45); the note gains `category`.
+- p01 K1 row (`category`): golden personal, v2 commute_to_dash. The trip now starts when the
+  car left home, inside CLS-01's 180 min window before the first pickup, with a long personal
+  stop on the way (D-34's home → errand → first pickup chain). Both are non-deductible in
+  every setting (D-34 (3)), so no mile changes; the note gains `category` citing D-34.
+- p02 K1's four rows (`stop kind`): the end stops of the four golden trips that Kirill said
+  hide a home stop. v2 now pairs each golden trip with its first piece, which ends at the
+  home stop he confirmed; one of them was found before but typed `stop`. Right; K1 gains the
+  four stop rows.
+
+Count of SEG-07 home stops in the whole export: 25 before, 242 after; the 5 min gap minimum
+removes 1 of them on real data. The synthetic fixtures that needed extra waypoints to avoid a
+split (SEG-08 loop, a CAN-04 case, an EVT-08 case) can drop them once the gap minimum is in.
 
 ## 8. Open questions
 
