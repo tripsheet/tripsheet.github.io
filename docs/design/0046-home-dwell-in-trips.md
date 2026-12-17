@@ -250,17 +250,7 @@ split (SEG-08 loop, a CAN-04 case, an EVT-08 case) can drop them once the gap mi
 
 ## 8. Open questions
 
-Q1 (SEG-13 e away from known places) and Q5 (category changes) were answered (a) on
-2026-12-17.
-
-**Q2. Raw positions as evidence of standing.** The issue mentions dwell in Timeline raw
-positions. D-54 says positions measure and never build a stop. (a) Keep D-54. (b) Let positions
-inside a known place count as waypoints of a SEG-07 (a) period or of the SEG-13 (e) walk.
-Recommendation: (a); path points and the camera explain every case found. Affects: SEG-07 (a),
-SEG-13 (e), D-54.
-
-**Q3. Which places count as known.** Kirill said "home and other learned places". (a) Homes and
-labeled places (one label turns a regular place into a known one). (b) Also unlabeled regular
-places (LOC-02). (c) Also stores of the venue registry. Recommendation: (a). (b) and (c) are
-computed from the stops being built, so they need a second build pass. Affects: SEG-07,
-SEG-13 (e), SEG-15.
+All answered by Kirill on 2026-12-17 (D-68): Q1 (a), the same rule everywhere; Q5 (a), the
+category changes are agreed. Q2: keep D-54 for now, revisit on golden data (#236). Q3: homes and
+labeled places only here; other learned places in #238. Q4: a "No stop here" answer for SEG-07
+stops in #237.
