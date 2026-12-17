@@ -506,6 +506,90 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "slow traffic, one waypoint at home, gaps of 3 to 4 min on both sides: no stop (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     10,
+     1500,
+     0
+    ],
+    [
+     16,
+     2800,
+     0
+    ],
+    [
+     20,
+     3000,
+     0
+    ],
+    [
+     23.5,
+     3200,
+     0
+    ],
+    [
+     28,
+     5000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
   }
  ]
 }

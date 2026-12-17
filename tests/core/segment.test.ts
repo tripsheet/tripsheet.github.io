@@ -352,7 +352,7 @@ describe('rule details', () => {
 
   it('SEG-07 a: one point at home, then a gap, near the end of a long drive: a home stop with the gap stretched (issue #228, case 1)', () => {
     const items = run('SEG-07-known-place', 'one point at home, then a gap: a home stop near the end (issue #228, case 1)');
-    const arrive = at(37) + cityMs([2800, 0], [3000, 0]);
+    const arrive = at(38); // the gap before the point at home is 1 min: no stretch
     const leave = at(58) - cityMs([3000, 0], [4550, 0]);
     expect(stops(items)[1]).toMatchObject({ start: arrive, end: leave, type: { value: 'home' } });
     expect(haversineMeters(stops(items)[1]!.position.value, home)).toBeLessThan(2);
@@ -384,7 +384,7 @@ describe('rule details', () => {
   });
 
   it('SEG-07 a: 4 min at home, and driving past home, stay in the drive; 10 min away from known places too (issue #228)', () => {
-    for (const name of ['4 min at home stays in the drive (issue #228)', 'driving past home with points 1 min apart: no stop (issue #228)', 'a 10 min standstill away from known places stays in the drive (issue #228)']) {
+    for (const name of ['4 min at home stays in the drive (issue #228)', 'driving past home with points 1 min apart: no stop (issue #228)', 'slow traffic, one waypoint at home, gaps of 3 to 4 min on both sides: no stop (issue #228)', 'a 10 min standstill away from known places stays in the drive (issue #228)']) {
       const items = run('SEG-07-known-place', name);
       expect(pattern(items), name).toBe('S T S');
       expect(trips(items)[0]!.start, name).toBe(at(0));

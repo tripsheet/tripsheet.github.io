@@ -711,8 +711,10 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
     let j = k;
     while (j + 1 < wp.length && ok(j + 1) && placeHolds(place, wp[j + 1]!, wp[j + 1]!.time, wp[j + 1]!.time)) j++;
     const prev = wp[k - 1], next = wp[j + 1];
-    const start = Math.min(wp[k]!.time, (prev?.time ?? t.start) + travelMs(prev ?? ends[0], wp[k]!));
-    const end = Math.max(wp[j]!.time, (next?.time ?? t.end) - travelMs(wp[j]!, next ?? ends[1]));
+    // Stretch into a side's gap only when that gap is 5 min or more (design 0046): slow traffic is no stay.
+    const before = prev?.time ?? t.start, after = next?.time ?? t.end;
+    const start = wp[k]!.time - before >= KNOWN_DWELL_MIN_MS ? Math.min(wp[k]!.time, before + travelMs(prev ?? ends[0], wp[k]!)) : wp[k]!.time;
+    const end = after - wp[j]!.time >= KNOWN_DWELL_MIN_MS ? Math.max(wp[j]!.time, after - travelMs(wp[j]!, next ?? ends[1])) : wp[j]!.time;
     if (end - start >= KNOWN_DWELL_MIN_MS && start > t.start && end < t.end) periods.push({ from: k, to: j, start, end, place, gap: start < wp[k]!.time || end > wp[j]!.time });
     k = j + 1;
   }
