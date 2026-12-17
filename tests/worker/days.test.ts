@@ -5,7 +5,7 @@ import type { PipelineResult } from '../../src/core/pipeline';
 import type { Item, Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { PIPELINE_VERSION } from '../../src/core/pipeline';
-import { buildTracks, downsample, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
+import { buildTracks, downsample, noStopRows, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
 import { storeOf } from '../../src/core/doordash';
 import { writeWork } from '../../src/storage/work';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
@@ -466,5 +466,24 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
       if (row.answer !== null) expect(row.answer.text).toBe(t.category!.value.replaceAll('_', ' '));
     }
     expect((items()[drives[0]!.seq] as Trip).category!.value).toBe('personal');
+  });
+});
+
+describe('SEG-07, REV-05: "No stop here" answers on the day view (design 0048)', () => {
+  const said = (start: number, end: number) => ({ kind: 'kept' as const, key: `SEG-07/${start}/${end}/40/-90`, value: { rule: 'SEG-07', start, end, position: { lat: 40, lng: -90 }, noStop: true } });
+  const joined = (start: number, end: number): Item => ({ ...trip(start, end), evidence: [{ rule: 'SEG-07', note: 'no stop for the stay of 10 min from a to b, by your answer (No stop here)' }] }) as Item;
+
+  it('main path: the answer goes to the joined drive trip that holds its stay, with the day', () => {
+    const items = [stop(at(5, 8), at(5, 9)), joined(at(5, 9), at(5, 11)), stop(at(5, 11), at(5, 12)), trip(at(5, 12), at(5, 13)), stop(at(5, 13), at(5, 14))];
+    const rows = noStopRows([said(at(5, 9, 40), at(5, 9, 50))], items, 10, TZ);
+    expect(Object.keys(rows)).toEqual(['11']);
+    expect(rows[11]).toEqual([{ ...said(at(5, 9, 40), at(5, 9, 50)), day: '2026-01-05' }]);
+  });
+
+  it('failure path: an answer that matches no joined trip, a "Leave as computed" answer and a walk go to no row', () => {
+    const items = [stop(at(5, 8), at(5, 9)), joined(at(5, 9), at(5, 11)), stop(at(5, 11), at(5, 12)), trip(at(5, 12), at(5, 13)), stop(at(5, 13), at(5, 14))];
+    expect(noStopRows([said(at(5, 12, 20), at(5, 12, 40))], items, 0, TZ)).toEqual({}); // the stay is in a trip without the evidence line
+    expect(noStopRows([{ ...said(at(5, 9, 40), at(5, 9, 50)), value: { rule: 'SEG-07', start: at(5, 9, 40), end: at(5, 9, 50), position: { lat: 40, lng: -90 } } }], items, 0, TZ)).toEqual({});
+    expect(noStopRows([said(at(5, 9, 40), at(5, 9, 50))], [{ ...joined(at(5, 9), at(5, 11)), mode: 'walk' } as Item], 0, TZ)).toEqual({});
   });
 });

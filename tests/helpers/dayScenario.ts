@@ -48,6 +48,8 @@ export interface DayScenario {
   droppedFixes?: [number, number, number][];
   /** `keptFacts`: REV-07's kept facts, `dashcam:file-N` each. */
   drives?: { start: number; end: number; answer: DriveAnswer['answer']; keptFacts?: string[] }[];
+  /** SEG-07 (design 0048): stays the user answered "No stop here", as minutes and the stay's mean position. */
+  noStops?: { start: number; end: number; at: XY }[];
   halts?: { start: number; end: number; at: XY; answer: HaltAnswer['answer'] }[];
   /** Further dashcam periods (their `car` blocks only), for overlap cases. */
   more?: DayScenario[];
@@ -158,6 +160,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     answers: {
       drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer, ...(d.keptFacts ? { keptFacts: d.keptFacts } : {}) })),
       halts: (sc.halts ?? []).map((h) => ({ start: at(h.start), end: at(h.end), position: plane(...h.at), answer: h.answer })),
+      noStops: (sc.noStops ?? []).map((n) => ({ start: at(n.start), end: at(n.end), position: plane(...n.at) })),
     },
     venues: (sc.venues ?? []).map((v) => ({ store: v.store, position: plane(...v.at) })),
     carPos,

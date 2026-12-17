@@ -266,6 +266,24 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
 }
 
 /**
+ * SEG-07, REV-05 (design 0048): the stored "No stop here" answers each on the drive trip that carries SEG-07's evidence line for
+ * it and holds the middle of the answer's stay, keyed by seq. An answer that matches no such trip goes to no row (it is listed
+ * on the Review page).
+ */
+export function noStopRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StoredAnswer[]> {
+  const out: Record<number, StoredAnswer[]> = {};
+  for (const s of stored) {
+    const v = s.value as { start: number; end: number; noStop?: boolean };
+    if (s.kind !== 'kept' || v.noStop !== true) continue;
+    const mid = (v.start + v.end) / 2;
+    const i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= mid && mid <= it.end
+      && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));
+    if (i >= 0) (out[first + i] ??= []).push({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) });
+  }
+  return out;
+}
+
+/**
  * EVT-08 d, CAN-06 (design 0037): the texts whose time `inDay` holds, from the stored offers, information texts and markers.
  * A marker belongs to the text with the same time, store and kind; `items` start at `first`.
  */
@@ -344,7 +362,8 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     .map(({ s, v }): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) }));
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
-    vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone) };
+    vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
+    noStopRows: noStopRows(readAnswers(vault, ['kept']), items, req.first, timeZone) };
 }
 
 const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01

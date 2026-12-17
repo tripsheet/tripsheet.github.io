@@ -51,6 +51,19 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     putAnswer(vault, 'kept', { rule: 'CAN-05', start: 1, end: 2 });
     expect(vault.selectObjects('SELECT key FROM answer ORDER BY seq').map((r) => r.key)).toEqual(['SEG-07/1/2/40.7/-74', 'CAN-05/1/2']);
   });
+  it('design 0048: noStop is accepted only as true on SEG-07 with a position, and its key equals "Leave as computed"', () => {
+    expect(SHAPES.kept({ ...ok, noStop: true })).toBe(true);
+    expect(SHAPES.kept({ ...ok, noStop: false })).toBe(false);
+    expect(SHAPES.kept({ rule: 'SEG-07', start: 1, end: 2, noStop: true })).toBe(false);
+    expect(SHAPES.kept({ rule: 'SEG-08', start: 1, end: 2, position: pt, noStop: true })).toBe(false);
+    expect(SHAPES.kept({ rule: 'CAN-05', start: 1, end: 2, noStop: true })).toBe(false);
+    putAnswer(vault, 'kept', { rule: 'SEG-07', start: 1, end: 2, position: pt });
+    putAnswer(vault, 'kept', { rule: 'SEG-07', start: 1, end: 2, position: pt, noStop: true });
+    const rows = vault.selectObjects('SELECT key, json FROM answer');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.key).toBe('SEG-07/1/2/40.7/-74');
+    expect(String(rows[0]!.json)).toContain('noStop');
+  });
   it('refuses a rule outside KEPT_RULES, an extra field, a bad range or a bad position', () => {
     expect(SHAPES.kept({ ...ok, rule: 'CLS-09' })).toBe(false);
     expect(SHAPES.kept({ ...ok, extra: 1 })).toBe(false);

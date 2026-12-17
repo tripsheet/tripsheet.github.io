@@ -63,7 +63,20 @@ export interface GoogleCtx {
   sessions: readonly TimeRange[];
   places: readonly KnownPlace[];
   drives: readonly DriveAnswer[];
+  /** SEG-07, REV-08: the stays the user answered "No stop here" to. */
+  noStops: readonly NoStop[];
 }
+/** REV-08: an answer's (or an item's) time range and position. */
+export interface KeptKey { start: number; end: number; position?: LatLng }
+/** SEG-07 (design 0048): a rejected stay; the answer always has a position. */
+export interface NoStop { start: number; end: number; position: LatLng }
+const KEPT_TOLERANCE_MS = 2 * 60_000;
+const KEPT_RADIUS_METERS = 200;
+/** REV-08: an answer matches an item by start and end within 2 min and position within 200 m; one matcher for REV-08, SEG-07 and SEG-08. */
+export const keptKeyMatches = (a: KeptKey, b: KeptKey): boolean =>
+  Math.abs(a.start - b.start) <= KEPT_TOLERANCE_MS && Math.abs(a.end - b.end) <= KEPT_TOLERANCE_MS
+  && (a.position === undefined ? b.position === undefined
+    : b.position !== undefined && haversineMeters(a.position, b.position) <= KEPT_RADIUS_METERS);
 export interface RangeSpec {
   start: number; end: number;
   left: 'data' | 'seam'; right: 'data' | 'seam';
@@ -586,7 +599,8 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   for (let i = 0; i < items.length; ) {
     const t = items[i] as WItem;
     if (t.kind !== 'trip' || t.mode !== 'drive' || t.lost) { i++; continue; }
-    const split = splitDwell(ctx, items, i, t) ?? (t.activities.length === 1 ? splitLoop(ctx, items, i, t) : null);
+    const skip: TimeRange[] = [];
+    const split = splitDwell(ctx, items, i, t, skip) ?? (t.activities.length === 1 ? splitLoop(ctx, items, i, t, skip) : null);
     if (split) { items = split; i += 3; } else i++;
   }
   // SEG-15 on every drive piece left by SEG-07 and SEG-08.
@@ -626,7 +640,7 @@ function endStops(items: readonly Item[], i: number, t: WTrip): [LatLng, LatLng]
 }
 
 /** SEG-08: a drive that starts and ends at one place with DIST-02's distance is split at the waypoint nearest a known place. */
-function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
+function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip, skip: readonly TimeRange[]): Item[] | null {
   const a = ctx.facts.activities[t.activities[0]!]!;
   if (t.parts.length !== 1 || t.start !== a.start || t.end !== a.end) return null;
   // SEG-14: "the same place" and "the ends" are the end stops' positions, not Google's activity endpoints (issue #103).
@@ -634,6 +648,7 @@ function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   if (haversineMeters(from, to) >= LOOP_METERS || !dist02Applies(a, ctx.facts.points)) return null;
   let best: { p: PathPoint; d: number } | null = null;
   for (const p of pointsIn(ctx.facts.points, t.start, t.end)) {
+    if (skip.some((w) => p.time >= w.start && p.time <= w.end)) continue; // SEG-08: not inside a stay SEG-07 rejected (design 0048)
     if (haversineMeters(p, from) <= LOOP_END_METERS || haversineMeters(p, to) <= LOOP_END_METERS) continue;
     for (const k of ctx.places) {
       if (!placeHolds(k, p, p.time, p.time)) continue; // LOC-01: a home only within its window (issue #85)
@@ -755,9 +770,10 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
  * SEG-07: a drive with a stationary period becomes trip, stop, trip (issue #228, D-68). (a) At a known place: the
  * consecutive waypoints inside it, one being enough, stretched into the gaps on both sides at 25 mph (as SEG-15's gap
  * clause), from 5 min, in a drive of any length. (b) Elsewhere: 3 mph steps for 20 min, in a drive of 20 min or more.
- * Only the longest period; a (b) period that overlaps an (a) period does not count.
+ * Only the longest period; a (b) period that overlaps an (a) period does not count. `skip` receives the windows of the
+ * periods the user rejected (design 0048), for SEG-08.
  */
-function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
+function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip, skip: TimeRange[]): Item[] | null {
   const wp = pointsIn(ctx.facts.points, t.start, t.end);
   // SEG-14: "both end stops" are the stops' positions, not Google's activity endpoints (issue #94).
   const ends = endStops(items, i, t);
@@ -794,12 +810,27 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip)
     }
     flush(wp.length - 1);
   }
+  const meanOf = (p: Period): LatLng => {
+    const r = wp.slice(p.from, p.to + 1);
+    return { lat: r.reduce((x, q) => x + q.lat, 0) / r.length, lng: r.reduce((x, q) => x + q.lng, 0) / r.length };
+  };
+  // SEG-07 (design 0048): a period the user answered "No stop here" to does not count; an answer that matches no period does nothing.
+  const answerFor = (p: Period): NoStop | undefined => ctx.noStops.find((n) => keptKeyMatches(n, { start: p.start, end: p.end, position: meanOf(p) }));
+  const rejected = periods.filter((p) => answerFor(p) !== undefined);
+  // SEG-08 reads these: each rejected period joined with its answer's window.
+  for (const p of rejected) { const n = answerFor(p)!; skip.push({ start: Math.min(p.start, n.start), end: Math.max(p.end, n.end) }); }
   let best: Period | null = null;
-  for (const p of periods) if (!best || p.end - p.start > best.end - best.start) best = p;
-  if (!best) return null;
+  for (const p of periods.filter((q) => !rejected.includes(q))) if (!best || p.end - p.start > best.end - best.start) best = p;
+  if (!best) {
+    if (rejected.length > 0) {
+      const r = rejected.reduce((x, y) => (y.end - y.start > x.end - x.start ? y : x));
+      t.evidence = [...t.evidence, ev('SEG-07', `no stop for the stay of ${Math.round((r.end - r.start) / MINUTE_MS)} min from ${new Date(r.start).toISOString()} to ${new Date(r.end).toISOString()}, by your answer (No stop here)`)];
+    }
+    return null;
+  }
   const b: Period = best;
   const run = wp.slice(b.from, b.to + 1);
-  const mean = { lat: run.reduce((s, p) => s + p.lat, 0) / run.length, lng: run.reduce((s, p) => s + p.lng, 0) / run.length };
+  const mean = meanOf(b);
   const stop = stopAt(b.start, mean, 'timeline_point', 'a stationary period inside a Google drive, at its mean position', 'SEG-07');
   stop.end = b.end;
   if (b.place) {

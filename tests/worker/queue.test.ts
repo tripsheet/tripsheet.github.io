@@ -111,6 +111,17 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(loc.offers.map((o) => o.kind)).toEqual(['labels', 'notHome']);
   });
 
+  it('REV-05, REV-06: a SEG-07 item offers "Leave as computed" and "No stop here"; the approve is the first (design 0048)', () => {
+    const position = { lat: 41, lng: -91 };
+    writeSynthetic([{ rule: 'SEG-07', question: 'stop?', key: { start: at(5, 20), end: at(5, 30), position } }]);
+    const item = readQueue(vault, work).items.find((i) => i.rule === 'SEG-07')!;
+    const value = { rule: 'SEG-07', start: at(5, 20), end: at(5, 30), position };
+    expect(item.offers.map((o) => [o.label, o.kind])).toEqual([['Leave as computed', 'kept'], ['No stop here', 'kept']]);
+    expect(item.offers[1]!.value).toEqual({ ...value, noStop: true });
+    expect(item.approve).toBe(item.offers[0]);
+    expect(item.approve!.value).toEqual(value);
+  });
+
   it('bulk approve covers only approve-eligible items: SEG-09, FLX-03, SEG-12, SRC-07 and LOC-01 stay', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
