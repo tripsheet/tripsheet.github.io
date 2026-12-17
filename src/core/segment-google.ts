@@ -37,9 +37,11 @@ export const EVENT_EDGE_MS = 60_000;
 const SHORT_MS = 5 * MINUTE_MS;
 const SHORT_METERS = 500;
 /** SEG-07, SEG-08, SEG-15 */
-const DWELL_MIN_MS = 20 * MINUTE_MS;
+export const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
 const DWELL_MAX_MPS = 3 * 0.44704;
+/** SEG-07 a, SEG-13 e, SEG-15 (issue #228, D-68): standing at a known place counts from 5 min (SEG-11 c's N); elsewhere 20 min. */
+export const KNOWN_DWELL_MIN_MS = 5 * MINUTE_MS;
 /** SEG-15 (issue #135): a gap is a step of 20 min or more with no points; a city speed of 25 mph over the straight line places the departure or arrival inside it. */
 const GAP_MIN_MS = 20 * MINUTE_MS;
 const GAP_CITY_MPS = 25 * 0.44704;
@@ -519,30 +521,15 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     else joinStops(ctx, out, it);
   }
 
-  // SEG-08, then SEG-07 on every drive piece (v1: 6.1 before 6.4), each through splitTrip.
-  const dwell = (list: Item[], at: number): Item[] | null => {
-    const t = list[at] as WItem;
-    return t.kind === 'trip' && t.mode === 'drive' && !t.lost ? splitDwell(ctx, list, at, t) : null;
-  };
+  // SEG-07, then SEG-08 on a drive SEG-07 left whole (issue #228), each through splitTrip.
   let items: Item[] = out;
   for (let i = 0; i < items.length; ) {
     const t = items[i] as WItem;
     if (t.kind !== 'trip' || t.mode !== 'drive' || t.lost) { i++; continue; }
-    const loop = t.activities.length === 1 ? splitLoop(ctx, items, i, t) : null;
-    if (loop) {
-      items = loop;
-      let next = i + 3;
-      const second = dwell(items, i + 2);
-      if (second) { items = second; next += 2; }
-      const first = dwell(items, i);
-      if (first) { items = first; next += 2; }
-      i = next;
-      continue;
-    }
-    const split = splitDwell(ctx, items, i, t);
+    const split = splitDwell(ctx, items, i, t) ?? (t.activities.length === 1 ? splitLoop(ctx, items, i, t) : null);
     if (split) { items = split; i += 3; } else i++;
   }
-  // SEG-15 on every drive piece left by SEG-08 and SEG-07.
+  // SEG-15 on every drive piece left by SEG-07 and SEG-08.
   for (let i = 0; i < items.length; i++) {
     const t = items[i] as WItem;
     if (t.kind === 'trip' && t.mode === 'drive' && !t.lost) items = trimEdges(ctx, items, i, t) ?? items;
@@ -601,14 +588,35 @@ function splitLoop(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
 }
 
 // ---- SEG-07 and SEG-15 ----
+type Vertex = LatLng & { time: number };
 /** SEG-07, SEG-15: a step between two waypoints is stationary when it is at most 3 mph. */
-const still = (a: PathPoint, b: PathPoint): boolean => {
+const still = (a: Vertex, b: Vertex): boolean => {
   const dt = (b.time - a.time) / 1000;
   return dt > 0 && haversineMeters(a, b) / dt <= DWELL_MAX_MPS;
 };
+/** SEG-07 a, SEG-13 e, SEG-15 (issue #135): the time to drive the straight line at a city speed of 25 mph. */
+export const travelMs = (a: LatLng, b: LatLng): number => Math.round((haversineMeters(a, b) / GAP_CITY_MPS) * 1000);
+
+/** SEG-07 a, SEG-13 e, SEG-15 (issue #228, D-68): is `p` at a known place (a home within its validity window, or a labeled place) during [start, end]? */
+export const knownPlaceAt = (places: readonly KnownPlace[], p: LatLng, start: number, end: number): KnownPlace | undefined =>
+  places.find((k) => (k.kind === 'home' || k.kind === 'place') && placeHolds(k, p, start, end));
 
 /**
- * SEG-15 (issue #121): a stationary period of 20 min or more at the start or end of a drive, within 200 m of that
+ * SEG-15 (start side) and SEG-13 e (issue #228): when the car left the stop at `v[0]`. `v` runs from the stop through
+ * the vertices after it. The car stood while each vertex lies within 200 m of the stop and each step is at most 3 mph
+ * (two vertices at one instant count as standing). `k` is the last vertex of that walk. After it the next vertex is
+ * away: when `gap(k)` allows, the car left shortly before it, at 25 mph over the straight line from the last vertex at
+ * the stop and never before that vertex (issue #135); otherwise it left at the last vertex.
+ */
+export function walkToDeparture(v: readonly Vertex[], stop: LatLng, gap: (k: number) => boolean): { k: number; at: number } {
+  let k = 0;
+  while (k + 1 < v.length && haversineMeters(v[k + 1]!, stop) <= DWELL_END_METERS && (v[k]!.time === v[k + 1]!.time || still(v[k]!, v[k + 1]!))) k++;
+  const last = v[k]!, next = v[k + 1];
+  return { k, at: next && gap(k) ? Math.max(last.time, next.time - travelMs(last, next)) : last.time };
+}
+
+/**
+ * SEG-15 (issue #121): a stationary period of 20 min (5 min at a known place, issue #228) at the start or end of a drive, within 200 m of that
  * end's stop, belongs to the stop: the trip starts at the period's last waypoint (or ends at its first), or, when a
  * gap with no points follows and the next point is already away, shortly before that point (issue #135). The stop
  * grows to meet it, so the sequence stays a tiling. No review: the raw points decide (Kirill, 2026-12-09, #74).
@@ -618,31 +626,31 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   const wp = pointsIn(ctx.facts.points, t.start, t.end);
   if (wp.length === 0) return null;
   const [from, to] = endStops(items, i, t);
-  const near = (p: PathPoint, e: LatLng) => haversineMeters(p, e) <= DWELL_END_METERS;
+  const near = (p: Vertex, e: LatLng) => haversineMeters(p, e) <= DWELL_END_METERS;
   // The stop itself, at the trip's start or end, is the first vertex of the walk: a phone logs few points while
   // standing, so the period runs from the trip's edge, not from its first waypoint.
   const anchor = (e: LatLng, time: number): PathPoint => ({ ...wp[0]!, lat: e.lat, lng: e.lng, time });
   // Two vertices at one instant, both near the stop (a waypoint on the trip's edge), stay put.
-  const stays = (a: PathPoint, b: PathPoint) => a.time === b.time || still(a, b);
+  const stays = (a: Vertex, b: Vertex) => a.time === b.time || still(a, b);
   // A point is moving when the step to (or from) its neighbour is faster than standing; a gap with no movement on
   // either side cannot tell when the car left, so it stays as it is.
-  const moving = (a: PathPoint, b: PathPoint) => a.time !== b.time && !still(a, b);
-  const travelMs = (a: LatLng, b: LatLng) => Math.round((haversineMeters(a, b) / GAP_CITY_MPS) * 1000);
+  const moving = (a: Vertex, b: Vertex) => a.time !== b.time && !still(a, b);
+  // Issue #228: the standing minimum, and the gap's, are 5 min when the stop lies at a known place.
+  const minAt = (e: LatLng, time: number) => (knownPlaceAt(ctx.places, e, time, time) ? KNOWN_DWELL_MIN_MS : DWELL_MIN_MS);
   let start = t.start, end = t.end, leftInGap = false, cameInGap = false;
   if (before?.kind === 'stop') {
+    const min = minAt(from, t.start);
     const v = [anchor(from, t.start), ...wp];
-    let k = 0;
-    while (k + 1 < v.length && near(v[k + 1]!, from) && stays(v[k]!, v[k + 1]!)) k++;
     // Issue #135: after standing at the stop the points stop, and the next one is already away and moving: the car
     // left shortly before it, at a city speed over the straight line, never before the last point at the stop.
-    const last = v[k]!, next = v[k + 1];
-    let s = last.time;
-    if (last.time > t.start && next && !near(next, from) && next.time - last.time >= GAP_MIN_MS && moving(next, v[k + 2] ?? anchor(to, t.end))) {
-      s = Math.max(last.time, next.time - travelMs(last, next));
-    }
-    if (s - t.start >= DWELL_MIN_MS) { start = s; leftInGap = s > last.time; }
+    const { k, at: s } = walkToDeparture(v, from, (k) => {
+      const next = v[k + 1]!;
+      return v[k]!.time > t.start && !near(next, from) && next.time - v[k]!.time >= min && moving(next, v[k + 2] ?? anchor(to, t.end));
+    });
+    if (s - t.start >= min) { start = s; leftInGap = s > v[k]!.time; }
   }
   if (after?.kind === 'stop') {
+    const min = minAt(to, t.end);
     const v = [...wp, anchor(to, t.end)];
     let k = v.length - 1;
     while (k > 0 && near(v[k - 1]!, to) && stays(v[k - 1]!, v[k]!)) k--;
@@ -650,10 +658,10 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
     // shortly after that point.
     const first = v[k]!, prev = v[k - 1];
     let e = first.time;
-    if (first.time < t.end && prev && !near(prev, to) && first.time - prev.time >= GAP_MIN_MS && moving(v[k - 2] ?? anchor(from, t.start), prev)) {
+    if (first.time < t.end && prev && !near(prev, to) && first.time - prev.time >= min && moving(v[k - 2] ?? anchor(from, t.start), prev)) {
       e = Math.min(first.time, prev.time + travelMs(prev, first));
     }
-    if (t.end - e >= DWELL_MIN_MS) { end = e; cameInGap = e < first.time; }
+    if (t.end - e >= min) { end = e; cameInGap = e < first.time; }
   }
   // A drive whose points never leave its stops stays as it is (nothing shows when it moved).
   if ((start === t.start && end === t.end) || start >= end) return null;
@@ -683,31 +691,61 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   return out;
 }
 
-/** SEG-07: a drive of 20 min or more with a stationary period becomes trip, stop, trip. */
+/**
+ * SEG-07: a drive with a stationary period becomes trip, stop, trip (issue #228, D-68). (a) At a known place: the
+ * consecutive waypoints inside it, one being enough, stretched into the gaps on both sides at 25 mph (as SEG-15's gap
+ * clause), from 5 min, in a drive of any length. (b) Elsewhere: 3 mph steps for 20 min, in a drive of 20 min or more.
+ * Only the longest period; a (b) period that overlaps an (a) period does not count.
+ */
 function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip): Item[] | null {
-  if (t.end - t.start < DWELL_MIN_MS) return null;
   const wp = pointsIn(ctx.facts.points, t.start, t.end);
-  let best: { from: number; to: number } | null = null;
-  let from = -1;
   // SEG-14: "both end stops" are the stops' positions, not Google's activity endpoints (issue #94).
   const ends = endStops(items, i, t);
   const ok = (k: number) => ends.every((e) => haversineMeters(wp[k]!, e) > DWELL_END_METERS);
-  const flush = (to: number) => {
-    if (from >= 0 && to > from && wp[to]!.time - wp[from]!.time >= DWELL_MIN_MS && (!best || wp[to]!.time - wp[from]!.time > wp[best.to]!.time - wp[best.from]!.time)) best = { from, to };
-  };
-  for (let k = 0; k < wp.length; k++) {
-    if (!ok(k)) { flush(k - 1); from = -1; continue; }
-    if (from < 0) { from = k; continue; }
-    if (!still(wp[k - 1]!, wp[k]!)) { flush(k - 1); from = k; }
+  interface Period { from: number; to: number; start: number; end: number; place?: KnownPlace; gap: boolean }
+  const periods: Period[] = [];
+  // SEG-07 (a)
+  for (let k = 0; k < wp.length; ) {
+    const place = ok(k) ? knownPlaceAt(ctx.places, wp[k]!, wp[k]!.time, wp[k]!.time) : undefined;
+    if (!place) { k++; continue; }
+    let j = k;
+    while (j + 1 < wp.length && ok(j + 1) && placeHolds(place, wp[j + 1]!, wp[j + 1]!.time, wp[j + 1]!.time)) j++;
+    const prev = wp[k - 1], next = wp[j + 1];
+    // Stretch into a side's gap only when that gap is 5 min or more (design 0046): slow traffic is no stay.
+    const before = prev?.time ?? t.start, after = next?.time ?? t.end;
+    const start = wp[k]!.time - before >= KNOWN_DWELL_MIN_MS ? Math.min(wp[k]!.time, before + travelMs(prev ?? ends[0], wp[k]!)) : wp[k]!.time;
+    const end = after - wp[j]!.time >= KNOWN_DWELL_MIN_MS ? Math.max(wp[j]!.time, after - travelMs(wp[j]!, next ?? ends[1])) : wp[j]!.time;
+    if (end - start >= KNOWN_DWELL_MIN_MS && start > t.start && end < t.end) periods.push({ from: k, to: j, start, end, place, gap: start < wp[k]!.time || end > wp[j]!.time });
+    k = j + 1;
   }
-  flush(wp.length - 1);
+  // SEG-07 (b): only in a drive of 20 min or more, and only where no (a) period lies.
+  if (t.end - t.start >= DWELL_MIN_MS) {
+    const known = periods.length;
+    let from = -1;
+    const flush = (to: number) => {
+      if (from < 0 || to <= from || wp[to]!.time - wp[from]!.time < DWELL_MIN_MS) return;
+      const start = wp[from]!.time, end = wp[to]!.time;
+      if (!periods.slice(0, known).some((a) => a.start < end && a.end > start)) periods.push({ from, to, start, end, gap: false });
+    };
+    for (let k = 0; k < wp.length; k++) {
+      if (!ok(k)) { flush(k - 1); from = -1; continue; }
+      if (from < 0) { from = k; continue; }
+      if (!still(wp[k - 1]!, wp[k]!)) { flush(k - 1); from = k; }
+    }
+    flush(wp.length - 1);
+  }
+  let best: Period | null = null;
+  for (const p of periods) if (!best || p.end - p.start > best.end - best.start) best = p;
   if (!best) return null;
-  const b = best as { from: number; to: number };
+  const b: Period = best;
   const run = wp.slice(b.from, b.to + 1);
   const mean = { lat: run.reduce((s, p) => s + p.lat, 0) / run.length, lng: run.reduce((s, p) => s + p.lng, 0) / run.length };
-  const stop = stopAt(run[0]!.time, mean, 'timeline_point', 'a stationary period inside a Google drive, at its mean position', 'SEG-07');
-  stop.end = run[run.length - 1]!.time;
+  const stop = stopAt(b.start, mean, 'timeline_point', 'a stationary period inside a Google drive, at its mean position', 'SEG-07');
+  stop.end = b.end;
+  if (b.place) {
+    const mins = Math.round((b.end - b.start) / MINUTE_MS);
+    stop.evidence = [ev('SEG-07', `a stay of ${mins} min at the known place ${b.place.id} inside a Google drive, at the mean position of ${run.length} waypoint(s)${b.gap ? '; its start or end was placed in a gap with no points, at 25 mph over the straight line to the nearest point' : ''}`)];
+  }
   stop.reviews.push({ rule: 'SEG-07', question: 'The car seems to have stopped during this drive. Was there a stop?', key: { start: stop.start, end: stop.end, position: mean } });
   return splitTrip(items, i, stop);
 }
-

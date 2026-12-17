@@ -1,0 +1,510 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "parked at home, silent 60 min, the car did not move: the trip starts at the first fix (issue #228, case 3)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      66
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at home, silent 60 min, the car moved 300 m: the Google stretch starts at the departure (issue #228, case 3)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 300
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3300,
+      0
+     ],
+     "points": false
+    }
+   ],
+   "points": [
+    [
+     2,
+     0,
+     0
+    ],
+    [
+     20,
+     5,
+     0
+    ],
+    [
+     64,
+     290,
+     0
+    ],
+    [
+     66,
+     500,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a 3 min silence at home keeps D-43: the trip starts with the silence (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 3,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      10
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at home, silent 60 min, the car moved 180 m, both sides closed: the home stop runs to the departure (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 180
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "parked at an unlabeled place, silent 30 min, the car did not move: the silence is part of the stop (issue #228, Q1)",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 30,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      40
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at an unlabeled place, silent 15 min, the car did not move: under 20 min, D-43 stands (issue #228, Q1)",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 15,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      25
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "parked at home, silent 60 min, the car moved 3 km, no Google points: the trip starts when the straight line at 25 mph needs it (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 3000
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at home, a Google visit ends inside a moved silence: its end is the departure (issue #228, D-43)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 3000
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "an edge Google drive 3 min before an open first fix keeps Google's start, at an unknown place (issue #228)",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 40,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      42,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "points": false
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     25,
+     5,
+     0
+    ],
+    [
+     41,
+     10,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "an edge Google drive 3 min before an open first fix keeps Google's start, at home (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 40,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      42,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "points": false
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     25,
+     5,
+     0
+    ],
+    [
+     41,
+     10,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a far-side visit that starts before the last point at the stop drops the departure (the zero-length drive is pre-existing, as in the 400 m case) (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 180
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      20,
+      75
+     ],
+     "at": [
+      90,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     30,
+     90,
+     0
+    ],
+    [
+     50,
+     90,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "parked at home, moved 3 km, a far-side visit starts at minute 50: the drive runs from the departure to it (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      50,
+      75
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  }
+ ]
+}
