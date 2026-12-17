@@ -1,6 +1,6 @@
 // Known places: home, regular places, labels, learned gas stations (design 0012; rules LOC-01 to LOC-05).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
-import { clusterWithin, haversineMeters, placeHolds, type LatLng } from './geo';
+import { clusterWithin, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Evidence, Inferred, KnownPlace, LabelKind, Review, Stop } from './segment';
 import type { TimeRange, Visit } from './timeline';
 
@@ -197,7 +197,7 @@ export function findRegularPlaces(stops: readonly Stop[], homes: readonly Home[]
       id: `place-${i + 1}`, center: c.center, radius: PLACE_RADIUS_METERS,
       stops: c.members.map((s) => ({ start: s.start, end: s.end })),
       label: null, labelMeters: null, confidence: PLACE_CONFIDENCE,
-      evidence: [evidence('LOC-02', `${c.members.length} stops longer than 2 h; farthest ${Math.round(c.spread)} m from the center`)],
+      evidence: [evidence('LOC-02', `${c.members.length} stops longer than 2 h; farthest ${distanceText(c.spread)} from the center`)],
     }));
 
   // LOC-03: nearest pairs first, one label per place and one place per label.
@@ -212,7 +212,7 @@ export function findRegularPlaces(stops: readonly Stop[], homes: readonly Home[]
     usedLabels.add(l.id);
     p.label = l.id;
     p.labelMeters = meters;
-    p.evidence.push(evidence('LOC-03', `label "${l.name}" ${Math.round(meters)} m from the place`));
+    p.evidence.push(evidence('LOC-03', `label "${l.name}" ${distanceText(meters)} from the place`));
   }
   return places;
 }
@@ -226,7 +226,7 @@ export function learnStations(answers: readonly GasYes[]): Station[] {
     const placeIds = [...new Set(members.flatMap((a) => (a.placeId === null ? [] : [a.placeId])))].sort();
     return {
       id: `station-${i + 1}`, center, radius: Math.max(STATION_MIN_RADIUS_METERS, spread), placeIds, answers: members.length,
-      evidence: [evidence('LOC-04', `${members.length} gas station answers (the user's own); farthest ${Math.round(spread)} m from the center`)],
+      evidence: [evidence('LOC-04', `${members.length} gas station answers (the user's own); farthest ${distanceText(spread)} from the center`)],
     };
   });
 }

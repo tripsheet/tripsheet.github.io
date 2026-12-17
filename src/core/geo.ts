@@ -77,3 +77,16 @@ export function clusterWithin(points: readonly LatLng[], meters: number): number
   });
   return [...groups.values()].sort((a, b) => a[0]! - b[0]!);
 }
+
+export const METERS_PER_MILE = 1609.344;
+const METERS_PER_FOOT = 0.3048;
+
+/**
+ * OUT-14 (issue #230): a distance for a text the user reads, in US units. Under 0.1 mi in whole feet; under 10 mi
+ * in miles with 2 decimals, so that two close distances still differ; from 10 mi with 1 decimal. Internal values stay meters.
+ */
+export function distanceText(meters: number): string {
+  const mi = meters / METERS_PER_MILE;
+  if (mi < 0.1) return `${Math.round(meters / METERS_PER_FOOT)} ft`;
+  return `${mi.toFixed(mi < 10 ? 2 : 1)} mi`;
+}

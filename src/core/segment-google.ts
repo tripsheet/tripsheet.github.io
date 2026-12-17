@@ -1,6 +1,6 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
-import { haversineMeters, placeHolds, type LatLng } from './geo';
+import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
@@ -343,10 +343,10 @@ function seamTimeWith(ctx: GoogleCtx, a: SeamSide, b: SeamSide, seam: number, pt
 }
 
 const seamNote = (ms: number, side: 'end of' | 'start of', line: number): string =>
-  `${Math.round(ms / 1000)} s taken from the ${side} the stop: the straight line ${Math.round(line)} m at 25 mph, at least ${CAMERA_INIT_MS / 1000} s`;
+  `${Math.round(ms / 1000)} s taken from the ${side} the stop: the straight line ${distanceText(line)} at 25 mph, at least ${CAMERA_INIT_MS / 1000} s`;
 /** SEG-16: the evidence of the drive and of each stop that gave time. */
 export const seamEvidence = (r: SeamTime): { drive: Evidence; earlier: Evidence | null; later: Evidence | null } => ({
-  drive: ev('SEG-16', `${Math.round((r.end - r.start) / 1000)} s taken from the stops: the straight line ${Math.round(r.line)} m at 25 mph, at least ${CAMERA_INIT_MS / 1000} s`),
+  drive: ev('SEG-16', `${Math.round((r.end - r.start) / 1000)} s taken from the stops: the straight line ${distanceText(r.line)} at 25 mph, at least ${CAMERA_INIT_MS / 1000} s`),
   earlier: r.fromEarlier > 0 ? ev('SEG-16', seamNote(r.fromEarlier, 'end of', r.line)) : null,
   later: r.fromLater > 0 ? ev('SEG-16', seamNote(r.fromLater, 'start of', r.line)) : null,
 });
@@ -377,7 +377,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const line = haversineMeters(from, to);
   const far = known || line > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
-  const evidence = [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(line)} m apart`)];
+  const evidence = [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`)];
   // SEG-16: a drive between touching stops takes its time from them. The camera's stop is fixed (SEG-14 a, b).
   if (mode === 'drive' && start === end && line > 0) {
     const r = seamTime(ctx, { start: a.start, end: a.end, pos: from, fixed: a.src === 'dash' }, { start: b.start, end: b.end, pos: to, fixed: b.src === 'dash' }, start, move);

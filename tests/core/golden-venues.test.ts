@@ -81,7 +81,7 @@ describe('compareVenues (issue #145)', () => {
   it('counts sites, chained sites and Google visits dropped by the dashcam (design 0024)', () => {
     const chained: Venue[] = [0, 1, 2].map((i) => ({ ...venue('Alpha Diner', 10 + i * 9 * DEG_PER_100M, 20, 1, 'learned', i), site: 0 }));
     const r = compareVenues([], { observations: [], venues: chained, pins: [], reviews: [], skipped: [
-      { order: 'g1', reason: `${DASHCAM_WINS_REASON} 470 m from dashcam observation c2 of Alpha Diner; the dashcam wins (D-51)` },
+      { order: 'g1', reason: `${DASHCAM_WINS_REASON} 0.29 mi from dashcam observation c2 of Alpha Diner; the dashcam wins (D-51)` },
       { order: 'g2', reason: 'VEN-01: the stop is at a home' },
     ] });
     expect(r).toMatchObject({ severalPlaces: 1, severalSites: 0, wideSites: 1, droppedByDashcam: 1 });

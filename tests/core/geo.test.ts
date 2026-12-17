@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clusterWithin, haversineMeters, parseTimelineLatLng, type LatLng } from '../../src/core/geo';
+import { clusterWithin, distanceText, haversineMeters, parseTimelineLatLng, type LatLng } from '../../src/core/geo';
 
 describe('parseTimelineLatLng (SRC-02)', () => {
   it('parses the degree-sign format used by Google Timeline', () => {
@@ -32,5 +32,15 @@ describe('clusterWithin (LOC-01, LOC-02, LOC-04 a)', () => {
     const sets = (groups: number[][], map: (i: number) => number) =>
       groups.map((g) => g.map(map).sort((a, b) => a - b).join()).sort();
     expect(sets(clusterWithin(shuffled, 150), (i) => order[i]!)).toEqual(sets(clusterWithin(pts, 150), (i) => i));
+  });
+});
+
+describe('distanceText (OUT-14, issue #230)', () => {
+  it('shows feet under 0.1 mi and miles from there, never meters', () => {
+    expect(distanceText(20)).toBe('66 ft');
+    expect(distanceText(160)).toBe('525 ft');
+    expect(distanceText(1114)).toBe('0.69 mi');
+    expect(distanceText(1095)).toBe('0.68 mi');
+    expect(distanceText(20_000)).toBe('12.4 mi');
   });
 });

@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; distances meters.
 import type { DistCtx } from './distance';
 import { orderEvents, type Order } from './doordash';
-import { haversineMeters, placeHolds, type LatLng } from './geo';
+import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
@@ -58,7 +58,6 @@ export function answerTargets(answers: readonly TimeRange[], drives: readonly Ti
 const FLEX_SHORT_STOP_MS = 10 * MINUTE_MS;
 const FLEX_MIN_STOPS = 3;
 const M_PER_DEG = 111_195;
-const MILE_M = 1609.344;
 
 const SURE = 0.9;
 const CONFIDENT_PERSONAL = 0.8;
@@ -92,7 +91,6 @@ export interface ClassifyInput {
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
 /** REV-07 (a): answers that an order in hand contradicts (D-26). */
 const NOT_BUSINESS: readonly Category[] = ['personal', 'commute_to_dash', 'commute_from_dash', 'commute_to_flex', 'commute_from_flex', 'commute_accepted'];
-const mi = (m: number): string => (m / MILE_M).toFixed(1);
 
 function lowerBound(xs: readonly number[], t: number): number {
   let lo = 0, hi = xs.length;
@@ -410,10 +408,10 @@ export function classify(input: ClassifyInput): Item[] {
     const v = nearVenue(stopOf(E).position.value)[0];
     if (v && gasAt[E] === null && t.end - t.start < CANCEL_TRIP_MS && near3h(k)) {
       const bracketed = anyIn(t.start - BRACKET_MS, t.start) && anyIn(t.end, t.end + BRACKET_MS) && !home[E];
-      const note = `ends ${Math.round(v.meters)} m from ${v.store}, no order in hand, an order event within 3 hours`;
+      const note = `ends ${distanceText(v.meters)} from ${v.store}, no order in hand, an order event within 3 hours`;
       return bracketed
         ? { value: 'cancelled_order', confidence: WEAK, evidence: [ev('CLS-07', `${note}; order events within 15 min on both sides`)], rule: 'CLS-07', reviews: [] }
-        : asked('cancelled_order', 'CLS-07', note, t, `Did you drive to ${v.store} for an order that was cancelled? ${mi(haversineMeters(stopOf(S).position.value, stopOf(E).position.value))} mi, no order event for it.`);
+        : asked('cancelled_order', 'CLS-07', note, t, `Did you drive to ${v.store} for an order that was cancelled? ${distanceText(haversineMeters(stopOf(S).position.value, stopOf(E).position.value))}, no order event for it.`);
     }
     // CLS-08
     if (!anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)) {
@@ -437,7 +435,7 @@ export function classify(input: ClassifyInput): Item[] {
     if (sum > DETOUR_RATIO * line && sum - line > DETOUR_EXTRA_M) {
       for (const k of [h - 1, h + 1]) {
         detour.add(k);
-        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `A detour home with an order in hand: ${mi(sum)} mi around the home stop against ${mi(line)} mi in a straight line. Is the whole drive business?`));
+        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `A detour home with an order in hand: ${distanceText(sum)} around the home stop against ${distanceText(line)} in a straight line. Is the whole drive business?`));
       }
     }
   });
@@ -503,7 +501,7 @@ export function classify(input: ClassifyInput): Item[] {
     const line = haversineMeters(S, E), dist = t.distance?.value;
     if (dist !== undefined && line >= DETOUR_MIN_LINE_M && dist > DETOUR_RATIO * line && dist > line + DETOUR_EXTRA_M) {
       const ratio = dist / line;
-      const fact = `distance ${mi(dist)} mi is ${ratio.toFixed(1)} times the straight line of ${mi(line)} mi`;
+      const fact = `distance ${distanceText(dist)} is ${ratio.toFixed(1)} times the straight line of ${distanceText(line)}`;
       if (r.value === 'to_pickup' || r.value === 'delivery' || r.value === 'flex' || confidentPersonal) { // Q2 (answered 2026-12-09, option b): flex only records the ratio
         r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only`));
       } else {
@@ -518,10 +516,10 @@ export function classify(input: ClassifyInput): Item[] {
         const cands = far !== null && !excluded ? nearVenue(far) : [];
         if (cands.length > 0) {
           r.evidence.push(ev('CAN-04', `${fact}; a venue near the farthest point: ${cands.map((c) => c.store).join(', ')}`));
-          r.reviews.push(tripReview(t, 'CAN-04', `Possible cancelled order? This drive of ${mi(dist)} mi went ${Math.round(farM)} m off the straight line, near ${cands.map((c) => c.store).join(', ')}.`));
+          r.reviews.push(tripReview(t, 'CAN-04', `Possible cancelled order? This drive of ${distanceText(dist)} went ${distanceText(farM)} off the straight line, near ${cands.map((c) => c.store).join(', ')}.`));
         } else if (ratio > LARGE_DETOUR_RATIO) {
           r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point`));
-          r.reviews.push(tripReview(t, 'CAN-04', `Large detour: ${mi(dist)} mi for a straight line of ${mi(line)} mi, and no venue near the farthest point. What was this drive?`));
+          r.reviews.push(tripReview(t, 'CAN-04', `Large detour: ${distanceText(dist)} for a straight line of ${distanceText(line)}, and no venue near the farthest point. What was this drive?`));
         } else r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point, ratio recorded only`));
       }
     }
