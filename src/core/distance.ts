@@ -254,10 +254,11 @@ function fromActivities(
   let ratioChecked = false;
   // DIST-04 (issue #230): which distance was rejected and why, for the review text.
   let rejected: string;
+  const part = legs.length > 1 ? 'part of this drive' : 'this drive';
   if (!trusted) {
     rejected = legs.some(({ m }) => m.meters === null)
-      ? 'Google gave no distance for this drive'
-      : 'Google\'s distance covers more than this drive (its activity reaches past the drive\'s stops)';
+      ? `Google gave no distance for ${part}`
+      : `Google's activity for ${part} reaches past the drive, so its distance is not this drive's alone`;
     // DIST-04: no Google distance counts as a substitution; the trip takes the padded waypoint path.
     value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${distanceText(padded)}`));
@@ -272,14 +273,16 @@ function fromActivities(
     const f = t.whole === undefined ? 1 : pathFraction(t, w, points, standing);
     value = total * f; source = 'activity';
     substituted = legs.some(({ m }) => m.dist02);
-    rejected = `Google's distance (${distanceText(legs.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0))}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
+    const bugged = legs.filter(({ m }) => m.dist02);
+    rejected = `Google's distance for ${bugged.length < legs.length ? 'part of this drive' : 'this drive'} (${distanceText(bugged.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0))}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
     const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${standing.length > 0 ? ' of the drive without the standing at its stops' : ''}`;
     evidence.push(ev('DIST-01', `Google's distance ${distanceText(total)}${share}`));
     if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used, ${distanceText(total)}`));
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
       evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));
-      rejected = `${substituted ? 'The path through Google\'s points' : 'Google\'s distance'} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
+      const whose = substituted ? 'The path through Google\'s points' : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
+      rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;
     }
   }
@@ -293,17 +296,17 @@ function fromActivities(
     if (!supported) {
       const why: string[] = [];
       if (inside.length < SUPPORT_POINTS || !(mins > 0 && inside.length / mins >= SUPPORT_POINTS_PER_MIN)) {
-        why.push(`only ${plural(inside.length, 'recorded point')} in ${min1(t.end - t.start)}`);
+        why.push(inside.length === 0 ? `no recorded points in ${min1(t.end - t.start)}` : `only ${plural(inside.length, 'recorded point')} in ${min1(t.end - t.start)}`);
       }
       if (ratioChecked && line <= 0) why.push('the drive ends where it started, so the path cannot be compared with a straight line');
-      else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(1)} times as long as the straight line between the stops (${distanceText(line)})`);
+      else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);
       const note = why.join('; ');
       evidence.push(ev('DIST-04', `not well supported: ${note}`));
       // DIST-04, D-32: the road check (DIST-09, issue #19) is not built yet; the text says it will come.
       reviews.push({
         rule: 'DIST-04', key,
-        question: `${rejected}, so the app used the path through the ${plural(inside.length, 'recorded point')} between the stops instead: ${distanceText(value)}. `
-          + `That path is uncertain: ${note}. Later the app will be able to check it against the distance on roads. Is ${distanceText(value)} right?`,
+        question: `${rejected}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : `the path through the ${plural(inside.length, 'recorded point')} between the stops`} instead: ${distanceText(value)}. `
+          + `That distance is uncertain: ${note}. Later the app will be able to check it against the distance on roads. Is ${distanceText(value)} right?`,
       });
     }
   }

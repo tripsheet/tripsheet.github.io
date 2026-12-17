@@ -88,5 +88,6 @@ const METERS_PER_FOOT = 0.3048;
 export function distanceText(meters: number): string {
   const mi = meters / METERS_PER_MILE;
   if (mi < 0.1) return `${Math.round(meters / METERS_PER_FOOT)} ft`;
-  return `${mi.toFixed(mi < 10 ? 2 : 1)} mi`;
+  const two = mi.toFixed(2);
+  return `${Number(two) < 10 ? two : mi.toFixed(1)} mi`;
 }

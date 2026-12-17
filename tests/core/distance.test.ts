@@ -67,6 +67,18 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(t.confidence).toBeLessThanOrEqual(0.5);
     expect(t.reviews[0]!.question).toContain('only 2 recorded points in 10.0 min');
   });
+  it('issue #230: the DIST-04 question says what was rejected and why, and what replaced it', () => {
+    const q = drive('DIST-02-round-trip-bug', '2 points').reviews[0]!.question;
+    expect(q).toMatch(/^Google's distance for this drive \(164 ft\) is far shorter than the path through its own recorded points, .* so the app used the path through the 2 recorded points between the stops instead: 1\.86 mi\. /);
+    // Google gave no distance: with no points the replacement is the straight line; one point is singular.
+    const noDistance = (points: [number, number, number][]): string => {
+      const day = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0] }, { visit: [20, 60], at: [3000, 0] }], points });
+      day.facts.activities[0] = { ...day.facts.activities[0]!, distanceMeters: null };
+      return trips(buildTimeline(day).items)[0]!.reviews.find((r) => r.rule === 'DIST-04')!.question;
+    };
+    expect(noDistance([])).toMatch(/^Google gave no distance for this drive, so the app used the straight line between the stops instead: 1\.86 mi\. That distance is uncertain: no recorded points in 10\.0 min\./);
+    expect(noDistance([[15, 1500, 0]])).toContain('the path through the 1 recorded point between the stops instead: 1.86 mi. That distance is uncertain: only 1 recorded point in 10.0 min.');
+  });
   it('D-40: a dense loop back to the start (straight line 0) takes the path with no review', () => {
     const t = drive('DIST-02-round-trip-bug', 'a dense loop');
     expect(t.distance!.value).toBeGreaterThan(2900);
@@ -103,7 +115,7 @@ describe('DIST-03: the straight-line floor', () => {
     // Issue #230: the question names the rejected distance and why, the replacement, and the later road check, in miles.
     const q = t.reviews[0]!.question;
     expect(q).toMatch(/^Google's distance \(0\.19 mi\) is shorter than the straight line between the drive's stops \(0\.62 mi\), so the app used the path through the \d+ recorded points between the stops instead: \d\.\d\d mi\. /);
-    expect(q).toContain('it is 2.9 times as long as the straight line between the stops (0.62 mi)');
+    expect(q).toContain('it is 2.89 times as long as the straight line between the stops (0.62 mi)');
     expect(q).toContain('check it against the distance on roads');
     expect(q).not.toMatch(/\d m\b/);
   });
