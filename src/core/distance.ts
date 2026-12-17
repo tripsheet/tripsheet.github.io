@@ -1,7 +1,7 @@
 // Trip distances (design 0014; rules DIST-01 to DIST-08 and DIST-10's trip evidence). Pure: no DOM, network,
 // storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is not here.
 import type { ClockPeriod } from './dashcam';
-import { haversineMeters, type LatLng } from './geo';
+import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
@@ -44,7 +44,7 @@ export interface DistCtx {
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
-const m0 = (m: number): string => `${Math.round(m)} m`;
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 const min1 = (ms: number): string => `${(ms / MINUTE_MS).toFixed(1)} min`;
 
 /** DIST-10: outliers dropped inside [start, end], ends included: Timeline points, raw positions and fixes of usable clock periods. */
@@ -160,11 +160,11 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     const sum = trackLen + joins;
     if (used.length > 0) measuredBy = used;
     const gaps = gapMs(used, t.start, t.end);
-    const evidence = [ev('DIST-07', `track ${m0(trackLen)}, joins ${m0(joins)}, dashcam missing ${min1(gaps)}`)];
-    if (sum < line) evidence.push(ev('DIST-07', `raised to the straight line between the stops, ${m0(line)}`));
+    const evidence = [ev('DIST-07', `track ${distanceText(trackLen)}, joins ${distanceText(joins)}, dashcam missing ${min1(gaps)}`)];
+    if (sum < line) evidence.push(ev('DIST-07', `raised to the straight line between the stops, ${distanceText(line)}`));
     for (const i of t.activities) {
       const a = ctx.facts.activities[i]!;
-      if (wholeIn(a, t.start, t.end)) evidence.push(ev('DIST-07', `for reference only, Google's distance for its activity ${m0(googleMeters(a, points, a.from, a.to))}`));
+      if (wholeIn(a, t.start, t.end)) evidence.push(ev('DIST-07', `for reference only, Google's distance for its activity ${distanceText(googleMeters(a, points, a.from, a.to))}`));
     }
     const reviewed = gaps > GAPS_REVIEW_MS;
     if (reviewed) reviews.push({ rule: 'DIST-07', question: `The dashcam is missing for ${Math.round(gaps / MINUTE_MS)} min of this trip; its distance there comes from Timeline points. Is it right?`, key });
@@ -175,40 +175,40 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // activities (D-37 Q1 joined a drive to lost movement or a SEG-13 d piece) is measured piece by piece.
     routeUnknown = true;
     const note = t.activities.length === 0
-      ? `route unknown; the straight line between the stops, ${m0(line)}`
+      ? `route unknown; the straight line between the stops, ${distanceText(line)}`
       : '';
     d = t.activities.length === 0
       ? { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] }
       : mixed(t, A, B, line, ctx);
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
     if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06')) {
-      reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${m0(d.value)} (straight lines where there are no Timeline points). Is it right?`, key });
+      reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${distanceText(d.value)} (straight lines where there are no Timeline points). Is it right?`, key });
     }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
-    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${insideT.length} Timeline points between the stops, ${m0(paddedT)}; straight line ${m0(line)}`)] };
+    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${insideT.length} Timeline points between the stops, ${distanceText(paddedT)}; straight line ${distanceText(line)}`)] };
     // SEG-13 d: a stretch of more than 2 mi in a silence where the car moved asks whether the dashcam was off.
     if (d.value > TWO_MILES_M && ctx.silences.some((s) => s.start < t.end && s.end > t.start && s.meters !== null && s.meters > MOVED_M)) {
-      reviews.push({ rule: 'SEG-13', question: `The car moved ${m0(d.value)} while the dashcam was silent. Was the dashcam off for this drive?`, key });
+      reviews.push({ rule: 'SEG-13', question: `The car moved ${distanceText(d.value)} while the dashcam was silent. Was the dashcam off for this drive?`, key });
     }
   } else if (t.activities.length > 0) {
     // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
     d = coveredByPositions(t, A, B, line, ctx) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
   } else {
     // SEG-03: a gap drive shown by raw points.
-    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${m0(paddedT)}`)] };
+    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };
   }
 
   // SEG-05: absorbed drives carry their meters into this one.
-  if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${m0(t.carryInMeters)} of an absorbed drive added`)); }
+  if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added`)); }
   // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
   // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
   if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && !routeUnknown) {
     if (denselyTracked(measuredBy, t.start, t.end)) {
-      d.evidence.push(ev('DIST-08', `${m0(d.value)} in ${min1(durMs)}, under 2 mph, measured by a dense track (${measuredBy.length} points); not reviewed`));
+      d.evidence.push(ev('DIST-08', `${distanceText(d.value)} in ${min1(durMs)}, under 2 mph, measured by a dense track (${measuredBy.length} points); not reviewed`));
     } else {
       reviews.push({ rule: 'DIST-08', question: 'This drive averages under 2 mph; its distance is probably understated.', key });
-      d.evidence.push(ev('DIST-08', `${m0(d.value)} in ${min1(durMs)}, under 2 mph`));
+      d.evidence.push(ev('DIST-08', `${distanceText(d.value)} in ${min1(durMs)}, under 2 mph`));
       d.confidence = Math.min(d.confidence, REVIEW_CONFIDENCE);
     }
   }
@@ -230,11 +230,11 @@ function coveredByPositions(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: D
   const used = pointsIn(ctx.facts.track, t.start, t.end);
   const path = pathMeters([A, ...used, B]);
   const nPositions = used.filter((p) => 'accuracy' in p).length;
-  const evidence = [ev('DIST-11', `path through ${nPositions} raw positions and ${used.length - nPositions} Timeline points between the stops, ${m0(path)}; straight line ${m0(line)}`)];
+  const evidence = [ev('DIST-11', `path through ${nPositions} raw positions and ${used.length - nPositions} Timeline points between the stops, ${distanceText(path)}; straight line ${distanceText(line)}`)];
   const points = ctx.facts.points;
   for (const i of t.activities) {
     const a = ctx.facts.activities[i]!;
-    if (a.start >= t.start - EDGE_MS && a.end <= t.end + EDGE_MS) evidence.push(ev('DIST-11', `for reference only, Google's distance for its activity ${m0(googleMeters(a, points, a.from, a.to))}`));
+    if (a.start >= t.start - EDGE_MS && a.end <= t.end + EDGE_MS) evidence.push(ev('DIST-11', `for reference only, Google's distance for its activity ${distanceText(googleMeters(a, points, a.from, a.to))}`));
   }
   return { value: Math.max(path, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence };
 }
@@ -252,10 +252,16 @@ function fromActivities(
   let value: number, source: Distance['source'], substituted: boolean;
   // DIST-04 (D-40): DIST-02 fixes a known Google bug; only a DIST-03 or missing-distance substitution checks the ratio.
   let ratioChecked = false;
+  // DIST-04 (issue #230): which distance was rejected and why, for the review text.
+  let rejected: string;
+  const part = legs.length > 1 ? 'part of this drive' : 'this drive';
   if (!trusted) {
+    rejected = legs.some(({ m }) => m.meters === null)
+      ? `Google gave no distance for ${part}`
+      : `Google's activity for ${part} reaches past the drive, so its distance is not this drive's alone`;
     // DIST-04: no Google distance counts as a substitution; the trip takes the padded waypoint path.
     value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
-    evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${m0(padded)}`));
+    evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${distanceText(padded)}`));
   } else {
     const total = legs.reduce((sum, { m }) => sum + m.meters!, 0);
     // DIST-05 (issues #124, #126): Google's own distance (DIST-01) holds none of the standing the parent gave to its
@@ -267,12 +273,16 @@ function fromActivities(
     const f = t.whole === undefined ? 1 : pathFraction(t, w, points, standing);
     value = total * f; source = 'activity';
     substituted = legs.some(({ m }) => m.dist02);
+    const bugged = legs.filter(({ m }) => m.dist02);
+    rejected = `Google's distance for ${bugged.length < legs.length ? 'part of this drive' : 'this drive'} (${distanceText(bugged.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0))}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
     const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${standing.length > 0 ? ' of the drive without the standing at its stops' : ''}`;
-    evidence.push(ev('DIST-01', `Google's distance ${m0(total)}${share}`));
-    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used, ${m0(total)}`));
+    evidence.push(ev('DIST-01', `Google's distance ${distanceText(total)}${share}`));
+    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used, ${distanceText(total)}`));
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
-      evidence.push(ev('DIST-03', `${m0(value)} is under the straight line ${m0(line)}; the waypoint path padded with the stops is used, ${m0(padded)}`));
+      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));
+      const whose = substituted ? 'The path through Google\'s points' : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
+      rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;
     }
   }
@@ -284,9 +294,20 @@ function fromActivities(
       && (!ratioChecked || (line > 0 && value / line <= SUPPORT_RATIO));
     confidence = supported ? SUBSTITUTED_CONFIDENCE : REVIEW_CONFIDENCE;
     if (!supported) {
-      const note = `${inside.length} waypoints in ${min1(t.end - t.start)}, ${m0(value)} against a straight line of ${m0(line)}`;
+      const why: string[] = [];
+      if (inside.length < SUPPORT_POINTS || !(mins > 0 && inside.length / mins >= SUPPORT_POINTS_PER_MIN)) {
+        why.push(inside.length === 0 ? `no recorded points in ${min1(t.end - t.start)}` : `only ${plural(inside.length, 'recorded point')} in ${min1(t.end - t.start)}`);
+      }
+      if (ratioChecked && line <= 0) why.push('the drive ends where it started, so the path cannot be compared with a straight line');
+      else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);
+      const note = why.join('; ');
       evidence.push(ev('DIST-04', `not well supported: ${note}`));
-      reviews.push({ rule: 'DIST-04', question: `The distance of this drive was replaced by a waypoint path (${note}). Is it right?`, key });
+      // DIST-04, D-32: the road check (DIST-09, issue #19) is not built yet; the text says it will come.
+      reviews.push({
+        rule: 'DIST-04', key,
+        question: `${rejected}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : `the path through the ${plural(inside.length, 'recorded point')} between the stops`} instead: ${distanceText(value)}. `
+          + `That distance is uncertain: ${note}. Later the app will be able to check it against the distance on roads. Is ${distanceText(value)} right?`,
+      });
     }
   }
   return { value, source, confidence, evidence };
@@ -320,6 +341,6 @@ function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Dist
   stretch(t.end, B);
   return {
     value: Math.max(sum, line), source: 'points', confidence: REVIEW_CONFIDENCE,
-    evidence: [ev('DIST-06', `route partly unknown: ${acts.length} Google activities, ${stretches} stretches without one measured through Timeline points or straight lines (${m0(stretchMeters)}); total ${m0(sum)}, straight line ${m0(line)}`)],
+    evidence: [ev('DIST-06', `route partly unknown: ${acts.length} Google activities, ${stretches} stretches without one measured through Timeline points or straight lines (${distanceText(stretchMeters)}); total ${distanceText(sum)}, straight line ${distanceText(line)}`)],
   };
 }

@@ -65,7 +65,19 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(rules(t)).toEqual(['DIST-04']);
     expect(t.distance!.confidence).toBe(0.5);
     expect(t.confidence).toBeLessThanOrEqual(0.5);
-    expect(t.reviews[0]!.question).toContain('2 waypoints in 10.0 min');
+    expect(t.reviews[0]!.question).toContain('only 2 recorded points in 10.0 min');
+  });
+  it('issue #230: the DIST-04 question says what was rejected and why, and what replaced it', () => {
+    const q = drive('DIST-02-round-trip-bug', '2 points').reviews[0]!.question;
+    expect(q).toMatch(/^Google's distance for this drive \(164 ft\) is far shorter than the path through its own recorded points, .* so the app used the path through the 2 recorded points between the stops instead: 1\.86 mi\. /);
+    // Google gave no distance: with no points the replacement is the straight line; one point is singular.
+    const noDistance = (points: [number, number, number][]): string => {
+      const day = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0] }, { visit: [20, 60], at: [3000, 0] }], points });
+      day.facts.activities[0] = { ...day.facts.activities[0]!, distanceMeters: null };
+      return trips(buildTimeline(day).items)[0]!.reviews.find((r) => r.rule === 'DIST-04')!.question;
+    };
+    expect(noDistance([])).toMatch(/^Google gave no distance for this drive, so the app used the straight line between the stops instead: 1\.86 mi\. That distance is uncertain: no recorded points in 10\.0 min\./);
+    expect(noDistance([[15, 1500, 0]])).toContain('the path through the 1 recorded point between the stops instead: 1.86 mi. That distance is uncertain: only 1 recorded point in 10.0 min.');
   });
   it('D-40: a dense loop back to the start (straight line 0) takes the path with no review', () => {
     const t = drive('DIST-02-round-trip-bug', 'a dense loop');
@@ -100,6 +112,12 @@ describe('DIST-03: the straight-line floor', () => {
     expect(t.distance!.source).toBe('points');
     expect(t.distance!.value).toBeGreaterThan(1800);
     expect(rules(t)).toEqual(['DIST-04']);
+    // Issue #230: the question names the rejected distance and why, the replacement, and the later road check, in miles.
+    const q = t.reviews[0]!.question;
+    expect(q).toMatch(/^Google's distance \(0\.19 mi\) is shorter than the straight line between the drive's stops \(0\.62 mi\), so the app used the path through the \d+ recorded points between the stops instead: \d\.\d\d mi\. /);
+    expect(q).toContain('it is 2.89 times as long as the straight line between the stops (0.62 mi)');
+    expect(q).toContain('check it against the distance on roads');
+    expect(q).not.toMatch(/\d m\b/);
   });
   it('activityMeters plus DIST-03 is googleMeters', () => {
     const leg = { start: 0, end: 600_000, from: plane(0, 0), to: plane(1000, 0), distanceMeters: 300 };
@@ -202,7 +220,7 @@ describe('DIST-07: the dashcam distance', () => {
     expect(t.reviews).toEqual([]);
     expect(t.distance!.evidence.some((e) => e.rule === 'DIST-07' && e.note.includes('Google') && e.note.includes('reference only'))).toBe(true);
     // Google's 4 km is itself raised to the straight line between its ends by DIST-03; the reference shows that.
-    expect(t.distance!.evidence.find((e) => e.note.includes('reference only'))!.note).toContain('5000 m');
+    expect(t.distance!.evidence.find((e) => e.note.includes('reference only'))!.note).toContain('3.11 mi');
   });
   it('a 2 min camera gap: track_gaps, 0.9, no review', () => {
     const t = drive('DIST-07-partly-covered', 'a 2 min');
@@ -304,7 +322,7 @@ describe('SEG-05 carry in the distance', () => {
     const ctx = ctxOf({ facts: expandDay(fixture('DIST-01-google-distance', 'a Google drive')).facts });
     const { distance } = measureTrip(carried, items[0] as Stop, items[2] as Stop, ctx);
     expect(distance.value).toBeCloseTo(3800, 0);
-    expect(distance.evidence.some((e) => e.rule === 'SEG-05' && e.note.includes('500 m'))).toBe(true);
+    expect(distance.evidence.some((e) => e.rule === 'SEG-05' && e.note.includes('0.31 mi'))).toBe(true);
   });
 });
 
@@ -332,7 +350,7 @@ describe('DIST-11: raw positions measure a covered drive (D-54, regression for m
     expect(t.reviews).toEqual([]);
     expect(t.distance!.evidence.map((e) => e.rule)).toEqual(['DIST-11', 'DIST-11']);
     expect(t.distance!.evidence[0]!.note).toContain('41 raw positions');
-    expect(t.distance!.evidence[1]!.note).toContain('3300 m');
+    expect(t.distance!.evidence[1]!.note).toContain('2.05 mi');
   });
   it('a 6 min hole in the positions, or fewer than 3, keeps Google: the same distance as with no positions (critical failure path)', () => {
     for (const name of ['a 6 min hole', 'only 2 positions']) {

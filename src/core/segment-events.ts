@@ -2,7 +2,7 @@
 // Every order event inside the data's span ends up on exactly one stop; trips are split where an event has no stop.
 import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
-import { haversineMeters, placeHolds, type LatLng } from './geo';
+import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
 import { addStanding, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
@@ -151,7 +151,6 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   for (const it of out) if (it.kind === 'stop') for (const e of it.events) placed.push({ e, stop: it });
   placed.sort((a, b) => a.e.time - b.e.time);
   const noun = { pickup: 'pickups', delivery: 'deliveries' } as const;
-  const miles = (m: number): string => (m / 1609.344).toFixed(m < 160.9344 ? 2 : 1);
   for (let k = 1; k < placed.length; k++) {
     const a = placed[k - 1]!, b = placed[k]!;
     if (a.e.kind !== b.e.kind || a.stop === b.stop || b.e.time - a.e.time >= CLOSE_EVENTS_MS) continue;
@@ -160,11 +159,11 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     const line = haversineMeters(a.stop.position.value, b.stop.position.value);
     const need = travelMs(a.stop.position.value, b.stop.position.value);
     const plausible = need <= gap;
-    b.e.evidence.push(ev('EVT-06', `another ${a.e.kind} ${Math.round((b.e.time - a.e.time) / 1000)} s earlier on a different stop ${Math.round(line)} m away, ${Math.round(gap / 1000)} s after leaving it (${Math.round(need / 1000)} s at 25 mph): ${plausible ? 'the move is plausible' : 'too far for the time'}`));
+    b.e.evidence.push(ev('EVT-06', `another ${a.e.kind} ${Math.round((b.e.time - a.e.time) / 1000)} s earlier on a different stop ${distanceText(line)} away, ${Math.round(gap / 1000)} s after leaving it (${Math.round(need / 1000)} s at 25 mph): ${plausible ? 'the move is plausible' : 'too far for the time'}`));
     if (plausible) continue;
     b.e.confidence = Math.min(b.e.confidence, REVIEW_CONFIDENCE);
     b.stop.confidence = Math.min(b.stop.confidence, REVIEW_CONFIDENCE);
-    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${noun[b.e.kind]} ${Math.round((b.e.time - a.e.time) / 1000)} s apart at stops ${miles(line)} mi apart in a straight line, too far to drive in that time. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
+    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${noun[b.e.kind]} ${Math.round((b.e.time - a.e.time) / 1000)} s apart at stops ${distanceText(line)} apart in a straight line, too far to drive in that time. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
   }
   for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
   return { items: out, unattached };

@@ -1,6 +1,6 @@
 // Venue registry from pickup observations and manual venues (design 0012; rules VEN-01 to VEN-05, VEN-07).
 // Pure: no DOM, network, storage, clock or randomness. Recomputed from all observations on every build.
-import { clusterWithin, haversineMeters, placeHolds, type LatLng } from './geo';
+import { clusterWithin, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource, Review } from './segment';
 import type { TimeRange } from './timeline';
 
@@ -125,7 +125,7 @@ export function buildRegistry(
         if (m <= limit) continue;
         reviews.push({
           rule: 'VEN-04',
-          question: `A different branch of ${store}? This pickup stop is ${Math.round(m)} m from where you placed the store.`,
+          question: `A different branch of ${store}? This pickup stop is ${distanceText(m)} from where you placed the store.`,
           key: { ...o.stop, position: o.position },
         });
       }
@@ -141,7 +141,7 @@ export function buildRegistry(
       let near = cams[0]!, d = haversineMeters(o.position, near.position);
       for (const c of cams) { const m = haversineMeters(o.position, c.position); if (m < d) { near = c; d = m; } }
       if (d > SAME_SITE_METERS) return true;
-      skip(o, `${DASHCAM_WINS_REASON} ${Math.round(d)} m from dashcam observation ${near.order} of ${store}; the dashcam wins (D-51)`);
+      skip(o, `${DASHCAM_WINS_REASON} ${distanceText(d)} from dashcam observation ${near.order} of ${store}; the dashcam wins (D-51)`);
       dropped.push(o);
       return false;
     });
@@ -170,7 +170,7 @@ export function buildRegistry(
       const old = g.filter((i) => fromHistory.has(used[i]!.order)).length;
       if (old > 0) ev.push(evidence('STO-13', `${g.length} pickups, ${old} of them from removed history`));
       if (groups.length > 1) {
-        ev.push(evidence('VEN-01', `place ${place + 1} of ${groups.length}, site ${site + 1} of ${siteGroups.length} of ${store} (${PLACE_JOIN_METERS} m places, ${SAME_SITE_METERS / 1000} km sites)`));
+        ev.push(evidence('VEN-01', `place ${place + 1} of ${groups.length}, site ${site + 1} of ${siteGroups.length} of ${store} (${distanceText(PLACE_JOIN_METERS)} places, ${distanceText(SAME_SITE_METERS)} sites)`));
       }
       venues.push({
         store, place, site, center, radius: farthest(center, ps), source: 'learned',

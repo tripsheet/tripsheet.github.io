@@ -3,7 +3,7 @@
 import type { ClockPeriod, ClockQuestion } from './dashcam';
 import { measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
-import { haversineMeters, type LatLng } from './geo';
+import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
@@ -238,7 +238,7 @@ export function checkTimeline(items: readonly Item[]): string[] {
       for (const p of it.parts) { if (p.start !== at || p.end < p.start) tiles = false; at = p.end; }
       if (!tiles || at !== it.end) problems.push(`trip ${i} has parts that do not tile it`);
       // SEG-01, SEG-16: a drive with distance has a positive duration.
-      if (it.mode === 'drive' && it.distance !== null && it.distance.value > 0 && it.end <= it.start) problems.push(`drive ${i} covers ${Math.round(it.distance.value)} m in no time`);
+      if (it.mode === 'drive' && it.distance !== null && it.distance.value > 0 && it.end <= it.start) problems.push(`drive ${i} covers ${distanceText(it.distance.value)} in no time`);
     }
   });
   return problems;
@@ -359,7 +359,6 @@ function standingFix(fx: readonly TimedPoint[], idx: number, limit: number): num
 // ---- helpers ----
 const evidence = (rule: string, note: string): Evidence => ({ rule, note });
 const fmtPos = (p: LatLng): string => `(${p.lat.toFixed(5)}, ${p.lng.toFixed(5)})`;
-const meters0 = (m: number): string => `${Math.round(m)} m`;
 
 /** Dashcam spans of fixes first..last, split at fix gaps over 60 s, with timeline parts between (DIST-07 a, d). */
 function runParts(period: number, fx: readonly TimedPoint[], first: number, last: number): TripPart[] {
@@ -602,12 +601,12 @@ export function buildTimeline(input: BuildInput): Timeline {
       const trip: WTrip = {
         kind: 'trip', start: r.extStart, end: r.extEnd, mode: 'drive', src: 'dash',
         parts: runParts(D.period, fx, r.first, r.last), activities: [], route: null, awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null,
-        confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-11', `run of ${meters0(r.meters)} of track`)], reviews: [],
+        confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-11', `run of ${distanceText(r.meters)} of track`)], reviews: [],
         from: fx[r.first]!, to: fx[r.last]!, noMode: false, lost: false, meters: r.meters,
       };
       if (r.edge) {
         trip.evidence.push(evidence('SEG-11', 'starts at the first fix after the dashcam silence (GPS acquiring)'));
-        if (r.meters < RUN_MIN_METERS) trip.evidence.push(evidence('SEG-11', `kept though under ${RUN_MIN_METERS} m: the car moved ${meters0(haversineMeters(fx[r.first - 1] ?? fx[r.first]!, fx[r.first]!))} across the silence`));
+        if (r.meters < RUN_MIN_METERS) trip.evidence.push(evidence('SEG-11', `kept though under ${distanceText(RUN_MIN_METERS)}: the car moved ${distanceText(haversineMeters(fx[r.first - 1] ?? fx[r.first]!, fx[r.first]!))} across the silence`));
       }
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
       // SEG-12, REV-07 (c) (design 0019 Q2): a taxi or other answer whose drive this run overlaps by more than 2 min; applied below.
@@ -714,7 +713,7 @@ export function buildTimeline(input: BuildInput): Timeline {
             if (s) {
               // SEG-13 d: each drive of a stretch is a drive of the car, confidence 0.8, evidence both fixes and the distance.
               if (!it.lost && it.evidence.every((e) => e.rule !== 'SEG-03')) it.confidence = Math.min(it.confidence, GOOGLE_CONFIDENCE);
-              it.evidence.push(evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
+              it.evidence.push(evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
             }
           }
           if (p.standing) standingReview(items, p.standing.answer, p.standing.facts);
@@ -768,7 +767,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           if (s.verdict !== 'not_moved' || s.start < p.start || s.end > p.end) continue;
           const target = stopAt(s.start);
           target.confidence = Math.min(target.confidence, SILENCE_STOP_CONFIDENCE);
-          target.evidence.push(evidence('SEG-13', `the car did not move across the silence: fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)} are ${meters0(s.meters ?? 0)} apart`));
+          target.evidence.push(evidence('SEG-13', `the car did not move across the silence: fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)} are ${distanceText(s.meters ?? 0)} apart`));
         }
         // SEG-13 e: the standing before a silence belongs to this stop, with evidence of where the departure was placed.
         for (const { s } of sils) {
@@ -898,7 +897,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
         kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
         awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
-        evidence: [evidence('SEG-13', `the car moved ${meters0(s.meters ?? 0)} while the dashcam was silent and Google shows no drive`), evidence('DIST-06', 'route unknown')],
+        evidence: [evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and Google shows no drive`), evidence('DIST-06', 'route unknown')],
         reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
         from, to, noMode: false, lost: false, meters: null,
       });
@@ -1065,7 +1064,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     if (next) { next.carryInMeters += it.carryMeters; it.carryMeters = 0; }
     else {
       it.confidence = Math.min(it.confidence, REVIEW_CONFIDENCE);
-      it.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${meters0(it.carryMeters)} has no later drive trip to carry into.`, key: { start: it.start, end: it.end } });
+      it.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(it.carryMeters)} has no later drive trip to carry into.`, key: { start: it.start, end: it.end } });
     }
   });
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.

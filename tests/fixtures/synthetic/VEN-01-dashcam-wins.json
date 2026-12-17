@@ -12,7 +12,7 @@
       ],
       "expectFolded": [["c1", "c2", "c3"], ["g2"]],
       "expectSkipped": ["g1"],
-      "skipNote": "470 m from dashcam observation c2"
+      "skipNote": "0.29 mi from dashcam observation c2"
     },
     {
       "name": "the same Google visits with no dashcam stop: both kept",
