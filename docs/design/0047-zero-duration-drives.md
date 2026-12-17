@@ -91,8 +91,10 @@ silence's edge, and the stop's position is the camera's, SEG-14 a, b) or when SE
 it (the departure). A free edge gives time: the earlier stop first, then the later stop for
 the rest. A stop gives no time across one of its order events (an event at the seam instant
 is the earlier stop's, EVT-01) and never more than it has; when SEG-03's raw points show the
-move, the drive stays between those two points. A Google stop of a stretch that gives all its
-time is dropped, and the drive runs to the camera side (SEG-13 d). The drive keeps its review
+move, the drive stays between those two points while that leaves it time (a point at a fixed
+edge's instant leaves none: the fixed edge wins and the points bound nothing). A Google stop of a
+stretch that gives all its time is dropped, and the drive runs to the camera side (SEG-13 d), or
+to the dropped stop's end when that stop ended before the stretch's edge. The drive keeps its review
 (SEG-03 or DIST-06) and its distance rule; the drive and each stop that gave time get the
 evidence line "SEG-16: N s taken from the end of / start of the stop: the straight line X m
 at 25 mph, at least 90 s". Why the earlier stop first: Google detects departures late (SEG-13
@@ -156,7 +158,8 @@ stops, and EVT-03 moves a boundary only to an event strictly inside the trip.
 Why positive by construction: some edge is always free. Both edges fixed would need the camera
 at two places at one instant. A Google stop reaching a camera fix from more than 150 m away is
 already cut 3 min before it (SEG-13 b), so the gap is not empty; within 150 m it is the same
-stay. Points: `q` is later than `p` (SEG-03's scan).
+stay. Points: `q` is later than `p` (SEG-03's scan), but with one edge fixed `q` can sit at the
+seam itself (seeded day 192); the points bound is then dropped and the free edge gives.
 
 ## 6. Edge cases
 
@@ -195,8 +198,10 @@ Main path (tests/core/segment.test.ts):
 Critical failure path:
 
 - A new case in SEG-03-gap-no-points.json, "touching visits 2 km apart, a pickup 30 s before
-  the seam and a delivery 60 s after": the drive runs from the pickup to 179 s later, both
-  events stay on their stops, distance 2000 m.
+  the seam and a delivery 60 s after": the delivery bounds the later stop, so the
+  drive gets only the 90 s its stops can give, short of the 179 s allowance: 30 s from the earlier stop (to the pickup) and
+  60 s from the later (to the delivery), 29.5 to 31 min; both events stay on their stops,
+  distance 2000 m.
 
 Synthetic fixtures: the existing ones above, plus that one case. Expected `pattern` strings and
 review lists do not change.
