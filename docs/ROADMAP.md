@@ -40,12 +40,12 @@ difference; the starting values were checked in design 0016 and RULES.md.
 
 ## Phase 3 — App
 
-- [ ] Storage: SQLite on OPFS, vault, export and import
-- [ ] ~~Vault import of v1's data~~ dropped (D-50): instead, v2's learned store centers are checked
+- [x] Storage: SQLite on OPFS, vault, export and import
+- [x] ~~Vault import of v1's data~~ dropped (D-50): instead, v2's learned store centers are checked
       against v1's on golden data (issue #145)
-- [ ] Import screen, day view with map, review queue, report and export
-- [ ] Amazon Flex bulk marking (D-09)
-- [ ] PWA install and offline use
+- [x] Import screen, day view with map, review queue, report and export
+- [x] Amazon Flex bulk marking (D-09)
+- [x] PWA install and offline use
 
 Order of the remaining work (agreed with Kirill 2026-12-12, updated the same day after #77, #180, #179,
 #149, #191, #193 and #150 were merged): what changes the figures first, then the outputs built on them, then
@@ -64,7 +64,9 @@ what does not change the figures.
 Until #19 (phase 4), trips whose distance or existence is in doubt stay in review (D-52), so they are not in
 the IRS log during the gate's full-cycle check.
 
-**Gate:** Kirill runs the full cycle on his own data in the browser.
+**Gate:** Kirill runs the full cycle on his own data in the browser. Passed 2026-12-17: all nine tasks above
+are merged, and Kirill ran the full cycle on his phone. His findings are filed as #228 (missed home stops, P1),
+#229 and #230 (P2) and #231 (placing a store by hand, needs a decision); #203, #205 and #212 stay open.
 
 ## Phase 4 — Maps and AI
 
