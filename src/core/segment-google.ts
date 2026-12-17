@@ -374,11 +374,12 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   // Exception, as in v1: home at one end and anything but a customer stop at the other.
   const homeException = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-  const far = known || haversineMeters(from, to) > GAP_DRIVE_METERS;
+  const line = haversineMeters(from, to);
+  const far = known || line > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
-  const evidence = [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(haversineMeters(from, to))} m apart`)];
+  const evidence = [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(line)} m apart`)];
   // SEG-16: a drive between touching stops takes its time from them. The camera's stop is fixed (SEG-14 a, b).
-  if (mode === 'drive' && start === end && haversineMeters(from, to) > 0) {
+  if (mode === 'drive' && start === end && line > 0) {
     const r = seamTime(ctx, { start: a.start, end: a.end, pos: from, fixed: a.src === 'dash' }, { start: b.start, end: b.end, pos: to, fixed: b.src === 'dash' }, start, move);
     const note = seamEvidence(r);
     if (r.end > r.start) {

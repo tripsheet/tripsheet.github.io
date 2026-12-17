@@ -7,7 +7,7 @@ import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
-import { absorbs, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type SeamSide } from './segment-google';
+import { absorbs, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -903,7 +903,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
         from, to, noMode: false, lost: false, meters: null,
       });
       // SEG-16: set the drive's time and the stops' edges from the result; the evidence names the stops that gave.
-      const giveTime = (drive: WTrip, r: ReturnType<typeof seamTime>, earlier: WStop | null, later: WStop | null): void => {
+      const giveTime = (drive: WTrip, r: SeamTime, earlier: WStop | null, later: WStop | null): void => {
         const note = seamEvidence(r);
         drive.start = r.start; drive.end = r.end;
         drive.parts = [{ source: 'timeline', start: r.start, end: r.end }];
@@ -913,7 +913,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
         if (later && note.later) { later.start = r.end; later.evidence.push(note.later); }
       };
       // SEG-16: the drive between the camera side and the Google stop `only` that fills the stretch's edge there.
-      const seamDriveAt = (only: WStop, gives: 'earlier' | 'later', camPos: LatLng): WItem[] => {
+      const seamDriveAt = (only: WStop, gives: 'earlier' | 'later', camPos: LatLng, farOpen: boolean): WItem[] => {
         const seam = gives === 'later' ? only.start : only.end;
         const cam: SeamSide = { start: seam, end: seam, pos: camPos, fixed: true };
         const g: SeamSide = { start: only.start, end: only.end, pos: only.position.value, fixed: false };
@@ -923,7 +923,8 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
         giveTime(drive, r, gives === 'earlier' ? only : null, gives === 'later' ? only : null);
         // A stop that gave all its time is dropped; the drive runs to the camera side.
         const gone = gives === 'later' ? only.start >= only.end : only.end <= only.start;
-        if (gone) return [drive];
+        // SEG-13 c: with the other side open the empty stretch extends that run instead; no DIST-06 drive.
+        if (gone) return farOpen ? [] : [drive];
         return gives === 'later' ? [drive, only] : [only, drive];
       };
       if (!items.some(isDriveTrip)) {
@@ -948,10 +949,10 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           // SEG-16: when the Google stop reaches the stretch's edge there, the drive has no time; the stop gives it. The camera side is fixed.
           if (farLeft) {
             if (openL) items = [only];
-            else if (block.start === only.start && haversineMeters(pl, only.position.value) > 0) items = seamDriveAt(only, 'later', pl);
+            else if (block.start === only.start && haversineMeters(pl, only.position.value) > 0) items = seamDriveAt(only, 'later', pl, openR);
             else items = [mk(block.start, only.start, pl, only.position.value), only];
           } else if (openR) items = [only];
-          else if (only.end === s.end && haversineMeters(pr, only.position.value) > 0) items = seamDriveAt(only, 'earlier', pr);
+          else if (only.end === s.end && haversineMeters(pr, only.position.value) > 0) items = seamDriveAt(only, 'earlier', pr, openL);
           else items = [only, mk(only.end, s.end, only.position.value, pr)];
         } else if (stops.length >= 2) {
           const first = stops[0]!, last = stops[stops.length - 1]!;

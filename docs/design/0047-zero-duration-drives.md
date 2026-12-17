@@ -85,10 +85,8 @@ Applied to docs/spec/RULES.md in this change.
 (d)'s drive is a drive with distance and its two stops touch (the earlier ends when the later
 starts, at the seam), the drive takes the move allowance from the stops: the longer of 90 s
 and the straight line between the two stops' positions (SEG-14) at 25 mph, the numbers of
-SEG-13 (e) (4) (D-68 (3)). A stop's edge at the seam is fixed, and gives nothing, when the
-camera saw the car at that stop then (the seam lies in dashcam time outside a silence or at a
-silence's edge, and the stop's position is the camera's, SEG-14 a, b) or when SEG-13 (e) placed
-it (the departure). A free edge gives time: the earlier stop first, then the later stop for
+SEG-13 (e) (4) (D-68 (3)). A dashcam stop's edge is fixed, and gives nothing (the stop's position is the camera's, SEG-14 a, b), and so is the
+edge SEG-13 (e) placed (the departure). A free edge gives time: the earlier stop first, then the later stop for
 the rest. A stop gives no time across one of its order events (an event at the seam instant
 is the earlier stop's, EVT-01) and never more than it has; when SEG-03's raw points show the
 move, the drive stays between those two points while that leaves it time (a point at a fixed
@@ -145,8 +143,7 @@ One pure helper in core, used by the two places that make these drives (two real
 Where it is called:
 
 - `gapTrip` (segment-google.ts:308), when start equals end after the points clause. An edge is
-  fixed when the stop is the camera's (`src === 'dash'`, position from a fix) and the seam is a
-  camera-seen instant.
+  fixed when the stop is the camera's (`src === 'dash'`).
 - `stitch`, SEG-13 (d) with one Google stop (segment.ts:920-925) or several (:926-929), when the
   drive would have zero length. The camera side is always fixed (a fix, or SEG-13 e's
   departure); the Google stop gives. If it gives all its time it is left out of `items`.
@@ -208,8 +205,14 @@ review lists do not change.
 
 Golden: the gate stays green (one drive on a golden day, no golden trip within 5 min of it). A
 count over `runPipeline` items gives 0 zero-duration drives with distance in p01 and p02, and
-the same total distance as before within rounding (only SEG-03 points drives may gain a few
-meters from points inside their new window). Report counts only.
+a changed total distance: SEG-03 points drives whose window was zero now take in the points between p and
+q (SEG-03: the distance is their path), which measured about 6 drives per period gaining distance, about +1.4 km
+in total per period. Other drives keep their distance. Report counts only.
+
+Stitch (d) when a Google stop gives all its time at the stretch edge and the side away from the
+drive is open: the stretch is empty next to an open run, so SEG-13 (c) extends the run and no
+DIST-06 drive is made. Raw points that leave no room against a camera edge (point near the later stop at the seam
+while the camera still saw the car at the earlier one) are ignored; the camera wins.
 
 Acceptance criteria: `checkTimeline` rejects a drive with distance and no duration; `npm run
 check` passes with no exceptions in tests; golden gate green and the count above is 0; RULES.md

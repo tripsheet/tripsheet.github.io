@@ -170,6 +170,24 @@ describe('rule details', () => {
     expect(stops(items).map((x) => [x.start, x.end])).toEqual([[at(0), at(29.5)], [at(31), at(50)]]);
   });
 
+  // SEG-16 with SEG-03 (design 0047): the drive gets a window between the points p and q, so the points inside it are its path.
+  it('SEG-16, DIST: a points drive between touching visits measures the path through the points, not the straight line', () => {
+    const items = run('SEG-04-merges', 'touching visits 1000 m apart, points between the seam time and the move lie off the straight line (SEG-16)');
+    const d = trips(items)[0]!;
+    expect(d).toMatchObject({ mode: 'drive', route: null });
+    expect(d.end).toBeGreaterThan(d.start);
+    const path = 2 * Math.hypot(500, 400);
+    expect(d.distance!.value).toBeGreaterThan(1050);
+    expect(d.distance!.value).toBeCloseTo(path, -1);
+  });
+
+  it('SEG-13 c with SEG-16: a Google stop that gives all its time at a stretch edge next to an open side extends the run, with no DIST-06 drive', () => {
+    const sc: DayScenario = { car: [{ stand: 10 }, { drive: 2, east: 1000 }, { off: 10, east: 250 }, { stand: 10 }], google: [{ visit: [20.5, 22], at: [1110, 0] }] };
+    const tl = build(sc);
+    expect(checkTimeline(tl.items)).toEqual([]);
+    expect(tl.items.some((i) => i.reviews.some((r) => r.rule === 'DIST-06'))).toBe(false);
+  });
+
   it('SEG-03: no points means DIST-06 over 800 m, other when shorter, other at home', () => {
     expect(trips(run('SEG-03-gap-no-points', '2 km: drive'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(trips(run('SEG-03-gap-no-points', '600 m after 15 min: other'))[0]!.mode).toBe('other');
@@ -679,6 +697,9 @@ describe('checkTimeline (SEG-01)', () => {
     expect(checkTimeline([a, { ...t, parts: [] }, b]).join()).toContain('do not tile');
     expect(checkTimeline([{ ...a, confidence: 2 }, t, b]).join()).toContain('confidence');
     expect(checkTimeline([a, { ...t, evidence: [] }, b]).join()).toContain('no evidence');
+    // SEG-16: a drive with distance has a positive duration.
+    const drive = { ...t, mode: 'drive' as const, distance: { ...t.distance!, value: 500 } };
+    expect(checkTimeline([a, { ...drive, end: drive.start, parts: [{ source: 'timeline', start: drive.start, end: drive.start }] }, b]).join()).toContain('in no time');
   });
 
   it('splitTrip keeps the invariant and cuts the parts at the stop', () => {
