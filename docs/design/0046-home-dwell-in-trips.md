@@ -104,15 +104,20 @@ starting values to check on golden data.
   there until it left. The departure comes from SEG-15's walk: from the last fix before the
   silence, through the Timeline points inside it, to the first fix after it. While each vertex
   is within 200 m of that last fix and each step is at most 3 mph, the car stood. If the walk
-  reaches the first fix after the silence (every not-moved silence), that fix is the departure.
-  Otherwise the departure is the first vertex away less the straight line at 25 mph, never
-  before the last vertex at the stop and never after the first fix. No moving test: the camera
-  was off, so the car was parked. If the standing part reaches the standing minimum, it belongs
-  to the stop. The Google stretch then starts at the departure, and edge drives (b), joins (c)
+  reaches a Timeline point away from the stop, the departure is that point less the straight
+  line from the last vertex at the stop at 25 mph. If it reaches the first fix after the
+  silence and the car did not move, that fix is the departure. If the car moved and Google has
+  no point away, the car started about 1.5 min before the first fix (the camera needs a minute
+  or two for GPS; Kirill's answer): the departure is the first fix less the longer of 90 s and
+  the straight line at 25 mph. A Google stop within 200 m of the last fix that ends inside the
+  silence saw the car leave, so the departure is never later than its end (D-43). Never
+  before the last vertex at the stop, never after the first fix. No moving test: the camera
+  was off, so the car was parked. If the standing part reaches the standing minimum (5 min at
+  a known place, 20 min elsewhere; Q1 answered (a)), it belongs to the stop. The part from the
+  departure to the first fix is a DIST-07 d join through Google's points in it, or a straight
+  dashed line. The Google stretch then starts at the departure, and edge drives (b), joins (c)
   and D-43's empty stretch never start the trip earlier. Shorter: nothing changes (D-43 reads
   a short gap as driven by the next trip). No review.
-
-Until Kirill answers Q1, SEG-13 (e) applies at known places only.
 
 ## 4. Data
 
@@ -163,8 +168,15 @@ the points of each silence: linear in points and fixes, as today.
 - **Short trips that only look like a pass.** A period that reaches the trip's start or end is
   left to SEG-15 (a Google visit pinned 200 m from home is SEG-15's, not SEG-07's).
 - **Moved 150 to 200 m.** For a moved silence the first fix after it never counts as a standing
-  vertex: the car left shortly before it, at 25 mph over the straight line from the last vertex
-  at the stop, so the Google piece or the DIST-06 trip is short and never zero-length.
+  vertex: the car left at least 90 s before it, so the join is short and never zero-length.
+- **Morning departures where Google saw the car leave.** Without the cap in (5), a moved
+  silence that Google closes with a visit ending inside it would start the trip later than
+  Google's departure. On the export, 71 such trips started 1 s to 5 min later on the first
+  implementation; the cap keeps Google's departure (D-43).
+- **Away from known places.** Long silences at work places are almost always covered by a
+  Google visit already; at home Google often keeps one drive across the whole stay. On the
+  export, 5 silences away from known places were swallowed by a trip; 4 of them were real
+  drives with the camera off and stay as they are; 1 (the phone was elsewhere) becomes a stop.
 - **Camera came up standing at a stop sign** (p01 K5). The departure is that fix less about
   half a minute; the short move stays a trip, the standstill stays SEG-11's halt.
 - **The car really drove with the camera off.** Google's points leave the stop early; the
@@ -186,7 +198,10 @@ Synthetic fixtures (tests/fixtures/synthetic), each case also through `assertVal
 - `SEG-13-silence-at-stop.json` (new): not-moved silence at home with an edge drive, the trip
   starts at the first fix (case 3, main path); moved silence at home with a Google drive across
   it; moved silence with both sides closed; a 3 min silence keeps D-43 (failure path); a 30 min
-  silence at an unlabeled stop is unchanged until Q1 is answered.
+  silence at an unlabeled stop becomes part of the stop, a 15 min one does not (20 min rule);
+  moved silence with no Google points: the trip starts 90 s before the first fix, and earlier
+  when the straight line needs longer at 25 mph; a Google visit within 200 m that ends inside
+  a moved silence keeps its end as the departure.
 
 Regression tests (miles and classification): the parts of a split drive still add up to a
 trusted Google total (DIST-05, as issues #124, #126); a case 3 trip whose departure is the first
@@ -231,11 +246,8 @@ split (SEG-08 loop, a CAN-04 case, an EVT-08 case) can drop them once the gap mi
 
 ## 8. Open questions
 
-**Q1. SEG-13 (e) away from known places.** A silence that starts with the car parked at a
-place that is neither home nor labeled. (a) Apply with the 20 min minimum, like SEG-15 for
-Google drives. (b) Homes and labeled places only. Recommendation: (a), one rule everywhere.
-Affects: SEG-13 (e). Seen once in the export (the phone was elsewhere while the car stayed
-parked). Until answered, only known places use it.
+Q1 (SEG-13 e away from known places) and Q5 (category changes) were answered (a) on
+2026-12-17.
 
 **Q2. Raw positions as evidence of standing.** The issue mentions dwell in Timeline raw
 positions. D-54 says positions measure and never build a stop. (a) Keep D-54. (b) Let positions
