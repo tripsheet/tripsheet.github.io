@@ -163,15 +163,6 @@ describe('REV-08: a kept answer closes its review item and nothing else (design 
     expect(checkTimeline(r.items)).toEqual([]);
   });
 
-  it('design 0048: an answer with noStop resolves nothing in the REV-08 step and stays in the input untouched', () => {
-    const kept = [{ ...answer, noStop: true as const }];
-    const copy = JSON.parse(JSON.stringify(kept));
-    const r = withKept(kept);
-    expect(rules(r)).toEqual(rules(plain));
-    expect(kept).toEqual(copy);
-    expect(r.items.some((i) => i.evidence.some((e) => e.rule === 'REV-08'))).toBe(false);
-  });
-
   it('a shift over 2 min, over 200 m, another rule or a rule outside KEPT_RULES leaves the item', () => {
     const open = rules(plain);
     expect(rules(withKept([{ ...answer, start: answer.start + 121_000 }]))).toEqual(open);
@@ -180,6 +171,47 @@ describe('REV-08: a kept answer closes its review item and nothing else (design 
     expect(rules(withKept([{ ...answer, rule: 'CAN-05' }]))).toEqual(open);
     const cls09 = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'CLS-09')!;
     expect(rules(withKept([{ rule: 'CLS-09' as 'EVT-02', start: cls09.key.start, end: cls09.key.end }]))).toEqual(open);
+  });
+});
+
+describe('SEG-07 "No stop here" through runPipeline (design 0048)', () => {
+  // A 50 min drive of about 10 km with a 20 min standstill in the middle, away from every known place (SEG-07 b).
+  const ll = (lat: number): string => `${lat.toFixed(4)}°, 20.0000°`;
+  const pt = (hh: number, mm: number, lat: number) => ({ point: ll(lat), time: `2026-03-02T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00Z` });
+  const seg = (a: string, b: string, extra: object) => ({ startTime: `2026-03-02T${a}:00Z`, endTime: `2026-03-02T${b}:00Z`, ...extra });
+  const visit = (id: string, lat: number) => ({ visit: { topCandidate: { placeId: id, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(lat) } } } });
+  const text = JSON.stringify({ semanticSegments: [
+    seg('08:00', '08:30', visit('a', 10)),
+    seg('08:30', '09:20', { activity: { start: { latLng: ll(10) }, end: { latLng: ll(10.09) }, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } }),
+    seg('09:20', '10:00', visit('b', 10.09)),
+    seg('08:30', '09:20', { timelinePath: [pt(8, 30, 10), pt(8, 35, 10.011), pt(8, 40, 10.022), pt(8, 45, 10.034), pt(8, 50, 10.045), pt(8, 55, 10.045), pt(9, 0, 10.045), pt(9, 5, 10.045), pt(9, 10, 10.045), pt(9, 15, 10.07), pt(9, 20, 10.09)] }),
+  ] });
+  const parsed = parseTimeline('in1', text);
+  if (!parsed.ok) throw new Error('fixture does not parse');
+  const go = (kept: PipelineInput['answers']['kept']) => runPipeline({ ...base, timeline: [parsed.file], answers: { ...NO_ANSWERS, kept } });
+  const drives = (r: ReturnType<typeof go>) => r.items.filter((i) => i.kind === 'trip' && i.mode === 'drive');
+
+  it('the answer on the item key leaves one whole drive and no SEG-07 item; the same answer shifted 3 min changes nothing', () => {
+    const plain = go([]);
+    const item = plain.items.flatMap((i) => i.reviews).find((r) => r.rule === 'SEG-07');
+    if (!item) throw new Error('the fixture day has no SEG-07 item');
+    expect(drives(plain)).toHaveLength(2);
+    const answer = { rule: 'SEG-07' as const, start: item.key.start, end: item.key.end, position: item.key.position, noStop: true as const };
+    const r = go([answer]);
+    expect(drives(r)).toHaveLength(1);
+    expect(r.items.flatMap((i) => i.reviews).some((x) => x.rule === 'SEG-07')).toBe(false);
+    expect(checkTimeline(r.items)).toEqual([]);
+    expect(r.items.some((i) => i.evidence.some((e) => e.rule === 'REV-08'))).toBe(false); // the REV-08 step ignores noStop
+    const late = go([{ ...answer, start: answer.start + 3 * 60_000 }]);
+    expect(drives(late)).toHaveLength(2);
+    expect(late.items.flatMap((i) => i.reviews).some((x) => x.rule === 'SEG-07')).toBe(true);
+    expect(late.items.some((i) => i.evidence.some((e) => e.rule === 'REV-08'))).toBe(false);
+  });
+
+  it('only a SEG-07 answer is a rejection: noStop on another rule does nothing', () => {
+    const item = go([]).items.flatMap((i) => i.reviews).find((r) => r.rule === 'SEG-07')!;
+    const r = go([{ rule: 'SEG-08', start: item.key.start, end: item.key.end, position: item.key.position, noStop: true }]);
+    expect(drives(r)).toHaveLength(2);
   });
 });
 

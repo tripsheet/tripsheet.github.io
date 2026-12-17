@@ -73,7 +73,7 @@ export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
 export function runPipeline(input: PipelineInput): PipelineResult {
   const { given } = input;
   // REV-08 and SEG-07 (design 0048): "No stop here" answers go to SEG-07; the last step reads the others.
-  const noStops: NoStop[] = input.answers.kept.flatMap((k) => (k.noStop && k.position ? [{ start: k.start, end: k.end, position: k.position }] : []));
+  const noStops: NoStop[] = input.answers.kept.flatMap((k) => (k.rule === 'SEG-07' && k.noStop && k.position ? [{ start: k.start, end: k.end, position: k.position }] : []));
   const answers = { ...input.answers, kept: input.answers.kept.filter((k) => !k.noStop) };
   // 1. DoorDash orders.
   const orders = mergeDoorDash(input.doordash);

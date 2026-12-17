@@ -37,7 +37,7 @@ recompute, SEG-07 does not make that stop, so the drive stays one trip and is me
 (its original distance).
 
 Non-goals: the same answer on SEG-08 items (section 8); any change to SEG-07's thresholds;
-answers for other stop items; an Undo on the day-view trip row (section 8).
+answers for other stop items.
 
 ## 3. Rules
 
@@ -45,9 +45,8 @@ answers for other stop items; an Undo on the day-view trip row (section 8).
   start and end each within 2 min of the answer's, mean position within 200 m) does not count.
   The longest of the other periods counts, as before. A (b) period that overlaps a rejected (a)
   period still does not count. A drive left whole because of a rejection gains the evidence
-  line "SEG-07: no stop for the stay of N min inside this drive, by your answer (No stop here)".
-- **SEG-08 (clause added).** Waypoints inside a rejected stay (from the answer's start to its
-  end) are not candidates, so SEG-08 never puts back the stop the user rejected.
+  line "SEG-07: no stop for the stay of N min from START to END, by your answer (No stop here)" (UTC, ISO; it names the stay, since a later rule may split the whole drive).
+- **SEG-08 (clause added).** Waypoints inside a stay SEG-07 rejected are not candidates; the window is the union of the rejected period and its answer's start to end, so SEG-08 never puts back the stop the user rejected. An answer that matches no period blocks nothing: `splitDwell` hands `splitLoop` only the periods it actually rejected.
 - **REV-08 (changed).** SEG-07 stays in the list: "Leave as computed" still changes no miles.
   A SEG-07 item also offers "No stop here", stored as a `kept` answer with `noStop: true`.
   The last-step REV-08 match reads only answers without `noStop`.
@@ -107,7 +106,7 @@ SEG-07 line above; it names the answer.
   longest becomes a stop with its own item. Each is answered on its own.
 - **(a) rejected, overlapping (b).** The (b) period stays excluded by the (a) overlap clause, so
   the same stay never comes back under the other kind.
-- **SEG-08 on the whole drive.** It may still split a loop at another known place on the path,
+- **SEG-08 on the whole drive.** An answer that matched no stay blocks no waypoint. It may still split a loop at another known place on the path,
   outside the rejected stay; that is a new item.
 - **Other rules on the whole drive.** EVT-02 and EVT-07 still split at an order event inside the
   stay; CAN-04 may now see a detour; classification runs on the whole drive. These are computed
@@ -150,13 +149,10 @@ src/storage/vault.ts needs no change (same key).
 
 ## 8. Open questions
 
-None blocks this task. Two small follow-ups Kirill may want; each is outside what he decided:
+Both follow-ups are answered:
 
-1. **The same answer on SEG-08 items** (a zero-duration stop on a round trip). Options: (a) leave
+1. **The same answer on SEG-08 items** (a zero-duration stop on a round trip). Kirill 2026-12-17: not now. Options considered: (a) leave
    SEG-08 with "Leave as computed" only; (b) add "No stop here" there too, with the same
    mechanism. Recommendation: (b) in a separate issue if wrong SEG-08 splits show up on golden
    data; the code change would be small (one more rule in the check).
-2. **Undo on the day-view row.** After "No stop here" the stop row disappears; Undo is on the
-   Review page's answer list, as for every "Leave as computed" answer. Options: (a) keep it so;
-   (b) also show "Your answer: No stop here [Undo]" on the joined trip's row. Recommendation: (a)
-   now; the evidence line on the trip says what happened.
+2. **Undo on the day-view row.** Kirill 2026-12-17: Undo is shown on the joined trip's row in the day view as well as on the Review page ("No stop here: <time range>" and an Undo button). The worker matches each stored answer to the drive trip that carries the SEG-07 "(No stop here)" evidence line and holds the middle of the answer's stay (`noStopRows` in src/worker/days.ts, sent in the day detail); an answer that matches no trip is on the Review page only.

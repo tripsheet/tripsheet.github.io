@@ -185,7 +185,7 @@ export interface BuildInput {
   orders: readonly Order[];
   sessions: readonly TimeRange[];
   places: readonly KnownPlace[];
-  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07: stays answered "No stop here" (design 0048); absent means none. */ noStops?: readonly NoStop[] };
+  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07: stays answered "No stop here" (design 0048) */ noStops: readonly NoStop[] };
   /** VEN-07: venues placed by hand (the vault); [] until phase 3. */
   venues: readonly ManualVenue[];
   /** SEG-12 (a): whether a Google drive at the edge of camera time starting at `t` may ask; absent means always. Not read by (b), (c), which keep asking on every date (D-60). */
@@ -426,7 +426,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const { periods, facts, orders, sessions, places, answers, venues } = input;
   const events = orderEvents(orders);
   const eventTimes = events.map((e) => e.time);
-  const ctx: GoogleCtx = { facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops ?? [] };
+  const ctx: GoogleCtx = { facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops };
   const runs = findRuns(periods, facts.visits, eventTimes);
   const { ranges, overlaps } = dashRanges(periods);
   const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));

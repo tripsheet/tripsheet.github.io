@@ -423,39 +423,41 @@ describe('rule details', () => {
     expect(trips(items)).toHaveLength(2);
   });
 
-  // Design 0048, issue #237: "No stop here".
+  // Design 0048, issue #237: "No stop here". Cases of SEG-07-known-place with the answer added (the stay of case 1 runs from minute 38 to about 55.7).
   const NS = 'SEG-07-no-stop';
   const noStopCase = (name: string): Case => fixture(NS, name);
+  const CASE1 = 'one point at home, then a gap: a home stop near the end (issue #228, case 1)';
+  const TRUSTED = "a stay at home with Google's distance trusted: the pieces add up (issue #228, DIST-05)";
+  const rejecting = (name: string, start = 38): Case => ({ ...fixture('SEG-07-known-place', name), noStops: [{ start, end: 55.69, at: [3000, 0] }] });
 
   it('SEG-07: a stay answered No stop here makes no stop; the drive is one trip with the reason (design 0048)', () => {
-    const items = run(NS, 'case 1 with the stay answered No stop here (design 0048)');
+    const c = rejecting(CASE1);
+    const items = build(c).items;
     expect(pattern(items)).toBe('S T S');
     expect(trips(items)[0]).toMatchObject({ start: at(0), end: at(60) });
     expect(reviewsOf(items)).not.toContain('SEG-07');
-    expect(trips(items)[0]!.evidence.some((e) => e.rule === 'SEG-07' && e.note.includes('No stop here'))).toBe(true);
-    expect(checkTimeline(items)).toEqual([]);
+    expect(trips(items)[0]!.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('by your answer (No stop here)'))).toBe(true);
+    assertValid(c, c.name);
   });
 
   it('SEG-07: an answer 3 min off its stay no longer matches, so the stop and its item come back (design 0048)', () => {
-    const items = run(NS, 'case 1 with an answer whose start is 3 min off: the stop comes back (design 0048)');
+    const items = build(rejecting(CASE1, 41)).items;
     expect(pattern(items)).toBe('S T S T S');
     expect(reviewsOf(items)).toContain('SEG-07');
   });
 
-  it('SEG-07 (miles regression): the joined drive measures as the unsplit drive does, and it has no standing time (design 0048)', () => {
-    const c = noStopCase("a stay at home with Google's distance trusted, answered No stop here (design 0048)");
-    const joined = trips(build(c).items);
+  it('SEG-07 (miles regression): the joined drive measures as the pieces it replaces and as the drive with no stay (design 0048)', () => {
+    const trusted = fixture('SEG-07-known-place', TRUSTED);
+    const pieces = trips(build(trusted).items);
+    expect(pieces).toHaveLength(2);
+    const joined = trips(build(rejecting(TRUSTED)).items);
     expect(joined).toHaveLength(1);
-    expect(joined[0]!.distance!.value).toBeCloseTo(6000, 0); // equals the two split pieces' sum
-    // The same drive with no stay at all: the stay's points moved off home.
-    const plain = trips(build({ ...fixture('SEG-07-known-place', "a stay at home with Google's distance trusted: the pieces add up (issue #228, DIST-05)"), places: [], noStops: [] }).items);
-    expect(plain).toHaveLength(1);
-    expect(joined[0]!.distance!.value).toBe(plain[0]!.distance!.value);
-    // Case 1, measured by the track: the joined distance equals the drive measured with SEG-07 finding nothing.
-    const c1 = fixture('SEG-07-known-place', 'one point at home, then a gap: a home stop near the end (issue #228, case 1)');
-    const whole = trips(build({ ...c1, places: [] }).items);
-    const rejected = trips(build(noStopCase('case 1 with the stay answered No stop here (design 0048)')).items);
+    expect(joined[0]!.distance!.value).toBeCloseTo(pieces[0]!.distance!.value + pieces[1]!.distance!.value, 6);
+    expect(joined[0]!.distance!.source).toBe('activity');
+    // Case 1, measured from the points: the joined distance equals the drive measured when SEG-07 finds nothing (no known place, so no period).
+    const whole = trips(build({ ...fixture('SEG-07-known-place', CASE1), places: [] }).items);
     expect(whole).toHaveLength(1);
+    const rejected = trips(build(rejecting(CASE1)).items);
     expect(rejected[0]!.distance).toEqual(whole[0]!.distance);
   });
 
@@ -464,6 +466,12 @@ describe('rule details', () => {
     expect(reviewsOf(build(c).items)).not.toContain('SEG-08');
     // Without the answer SEG-07 splits at the stay: the fixture really has one.
     expect(reviewsOf(build({ ...c, noStops: [] }).items)).toContain('SEG-07');
+  });
+
+  it('SEG-08: an answer that matches no stay blocks nothing; SEG-08 splits as it did (design 0048)', () => {
+    const c = { ...fixture('SEG-08-loop', 'loop past a known place'), noStops: [{ start: 9, end: 11, at: [3000, 50] as [number, number] }] };
+    expect(reviewsOf(build(c).items)).toContain('SEG-08');
+    expect(pattern(build(c).items)).toBe('S T S T S');
   });
 
   it('SEG-07: with two stays, the longer answered No stop here, the shorter becomes the stop (design 0048)', () => {
