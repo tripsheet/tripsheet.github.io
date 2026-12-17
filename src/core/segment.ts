@@ -564,6 +564,10 @@ export function buildTimeline(input: BuildInput): Timeline {
       let at = reached ? Math.max(last.time, s.end - Math.max(CAMERA_INIT_MS, travelMs(last, b))) : w.at;
       // SEG-13 e (5), D-43: a Google stop at the car's place that ends inside the silence saw it leave.
       for (const vis of facts.visits) if (vis.end > s.start && vis.end < s.end && vis.start < s.end && haversineMeters(vis.position, a) <= VISIT_MATCH_METERS) at = Math.min(at, vis.end);
+      // SEG-13 e (6): a Google stop at the first fix's place that starts inside a moved silence says the car was already there:
+      // the departure is at least the straight line at 25 mph before it, never before the last vertex at the stop. When that
+      // leaves no standing time, D-43 stands and the trip starts with the silence (never a zero-length drive).
+      if (moved) for (const vis of facts.visits) if (vis.start > s.start && vis.start < s.end && haversineMeters(vis.position, b) <= VISIT_MATCH_METERS) at = Math.min(at, vis.start - travelMs(last, b));
       at = Math.min(Math.max(at, last.time), s.end);
       // The standing minimum: 5 min at a known place (SEG-07 a), 20 min elsewhere (Kirill, issue #228 Q1).
       if (at - s.start < (knownPlaceAt(places, a, s.start, s.end) ? KNOWN_DWELL_MIN_MS : DWELL_MIN_MS)) continue;

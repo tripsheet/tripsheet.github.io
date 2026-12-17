@@ -167,6 +167,10 @@ the points of each silence: linear in points and fixes, as today.
   drive. 5 min and 25 mph are starting values to check on golden data.
 - **Short trips that only look like a pass.** A period that reaches the trip's start or end is
   left to SEG-15 (a Google visit pinned 200 m from home is SEG-15's, not SEG-07's).
+- **A Google stop on the far side of a moved silence.** One that starts inside the silence, at
+  the first fix's place, says the car was already there: the departure is at most its start less
+  the straight line at 25 mph, never before the last vertex at the stop. With no standing time
+  left, D-43 stands and the trip starts with the silence; no zero-length drive carries the miles.
 - **Moved 150 to 200 m.** For a moved silence the first fix after it never counts as a standing
   vertex: the car left at least 90 s before it, so the join is short and never zero-length.
 - **Morning departures where Google saw the car leave.** Without the cap in (5), a moved
