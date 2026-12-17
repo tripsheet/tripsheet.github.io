@@ -1,0 +1,144 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "parked at home, silent 60 min, the car did not move: the trip starts at the first fix (issue #228, case 3)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      66
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at home, silent 60 min, the car moved 300 m: the Google stretch starts at the departure (issue #228, case 3)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 300
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3300,
+      0
+     ],
+     "points": false
+    }
+   ],
+   "points": [
+    [
+     2,
+     0,
+     0
+    ],
+    [
+     20,
+     5,
+     0
+    ],
+    [
+     64,
+     290,
+     0
+    ],
+    [
+     66,
+     500,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a 3 min silence at home keeps D-43: the trip starts with the silence (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 3,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      10
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

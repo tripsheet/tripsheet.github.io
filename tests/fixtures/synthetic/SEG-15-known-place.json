@@ -1,0 +1,267 @@
+{
+ "rule": "SEG-15",
+ "cases": [
+  {
+   "name": "8 min standing at home at the start of a drive is trimmed (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     4,
+     10,
+     0
+    ],
+    [
+     8,
+     0,
+     10
+    ],
+    [
+     9,
+     100,
+     0
+    ],
+    [
+     20,
+     2500,
+     0
+    ],
+    [
+     25,
+     4000,
+     0
+    ],
+    [
+     30,
+     5000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "4 min standing at home at the start of a drive stays in the drive (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     10,
+     0
+    ],
+    [
+     4,
+     0,
+     10
+    ],
+    [
+     5,
+     100,
+     0
+    ],
+    [
+     20,
+     2500,
+     0
+    ],
+    [
+     25,
+     4000,
+     0
+    ],
+    [
+     30,
+     5000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "10 min standing at home at the end of a drive is trimmed (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "visit": [
+      30,
+      40
+     ],
+     "at": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     10,
+     2500,
+     0
+    ],
+    [
+     20,
+     4900,
+     0
+    ],
+    [
+     22,
+     5000,
+     10
+    ],
+    [
+     26,
+     5000,
+     0
+    ],
+    [
+     30,
+     5000,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

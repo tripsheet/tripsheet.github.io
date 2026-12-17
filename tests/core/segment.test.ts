@@ -347,6 +347,85 @@ describe('rule details', () => {
     expect(t.reviews.map((r) => r.rule)).toContain('SEG-12');
   });
 
+  // Issue #228, D-68 (design 0046): time the car stood at a known place is part of that stop.
+  const home = plane(3000, 0);
+
+  it('SEG-07 a: one point at home, then a gap, near the end of a long drive: a home stop with the gap stretched (issue #228, case 1)', () => {
+    const items = run('SEG-07-known-place', 'one point at home, then a gap: a home stop near the end (issue #228, case 1)');
+    const arrive = at(37) + cityMs([2800, 0], [3000, 0]);
+    const leave = at(58) - cityMs([3000, 0], [4550, 0]);
+    expect(stops(items)[1]).toMatchObject({ start: arrive, end: leave, type: { value: 'home' } });
+    expect(haversineMeters(stops(items)[1]!.position.value, home)).toBeLessThan(2);
+    expect(stops(items)[1]!.evidence.map((e) => e.rule)).toContain('SEG-07');
+    // The trip out of home leaves when the car left, not at the last point at home.
+    expect(trips(items).map((t) => [t.start, t.end])).toEqual([[at(0), arrive], [leave, at(60)]]);
+    // Regression (miles): the stay carries no distance; both drives are measured and nothing is lost.
+    const miles = trips(items).map((t) => t.distance!.value);
+    expect(miles[0]!).toBeGreaterThan(2800);
+    expect(miles[1]!).toBeGreaterThan(1500);
+    expect(miles[0]! + miles[1]!).toBeLessThan(4830 * 1.1);
+  });
+
+  it('SEG-07 a: with a trusted Google total the pieces around a home stay add up to it (DIST-05, issue #228)', () => {
+    const ts = trips(run('SEG-07-known-place', "a stay at home with Google's distance trusted: the pieces add up (issue #228, DIST-05)"));
+    expect(ts.every((t) => t.distance!.source === 'activity')).toBe(true);
+    expect(ts[0]!.distance!.value + ts[1]!.distance!.value).toBeCloseTo(6000, 0);
+  });
+
+  it('SEG-07 a: a 17 min drive through home with a stay is split, so it is no detour (issue #228, case 2)', () => {
+    const items = run('SEG-07-known-place', 'a 17 min drive through home with a stay: no detour (issue #228, case 2)');
+    const arrive = at(1) + cityMs([1000, 0], [3000, 0]);
+    const leave = at(15) - cityMs([3000, 0], [4400, 0]);
+    // The first point at home is 2000 m after the one before: at 25 mph the car was there only at its own time.
+    expect(arrive).toBeGreaterThan(at(3));
+    expect(stops(items)[1]).toMatchObject({ start: at(3), end: leave, type: { value: 'home' } });
+    expect(leave - at(3)).toBeGreaterThanOrEqual(5 * 60_000);
+    expect(trips(items)).toHaveLength(2);
+  });
+
+  it('SEG-07 a: 4 min at home, and driving past home, stay in the drive; 10 min away from known places too (issue #228)', () => {
+    for (const name of ['4 min at home stays in the drive (issue #228)', 'driving past home with points 1 min apart: no stop (issue #228)', 'a 10 min standstill away from known places stays in the drive (issue #228)']) {
+      const items = run('SEG-07-known-place', name);
+      expect(pattern(items), name).toBe('S T S');
+      expect(trips(items)[0]!.start, name).toBe(at(0));
+      expect(trips(items)[0]!.end, name).toBe(at(30));
+      expect(trips(items)[0]!.distance!.value, name).toBeGreaterThan(4900);
+    }
+  });
+
+  it('SEG-15: 5 min at a known place ends the drive; 4 min stays; at the end too (issue #228)', () => {
+    const start = run('SEG-15-known-place', '8 min standing at home at the start of a drive is trimmed (issue #228)');
+    expect(trips(start)[0]!.start).toBe(at(8));
+    expect(trips(run('SEG-15-known-place', '4 min standing at home at the start of a drive stays in the drive (issue #228)'))[0]!.start).toBe(at(0));
+    const end = run('SEG-15-known-place', '10 min standing at home at the end of a drive is trimmed (issue #228)');
+    // The gap clause counts 5 min here too: the car arrived at 25 mph after the last point away, 10 min before the first at home.
+    const arrive = at(10) + cityMs([2500, 0], [4900, 0]);
+    expect(trips(end)[0]!.end).toBe(arrive);
+    expect(stops(end)[1]!.start).toBe(arrive);
+  });
+
+  it('SEG-13 e: the car parked at home across a silence stood there; the trip starts at the first fix (issue #228, case 3, car did not move)', () => {
+    const items = run('SEG-13-silence-at-stop', 'parked at home, silent 60 min, the car did not move: the trip starts at the first fix (issue #228, case 3)');
+    expect(stops(items)[0]).toMatchObject({ start: at(0), end: at(65) });
+    expect(trips(items)[0]!.start).toBe(at(65));
+    // Regression: the run's trip is covered by the camera; no DIST-07 d or DIST-08 item, no hour of Google distance.
+    expect(trips(items)[0]!.distance!.source).toBe('track');
+    expect(stops(items)[0]!.evidence.map((e) => e.rule)).toContain('SEG-13');
+    expect(stops(items)[0]!.confidence).toBeLessThanOrEqual(0.9);
+  });
+
+  it('SEG-13 e: after a silence where the car moved 300 m the Google stretch starts at the departure (issue #228, case 3, car moved)', () => {
+    const items = run('SEG-13-silence-at-stop', 'parked at home, silent 60 min, the car moved 300 m: the Google stretch starts at the departure (issue #228, case 3)');
+    const leave = at(64) - cityMs([5, 0], [290, 0]);
+    expect(stops(items)[0]).toMatchObject({ start: at(0), end: leave });
+    expect(trips(items)[0]!.start).toBe(leave);
+    expect(trips(items)[0]!.end).toBe(at(70));
+  });
+
+  it('SEG-13 e: a 3 min silence is under the standing minimum: D-43 stands and the trip starts with the silence (issue #228)', () => {
+    expect(trips(run('SEG-13-silence-at-stop', 'a 3 min silence at home keeps D-43: the trip starts with the silence (issue #228)'))[0]!.start).toBe(at(5));
+  });
+
   it('SEG-08: the loop is split at a zero-duration stop at the waypoint nearest the place', () => {
     const items = run('SEG-08-loop', 'loop past a known place');
     expect(items[2]).toMatchObject({ kind: 'stop', start: at(10), end: at(10) });
@@ -583,9 +662,11 @@ describe('review fixes (design 0011)', () => {
     expect(trips(b)[0]!.end).toBe(at(15));
   });
 
-  it('SEG-07 after SEG-08, and on a Q1-merged trip', () => {
+  it('SEG-07 before SEG-08, and on a Q1-merged trip', () => {
+    // Issue #228: a loop with a stay gets SEG-07's stop with real times, not SEG-08's zero-length one.
     // The SEG rules' own items; the DIST-04 items on the sparse synthetic waypoints are DIST tests' business (design 0014).
-    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell')).filter((r) => !r.startsWith('DIST'))).toEqual(['SEG-07', 'SEG-08']);
+    expect(reviewsOf(run('SEG-07-dwell', 'loop with a dwell')).filter((r) => !r.startsWith('DIST'))).toEqual(['SEG-07']);
+    expect(stops(run('SEG-07-dwell', 'loop with a dwell'))[1]!.end - stops(run('SEG-07-dwell', 'loop with a dwell'))[1]!.start).toBe(50 * 60_000);
     const two = run('SEG-07-dwell', 'two drives with a dwell');
     expect(trips(two)[0]!.activities).toEqual([0, 1]);
     expect(stops(two)[1]!.end - stops(two)[1]!.start).toBe(25 * 60_000);
