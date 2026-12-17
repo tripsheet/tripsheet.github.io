@@ -44,6 +44,7 @@ Verdicts:
 | SEG-13 | NEW (D-35, issue #48: v1 had no dashcam) | none | none |
 | SEG-14 | NEW (D-35, issue #47: v1 took positions from visits and interpolation only) | none | none |
 | SEG-15 | NEW (issue #121: v1 kept a night at home inside one long Google drive) | none | none |
+| SEG-16 | CHANGED (issue #235: v1's zero-gap repair rebuilt the leg window from raw points and trimmed both stops; v2 takes one allowance from the stops where the drive is made, the earlier stop first, raw points and order events as bounds; the dashcam cases are new) | classifier/graph_repair.py:2122 `fix_zero_gap_stop_pairs`, :95-200 `refine_transit_window` | test_post_processing::test_zero_gap_breadcrumb_reconstruction_sets_leg_window_and_trims_both_stops |
 
 ## EVT
 
