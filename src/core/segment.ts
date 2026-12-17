@@ -547,32 +547,41 @@ export function buildTimeline(input: BuildInput): Timeline {
     // SEG-13 e (issue #228, D-68): at a closed left side the camera last saw the car standing at a known place; it stood
     // there until it left. The departure comes from SEG-15's walk over the Timeline points in the silence, ending at the
     // first fix after it; the camera was off, so no moving test applies. Time under the standing minimum changes nothing.
-    const departures = new Map<Silence, { at: number; last: LatLng; vertex: LatLng }>();
+    const departures = new Map<Silence, { at: number; last: LatLng; vertex: LatLng; why: string; known: boolean }>();
     for (const { s, k } of haltSils.flat()) {
       if (s.open[0]) continue;
       const a = fx[k]!, b = fx[k + 1]!;
       const inside = pointsIn(facts.points, s.start + 1, s.end - 1);
       const here = [{ lat: a.lat, lng: a.lng, time: s.start }, ...inside];
-      // Not moved: the first fix after the silence is the last vertex of the walk. Moved (also 150 to 200 m): it is
-      // away by definition, so the car left shortly before it, at 25 mph over the straight line (never a zero-length stretch).
+      // Not moved, right side closed: the first fix after the silence ends the walk. Open right side: that fix already
+      // shows the car moving, so it is no vertex of the walk. Moved (also 150 to 200 m): it is away by definition, so the
+      // car left shortly before it (never a zero-length stretch).
       const moved = s.verdict === 'moved';
-      const v = moved ? here : [...here, { lat: b.lat, lng: b.lng, time: s.end }];
+      const v = moved || s.open[1] ? here : [...here, { lat: b.lat, lng: b.lng, time: s.end }];
       const w = walkToDeparture(v, a, () => true);
       const last = v[w.k]!;
       // SEG-13 e (4): the camera needs about 90 s to get GPS after the car starts; the straight line at 25 mph can take longer.
       const reached = moved && w.k === v.length - 1;
       let at = reached ? Math.max(last.time, s.end - Math.max(CAMERA_INIT_MS, travelMs(last, b))) : w.at;
+      let vertex: LatLng = reached ? b : v[Math.min(w.k + 1, v.length - 1)]!;
+      let why = reached ? 'the first fix after the silence less 90 s or the straight line at 25 mph' : w.k + 1 < v.length ? 'the first Timeline point away from the stop less the straight line at 25 mph' : w.k === v.length - 1 && !moved && !s.open[1] ? 'the first fix after the silence' : 'the last Timeline point at the stop';
       // SEG-13 e (5), D-43: a Google stop at the car's place that ends inside the silence saw it leave.
-      for (const vis of facts.visits) if (vis.end > s.start && vis.end < s.end && vis.start < s.end && haversineMeters(vis.position, a) <= VISIT_MATCH_METERS) at = Math.min(at, vis.end);
+      for (const vis of facts.visits) if (vis.end > s.start && vis.end < s.end && haversineMeters(vis.position, a) <= VISIT_MATCH_METERS && vis.end < at) { at = vis.end; vertex = vis.position; why = 'the end of the Google stop at the car\'s place'; }
       // SEG-13 e (6): a Google stop at the first fix's place that starts inside a moved silence says the car was already there:
-      // the departure is at least the straight line at 25 mph before it, never before the last vertex at the stop. When that
-      // leaves no standing time, D-43 stands and the trip starts with the silence (never a zero-length drive).
-      if (moved) for (const vis of facts.visits) if (vis.start > s.start && vis.start < s.end && haversineMeters(vis.position, b) <= VISIT_MATCH_METERS) at = Math.min(at, vis.start - travelMs(last, b));
+      // the departure is at most its start less the straight line at 25 mph. Before the last vertex at the stop that leaves
+      // no standing time: D-43 stands and the trip starts with the silence (never a zero-length drive).
+      let dropped = false;
+      if (moved) for (const vis of facts.visits) if (vis.start > s.start && vis.start < s.end && haversineMeters(vis.position, b) <= VISIT_MATCH_METERS) {
+        const cap = vis.start - travelMs(last, b);
+        if (cap < last.time) dropped = true;
+        else if (cap < at) { at = cap; vertex = vis.position; why = 'the start of the Google stop at the first fix\'s place less the straight line at 25 mph'; }
+      }
+      if (dropped) continue;
       at = Math.min(Math.max(at, last.time), s.end);
       // The standing minimum: 5 min at a known place (SEG-07 a), 20 min elsewhere (Kirill, issue #228 Q1).
-      if (at - s.start < (knownPlaceAt(places, a, s.start, s.end) ? KNOWN_DWELL_MIN_MS : DWELL_MIN_MS)) continue;
-      const vertex = reached ? b : v[Math.min(w.k + 1, v.length - 1)]!;
-      departures.set(s, { at, last: a, vertex });
+      const known = knownPlaceAt(places, a, s.start, s.end) !== undefined;
+      if (at - s.start < (known ? KNOWN_DWELL_MIN_MS : DWELL_MIN_MS)) continue;
+      departures.set(s, { at, last: a, vertex, why, known });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
     halts.forEach((h, hi3) => {
@@ -765,7 +774,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           if (!d || s.start < p.start || d.at > p.end) continue;
           const target = stopAt(s.start);
           target.confidence = Math.min(target.confidence, SILENCE_STOP_CONFIDENCE);
-          target.evidence.push(evidence('SEG-13', `the car stood at a known place ${fmtPos(d.last)} until it left: ${Math.round((d.at - s.start) / MINUTE_MS)} min of the silence belong to the stop; the departure was placed by the vertex ${fmtPos(d.vertex)}`));
+          target.evidence.push(evidence('SEG-13', `the car stood at ${d.known ? 'the known place' : 'a place'} ${fmtPos(d.last)} until it left: ${Math.round((d.at - s.start) / MINUTE_MS)} min of the silence belong to the stop; the departure was placed by ${d.why} ${fmtPos(d.vertex)}`));
         }
         for (const q of questions) {
           if (q.at < p.start || q.at > p.end) continue;
