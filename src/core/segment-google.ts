@@ -37,7 +37,7 @@ export const EVENT_EDGE_MS = 60_000;
 const SHORT_MS = 5 * MINUTE_MS;
 const SHORT_METERS = 500;
 /** SEG-07, SEG-08, SEG-15 */
-const DWELL_MIN_MS = 20 * MINUTE_MS;
+export const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
 const DWELL_MAX_MPS = 3 * 0.44704;
 /** SEG-07 a, SEG-13 e, SEG-15 (issue #228, D-68): standing at a known place counts from 5 min (SEG-11 c's N); elsewhere 20 min. */

@@ -168,6 +168,130 @@
    "reviews": [
     "DIST-06"
    ]
+  },
+  {
+   "name": "parked at an unlabeled place, silent 30 min, the car did not move: the silence is part of the stop (issue #228, Q1)",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 30,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      40
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at an unlabeled place, silent 15 min, the car did not move: under 20 min, D-43 stands (issue #228, Q1)",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 15,
+     "east": 0
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      25
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "parked at home, silent 60 min, the car moved 3 km, no Google points: the trip starts when the straight line at 25 mph needs it (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 3000
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "parked at home, a Google visit ends inside a moved silence: its end is the departure (issue #228, D-43)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 3000
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
   }
  ]
 }

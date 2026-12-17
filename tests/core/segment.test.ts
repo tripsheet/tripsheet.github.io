@@ -424,10 +424,33 @@ describe('rule details', () => {
 
   it('SEG-13 e: a car that moved 180 m with both sides closed left shortly before the first fix: a short DIST-06 trip, no hour-long one (issue #228)', () => {
     const items = run('SEG-13-silence-at-stop', 'parked at home, silent 60 min, the car moved 180 m, both sides closed: the home stop runs to the departure (issue #228)');
-    const leave = at(65) - cityMs([0, 0], [180, 0]);
+    // The camera needs about 90 s to get GPS (D-43, SEG-13 e 4); 180 m at 25 mph is only 16 s.
+    const leave = at(65) - 90_000;
     expect(stops(items)[0]).toMatchObject({ start: at(0), end: leave });
     expect(trips(items)[0]).toMatchObject({ start: leave, end: at(65), route: 'DIST-06' });
     expect(trips(items)[0]!.end).toBeGreaterThan(trips(items)[0]!.start);
+  });
+
+  it('SEG-13 e (issue #228, Q1): away from known places the standing minimum is 20 min', () => {
+    const long = run('SEG-13-silence-at-stop', 'parked at an unlabeled place, silent 30 min, the car did not move: the silence is part of the stop (issue #228, Q1)');
+    expect(trips(long)[0]!.start).toBe(at(35));
+    expect(stops(long)[0]).toMatchObject({ start: at(0), end: at(35) });
+    expect(trips(run('SEG-13-silence-at-stop', 'parked at an unlabeled place, silent 15 min, the car did not move: under 20 min, D-43 stands (issue #228, Q1)'))[0]!.start).toBe(at(5));
+  });
+
+  it('SEG-13 e (4): a moved silence with no Google points starts the trip 90 s before the first fix, or earlier when the line needs it', () => {
+    const items = run('SEG-13-silence-at-stop', 'parked at home, silent 60 min, the car moved 3 km, no Google points: the trip starts when the straight line at 25 mph needs it (issue #228)');
+    const leave = at(65) - Math.round((3000 / (25 * 0.44704)) * 1000);
+    // The run's trip (2 km, open right side) grows back over the silence; the join is the 3 km the car moved.
+    expect(trips(items)[0]).toMatchObject({ start: leave, end: at(70) });
+    expect(trips(items)[0]!.distance!.value).toBeGreaterThan(4900);
+    expect(trips(items)[0]!.distance!.value).toBeLessThan(5600);
+  });
+
+  it('SEG-13 e (5): a Google visit at the parking place that ends inside a moved silence keeps its end as the departure (D-43)', () => {
+    const items = run('SEG-13-silence-at-stop', 'parked at home, a Google visit ends inside a moved silence: its end is the departure (issue #228, D-43)');
+    expect(trips(items)[0]!.start).toBe(at(30));
+    expect(stops(items)[0]!.end).toBe(at(30));
   });
 
   it('SEG-13 e: a 3 min silence is under the standing minimum: D-43 stands and the trip starts with the silence (issue #228)', () => {
@@ -658,7 +681,11 @@ describe('review fixes (design 0011)', () => {
 
   it('SEG-13 d: a moved silence with one Google stop gets a reviewed drive on the far side', () => {
     const near = run('SEG-13-moved-single-stop', 'visit near the right side, 2 km');
-    expect(trips(near)[0]).toMatchObject({ route: 'DIST-06', start: at(10), end: at(12) });
+    // SEG-13 e (4): the car stood at the left side until shortly before the first fix, so the stretch starts there
+    // (the Google stop reaches the right fix, 2 km on) and the reviewed drive keeps its 2 km but not its minutes.
+    const leave = at(40) - Math.round((2000 / (25 * 0.44704)) * 1000);
+    expect(trips(near)[0]).toMatchObject({ route: 'DIST-06', start: leave, end: leave });
+    expect(trips(near)[0]!.distance!.value).toBeCloseTo(2000, -1);
     expect(trips(run('SEG-13-joins', 'stop and stop'))[0]!.route).toBe('DIST-06');
   });
 

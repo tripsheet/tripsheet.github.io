@@ -7,7 +7,7 @@ import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
-import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx } from './segment-google';
+import { absorbs, buildGoogleRange, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -37,6 +37,8 @@ const TRAFFIC_HALT_MS = 5 * MINUTE_MS;
 const GAP_MS = 60 * SECOND_MS;
 /** SEG-13 a: the car moved when the fixes around a silence are farther apart than this. */
 const MOVED_METERS = 150;
+/** SEG-13 e (4), D-43: the camera needs about 90 s to get GPS after the car starts (Kirill, issue #228). */
+const CAMERA_INIT_MS = 90_000;
 /** SEG-13 b: a Google drive reaching at most this far into a silence from a closed side is cut off. */
 const CUT_MS = 3 * MINUTE_MS;
 /** SEG-11, SEG-14 b (D-43): a standstill shorter than this after a silence is not a stop: the camera was acquiring GPS. */
@@ -549,7 +551,6 @@ export function buildTimeline(input: BuildInput): Timeline {
     for (const { s, k } of haltSils.flat()) {
       if (s.open[0]) continue;
       const a = fx[k]!, b = fx[k + 1]!;
-      if (!knownPlaceAt(places, a, s.start, s.end)) continue;
       const inside = pointsIn(facts.points, s.start + 1, s.end - 1);
       const here = [{ lat: a.lat, lng: a.lng, time: s.start }, ...inside];
       // Not moved: the first fix after the silence is the last vertex of the walk. Moved (also 150 to 200 m): it is
@@ -558,9 +559,15 @@ export function buildTimeline(input: BuildInput): Timeline {
       const v = moved ? here : [...here, { lat: b.lat, lng: b.lng, time: s.end }];
       const w = walkToDeparture(v, a, () => true);
       const last = v[w.k]!;
-      const at = moved && w.k === v.length - 1 ? Math.max(last.time, s.end - travelMs(last, b)) : w.at;
-      if (at - s.start < KNOWN_DWELL_MIN_MS) continue;
-      const vertex = moved && w.k === v.length - 1 ? b : v[Math.min(w.k + 1, v.length - 1)]!;
+      // SEG-13 e (4): the camera needs about 90 s to get GPS after the car starts; the straight line at 25 mph can take longer.
+      const reached = moved && w.k === v.length - 1;
+      let at = reached ? Math.max(last.time, s.end - Math.max(CAMERA_INIT_MS, travelMs(last, b))) : w.at;
+      // SEG-13 e (5), D-43: a Google stop at the car's place that ends inside the silence saw it leave.
+      for (const vis of facts.visits) if (vis.end > s.start && vis.end < s.end && vis.start < s.end && haversineMeters(vis.position, a) <= VISIT_MATCH_METERS) at = Math.min(at, vis.end);
+      at = Math.min(Math.max(at, last.time), s.end);
+      // The standing minimum: 5 min at a known place (SEG-07 a), 20 min elsewhere (Kirill, issue #228 Q1).
+      if (at - s.start < (knownPlaceAt(places, a, s.start, s.end) ? KNOWN_DWELL_MIN_MS : DWELL_MIN_MS)) continue;
+      const vertex = reached ? b : v[Math.min(w.k + 1, v.length - 1)]!;
       departures.set(s, { at, last: a, vertex });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
