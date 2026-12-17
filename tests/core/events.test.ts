@@ -327,9 +327,18 @@ describe('EVT-06: close events at different stops', () => {
     expect(later.reviews.map((r) => r.rule)).toEqual(['EVT-06']);
     expect(later.confidence).toBe(0.5);
     expect(later.events.find((e) => e.kind === 'pickup')).toMatchObject({ confidence: 0.5 });
+    expect(later.reviews[0]!.question).toBe('Two pickups 120 s apart at stops 1.2 mi apart in a straight line, too far to drive in that time. Is one of them a data error?');
     expect(stops(tl.items)[0]!.reviews).toEqual([]);
     expect(reviewsOf(run('EVT-06-close-events', 'pickups 2 min apart at one stop').items)).toEqual([]);
     expect(reviewsOf(run('EVT-06-close-events', 'pickups exactly 3 min').items)).toEqual([]);
+  });
+
+  it('deliveries 2 min apart at stops 300 m apart (an easy drive, issue #229): evidence only, no review, confidence kept', () => {
+    const tl = run('EVT-06-close-events', 'deliveries 2 min apart at stops 300 m');
+    expect(reviewsOf(tl.items)).toEqual([]);
+    const d = stops(tl.items)[1]!.events.find((e) => e.kind === 'delivery' && e.evidence.some((x) => x.rule === 'EVT-06'))!;
+    expect(d.confidence).toBe(1);
+    expect(d.evidence.find((x) => x.rule === 'EVT-06')!.note).toContain('300 m away, 120 s after leaving it (27 s at 25 mph): the move is plausible');
   });
 });
 

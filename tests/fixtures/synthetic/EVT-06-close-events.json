@@ -161,6 +161,59 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "deliveries 2 min apart at stops 300 m apart",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      11
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      11,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 2,
+     "delivery": 9.5,
+     "store": "Taco"
+    },
+    {
+     "pickup": 3,
+     "delivery": 11.5,
+     "store": "Pizza"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
   }
  ]
 }
