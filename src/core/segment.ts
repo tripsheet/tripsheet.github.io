@@ -577,6 +577,8 @@ export function buildTimeline(input: BuildInput): Timeline {
         else if (cap < at) { at = cap; vertex = vis.position; why = 'the start of the Google stop at the first fix\'s place less the straight line at 25 mph'; }
       }
       if (dropped) continue;
+      // A Google stop that ended before the last Timeline point at the stop is no departure: that point is (evidence only).
+      if (at < last.time) { vertex = last; why = 'the last Timeline point at the stop'; }
       at = Math.min(Math.max(at, last.time), s.end);
       // The standing minimum: 5 min at a known place (SEG-07 a), 20 min elsewhere (Kirill, issue #228 Q1).
       const known = knownPlaceAt(places, a, s.start, s.end) !== undefined;
