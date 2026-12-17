@@ -185,6 +185,7 @@ No step feeds an earlier one: no fixpoint, no repair pass.
 3. EVT-06. Over all events in time order: two consecutive events of the same kind less than
    `CLOSE_EVENTS_MS` apart on different stops: review on the later stop; that event's
    confidence 0.5.
+   Changed by issue #229: the review is raised only when the move between the two stops is not plausible; see RULES.md EVT-06.
 
 Cost: O(items + events · log fixes + points). Events are thousands; fine.
 

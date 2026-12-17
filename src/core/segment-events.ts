@@ -4,7 +4,7 @@ import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
-import { addStanding, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, type GoogleCtx } from './segment-google';
+import { addStanding, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
@@ -19,7 +19,7 @@ const EVENT_FIX_MS = 60_000;
 const MOVING_MPS = 2;
 /** EVT-02: waypoints farther apart than this ask. */
 const WAYPOINT_GAP_MS = 5 * MINUTE_MS;
-/** EVT-06: two events of one kind closer than this at different stops ask. */
+/** EVT-06: two events of one kind closer than this at different stops are checked for a plausible move. */
 const CLOSE_EVENTS_MS = 3 * MINUTE_MS;
 /** EVT-02: pickups of one store this close to the first event of a split stop share it (issue #134). */
 const SHARE_STOP_MS = 2 * MINUTE_MS;
@@ -144,17 +144,27 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     else if (otherTrip(it, evs, before, after, out)) i++;
   }
 
-  // EVT-06: two consecutive events of one kind less than 3 min apart on different stops.
+  // EVT-06: two consecutive events of one kind less than 3 min apart on different stops. Evidence always; a review
+  // only when the straight line between the stops at 25 mph (SEG-13 e's city speed) takes longer than the time
+  // between the events, so the move is not plausible (issue #229).
   const placed: { e: AttachedEvent; stop: WStop }[] = [];
   for (const it of out) if (it.kind === 'stop') for (const e of it.events) placed.push({ e, stop: it });
   placed.sort((a, b) => a.e.time - b.e.time);
+  const noun = { pickup: 'pickups', delivery: 'deliveries' } as const;
+  const miles = (m: number): string => (m / 1609.344).toFixed(m < 160.9344 ? 2 : 1);
   for (let k = 1; k < placed.length; k++) {
     const a = placed[k - 1]!, b = placed[k]!;
     if (a.e.kind !== b.e.kind || a.stop === b.stop || b.e.time - a.e.time >= CLOSE_EVENTS_MS) continue;
+    // The drive starts when the car left the earlier stop, which is before a late tap attached back to it (EVT-02, EVT-07).
+    const gap = b.e.time - Math.min(a.e.time, a.stop.end);
+    const line = haversineMeters(a.stop.position.value, b.stop.position.value);
+    const need = travelMs(a.stop.position.value, b.stop.position.value);
+    const plausible = need <= gap;
+    b.e.evidence.push(ev('EVT-06', `another ${a.e.kind} ${Math.round((b.e.time - a.e.time) / 1000)} s earlier on a different stop ${Math.round(line)} m away, ${Math.round(gap / 1000)} s after leaving it (${Math.round(need / 1000)} s at 25 mph): ${plausible ? 'the move is plausible' : 'too far for the time'}`));
+    if (plausible) continue;
     b.e.confidence = Math.min(b.e.confidence, REVIEW_CONFIDENCE);
-    b.e.evidence.push(ev('EVT-06', `another ${a.e.kind} ${Math.round((b.e.time - a.e.time) / 1000)} s earlier on a different stop`));
     b.stop.confidence = Math.min(b.stop.confidence, REVIEW_CONFIDENCE);
-    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${a.e.kind}s less than 3 minutes apart at different stops. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
+    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${noun[b.e.kind]} ${Math.round((b.e.time - a.e.time) / 1000)} s apart at stops ${miles(line)} mi apart in a straight line, too far to drive in that time. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
   }
   for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
   return { items: out, unattached };

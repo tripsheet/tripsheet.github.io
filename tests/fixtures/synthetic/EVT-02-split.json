@@ -569,9 +569,7 @@
     }
    ],
    "expect": "S T S T S T S",
-   "reviews": [
-    "EVT-06"
-   ],
+   "reviews": [],
    "name": "two pickups of different stores 20 s apart inside a drive stay two stops"
   },
   {
@@ -682,10 +680,8 @@
     }
    ],
    "expect": "S T S T S T S",
-   "reviews": [
-    "EVT-06"
-   ],
-   "name": "three pickups of one store at 0, 90 and 150 s: the third is past 2 min of the first, two stops"
+   "reviews": [],
+   "name": "three pickups of one store at 0, 90 and 150 s: the third is past 2 min of the first, two stops (EVT-06: 750 m in the 150 s since leaving the first stop is plausible)"
   },
   {
    "google": [
@@ -790,9 +786,7 @@
     }
    ],
    "expect": "S T S T S T S",
-   "reviews": [
-    "EVT-06"
-   ],
+   "reviews": [],
    "name": "two pickups with no store name 20 s apart stay two stops"
   },
   {
@@ -843,10 +837,8 @@
     }
    ],
    "expect": "S T S T S T S",
-   "reviews": [
-    "EVT-06"
-   ],
-   "name": "two deliveries 20 s apart inside a drive stay two stops (EVT-06 asks)"
+   "reviews": [],
+   "name": "two deliveries 20 s apart inside a drive stay two stops (EVT-06: 100 m in 20 s is plausible, no review)"
   },
   {
    "google": [
@@ -903,9 +895,7 @@
     }
    ],
    "expect": "S T S T S T S",
-   "reviews": [
-    "EVT-06"
-   ],
+   "reviews": [],
    "name": "a pickup, then a pickup of the same store and a delivery at one instant 20 s later: two stops, the later instant together"
   }
  ]
