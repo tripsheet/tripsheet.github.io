@@ -97,6 +97,41 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "touching visits 2 km apart, a pickup 30 s before the seam and a delivery 60 s after (SEG-16)",
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      50
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 29.5,
+     "delivery": 31
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }

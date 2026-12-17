@@ -305,6 +305,52 @@ function pointsMove(ctx: GoogleCtx, a: WStop, b: WStop): { p: PathPoint; q: Path
   return null;
 }
 
+/** SEG-13 e (4), SEG-16, D-43: the camera needs about 90 s to get GPS after the car starts (Kirill, issue #228). */
+export const CAMERA_INIT_MS = 90_000;
+
+/** SEG-16: one stop at a seam, as the time giving sees it. A fixed edge (the camera saw the car there, or SEG-13 e placed it) gives nothing. */
+export interface SeamSide { start: number; end: number; pos: LatLng; fixed: boolean }
+export interface SeamTime { start: number; end: number; fromEarlier: number; fromLater: number; line: number }
+
+/**
+ * SEG-16 (design 0047): the time of a drive between two stops that touch at `seam`. The allowance is the longer of 90 s
+ * and the straight line at 25 mph; the earlier stop gives first, then the later one. A stop keeps its order events
+ * (an event at the seam is the earlier stop's, EVT-01) and gives no more than it has; raw points `pts` (SEG-03) bound the drive.
+ */
+export function seamTime(ctx: GoogleCtx, a: SeamSide, b: SeamSide, seam: number, pts: { p: PathPoint; q: PathPoint } | null): SeamTime {
+  const r = seamTimeWith(ctx, a, b, seam, pts);
+  // A fixed edge is the camera's: raw points that leave no room against it (a point near the later stop at the seam while
+  // the camera still sees the car at the earlier one) are noise next to it, so they bound the drive only when time is left.
+  return pts !== null && r.end <= r.start ? seamTimeWith(ctx, a, b, seam, null) : r;
+}
+
+function seamTimeWith(ctx: GoogleCtx, a: SeamSide, b: SeamSide, seam: number, pts: { p: PathPoint; q: PathPoint } | null): SeamTime {
+  const line = haversineMeters(a.pos, b.pos);
+  const allowance = Math.max(CAMERA_INIT_MS, travelMs(a.pos, b.pos));
+  let lo = seam;
+  if (!a.fixed) {
+    const evs = eventsIn(ctx.events, a.start, seam);
+    lo = Math.max(a.start, evs.length > 0 ? evs[evs.length - 1]!.time : a.start, pts ? pts.p.time : a.start);
+  }
+  const start = Math.max(lo, seam - allowance);
+  let hi = seam;
+  if (!b.fixed) {
+    const evs = eventsIn(ctx.events, seam + 1, b.end);
+    hi = Math.min(b.end, evs.length > 0 ? evs[0]!.time : b.end, pts ? pts.q.time : b.end);
+  }
+  const end = Math.min(hi, start + allowance);
+  return { start, end, fromEarlier: seam - start, fromLater: end - seam, line };
+}
+
+const seamNote = (ms: number, side: 'end of' | 'start of', line: number): string =>
+  `${Math.round(ms / 1000)} s taken from the ${side} the stop: the straight line ${Math.round(line)} m at 25 mph, at least ${CAMERA_INIT_MS / 1000} s`;
+/** SEG-16: the evidence of the drive and of each stop that gave time. */
+export const seamEvidence = (r: SeamTime): { drive: Evidence; earlier: Evidence | null; later: Evidence | null } => ({
+  drive: ev('SEG-16', `${Math.round((r.end - r.start) / 1000)} s taken from the stops: the straight line ${Math.round(r.line)} m at 25 mph, at least ${CAMERA_INIT_MS / 1000} s`),
+  earlier: r.fromEarlier > 0 ? ev('SEG-16', seamNote(r.fromEarlier, 'end of', r.line)) : null,
+  later: r.fromLater > 0 ? ev('SEG-16', seamNote(r.fromLater, 'start of', r.line)) : null,
+});
+
 function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const from = a.position.value, to = b.position.value;
   // D-44: between two places known apart by their order events the move is a drive, whatever the distance.
@@ -314,7 +360,8 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   let viaPoints = false;
   if (move) {
     const { p, q } = move;
-    // A boundary moves only into the gap: a point inside a stay never shortens it (PR #109, touching visits).
+    // A boundary moves only into the gap: a point inside a stay never shortens it by itself (PR #109, touching visits);
+    // SEG-16 then gives the drive time from the stops, between these two points.
     const s = p.time - a.end >= GAP_MOVE_MS ? p.time : a.end;
     const e = b.start - q.time >= GAP_MOVE_MS ? q.time : b.start;
     if (s <= e) {
@@ -329,10 +376,22 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const homeException = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
   const far = known || haversineMeters(from, to) > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
+  const evidence = [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(haversineMeters(from, to))} m apart`)];
+  // SEG-16: a drive between touching stops takes its time from them. The camera's stop is fixed (SEG-14 a, b).
+  if (mode === 'drive' && start === end && haversineMeters(from, to) > 0) {
+    const r = seamTime(ctx, { start: a.start, end: a.end, pos: from, fixed: a.src === 'dash' }, { start: b.start, end: b.end, pos: to, fixed: b.src === 'dash' }, start, move);
+    const note = seamEvidence(r);
+    if (r.end > r.start) {
+      start = r.start; end = r.end;
+      evidence.push(note.drive);
+      if (note.earlier) { a.end = r.start; a.evidence.push(note.earlier); }
+      if (note.later) { b.start = r.end; b.evidence.push(note.later); }
+    }
+  }
   return {
     kind: 'trip', start, end, mode, src: 'google', parts: [{ source: 'timeline', start, end }], activities: [],
     route: mode === 'drive' && !viaPoints ? 'DIST-06' : null, awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
-    evidence: [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${Math.round(haversineMeters(from, to))} m apart`)],
+    evidence,
     reviews: [{ rule: 'SEG-03', question: 'The timeline has a gap here. Was there a drive, a stop or nothing?', key: { start, end } }],
     from, to, noMode: false, lost: false, meters: null,
   };
