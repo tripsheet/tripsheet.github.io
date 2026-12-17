@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
-import { ItemAnswers } from './ItemAnswers';
+import { describe, ItemAnswers } from './ItemAnswers';
 import { controlHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
 
@@ -167,6 +167,10 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               <TripAnswer row={detail.categoryRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Change category" yours="Your category"
                 {...controlHidden(rowItems, 'categories', detail.categoryRows[seq].answer?.stored.key)} />
             ) : null}
+            {/* SEG-07 (design 0048): the stay the user said was no stop, with Undo; its stop row is gone, so the answer sits on the joined trip. */}
+            {it.kind === 'trip' ? (detail.noStopRows[seq] ?? []).map((a) => (
+              <p key={a.key} className="reviewitem">{describe(a, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+            )) : null}
             <details className="why">
               <summary>Why</summary>
               <ul>{[...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>

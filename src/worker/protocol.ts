@@ -177,6 +177,8 @@ export interface WorkDayDetail {
   vehicleRows: Record<number, TripAnswers>;
   /** CLS-13 (design 0045): seq of a drive trip not awaiting an answer to its category answers and the stored answer it follows. */
   categoryRows: Record<number, TripAnswers>;
+  /** SEG-07, REV-05 (design 0048): seq of a drive trip to the stored "No stop here" answers it carries, each with Undo. */
+  noStopRows: Record<number, StoredAnswer[]>;
 }
 /** VEH-03 (a), CLS-13 (designs 0038, 0045): the per-trip answers a row offers; `text` names the stored answer. */
 export interface TripAnswers { offers: Offer[]; answer: { stored: StoredAnswer; text: string } | null }
