@@ -139,6 +139,35 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "parked at home, silent 60 min, the car moved 180 m, both sides closed: the home stop runs to the departure (issue #228)",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 60,
+     "east": 180
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
   }
  ]
 }

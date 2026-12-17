@@ -595,7 +595,7 @@ const still = (a: Vertex, b: Vertex): boolean => {
   return dt > 0 && haversineMeters(a, b) / dt <= DWELL_MAX_MPS;
 };
 /** SEG-07 a, SEG-13 e, SEG-15 (issue #135): the time to drive the straight line at a city speed of 25 mph. */
-const travelMs = (a: LatLng, b: LatLng): number => Math.round((haversineMeters(a, b) / GAP_CITY_MPS) * 1000);
+export const travelMs = (a: LatLng, b: LatLng): number => Math.round((haversineMeters(a, b) / GAP_CITY_MPS) * 1000);
 
 /** SEG-07 a, SEG-13 e, SEG-15 (issue #228, D-68): is `p` at a known place (a home within its validity window, or a labeled place) during [start, end]? */
 export const knownPlaceAt = (places: readonly KnownPlace[], p: LatLng, start: number, end: number): KnownPlace | undefined =>

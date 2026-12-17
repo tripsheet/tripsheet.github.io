@@ -156,14 +156,15 @@ the points of each silence: linear in points and fixes, as today.
   0 min. Most of the drives through home in the export are like this.
 - **Slow traffic with sparse points.** Points 3 to 4 min apart on both sides of one waypoint
   at home, with the car crawling, would leave 5 min or more after a 25 mph allowance on each
-  side. Only a gap of 5 min or more is stretched into, so this is no stay. A phone logs path
-  points about once a minute while moving and stops while standing; in the dashcam period,
-  every waypoint at home followed by such a gap (54 of them) had the camera showing the car
-  standing at home or silent, none driving.
+  side. Only a gap of 5 min or more is stretched into, so this is no stay. The 25 mph
+  straight-line allowance is what separates standing from slow driving: in a shorter gap a
+  crawling car leaves no time over. The stop's edges can reach about 1 to 2 min into the
+  drive. 5 min and 25 mph are starting values to check on golden data.
 - **Short trips that only look like a pass.** A period that reaches the trip's start or end is
   left to SEG-15 (a Google visit pinned 200 m from home is SEG-15's, not SEG-07's).
-- **Moved 150 to 200 m.** The first fix after the silence is near the stop: the walk reaches it
-  and the trip starts there; the join from the stop to that fix keeps its straight-line meters.
+- **Moved 150 to 200 m.** For a moved silence the first fix after it never counts as a standing
+  vertex: the car left shortly before it, at 25 mph over the straight line from the last vertex
+  at the stop, so the Google piece or the DIST-06 trip is short and never zero-length.
 - **Camera came up standing at a stop sign** (p01 K5). The departure is that fix less about
   half a minute; the short move stays a trip, the standstill stays SEG-11's halt.
 - **The car really drove with the camera off.** Google's points leave the stop early; the

@@ -7,7 +7,7 @@ import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents } from './segment-events';
-import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, splitTrip, stopType, typeOfStop, walkToDeparture, type GoogleCtx } from './segment-google';
+import { absorbs, buildGoogleRange, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -551,12 +551,17 @@ export function buildTimeline(input: BuildInput): Timeline {
       const a = fx[k]!, b = fx[k + 1]!;
       if (!knownPlaceAt(places, a, s.start, s.end)) continue;
       const inside = pointsIn(facts.points, s.start + 1, s.end - 1);
-      const v = [{ lat: a.lat, lng: a.lng, time: s.start }, ...inside, { lat: b.lat, lng: b.lng, time: s.end }];
+      const here = [{ lat: a.lat, lng: a.lng, time: s.start }, ...inside];
+      // Not moved: the first fix after the silence is the last vertex of the walk. Moved (also 150 to 200 m): it is
+      // away by definition, so the car left shortly before it, at 25 mph over the straight line (never a zero-length stretch).
+      const moved = s.verdict === 'moved';
+      const v = moved ? here : [...here, { lat: b.lat, lng: b.lng, time: s.end }];
       const w = walkToDeparture(v, a, () => true);
-      if (w.at - s.start < KNOWN_DWELL_MIN_MS) continue;
-      // A moved silence the walk ends at the first fix of (150 to 200 m away) has no Google part left; its run starts there.
-      if (w.at >= s.end && s.verdict === 'moved' && !s.open[1]) continue;
-      departures.set(s, { at: w.at, last: a, vertex: v[Math.min(w.k + 1, v.length - 1)]! });
+      const last = v[w.k]!;
+      const at = moved && w.k === v.length - 1 ? Math.max(last.time, s.end - travelMs(last, b)) : w.at;
+      if (at - s.start < KNOWN_DWELL_MIN_MS) continue;
+      const vertex = moved && w.k === v.length - 1 ? b : v[Math.min(w.k + 1, v.length - 1)]!;
+      departures.set(s, { at, last: a, vertex });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
     halts.forEach((h, hi3) => {

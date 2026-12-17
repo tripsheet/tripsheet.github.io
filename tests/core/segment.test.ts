@@ -422,6 +422,14 @@ describe('rule details', () => {
     expect(trips(items)[0]!.end).toBe(at(70));
   });
 
+  it('SEG-13 e: a car that moved 180 m with both sides closed left shortly before the first fix: a short DIST-06 trip, no hour-long one (issue #228)', () => {
+    const items = run('SEG-13-silence-at-stop', 'parked at home, silent 60 min, the car moved 180 m, both sides closed: the home stop runs to the departure (issue #228)');
+    const leave = at(65) - cityMs([0, 0], [180, 0]);
+    expect(stops(items)[0]).toMatchObject({ start: at(0), end: leave });
+    expect(trips(items)[0]).toMatchObject({ start: leave, end: at(65), route: 'DIST-06' });
+    expect(trips(items)[0]!.end).toBeGreaterThan(trips(items)[0]!.start);
+  });
+
   it('SEG-13 e: a 3 min silence is under the standing minimum: D-43 stands and the trip starts with the silence (issue #228)', () => {
     expect(trips(run('SEG-13-silence-at-stop', 'a 3 min silence at home keeps D-43: the trip starts with the silence (issue #228)'))[0]!.start).toBe(at(5));
   });
