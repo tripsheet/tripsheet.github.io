@@ -110,7 +110,7 @@ export function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedF
 }
 
 /** STO-15 (h): `anyYear` lifts STO-13's window limit (any year up to the current one); `check` stops before anything is written; `expect` is what the check showed. */
-export interface RemoveOptions { anyYear?: boolean; check?: boolean; expect?: CleanupChanges }
+export interface RemoveOptions { anyYear?: boolean; check?: boolean; expect?: { removed: string[]; cut: string[]; changes: CleanupChanges } }
 
 /**
  * STO-13 (e), design 0041, 5.7: the full run, the cut files, the preserved facts, a run on the cut files that must equal the full one for
@@ -172,7 +172,7 @@ export async function removeHistory(vault: Database, work: Database, now: number
     if (why !== null) return refused(vault, work, MSG_WOULD_CHANGE);
     // STO-15 (h): what the removal changes, per tax year, as every cleanup check shows it; a commit that finds other changes than the check showed writes nothing.
     const changes = cleanupChanges(reports.full, reports.cut, full, cut, inputs.timeZone, before(at));
-    if (opts.expect !== undefined && JSON.stringify(changes) !== JSON.stringify(opts.expect)) return refused(vault, work, MSG_CHANGED_SINCE_CHECK);
+    if (opts.expect !== undefined && JSON.stringify({ removed: names.removed, cut: names.cut, changes }) !== JSON.stringify(opts.expect)) return refused(vault, work, MSG_CHANGED_SINCE_CHECK);
     if (opts.check === true) return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
 
     // 6. The working DB first, then one vault transaction (a failed one leaves the vault as it was; the next start recomputes, STO-03).

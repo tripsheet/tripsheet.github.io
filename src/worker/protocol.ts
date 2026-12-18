@@ -12,7 +12,7 @@ import type { DayRange } from '../core/timeline';
 import type { AnswerKind, HistoryCutoff, HomeOfficeSetting, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
-import type { CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
+import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ReplacedSource } from './recompute';
 
 export interface StorageStatus {
@@ -70,7 +70,7 @@ export type StorageRequest = { id: number } & (
   /** Design 0041 (STO-13): what each year's removal frees; the removal of everything before January 1 of `year`; the cutoff's reset. */
   | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' }
   /** Design 0051 (STO-15): the check of an advanced cleanup (read-only), and its commit with the changes the check showed. */
-  | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CleanupChanges });
+  | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup });
 
 // ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
 /** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */

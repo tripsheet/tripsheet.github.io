@@ -35,7 +35,7 @@ export function CleanupPanel({ disabled, onRunning }: { disabled: boolean; onRun
   const run = (): void => {
     if (checked === null) return;
     job(async () => {
-      const r = await runAdvancedCleanup(checked.action, checked.check.changes);
+      const r = await runAdvancedCleanup(checked.action, checked.check);
       setChecked(null);
       setMessage(r.ok ? cleanupDone(r) : `Nothing was removed: ${r.message}`);
     });

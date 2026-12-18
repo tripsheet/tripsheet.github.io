@@ -8,7 +8,7 @@ import { buildReport } from '../core/report';
 import { dateOf, type IntervalAnswer, type OdometerReading } from '../core/vehicles';
 import { pack } from '../storage/gzip';
 import { commitCleanup, cutoffMs, listRawSources, readAnswers, readRawSourceById, readVaultInputs, type HistoryCutoff, type SourceKind } from '../storage/vault';
-import { writeWork } from '../storage/work';
+import { invalidateComputed, writeWork } from '../storage/work';
 import { buildTracks, readItems, reportInputOf } from './days';
 import { cutAll, isCurrent, MSG_CHANGED_SINCE_CHECK, MSG_NEEDS_RECOMPUTE, removeHistory, seamOf, withCuts } from './history';
 import type { StorageStatus } from './protocol';
@@ -53,6 +53,10 @@ export interface CleanupSummary {
 }
 export type CleanupCheck = ({ ok: true; status: StorageStatus } & CleanupSummary) | { ok: false; status: StorageStatus; message: string };
 export type CleanupResult = CleanupCheck;
+/** STO-15 (c): what a commit must find again, as the check showed it: everything of the summary but the status. */
+export type CheckedCleanup = Pick<CleanupSummary, 'removed' | 'cut' | 'held' | 'readings' | 'answers' | 'facts' | 'changes'>;
+const checkedOf = (s: CheckedCleanup): string => JSON.stringify({ removed: s.removed, cut: s.cut, held: s.held, readings: s.readings, answers: s.answers, facts: s.facts, changes: s.changes });
+const fileNames = (list: readonly Named[]): string[] => list.map((n) => n.fileName);
 
 /** STO-15: what the menu lists: the stored files, the cutoff and kept facts, and the dates the data covers. `current`: the working DB is current, so a check can run. */
 export interface CleanupMenu {
@@ -92,7 +96,7 @@ interface Evaluated {
   summary: CleanupSummary; after: Run; loaded: Awaited<ReturnType<typeof load>>;
   gone: string[]; cuts: CutRow[]; readingIds: string[]; intervalKeys: string[];
   /** (g) The rows whose `cut_before` becomes a cut range, with their new `cut_ranges`; null when the facts stay. */
-  factRanges: { sha256: string; ranges: string }[] | null;
+  factRanges: { sha256: string; ranges: string | null }[] | null;
 }
 type Refusal = { refused: string };
 
@@ -139,11 +143,9 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
     if (facts === 0 || preserved === null) return { refused: MSG_NO_FACTS };
     withoutFacts = true;
     // A row cut by a history removal records its seam as a cut range, so a backup of it still restores (STO-07).
+    // A seam of 0 or less (no range to record) still clears `cut_before`, as its facts go: `ranges` then stays what the row had.
     factRanges = vault.selectObjects('SELECT sha256, cut_ranges, cut_before FROM raw_source WHERE cut_before IS NOT NULL ORDER BY id')
-      .flatMap((r) => {
-        const ranges = addCutRange(r.cut_ranges as string | null, { from: 0, to: r.cut_before as number }, now);
-        return ranges === null ? [] : [{ sha256: r.sha256 as string, ranges }];
-      });
+      .map((r) => ({ sha256: r.sha256 as string, ranges: addCutRange(r.cut_ranges as string | null, { from: 0, to: r.cut_before as number }, now) ?? (r.cut_ranges as string | null) }));
   } else {
     mode = 'range';
     const { from, to } = action.range;
@@ -152,6 +154,7 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
     if (action.kinds !== 'all' && !KINDS.includes(action.kinds)) return { refused: MSG_BAD };
     const seams = rangeSeams(full, timeZone, from, to);
     daysRange = seams;
+    const rangesOf = new Map(listRawSources(vault).map((s) => [s.id, s.cutRanges]));
     const chosen = sources.filter((s) => action.kinds === 'all' || s.kind === action.kinds);
     await cutAll(vault, seams, full.dashcam as DashcamFacts, chosen, async (c, text) => {
       if (c.outcome.kind === 'whole') { if (c.outcome.held === true) held.push({ kind: c.info.kind, fileName: c.info.fileName }); return; }
@@ -163,7 +166,7 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
       const gz = await pack(bytes); // STO-12: packed and verified before it is written
       const parsed = parseSource(c.info.kind, c.sha256, text!);
       if (!parsed.ok) return;
-      const ranges = addCutRange(readRawSourceById(vault, c.info.id)?.cutRanges ?? null, seams, now);
+      const ranges = addCutRange(rangesOf.get(c.info.id) ?? null, seams, now);
       if (ranges === null) return; // nothing of the range lies before now: nothing was stored there
       cuts.set(c.sha256, parsed.parsed);
       rows.push({ sha256: c.sha256, gz, size: bytes.length, ranges });
@@ -223,8 +226,11 @@ function oldestYear(vault: Database, work: Database, action: CleanupAction, now:
   const year = Number(action.range.to.slice(0, 4)) + 1;
   const first = Number(dateOf(inputs.timeZone)(items[0]!.start).slice(0, 4)), current = Number(dateOf(inputs.timeZone)(now).slice(0, 4));
   const cutoff = cutoffMs(inputs);
-  // Only the years STO-13 could remove, up to the current one; anything else is an ordinary range.
-  return year > first && year <= current && (cutoff === null || localMidnight(`${year}-01-01`, inputs.timeZone) > cutoff) ? year : null;
+  const january = localMidnight(`${year}-01-01`, inputs.timeZone);
+  // Only the years STO-13 could remove, up to the current one; anything else is an ordinary range. A December 31 after all the data
+  // (no item ends at or after that January 1) is an ordinary range too, with its own correct check.
+  if (!items.some((it) => it.end >= january)) return null;
+  return year > first && year <= current && (cutoff === null || january > cutoff) ? year : null;
 }
 
 /** STO-15 (b): read-only, under STO-11's mark; the working DB and the vault are not written. */
@@ -247,11 +253,15 @@ export async function checkCleanup(vault: Database, work: Database, now: number,
  * STO-15 (c): the check's runs again; when what differs is not equal to `checked`, nothing is written. Else the working DB from the
  * second run (STO-03), then one vault transaction, then a best-effort vacuum (STO-13 e).
  */
-export async function runCleanup(vault: Database, work: Database, now: number, action: CleanupAction, checked: CleanupChanges, hooks: CleanupHooks = {}): Promise<CleanupResult> {
+export async function runCleanup(vault: Database, work: Database, now: number, action: CleanupAction, checked: CheckedCleanup, hooks: CleanupHooks = {}): Promise<CleanupResult> {
   if (!isCurrent(vault, work)) return refused(vault, work, MSG_NEEDS_RECOMPUTE);
+  const c = checked as Partial<CheckedCleanup> | null;
+  if (typeof c !== 'object' || c === null || !Array.isArray(c.removed) || !Array.isArray(c.cut) || !Array.isArray(c.held) || !Array.isArray(c.answers)) return refused(vault, work, MSG_CHANGED);
   const year = oldestYear(vault, work, action, now);
   if (year !== null) {
-    const r = await removeHistory(vault, work, now, year, {}, { anyYear: true, expect: checked });
+    // The oldest-years path has no held files, readings, answers or facts; a check that showed any is not what this finds.
+    if (checked.held.length > 0 || checked.readings !== 0 || checked.answers.length > 0 || checked.facts !== 0) return refused(vault, work, MSG_CHANGED);
+    const r = await removeHistory(vault, work, now, year, {}, { anyYear: true, expect: { removed: fileNames(checked.removed), cut: fileNames(checked.cut), changes: checked.changes } });
     if (!r.ok) return refused(vault, work, r.message);
     const timeZone = readVaultInputs(vault).timeZone;
     const named = (names: string[]): Named[] => names.map((fileName) => ({ kind: null, fileName }));
@@ -260,14 +270,20 @@ export async function runCleanup(vault: Database, work: Database, now: number, a
   const r = await guarded<CleanupResult>(work, now, async () => {
     const e = await evaluate(vault, action, hooks, now);
     if (isRefusal(e)) return refused(vault, work, e.refused);
-    if (JSON.stringify(e.summary.changes) !== JSON.stringify(checked)) return refused(vault, work, MSG_CHANGED);
+    if (checkedOf(e.summary) !== checkedOf(checked)) return refused(vault, work, MSG_CHANGED);
     const gone = new Set(e.gone), sizes = new Map(e.cuts.map((c) => [c.sha256, c.size]));
     const records = [...e.loaded.stored.values()].filter((s) => !gone.has(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
     writeWork(work, e.after, e.loaded.rejected, PIPELINE_VERSION, now, records, buildTracks(e.after));
-    commitCleanup(vault, {
-      removed: e.gone, cut: e.cuts.map((c) => ({ sha256: c.sha256, bytes: c.gz, size: c.size, ranges: c.ranges })),
-      readings: e.readingIds, intervals: e.intervalKeys, facts: e.factRanges,
-    });
+    try {
+      commitCleanup(vault, {
+        removed: e.gone, cut: e.cuts.map((c) => ({ sha256: c.sha256, bytes: c.gz, size: c.size, ranges: c.ranges })),
+        readings: e.readingIds, intervals: e.intervalKeys, facts: e.factRanges,
+      });
+    } catch (err) {
+      // The vault is as it was, but the working DB already shows the cleanup: STO-03's record goes, so the next start recomputes it.
+      try { invalidateComputed(work); } catch { /* the mark of the run stays, and so does the stale record's check */ }
+      throw err;
+    }
     return { ok: true, status: readStatus(vault, work), ...e.summary };
   });
   if (r.ok && needsVacuum(vault)) { try { await guarded(work, now, async () => { vault.exec('VACUUM'); }); } catch { /* the vault keeps its size */ } }

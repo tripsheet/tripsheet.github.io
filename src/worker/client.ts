@@ -1,7 +1,7 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
 import type { CleanupChanges } from '../core/cleanup';
 import type { AnswerKind } from '../storage/vault';
-import type { CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
+import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
@@ -104,7 +104,7 @@ export const checkAdvancedCleanup = (action: CleanupAction): Promise<CleanupChec
   return r.cleanup;
 });
 /** STO-15: the cleanup, with the changes its check showed; the worker writes nothing when its own runs find other ones. */
-export const runAdvancedCleanup = (action: CleanupAction, checked: CleanupChanges): Promise<CleanupCheck> => request({ type: 'runCleanup', action, checked }).then((r) => {
+export const runAdvancedCleanup = (action: CleanupAction, checked: CheckedCleanup): Promise<CleanupCheck> => request({ type: 'runCleanup', action, checked }).then((r) => {
   if (!r.cleanup) throw new Error('No answer from storage.');
   return r.cleanup;
 });

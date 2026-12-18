@@ -198,8 +198,8 @@ export function commitCleanup(
   c: {
     removed: readonly string[]; cut?: readonly { sha256: string; bytes: Uint8Array; size: number; ranges: string }[];
     readings?: readonly string[]; intervals?: readonly string[];
-    /** The `cut_ranges` of the rows that held a `cut_before`, by file id, when the facts go (STO-15 g). */
-    facts?: readonly { sha256: string; ranges: string }[] | null;
+    /** The `cut_ranges` of the rows that held a `cut_before` (null: no range to record), by file id, when the facts go (STO-15 g). */
+    facts?: readonly { sha256: string; ranges: string | null }[] | null;
   },
 ): void {
   db.transaction(() => {
