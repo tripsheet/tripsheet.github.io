@@ -226,6 +226,11 @@ describe('STO-15 (e) a date range', () => {
     expect(listRawSources(target).map((x) => x.cutRanges)).toEqual(listRawSources(vault).map((x) => x.cutRanges));
   });
 
+  it('a stored cut_ranges that is not a well-formed list stops the backup with the damaged-copy error', async () => {
+    vault.exec("UPDATE raw_source SET cut_ranges = '[[5,1]]' WHERE sha256 = '" + sha('b') + "'");
+    await expect(makeBackup(vault, NOW + 1)).rejects.toThrow('The stored copy of orders.csv is damaged; no backup was made.');
+  });
+
   it('refuses dates that are not real, reversed, or hold nothing, and writes nothing', async () => {
     const before = vaultDump();
     expect(await checkCleanup(vault, work, NOW, range('2024-02-30', '2024-03-01'))).toMatchObject({ ok: false, message: 'Enter real dates.' });

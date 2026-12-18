@@ -1,6 +1,6 @@
 // Full backup and restore (design 0021; STO-07): a store-only zip of the vault export and the raw sources.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import { isCutRanges, parseCutRanges, type CutRanges } from '../core/cleanup';
+import { isCutRanges, type CutRanges } from '../core/cleanup';
 import { ImportError, damaged } from './importError';
 import { pack, unpackDigest } from './gzip';
 import { addRawSource, listRawSources, markExported, readRawSourceById, type SourceKind } from './vault';
@@ -40,11 +40,17 @@ export async function makeBackup(vault: Database, now: number): Promise<Uint8Arr
   for (const info of listRawSources(vault)) {
     const row = readRawSourceById(vault, info.id)!;
     let gz: Uint8Array, bytesSha256: string;
+    // STO-15: a stored `cut_ranges` that is not a well-formed list would be refused by the restore, so no backup is made of it.
+    let cutRanges: CutRanges | null = null;
+    if (info.cutRanges !== null) {
+      try { const v: unknown = JSON.parse(info.cutRanges); if (isCutRanges(v)) cutRanges = v; } catch { /* damaged: stays null */ }
+      if (cutRanges === null) throw new Error(`The stored copy of ${info.fileName} is damaged; no backup was made.`);
+    }
     try {
       gz = row.encoding === 'gzip' ? row.bytes : await pack(row.bytes);
       bytesSha256 = (await unpackDigest(gz, MAX_SOURCE_BYTES_DECOMPRESSED)).sha256;
     } catch { throw new Error(`The stored copy of ${info.fileName} is damaged; no backup was made.`); }
-    rows.push({ kind: info.kind, fileName: info.fileName, sha256: info.sha256, bytesSha256, importedAt: info.importedAt, ...(info.cutBefore !== null ? { cutBefore: info.cutBefore } : {}), ...(info.cutRanges !== null ? { cutRanges: parseCutRanges(info.cutRanges) } : {}) });
+    rows.push({ kind: info.kind, fileName: info.fileName, sha256: info.sha256, bytesSha256, importedAt: info.importedAt, ...(info.cutBefore !== null ? { cutBefore: info.cutBefore } : {}), ...(cutRanges !== null ? { cutRanges } : {}) });
     entries.push({ name: `sources/${info.sha256}`, data: gz });
   }
   const parts = writeZip([
