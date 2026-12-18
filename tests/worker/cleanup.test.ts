@@ -1,7 +1,7 @@
 // STO-15 (design 0051): the check and the commit of a cleanup, file removal. Synthetic fixtures only.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { pack } from '../../src/storage/gzip';
+import { pack, unpackText } from '../../src/storage/gzip';
 import { addRawSource, listRawSources, migrateVault, putAnswer, readAnswers, readHistoryCutoff, readPreservedFacts } from '../../src/storage/vault';
 import { runCutOff } from '../../src/storage/work';
 import { addSource, finishImport } from '../../src/worker/import';
@@ -176,6 +176,28 @@ describe('STO-15 (e) a date range', () => {
     await finishImport(vault, work, NOW + 2);
     expect(listRawSources(vault).find((x) => x.fileName === 'orders.csv')!.cutRanges).toBeNull();
     expect(itemsJson()).toBe(original);
+  });
+
+  it('P0: a range-cut Timeline row is not refilled by a read that starts later than its own earliest data (older segments stay)', async () => {
+    const doc = JSON.parse(timelineText) as { semanticSegments: unknown[] };
+    doc.semanticSegments.push({ startTime: '2025-06-01T10:00:00Z', endTime: '2025-06-01T11:00:00Z', visit: { topCandidate: { placeId: 'q', semanticType: 'UNKNOWN', placeLocation: { latLng: '10.0000°, 20.0000°' } } } });
+    const text = JSON.stringify(doc);
+    vault.exec({ sql: 'DELETE FROM raw_source WHERE kind = ?', bind: ['timeline'] });
+    await add('timeline', 'timeline.json', await digestHex(enc(text)), text, 1);
+    await recompute(vault, work, NOW);
+    const T = range('2024-01-02', '2024-01-02', 'timeline');
+    const c = await mustCheck(T);
+    expect(c.cut.map((n) => n.fileName)).toEqual(['timeline.json']);
+    expect((await runCleanup(vault, work, NOW, T, c.changes)).ok).toBe(true);
+    const row = (): Promise<string> => unpackText(vault.selectObject("SELECT * FROM raw_source WHERE kind = 'timeline'")! as never);
+    const cutText = await row();
+    expect(cutText).toContain('2023-12-29T14:00:00Z');
+    // Two years on, the SRC-11 window starts in 2025: later than the 2023 data the row holds.
+    const res = await addSource(vault, 'timeline.json', new Blob([text]), Date.UTC(2027, 7, 1, 12));
+    expect(res.outcome).not.toBe('refilled');
+    expect(res.outcome).toBe('already');
+    expect(await row()).toBe(cutText);
+    expect(listRawSources(vault).find((x) => x.kind === 'timeline')!.cutRanges).not.toBeNull();
   });
 
   it('a range of one kind leaves the other files untouched', async () => {

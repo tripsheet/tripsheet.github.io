@@ -144,6 +144,21 @@ export function positionsOnlyCopy(stored: string): string | null {
 }
 
 /**
+ * STO-15 (D-74 (1)): the earliest time a stored Timeline text still holds (a segment's start or a raw position's time), or null when it
+ * holds none or is not readable. A re-import refills a range-cut row only when its read starts no later than this.
+ */
+export function earliestKept(stored: string): number | null {
+  let a: Record<string, Json>;
+  try { a = JSON.parse(stored) as Record<string, Json>; } catch { return null; }
+  if (a === null || typeof a !== 'object' || Array.isArray(a)) return null;
+  let min: number | null = null;
+  const see = (t: number | null): void => { if (t !== null && (min === null || t < min)) min = t; };
+  if (Array.isArray(a.semanticSegments)) for (const v of a.semanticSegments) if (isObj(v)) see(parseTime(v.startTime) ?? parseTime(v.endTime));
+  if (Array.isArray(a.rawSignals)) for (const v of a.rawSignals) see(readPosition(v)?.time ?? null);
+  return min;
+}
+
+/**
  * STO-13 (design 0041, 5.3), STO-15 (e): a stored Timeline text cut by `range`. A prefix (`from` is -Infinity) is SRC-11's rule at
  * `to`: segments ending before it and raw positions before it are left out. A range with a first instant leaves out the segments that
  * start at or after `from` and end before `to`, and the raw positions inside it (a segment crossing an edge stays). Every kept unit

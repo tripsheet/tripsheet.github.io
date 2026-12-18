@@ -5,7 +5,7 @@ import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
 import { before } from '../core/cleanup';
 import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
-import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
+import { createTimelineCompactor, earliestKept, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
 import { listArchive, type ArchiveEntry, type ArchiveFile, type ArchiveProgress } from '../storage/archive';
 import { ImportError, MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
@@ -194,7 +194,18 @@ export async function addSource(
     // A refill never stores less than the row holds: the new read must start earlier than the row's own start (a Timeline copy
     // holds from its seam minus SRC-06 c's vote window; the others from the seam).
     const held = typeof seam === 'number' ? (kind === 'timeline' ? seam - VOTE_WINDOW_MS : seam) : null;
-    if (ranged || (held !== null && p.from < held)) {
+    // STO-15 (D-74 (1)): for Timeline the new read must also start no later than the row's own earliest kept data (`held` when it has a
+    // seam, else the stored copy's earliest segment or position), or SRC-11's window of today would drop older data the row holds.
+    let rangedRefill = ranged;
+    if (ranged && kind === 'timeline') {
+      let from: number | null = held;
+      if (from === null) {
+        const old = readRawSource(vault, sha256);
+        try { from = old === null ? null : earliestKept(await unpackText(old)); } catch { from = null; }
+      }
+      rangedRefill = from === null || p.from <= from;
+    }
+    if (rangedRefill || (held !== null && p.from < held)) {
       let gz: Uint8Array;
       try { gz = await pack(stored); } catch { return refused(fileName, MSG_UNREADABLE); }
       refillRawSource(vault, sha256, gz, stored.length, cutBefore);
