@@ -193,7 +193,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     }
   } else if (t.activities.length > 0) {
     // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
-    d = coveredByPositions(t, A, B, line, ctx) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
+    // EVT-08 b (issue #252): a parent bringing its own Google share keeps it; positions did not measure it.
+    d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
   } else {
     // SEG-03: a gap drive shown by raw points.
     d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };
@@ -280,7 +281,7 @@ function fromActivities(
     evidence.push(w.total === undefined
       ? ev('DIST-01', `Google's distance ${distanceText(total)}${share}`)
       : ev('DIST-05', `this drive's share of Google's distance before the offer split it, ${distanceText(total)}${share}`));
-    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used, ${distanceText(total)}`));
+    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used${w.total === undefined ? `, ${distanceText(total)}` : ' in the share above'}`));
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
       evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));

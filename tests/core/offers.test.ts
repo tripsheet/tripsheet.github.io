@@ -183,6 +183,23 @@ describe('EVT-08 readings', () => {
     expect(b!.distance!.value / whole.distance!.value).toBeCloseTo(10 / 25, 2); // 10 of the 25 min of driving, at an even pace
   });
 
+  it('EVT-08-offer-in-split-drive: the second part of a drive SEG-07 split at a known place splits at the offer too (issue #252)', () => {
+    const base = byName('EVT-08-offer-in-trimmed-drive');
+    // The car leaves home at 10, stands 10 min at a labeled place from 18 to 28, then drives on to the pickup.
+    const points: [number, number, number][] = base.points!.map(([m, , y]) => [m, m <= 10 ? 0 : m <= 18 ? 4000 * (m - 10) / 8 : m <= 28 ? 4000 : m <= 50 ? 4000 + 8000 * (m - 28) / 22 : base.points!.find((q) => q[0] === m)![1], y]);
+    const c = { ...base, points, places: [...base.places!, { kind: 'place' as const, id: 'shop', at: [4000, 0] as [number, number] }] };
+    const r = run(c), plain = run(c, false);
+    const last = drives(plain.items)[1]!;
+    expect(last.start).toBeGreaterThanOrEqual(at(27)); // the dwell split the Google drive: its activity reaches outside this part
+    expect(last.distance!.source).toBe('activity');
+    expect(r.items.filter((i) => i.kind === 'stop' && i.offerPoint)).toHaveLength(1);
+    const [, a, b] = drives(r.items);
+    expect(b!.offerAt).toBe(at(40));
+    expect(b!.category!.value).toBe('commute_accepted');
+    expect(a!.distance!.value + b!.distance!.value).toBeCloseTo(last.distance!.value, 3);
+    expect(reviewRules(r.items)).toEqual(reviewRules(plain.items));
+  });
+
   it('EVT-08-two-sessions: each session keeps its own offer point', () => {
     const r = run(byName('EVT-08-two-sessions'));
     const points = r.items.filter((i): i is Stop => i.kind === 'stop' && i.offerPoint);

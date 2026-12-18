@@ -29,6 +29,13 @@ already measured per part over its own time and needs no total; those trips only
 The existing guards stay: no split of a trip in review, no split that adds or drops a review item,
 no split whose parts differ from the whole by more than 1 m.
 
+A parent with its own total is not re-measured by DIST-11 raw positions: positions did not measure it
+before, and measuring its parts by them would break the sum and drop the split.
+
+The new parent's path runs from its start stop straight to its first waypoint, where the original parent
+placed positions by time outside its standing ranges, so the miles on each side of the offer point can
+differ slightly from an ideal re-split of the original parent; the total never changes.
+
 Rejected: rebuilding the original parent from the activity (its standing ranges and earlier
 split points are not in the final items; that would be a second pipeline), and keeping the
 skip (Kirill's answer).
@@ -37,7 +44,8 @@ skip (Kirill's answer).
 
 - `WTrip.whole.total` (src/core/segment.ts): an optional trusted total.
 - `fromActivities` (src/core/distance.ts): a parent with `total` is trusted and uses it; evidence
-  DIST-05 "this drive's share of Google's distance before the offer split it".
+  DIST-05 "this drive's share of Google's distance before the offer split it". `measureTrip` skips
+  DIST-11 for such a parent.
 - `placeOffers` (src/core/sms.ts): the skip is gone; a trip whose activity reaches outside it and
   whose distance came from Google's share gets `whole` with `total` before `splitTrip`.
 - RULES.md: EVT-08 b readings and DIST-05 readings.
@@ -47,5 +55,6 @@ skip (Kirill's answer).
 Synthetic case `EVT-08-offer-in-trimmed-drive`: the Google drive starts 15 min before the car
 leaves home (SEG-15 trims it), the offer comes mid-drive. It splits; categories
 `commute_to_dash, commute_accepted, delivery`; the parts add up to the trip; no review item
-changes. Golden check (expected on p01): one more offer point and trip, drive total and deductible
+changes. `EVT-08-offer-in-split-drive`: the second part of a drive that SEG-07 split at a labeled
+place splits at the offer the same way. Golden check (expected on p01): one more offer point and trip, drive total and deductible
 miles unchanged.
