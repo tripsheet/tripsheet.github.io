@@ -2,9 +2,10 @@
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
+import { before } from '../core/cleanup';
 import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
-import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
+import { createTimelineCompactor, earliestKept, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
 import { digestHex } from '../storage/backup';
 import { listArchive, type ArchiveEntry, type ArchiveFile, type ArchiveProgress } from '../storage/archive';
 import { ImportError, MAX_SEGMENT_CHARS, MAX_SOURCE_BYTES, MSG_TOO_LARGE } from '../storage/importError';
@@ -173,7 +174,7 @@ export async function addSource(
   let keptFrom = p.keptFrom;
   // STO-13 (f): DoorDash and texts are cut at the history cutoff at import (a Timeline copy was, by the compactor; dashcam files after the run).
   if (p.cutoff !== null && (kind === 'doordash' || kind === 'sms')) {
-    const out = cutSource(kind, sha256, r.storedText ?? p.text, p.cutoff.ms);
+    const out = cutSource(kind, sha256, r.storedText ?? p.text, before(p.cutoff.ms));
     if (out.kind === 'remove') return refused(fileName, msgOlderThanCutoff(p.cutoff.date));
     if (out.kind === 'cut' && typeof readChecked(kind, sha256, out.text) !== 'string') { stored = new TextEncoder().encode(out.text); cutBefore = p.cutoff.ms; keptFrom = p.cutoff.date; }
   }
@@ -188,10 +189,23 @@ export async function addSource(
     // STO-13 (f): a stored row a removal cut is refilled in place from this read when the cutoff now allows earlier data (none, or before the
     // row's seam); it keeps its id, name, import time and order. For Timeline, SRC-11's window still applies, so old years never come back.
     const seam = vault.selectValue('SELECT cut_before FROM raw_source WHERE sha256 = ?', [sha256]) as number | null | undefined;
+    // STO-15 (D-74 (1)): a row a range removal cut is refilled by any new read, so the removed dates come back.
+    const ranged = vault.selectValue('SELECT cut_ranges IS NOT NULL FROM raw_source WHERE sha256 = ?', [sha256]) === 1;
     // A refill never stores less than the row holds: the new read must start earlier than the row's own start (a Timeline copy
     // holds from its seam minus SRC-06 c's vote window; the others from the seam).
     const held = typeof seam === 'number' ? (kind === 'timeline' ? seam - VOTE_WINDOW_MS : seam) : null;
-    if (held !== null && p.from < held) {
+    // STO-15 (D-74 (1)): for Timeline the new read must also start no later than the row's own earliest kept data (`held` when it has a
+    // seam, else the stored copy's earliest segment or position), or SRC-11's window of today would drop older data the row holds.
+    let rangedRefill = ranged;
+    if (ranged && kind === 'timeline') {
+      let from: number | null = held;
+      if (from === null) {
+        const old = readRawSource(vault, sha256);
+        try { from = old === null ? null : earliestKept(await unpackText(old)); } catch { from = null; }
+      }
+      rangedRefill = from === null || p.from <= from;
+    }
+    if (rangedRefill || (held !== null && p.from < held)) {
       let gz: Uint8Array;
       try { gz = await pack(stored); } catch { return refused(fileName, MSG_UNREADABLE); }
       refillRawSource(vault, sha256, gz, stored.length, cutBefore);

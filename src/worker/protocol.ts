@@ -1,4 +1,5 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
+import type { CleanupChanges } from '../core/cleanup';
 import type { ClockQuestion, RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
@@ -11,6 +12,7 @@ import type { DayRange } from '../core/timeline';
 import type { AnswerKind, HistoryCutoff, HomeOfficeSetting, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
+import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ReplacedSource } from './recompute';
 
 export interface StorageStatus {
@@ -66,7 +68,9 @@ export type StorageRequest = { id: number } & (
   /** Design 0035: the IRS log of one tax year. */
   | { type: 'log'; year: number }
   /** Design 0041 (STO-13): what each year's removal frees; the removal of everything before January 1 of `year`; the cutoff's reset. */
-  | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' });
+  | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' }
+  /** Design 0051 (STO-15): the check of an advanced cleanup (read-only), and its commit with the changes the check showed. */
+  | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup });
 
 // ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
 /** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */
@@ -244,7 +248,7 @@ export interface HistoryChoice { year: number; date: string; frees: number; cut:
 export type HistoryPlan = { ok: true; cutoff: HistoryCutoff | null; timeZone: string; choices: HistoryChoice[] } | { ok: false; cutoff: HistoryCutoff | null; timeZone: string; reason: string };
 /** A refused removal changed nothing (`message` says why); a done one lists the files cut and removed by name (untrusted text). */
 export type HistoryResult =
-  | { ok: true; status: StorageStatus; freed: number; cut: string[]; removed: string[]; date: string }
+  | { ok: true; status: StorageStatus; freed: number; cut: string[]; removed: string[]; date: string; changes: CleanupChanges }
   | { ok: false; status: StorageStatus; message: string };
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */
@@ -296,6 +300,8 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; log: LogPage }
   | { id: number; ok: true; status: StorageStatus; plan: HistoryPlan }
   | { id: number; ok: true; status: StorageStatus; history: HistoryResult }
+  | { id: number; ok: true; status: StorageStatus; cleanup: CleanupCheck }
+  | { id: number; ok: true; status: StorageStatus; menu: CleanupMenu }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

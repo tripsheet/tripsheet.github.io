@@ -70,6 +70,11 @@ export function readWorkStatus(work: Database): WorkStatus {
   };
 }
 
+/** STO-03: forget the recorded raw sources, so the working DB counts as stale and the next start recomputes it (a vault commit failed after the working DB was written). */
+export function invalidateComputed(work: Database): void {
+  if (hasMeta(work)) work.exec("DELETE FROM meta WHERE key = 'sources'");
+}
+
 /** STO-03: the recorded raw sources, joined by ','; null when never written or from before this record existed. */
 export function readComputedSources(work: Database): string | null {
   if (!hasMeta(work)) return null;

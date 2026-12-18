@@ -1,6 +1,7 @@
 // Recompute from raw sources and the vault (design 0020; STO-01 to STO-03). Pure of the browser, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { parseDashcam, type DashcamFile } from '../core/dashcam';
+import { before } from '../core/cleanup';
 import { cutDashcamText } from '../core/history';
 import { parseDoorDash, type DoorDashFile } from '../core/doordash';
 import { PIPELINE_VERSION, runPipeline, type PipelineAnswers, type PipelineInput, type PipelineResult } from '../core/pipeline';
@@ -156,7 +157,7 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
         const text = await unpackText(row);
         const parsed = parseDashcam(src.sha256, text);
         if (!parsed.ok) continue;
-        const out = cutDashcamText(text, k, src.sha256, parsed.file, full.dashcam);
+        const out = cutDashcamText(text, before(k), src.sha256, parsed.file, full.dashcam);
         noted[src.sha256] = { kind: src.kind, fileName: src.fileName, importedAt: src.importedAt };
         if (out.kind === 'remove') { cutoffGone.add(src.sha256); cutAtCutoff.removed.push(noted[src.sha256]!); }
         else if (out.kind === 'cut') {

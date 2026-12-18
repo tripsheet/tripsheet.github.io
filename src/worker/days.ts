@@ -435,7 +435,11 @@ export function reportInput(vault: Database, work: Database, items: readonly Ite
 }
 
 /** STO-13: the same from a run's own items and homes (the safety check builds it for both runs); `preserved` defaults to the vault's. */
-export function reportInputOf(vault: Database, items: readonly Item[], homes: HomeResult['homes'], preserved?: PreservedFacts | null): ReportInput {
+export function reportInputOf(
+  vault: Database, items: readonly Item[], homes: HomeResult['homes'], preserved?: PreservedFacts | null,
+  /** STO-15 (f): the readings and interval answers a cleanup would leave, in place of the vault's. */
+  odometer?: { readings: readonly OdometerReading[]; explained: readonly IntervalAnswer[] },
+): ReportInput {
   const inputs = readVaultInputs(vault);
   const facts = preserved === undefined ? inputs.preserved : preserved;
   const office = readYearSettings(vault, 'homeOffice'), accepted = readYearSettings(vault, 'acceptedOrders');
@@ -450,8 +454,8 @@ export function reportInputOf(vault: Database, items: readonly Item[], homes: Ho
   }
   return {
     items, timeZone: inputs.timeZone, vehicles: vehiclesOf(inputs.vehicles.vehicles), periods: inputs.vehicles.periods,
-    readings: readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading),
-    explained: readAnswers(vault, ['odometerIntervals']).map((r) => r.value as IntervalAnswer), // VEH-09, design 0040
+    readings: odometer?.readings ?? readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading),
+    explained: odometer?.explained ?? readAnswers(vault, ['odometerIntervals']).map((r) => r.value as IntervalAnswer), // VEH-09, design 0040
     settings,
     homeUnconfirmed: homes.some((h) => h.source === 'night_visits'), // D-38 (2)
     preserved: facts === null ? null : { at: facts.at, trips: facts.trips }, // STO-13

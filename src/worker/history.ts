@@ -1,5 +1,6 @@
 // Removing old history and the history cutoff (design 0041; STO-13). Takes sqlite-wasm databases, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import { before, cleanupChanges, type CleanupChanges, type CutRange } from '../core/cleanup';
 import { parseDashcam, type DashcamFacts, type DashcamFile } from '../core/dashcam';
 import { cutSource, extractFacts, keptDifference, localYearStart, type CutOutcome, type PreservedFacts, type PreservedFile } from '../core/history';
 import type { HomeResult } from '../core/places';
@@ -16,10 +17,12 @@ import { guarded, isStale, load, needsVacuum, parseSource, readStatus, recompute
 
 export const MSG_NEEDS_RECOMPUTE = 'Recompute from scratch first.';
 export const MSG_WOULD_CHANGE = 'Removing this history would change results in the years you keep, so nothing was removed. Please report this.';
+/** STO-15 (c): what a commit says when its changes are not those the check showed. */
+export const MSG_CHANGED_SINCE_CHECK = 'Your data changed since the check, so nothing was removed. Check again.';
 const MSG_NOT_OFFERED = 'This year cannot be removed now.';
 
 /** STO-13 (a): the working DB is current: written by this version, from the raw sources the vault holds, and no run was cut off. */
-const isCurrent = (vault: Database, work: Database): boolean =>
+export const isCurrent = (vault: Database, work: Database): boolean =>
   computedAt(work) !== null && !runCutOff(work) && readComputedVersion(work) === PIPELINE_VERSION && readComputedSources(work) !== null && !isStale(vault, work);
 
 /** STO-13 (b): T is the start of the work day (D-29) that contains K, or K when none does. */
@@ -31,20 +34,20 @@ export function seamOf(items: readonly Item[], homeKnown: boolean, timeZone: str
 const yearOf = (ms: number, timeZone: string): number => Number(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(ms));
 
 /** The years a removal may be chosen for: after the cutoff already set, up to the first year of SRC-11's window. */
-function candidateYears(items: readonly Item[], now: number, timeZone: string, cutoff: number | null): number[] {
+function candidateYears(items: readonly Item[], now: number, timeZone: string, cutoff: number | null, anyYear = false): number[] {
   if (items.length === 0) return [];
   const first = yearOf(items[0]!.start, timeZone);
-  const last = Number(timelineKeepFrom(now, timeZone).date.slice(0, 4)); // C
+  const last = anyYear ? yearOf(now, timeZone) : Number(timelineKeepFrom(now, timeZone).date.slice(0, 4)); // C; STO-15 (h): the current year
   const out: number[] = [];
   for (let y = first + 1; y <= last; y++) if (cutoff === null || localYearStart(y, timeZone).ms > cutoff) out.push(y);
   return out;
 }
 
-interface Cut { sha256: string; info: { id: number; kind: SourceKind; fileName: string }; stored: number; length: number; outcome: CutOutcome }
+export interface Cut { sha256: string; info: { id: number; kind: SourceKind; fileName: string }; stored: number; length: number; outcome: CutOutcome }
 
-/** The cut of every stored file at `at`, one file in memory at a time. `visit` sees each cut text and the stored length. */
-async function cutAll(
-  vault: Database, at: number, facts: DashcamFacts, ids: readonly { id: number; sha256: string; kind: SourceKind; fileName: string }[],
+/** The cut of every stored file by `range`, one file in memory at a time. `visit` sees each cut text and the stored length. */
+export async function cutAll(
+  vault: Database, range: CutRange, facts: DashcamFacts, ids: readonly { id: number; sha256: string; kind: SourceKind; fileName: string }[],
   each: (c: Cut, text: string | null) => Promise<void>,
 ): Promise<void> {
   for (const src of ids) {
@@ -58,7 +61,7 @@ async function cutAll(
       if (!r.ok) continue;
       dashcam = { parsed: r.file, facts };
     }
-    let outcome = cutSource(src.kind, src.sha256, text, at, dashcam);
+    let outcome = cutSource(src.kind, src.sha256, text, range, dashcam);
     // STO-13 (c): a cut copy its parser rejects leaves the file whole.
     if (outcome.kind === 'cut') {
       let ok = false;
@@ -84,7 +87,7 @@ export async function planHistory(vault: Database, work: Database, now: number):
     const k = localYearStart(year, inputs.timeZone);
     const at = seamOf(items, homeKnown, inputs.timeZone, k.ms);
     const choice: HistoryChoice = { year, date: k.date, frees: 0, cut: 0, removed: 0 };
-    await cutAll(vault, at, dash, sources, async (c, text) => {
+    await cutAll(vault, before(at), dash, sources, async (c, text) => {
       if (c.outcome.kind === 'remove') { choice.removed++; choice.frees += c.stored; }
       else if (c.outcome.kind === 'cut') { choice.cut++; choice.frees += Math.round(c.stored * (1 - (text?.length ?? 0) / Math.max(1, c.length))); }
     });
@@ -97,7 +100,7 @@ export async function planHistory(vault: Database, work: Database, now: number):
 export interface HistoryHooks { afterCutRun?: (r: PipelineResult) => PipelineResult }
 
 /** The parsed file of each kind, with the cut ones in the place of their originals and the removed ones gone. */
-function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | null>): Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms'> {
+export function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | null>): Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms'> {
   const pick = <T extends { fileId: string }>(list: readonly T[], kind: ParsedFile['kind']): T[] => list.flatMap((f) => {
     if (!cuts.has(f.fileId)) return [f];
     const c = cuts.get(f.fileId);
@@ -106,18 +109,21 @@ function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | n
   return { timeline: pick(files.timeline, 'timeline'), doordash: pick(files.doordash, 'doordash'), dashcam: pick(files.dashcam, 'dashcam'), sms: pick(files.sms, 'sms') };
 }
 
+/** STO-15 (h): `anyYear` lifts STO-13's window limit (any year up to the current one); `check` stops before anything is written; `expect` is what the check showed. */
+export interface RemoveOptions { anyYear?: boolean; check?: boolean; expect?: { removed: string[]; cut: string[]; changes: CleanupChanges } }
+
 /**
  * STO-13 (e), design 0041, 5.7: the full run, the cut files, the preserved facts, a run on the cut files that must equal the full one for
  * the years kept; then the working DB, then one vault transaction. Both runs are under STO-11's mark; STO-09 is not run.
  */
-export async function removeHistory(vault: Database, work: Database, now: number, year: number, hooks: HistoryHooks = {}): Promise<HistoryResult> {
+export async function removeHistory(vault: Database, work: Database, now: number, year: number, hooks: HistoryHooks = {}, opts: RemoveOptions = {}): Promise<HistoryResult> {
   // The check comes before STO-11's mark, which this run sets itself.
   if (!Number.isInteger(year)) return refused(vault, work, MSG_NOT_OFFERED);
   if (!isCurrent(vault, work)) return refused(vault, work, MSG_NEEDS_RECOMPUTE);
   const r = await guarded<HistoryResult>(work, now, async () => {
     const inputs = readVaultInputs(vault);
     const stored = readItems(work);
-    if (!candidateYears(stored, now, inputs.timeZone, cutoffMs(inputs)).includes(year)) return refused(vault, work, MSG_NOT_OFFERED);
+    if (!candidateYears(stored, now, inputs.timeZone, cutoffMs(inputs), opts.anyYear === true).includes(year)) return refused(vault, work, MSG_NOT_OFFERED);
     const k = localYearStart(year, inputs.timeZone);
 
     // 1. The full run, as recompute does.
@@ -135,7 +141,7 @@ export async function removeHistory(vault: Database, work: Database, now: number
     let freed = 0;
     const names = { cut: [] as string[], removed: [] as string[] };
     const ids = [...l.stored.values()].map((s) => ({ id: s.id, sha256: s.sha256, kind: s.kind, fileName: s.fileName }));
-    await cutAll(vault, at, full.dashcam, ids, async (c, text) => {
+    await cutAll(vault, before(at), full.dashcam, ids, async (c, text) => {
       if (c.outcome.kind === 'whole') return;
       const fileFact: PreservedFile = { fileId: c.sha256, kind: c.info.kind, fileName: c.info.fileName };
       if (c.outcome.kind === 'remove') { touched.push(fileFact); cuts.set(c.sha256, null); removed.push(c.sha256); names.removed.push(c.info.fileName); freed += c.stored; return; }
@@ -164,16 +170,20 @@ export async function removeHistory(vault: Database, work: Database, now: number
     const reports = { full: buildReport(fullReport), cut: buildReport(reportInputOf(vault, cut.items, cut.home.homes, facts)), fromYear: year };
     const why = keptDifference(full, cut, facts.at, reports);
     if (why !== null) return refused(vault, work, MSG_WOULD_CHANGE);
+    // STO-15 (h): what the removal changes, per tax year, as every cleanup check shows it; a commit that finds other changes than the check showed writes nothing.
+    const changes = cleanupChanges(reports.full, reports.cut, full, cut, inputs.timeZone, before(at));
+    if (opts.expect !== undefined && JSON.stringify({ removed: names.removed, cut: names.cut, changes }) !== JSON.stringify(opts.expect)) return refused(vault, work, MSG_CHANGED_SINCE_CHECK);
+    if (opts.check === true) return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
 
     // 6. The working DB first, then one vault transaction (a failed one leaves the vault as it was; the next start recomputes, STO-03).
     const sizes = new Map(rows.map((r) => [r.sha256, r.size]));
     const records = [...l.stored.values()].filter((s) => !removed.includes(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
     writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut));
     commitHistoryRemoval(vault, { removed, cut: rows.map((r) => ({ ...r, cutBefore: at })), cutoff: { date: k.date, at, removedAt: now }, facts });
-    return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date };
+    return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
   });
   // 7. STO-12: a best-effort vacuum under STO-11's mark, when enough pages are free.
-  if (r.ok && needsVacuum(vault)) { try { await guarded(work, now, async () => { vault.exec('VACUUM'); }); } catch { /* the vault keeps its size */ } }
+  if (r.ok && opts.check !== true && needsVacuum(vault)) { try { await guarded(work, now, async () => { vault.exec('VACUUM'); }); } catch { /* the vault keeps its size */ } }
   return r.ok ? { ...r, status: readStatus(vault, work) } : r;
 }
 

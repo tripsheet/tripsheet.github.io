@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeDashcam, parseDashcam, type DashcamFile } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
+import { before } from '../../src/core/cleanup';
 import { cutDashcamText, cutDoorDashText, cutSmsText, cutSource, cutTimelineText, extractFacts, factRows, factsOf, keptDifference, localYearStart, type PreservedFacts } from '../../src/core/history';
 import { NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { buildReport, tripsToPreserve, type ReportInput } from '../../src/core/report';
@@ -28,7 +29,7 @@ describe('STO-13 localYearStart', () => {
 
 describe('STO-13 the cut of each kind keeps every original index', () => {
   it('DoorDash: a row delivered before the seam becomes an empty line, a row crossing it stays whole, row numbers stay', () => {
-    const r = cutDoorDashText(doordashText, T);
+    const r = cutDoorDashText(doordashText, before(T));
     expect(r.kind).toBe('cut');
     if (r.kind !== 'cut') return;
     const cut = parseDoorDash('f', r.text), full = parseDoorDash('f', doordashText);
@@ -40,13 +41,13 @@ describe('STO-13 the cut of each kind keeps every original index', () => {
   });
 
   it('DoorDash: a file with nothing delivered at or after the seam is removed whole; an untouched one stays whole', () => {
-    expect(cutDoorDashText(doordashText, D('2024-02-01T00:00:00Z'))).toEqual({ kind: 'remove' });
-    expect(cutDoorDashText(doordashText, D('2023-01-01T00:00:00Z'))).toEqual({ kind: 'whole' });
-    expect(cutDoorDashText('not a csv', T)).toEqual({ kind: 'whole' });
+    expect(cutDoorDashText(doordashText, before(D('2024-02-01T00:00:00Z')))).toEqual({ kind: 'remove' });
+    expect(cutDoorDashText(doordashText, before(D('2023-01-01T00:00:00Z')))).toEqual({ kind: 'whole' });
+    expect(cutDoorDashText('not a csv', before(T))).toEqual({ kind: 'whole' });
   });
 
   it('texts: a message before the seam becomes a sent message of the same sender and time; indexes and the sender test stay', () => {
-    const r = cutSmsText(smsText, T);
+    const r = cutSmsText(smsText, before(T));
     expect(r.kind).toBe('cut');
     if (r.kind !== 'cut') return;
     const list = (JSON.parse(r.text) as { listSms: { adress: string; body: string; time: number; type: number }[] }).listSms;
@@ -60,7 +61,7 @@ describe('STO-13 the cut of each kind keeps every original index', () => {
   });
 
   it('Timeline: segments ending before the seam minus 12 h go, the rest keeps its original index; a full file becomes a version-2 copy', () => {
-    const r = cutTimelineText(timelineText, T);
+    const r = cutTimelineText(timelineText, before(T));
     expect(r.kind).toBe('cut');
     if (r.kind !== 'cut') return;
     const full = parseTimeline('f', timelineText), cut = parseTimeline('f', r.text);
@@ -70,8 +71,8 @@ describe('STO-13 the cut of each kind keeps every original index', () => {
     expect(cut.file.visits[0]!.origins).toEqual(full.file.visits.find((v) => v.start === D('2023-12-29T16:30:00Z'))!.origins); // original segment index
     expect(JSON.parse(r.text)).toMatchObject({ format: 'tripsheet-timeline', version: 2 });
     // Cutting the copy again at the same instant changes nothing.
-    expect(cutTimelineText(r.text, T)).toEqual({ kind: 'whole' });
-    expect(cutTimelineText(timelineText, D('2025-01-01T00:00:00Z'))).toEqual({ kind: 'remove' });
+    expect(cutTimelineText(r.text, before(T))).toEqual({ kind: 'whole' });
+    expect(cutTimelineText(timelineText, before(D('2025-01-01T00:00:00Z')))).toEqual({ kind: 'remove' });
   });
 });
 
@@ -84,7 +85,7 @@ describe('STO-13 dashcam cut', () => {
   const file = parsed(text);
   const facts = mergeDashcam([file], x.timeline, []);
   const cutAt = D('2024-01-01T04:00:00Z'); // fix index 10 800
-  const cut = cutDashcamText(text, cutAt, 'f', file, facts);
+  const cut = cutDashcamText(text, before(cutAt), 'f', file, facts);
 
   it('blanks a prefix of whole blocks that ends 1 770 fixes before the block of the first fix at the seam and leaves 3 600', () => {
     expect(cut.kind).toBe('cut');
@@ -143,14 +144,14 @@ describe('STO-13 dashcam cut', () => {
 
   it('P2: a file wholly before the seam is removed although it holds glitch lines', () => {
     const withGlitch: DashcamFile = { ...file, glitches: [{ ...file.fixes[0]!, origin: { ...file.fixes[0]!.origin, line: 100_000 } }] };
-    expect(cutDashcamText(text, D('2024-03-01T00:00:00Z'), 'f', withGlitch, facts)).toEqual({ kind: 'remove' });
+    expect(cutDashcamText(text, before(D('2024-03-01T00:00:00Z')), 'f', withGlitch, facts)).toEqual({ kind: 'remove' });
   });
 
   it('P2: a cut that would change the glitch percentage of the file (SRC-06 e) leaves the file whole', () => {
     const many = Array.from({ length: 60 }, (_, i) => ({ ...file.fixes[0]!, origin: { ...file.fixes[0]!.origin, line: 100_000 + i } }));
     // 60 glitch lines after the cut point: 0.4% of the whole file, 1.2% of what would be left.
-    expect(cutDashcamText(text, cutAt, 'f', { ...file, glitches: many }, facts)).toEqual({ kind: 'whole' });
-    expect(cutDashcamText(text, cutAt, 'f', { ...file, glitches: many.slice(0, 5) }, facts).kind).toBe('cut');
+    expect(cutDashcamText(text, before(cutAt), 'f', { ...file, glitches: many }, facts)).toEqual({ kind: 'whole' });
+    expect(cutDashcamText(text, before(cutAt), 'f', { ...file, glitches: many.slice(0, 5) }, facts).kind).toBe('cut');
   });
 
   it('without the preserved clock, the cut period loses its anchors before the seam (why the clock is kept)', () => {
@@ -164,16 +165,16 @@ describe('STO-13 dashcam cut', () => {
   it('a file that cannot leave 3 600 fixes, a period in review and a file wholly before the seam', () => {
     const short = expand({ segments: [{ utc: '2024-01-01T01:00:00Z', seconds: 3000, offsetSec: 28_800 }] }).files[0]!;
     const f = parsed(short);
-    expect(cutDashcamText(short, D('2024-01-01T01:30:00Z'), 'f', f, mergeDashcam([f], [], []))).toEqual({ kind: 'whole' });
+    expect(cutDashcamText(short, before(D('2024-01-01T01:30:00Z')), 'f', f, mergeDashcam([f], [], []))).toEqual({ kind: 'whole' });
     const review = mergeDashcam([file], [], []); // no Timeline: no winner, the period is in review, so it is never cut
     expect(review.periods[0]!.status).toBe('review');
-    expect(cutDashcamText(text, cutAt, 'f', file, review)).toEqual({ kind: 'whole' });
-    expect(cutDashcamText(text, D('2024-03-01T00:00:00Z'), 'f', file, facts)).toEqual({ kind: 'remove' });
+    expect(cutDashcamText(text, before(cutAt), 'f', file, review)).toEqual({ kind: 'whole' });
+    expect(cutDashcamText(text, before(D('2024-03-01T00:00:00Z')), 'f', file, facts)).toEqual({ kind: 'remove' });
   });
 
   it('cutSource dispatches by kind; dashcam without its facts stays whole', () => {
-    expect(cutSource('dashcam', 'f', text, cutAt)).toEqual({ kind: 'whole' });
-    expect(cutSource('doordash', 'f', doordashText, T).kind).toBe('cut');
+    expect(cutSource('dashcam', 'f', text, before(cutAt))).toEqual({ kind: 'whole' });
+    expect(cutSource('doordash', 'f', doordashText, before(T)).kind).toBe('cut');
   });
 });
 
@@ -202,7 +203,7 @@ describe('STO-13 removing history does not change the years kept', () => {
   });
 
   const cutFiles = (): PipelineInput => {
-    const tl = cutTimelineText(timelineText, T), dd = cutDoorDashText(doordashText, T), sm = cutSmsText(smsText, T);
+    const tl = cutTimelineText(timelineText, before(T)), dd = cutDoorDashText(doordashText, before(T)), sm = cutSmsText(smsText, before(T));
     if (tl.kind !== 'cut' || dd.kind !== 'cut' || sm.kind !== 'cut') throw new Error('not cut');
     return { ...full, timeline: [read(parseTimeline('tl', tl.text))], doordash: [read(parseDoorDash('dd', dd.text))], sms: [read(readSmsFile(sm.text, 'sm'))] };
   };

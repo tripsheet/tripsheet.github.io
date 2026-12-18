@@ -1,5 +1,6 @@
 // SRC-11 (design 0028): reads a Timeline export as a stream of text chunks and builds the compact copy.
 // Pure: no DOM, network, storage, clock or randomness.
+import type { CutRange } from './cleanup';
 import { COPY_FORMAT, parseTime, readPosition } from './timeline';
 
 export type CompactResult =
@@ -143,28 +144,51 @@ export function positionsOnlyCopy(stored: string): string | null {
 }
 
 /**
- * STO-13 (design 0041, 5.3): a stored Timeline text cut at `cutMs` by SRC-11's rule: segments ending before it and raw positions
- * before it are left out, every kept one keeps its original index. A copy is cut in place; a full export stored before design 0028
- * becomes a version-2 copy. `left` counts the segments and positions kept; 0 means the file holds nothing from `cutMs` on.
- * Returns null when the text is not a Timeline text or is too large for the compactor.
+ * STO-15 (D-74 (1)): the earliest time a stored Timeline text still holds (a segment's start or a raw position's time), or null when it
+ * holds none or is not readable. A re-import refills a range-cut row only when its read starts no later than this.
  */
-export function cutCopy(stored: string, cutMs: number): { text: string; left: number; changed: boolean } | null {
+export function earliestKept(stored: string): number | null {
   let a: Record<string, Json>;
   try { a = JSON.parse(stored) as Record<string, Json>; } catch { return null; }
   if (a === null || typeof a !== 'object' || Array.isArray(a)) return null;
+  let min: number | null = null;
+  const see = (t: number | null): void => { if (t !== null && (min === null || t < min)) min = t; };
+  if (Array.isArray(a.semanticSegments)) for (const v of a.semanticSegments) if (isObj(v)) see(parseTime(v.startTime) ?? parseTime(v.endTime));
+  if (Array.isArray(a.rawSignals)) for (const v of a.rawSignals) see(readPosition(v)?.time ?? null);
+  return min;
+}
+
+/**
+ * STO-13 (design 0041, 5.3), STO-15 (e): a stored Timeline text cut by `range`. A prefix (`from` is -Infinity) is SRC-11's rule at
+ * `to`: segments ending before it and raw positions before it are left out. A range with a first instant leaves out the segments that
+ * start at or after `from` and end before `to`, and the raw positions inside it (a segment crossing an edge stays). Every kept unit
+ * keeps its original index. A copy is cut in place; a full export stored before design 0028 becomes a version-2 copy (when something is
+ * cut). `left` counts the segments and positions kept; 0 means the file holds nothing outside the range. Returns null when the text
+ * is not a Timeline text or is too large for the compactor.
+ */
+export function cutCopy(stored: string, range: CutRange): { text: string; left: number; changed: boolean } | null {
+  let a: Record<string, Json>;
+  try { a = JSON.parse(stored) as Record<string, Json>; } catch { return null; }
+  if (a === null || typeof a !== 'object' || Array.isArray(a)) return null;
+  const prefix = range.from === -Infinity;
   if (a.format !== COPY_FORMAT) {
-    const c = createTimelineCompactor(cutMs);
+    const c = createTimelineCompactor(prefix ? range.to : -Infinity);
     c.push(stored);
     const r = c.end();
     if (!r.ok) return r.code === 'TL_ALL_OLD' ? { text: stored, left: 0, changed: true } : null;
-    return { text: r.text, left: r.kept + r.positions, changed: true };
+    if (prefix) return { text: r.text, left: r.kept + r.positions, changed: true };
+    const copy = cutCopy(r.text, range); // the whole file as a copy, then the range
+    return copy === null || !copy.changed ? { text: stored, left: copy?.left ?? r.kept + r.positions, changed: false } : copy;
   }
   const segs = a.semanticSegments, index = a.segmentIndex;
   if (!Array.isArray(segs) || !Array.isArray(index) || segs.length !== index.length) return null;
   const sigs = Array.isArray(a.rawSignals) ? a.rawSignals : [], sigIndex = Array.isArray(a.signalIndex) ? a.signalIndex : [];
   if (sigs.length !== sigIndex.length) return null;
-  const keepSeg = segs.map((v) => { const end = isObj(v) ? parseTime(v.endTime) : null; return end === null || end >= cutMs; });
-  const keepSig = sigs.map((v) => { const p = readPosition(v); return p !== null && p.time >= cutMs; });
+  const keepSeg = segs.map((v) => {
+    const end = isObj(v) ? parseTime(v.endTime) : null, start = isObj(v) ? parseTime(v.startTime) : null;
+    return end === null || end >= range.to || (!prefix && (start === null || start < range.from));
+  });
+  const keepSig = sigs.map((v) => { const p = readPosition(v); return p !== null && (p.time >= range.to || p.time < range.from); });
   const nSeg = keepSeg.filter(Boolean).length, nSig = keepSig.filter(Boolean).length;
   const changed = nSeg < segs.length || nSig < sigs.length;
   const out: Record<string, Json> = { ...a, segmentIndex: index.filter((_, i) => keepSeg[i]), semanticSegments: segs.filter((_, i) => keepSeg[i]) };
