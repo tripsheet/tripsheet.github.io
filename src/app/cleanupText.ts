@@ -10,7 +10,7 @@ export const bytesText = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed
 const KIND_TEXT: Record<string, string> = { all: 'all data', timeline: 'Timeline data', doordash: 'DoorDash data', dashcam: 'dashcam data', sms: 'texts' };
 const names = (list: readonly Named[]): string => list.map((n) => n.fileName).join(', ');
 const answerWord = (a: 'explained' | 'computed'): string => (a === 'explained' ? 'Explained' : 'Not explained');
-const day = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(ms);
+const day = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(ms);
 
 /** The figures of one year that differ, "before → after", in Q6's order (D-74 (6)). */
 export function yearLine(year: number, b: YearFigures, a: YearFigures): string {

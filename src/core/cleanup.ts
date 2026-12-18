@@ -121,11 +121,11 @@ function byDate(items: readonly Item[], timeZone: string, range: CutRange | null
 export function cleanupChanges(
   beforeReport: Report, afterReport: Report, beforeRun: Pick<PipelineResult, 'items'>, afterRun: Pick<PipelineResult, 'items'>, timeZone: string, range: CutRange | null,
 ): CleanupChanges {
-  const before = new Map(beforeReport.years.map((y) => [y.year, figuresOf(y)]));
+  const wasYears = new Map(beforeReport.years.map((y) => [y.year, figuresOf(y)]));
   const after = new Map(afterReport.years.map((y) => [y.year, figuresOf(y)]));
   const years: YearChange[] = [];
-  for (const year of [...new Set([...before.keys(), ...after.keys()])].sort((a, b) => a - b)) {
-    const b = before.get(year) ?? ZERO, a = after.get(year) ?? ZERO;
+  for (const year of [...new Set([...wasYears.keys(), ...after.keys()])].sort((a, b) => a - b)) {
+    const b = wasYears.get(year) ?? ZERO, a = after.get(year) ?? ZERO;
     if (!equal(b, a)) years.push({ year, before: b, after: a });
   }
   const was = byDate(beforeRun.items, timeZone, range), now = byDate(afterRun.items, timeZone, range);
