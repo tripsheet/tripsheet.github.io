@@ -181,10 +181,10 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 )}
               </div>
             ) : null}
-            {/* SEG-07 (design 0048): the stay the user said was no stop, with Undo; its stop row is gone, so the answer sits on the joined trip. */}
-            {it.kind === 'trip' ? (detail.noStopRows[seq] ?? []).map((a) => (
-              <p key={a.key} className="reviewitem">{describe(a, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
-            )) : null}
+            {/* REV-05 (designs 0048, 0052): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone). */}
+            {(detail.undoRows[seq] ?? []).map((a) => (
+              <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+            ))}
             <details className="why">
               <summary>Why</summary>
               <ul>{[...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>

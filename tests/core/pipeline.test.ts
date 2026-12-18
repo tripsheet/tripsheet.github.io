@@ -158,7 +158,8 @@ describe('REV-08: a kept answer closes its review item and nothing else (design 
     expect(rules(r)).toEqual(rules(plain).filter((x) => x !== `EVT-02@${first.key.start}`));
     const carrier = r.items.find((i) => i.evidence.some((e) => e.rule === 'REV-08'))!;
     expect(carrier.evidence.at(-1)).toEqual({ rule: 'REV-08', note: 'left as computed by your answer (EVT-02)' });
-    const strip = (x: typeof r) => JSON.stringify({ ...x, items: x.items.map((i) => ({ ...i, reviews: [], evidence: [] })) });
+    expect(carrier.closed).toEqual([{ rule: 'EVT-02', key: first.key }]); // design 0052
+    const strip = (x: typeof r) => JSON.stringify({ ...x, items: x.items.map((i) => ({ ...i, reviews: [], evidence: [], closed: undefined })) });
     expect(strip(r)).toBe(strip(plain));
     expect(checkTimeline(r.items)).toEqual([]);
   });
@@ -166,6 +167,7 @@ describe('REV-08: a kept answer closes its review item and nothing else (design 
   it('a shift over 2 min, over 200 m, another rule or a rule outside KEPT_RULES leaves the item', () => {
     const open = rules(plain);
     expect(rules(withKept([{ ...answer, start: answer.start + 121_000 }]))).toEqual(open);
+    expect(withKept([{ ...answer, start: answer.start + 121_000 }]).items.some((i) => i.closed !== undefined)).toBe(false); // design 0052
     expect(rules(withKept([{ ...answer, position: { lat: answer.position!.lat + 0.003, lng: answer.position!.lng } }]))).toEqual(open);
     expect(rules(withKept([{ ...answer, position: undefined }]))).toEqual(open);
     expect(rules(withKept([{ ...answer, rule: 'CAN-05' }]))).toEqual(open);
