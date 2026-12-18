@@ -287,7 +287,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
       i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
-      i = items.findIndex((it) => it.kind === 'stop' && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);
+      i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);
     }
     if (i >= 0) (out[first + i] ??= []).push({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) });
   }
@@ -433,7 +433,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
-    undoRows: undoRows(readAnswers(vault, ['kept', 'gas']), items, req.first, timeZone),
+    undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone) };
 }
 
