@@ -49,7 +49,7 @@ export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
   commute_from_flex: 'Drive back after Amazon Flex block',
   commute_accepted: 'Drive to DoorDash pickup after an accepted offer',
 };
-/** Design 0050 Q4 (open, interim): a `cancelled_order` trip with no known venue near its end, and the name at the very end of the data. */
+/** Design 0050 Q4 (a), Kirill 2026-12-18: a `cancelled_order` trip with no known venue near its end, and the name at the very end of the data. */
 const NO_VENUE_STORE = 'DoorDash store';
 
 /** True for a stop the log names past: an offer point (EVT-08 c) or a short personal stop (CAN-07 e). */
@@ -77,7 +77,7 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
     if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via };
     if (category === 'cancelled_order' && end !== undefined) {
       const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
-      return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via }; // Q4 (open): no venue, "DoorDash store"
+      return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via }; // Q4 (a): no venue, "DoorDash store"
     }
     if (end?.type.value === 'home') return { destination: 'Home', named: 'home', via };
     const label = end?.type.place != null ? names.labels.get(end.type.place) : undefined;
