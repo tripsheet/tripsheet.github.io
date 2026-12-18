@@ -170,6 +170,20 @@ describe('CAN-07 (f), (g), Q3 and Q5 (open, interim): what keeps the item open',
   });
 });
 
+describe('CAN-07 (g), Q5 (open, interim): a loop out and back', () => {
+  it('A and B under 100 m apart with a path over 1.1 km: no detour by CAN-04, and a "Personal stop" answer keeps the item open with the note', () => {
+    const open = run(day('loop'));
+    expect(unexplained(open.items)[0]!.evidence.some((e) => e.note.includes('a Personal stop answer would keep this item open: waiting for Kirill\'s decision on a loop out and back'))).toBe(true);
+    const answered = run(day('loop', { kept: [{ start: 20, end: 30, at: [2000, 1500] }] }));
+    const s = unexplained(answered.items)[0]!;
+    expect(s.personal).toBeNull();
+    expect(can07(s)[0]).toMatchObject({ held: true });
+    expect(can07(s)[0]!.question).toContain("waiting for Kirill's decision on a loop out and back");
+    expect(answered.breaks).toEqual([]);
+    expect(drives(answered.items).every((t) => t.category!.value !== 'personal')).toBe(true);
+  });
+});
+
 describe('CAN-07 (c), edge cases', () => {
   it('two unexplained stops in one window: two items, same window; both short personal leaves no item', () => {
     const { items } = run(day('two-stops'));

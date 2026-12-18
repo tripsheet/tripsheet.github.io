@@ -735,6 +735,7 @@ export function classify(input: ClassifyInput): Item[] {
   const canEvidence = new Map<number, Evidence[]>();
   for (const [i, w] of unexplained) {
     const it = stopOf(i), note = waiting.get(i) ?? null, mi = (m: number): string => distanceText(m);
+    const wouldWait = heldNote(w); // what a "Personal stop" answer would do here (Q3, Q5)
     const trips = `${w.trips.length} trip${w.trips.length === 1 ? '' : 's'}`;
     const miles = w.path === null ? '' : `, ${mi(w.path)}`;
     const lead = ev('CAN-07', `no order event on this ${Math.round((it.end - it.start) / MINUTE_MS)} min stop during a dash; ${span(w)}; ${figures(w)}`);
@@ -744,7 +745,7 @@ export function classify(input: ClassifyInput): Item[] {
         ? 'ignored in the IRS log, trips stay business' : 'the dash session is split here, trips personal'}`)]);
       continue;
     }
-    const wouldDo = note !== null ? `a Personal stop answer would keep this item open: ${note}`
+    const wouldDo = wouldWait !== null ? `a Personal stop answer would keep this item open: ${wouldWait}`
       : w.long ? `a Personal stop answer would end the dash here and make the ${trips}${miles} personal (${reason(w)})`
         : `a Personal stop answer would ignore this stop in the IRS log: the ${trips}${miles} stay business and are logged as one trip to the next point`;
     const venues = nearVenue(it.position.value).map((c) => c.store);
