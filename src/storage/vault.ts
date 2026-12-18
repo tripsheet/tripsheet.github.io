@@ -185,6 +185,13 @@ export function commitHistoryRemoval(
   });
 }
 
+/** STO-15 (d): the one vault transaction of a cleanup: delete the removed raw sources by file id. Any throw changes nothing. */
+export function commitCleanup(db: Database, c: { removed: readonly string[] }): void {
+  db.transaction(() => {
+    for (const sha256 of c.removed) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+  });
+}
+
 /** STO-13 (f): a cut row refilled in place from a new read (same id, name, import time and order). `cutBefore` null: no longer cut. */
 export function refillRawSource(db: Database, sha256: string, gz: Uint8Array, size: number, cutBefore: number | null): void {
   db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ?, cut_before = ? WHERE sha256 = ?", bind: [gz, size, cutBefore, sha256] });

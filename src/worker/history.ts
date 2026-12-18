@@ -19,7 +19,7 @@ export const MSG_WOULD_CHANGE = 'Removing this history would change results in t
 const MSG_NOT_OFFERED = 'This year cannot be removed now.';
 
 /** STO-13 (a): the working DB is current: written by this version, from the raw sources the vault holds, and no run was cut off. */
-const isCurrent = (vault: Database, work: Database): boolean =>
+export const isCurrent = (vault: Database, work: Database): boolean =>
   computedAt(work) !== null && !runCutOff(work) && readComputedVersion(work) === PIPELINE_VERSION && readComputedSources(work) !== null && !isStale(vault, work);
 
 /** STO-13 (b): T is the start of the work day (D-29) that contains K, or K when none does. */
@@ -97,7 +97,7 @@ export async function planHistory(vault: Database, work: Database, now: number):
 export interface HistoryHooks { afterCutRun?: (r: PipelineResult) => PipelineResult }
 
 /** The parsed file of each kind, with the cut ones in the place of their originals and the removed ones gone. */
-function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | null>): Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms'> {
+export function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | null>): Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms'> {
   const pick = <T extends { fileId: string }>(list: readonly T[], kind: ParsedFile['kind']): T[] => list.flatMap((f) => {
     if (!cuts.has(f.fileId)) return [f];
     const c = cuts.get(f.fileId);
