@@ -95,6 +95,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
     && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
   kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting']) && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
     && (a.noStop === undefined || (a.noStop === true && a.rule === 'SEG-07' && a.position !== undefined)) // REV-08; design 0048: "No stop here" only on SEG-07 with a position
+    && (a.rule !== 'CAN-07' || a.position !== undefined) // design 0050: a CAN-07 answer is the stop's, so it always has a position
     && (a.waiting === undefined || (a.waiting === true && a.rule === 'CAN-07' && a.position !== undefined)), // design 0050 Q2 (b): "Waiting for the next order" only on CAN-07 with a position
   // Design 0032, STO-02: vehicle records keyed by their own id.
   vehicles: (a) => sameKeys(a, ['id', 'name', 'ownership', 'inService', 'line34', 'line35', 'line36'])

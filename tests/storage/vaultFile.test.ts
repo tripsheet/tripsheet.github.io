@@ -71,6 +71,7 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(SHAPES.kept({ ...can, waiting: false })).toBe(false);
     expect(SHAPES.kept({ rule: 'CAN-07', start: 1, end: 2, waiting: true })).toBe(false);
     expect(SHAPES.kept({ ...ok, waiting: true })).toBe(false);
+    expect(SHAPES.kept({ rule: 'CAN-07', start: 1, end: 2 })).toBe(false); // a CAN-07 answer is the stop's: a position is required
     putAnswer(vault, 'kept', { rule: 'CAN-07', start: 1, end: 2, position: pt });
     putAnswer(vault, 'kept', { rule: 'CAN-07', start: 1, end: 2, position: pt, waiting: true });
     const rows = vault.selectObjects('SELECT key, json FROM answer');
