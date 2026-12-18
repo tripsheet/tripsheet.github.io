@@ -295,3 +295,14 @@ describe('SRC-06 (e), REV-08: a clock item is returned and a kept answer never c
     expect(run({ ...NO_ANSWERS, clock: [{ ...item.clock!.key, offsetMs: 3_600_000 }] }).clockReviews).toEqual([]);
   });
 });
+
+describe('CAN-07 and REV-08 (design 0050): the "Personal stop" answer', () => {
+  const key = { start: 1_000_000, end: 2_000_000, position: { lat: 10, lng: 20 } };
+  const answer = { rule: 'CAN-07' as const, ...key };
+  it('is a kept answer: it closes a CAN-07 item with its key, but not an item held open (Q3, Q5), nor another rule\'s', () => {
+    expect(isKept({ rule: 'CAN-07', question: 'q', key }, [answer])).toBe(true);
+    expect(isKept({ rule: 'CAN-07', question: 'q', key, held: true }, [answer])).toBe(false);
+    expect(isKept({ rule: 'CAN-02', question: 'q', key }, [answer])).toBe(false);
+    expect(isKept({ rule: 'CAN-07', question: 'q', key: { ...key, start: key.start + 121_000 } }, [answer])).toBe(false);
+  });
+});

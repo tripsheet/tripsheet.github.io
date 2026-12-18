@@ -141,6 +141,14 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     expect(log.rows[0]).toMatchObject({ date: '2026-07-05', monday: '2026-06-29', destination: 'Late Shift' });
   });
 
+  it('CAN-07 (e): a join never crosses New Year; each year\'s log holds its own trips', () => {
+    clock = utcFromLocal('2026-12-31', '23:45', TZ)!;
+    const items = [stop({ event: 'delivery' }), trip({ cat: 'between_orders', mi: 1 }), stop({ personal: 'short' }), trip({ cat: 'to_pickup', mi: 2 }), stop({ event: 'pickup', store: 'Pho Place' })];
+    const { log } = logOf(items);
+    expect(items[3]!.start).toBeGreaterThan(utcFromLocal('2027-01-01', '00:00', TZ)!);
+    expect(log.rows.map((r) => [r.date, r.destination, r.joined, r.miles])).toEqual([['2026-12-31', 'Pho Place', [], 1]]);
+  });
+
   it('LOC-06, Q4 (open): a cancelled order names its venue, or "DoorDash store" when none is known; a delivery into a refuel stop is named by the next point', () => {
     at('2026-07-06');
     const items = [

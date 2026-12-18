@@ -33,8 +33,7 @@ export interface Log {
 
 /**
  * OUT-05: the business purpose of a log row, in plain words, by category. Commute categories reach the log only
- * through OUT-12 or OUT-13. The unnamed destinations below wait for Kirill (design 0035 Q1 b): the recommended
- * texts until he answers.
+ * through OUT-12 or OUT-13.
  */
 export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
   to_pickup: 'Drive to DoorDash pickup',
