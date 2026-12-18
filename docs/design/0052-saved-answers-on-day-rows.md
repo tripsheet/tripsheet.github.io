@@ -128,9 +128,10 @@ src/app/WorkDayList.tsx, the two test files.
    day view, under the day's other review items, on the day of the answer's start (as D-67 places
    items with no row); (c) also on their own screens (places, vehicles). Recommendation: (a),
    since they are not about a row, and this design is correct under any option.
+   **Answered by Kirill, 2026-12-18: (a), the Review page only (D-75).**
 2. **Follow-up, not a product question: SEG-12 `drives` and SRC-07 `stretches`.** Both act on
    rows but lack a place there, apart from a REV-07 item's Undo. Placing them needs the core to
    record where each answer applied (SEG-12 applies an answer along four paths; an answered
    stretch leaves no trace on items), so it is its own design. Placement would follow the open
    item's: the answered trip, or a stretch's first drive (design 0033, 5.4). Proposed: a new
-   issue; this PR uses `Refs #242` until Q1 is answered.
+   issue; this PR uses `Refs #242` until Q1 is answered. Filed as #257 (Kirill, 2026-12-18).

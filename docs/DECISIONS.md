@@ -89,3 +89,4 @@ stay out of a public repository. Unit tests use small invented scenarios instead
 ## Open questions for Kirill
 
 None at the moment.
+| D-75 | Saved answers on day rows (issue #242; design 0052; Kirill's answer of 2026-12-18, the recommendation). Every saved answer about a stop or a trip is shown with Undo on its row in the day view as well as on the Review page. Answers about no stop or trip (place labels, "not my home", dashcam clock offsets, odometer interval answers) keep their Undo on the Review page only (Q1 a). SEG-12 gap and SRC-07 file-choice answers get their row in a follow-up (issue #257). | Accepted 2026-12-18 (issue #242) |
