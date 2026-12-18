@@ -36,12 +36,14 @@ export const EVENT_EDGE_MS = 60_000;
 /** SEG-05 */
 const SHORT_MS = 5 * MINUTE_MS;
 const SHORT_METERS = 500;
-/** SEG-07, SEG-08, SEG-15 */
+/** SEG-07, SEG-08, SEG-15; DWELL_MIN_MS is SEG-13 e's and SEG-15's minimum away from known places (SEG-07 b uses AWAY_DWELL_MIN_MS) */
 export const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
 const DWELL_MAX_MPS = 3 * 0.44704;
-/** SEG-07 a, SEG-13 e, SEG-15 (issue #228, D-68): standing at a known place counts from 5 min (SEG-11 c's N); elsewhere 20 min. */
+/** SEG-07 a, SEG-13 e, SEG-15 (issue #228, D-68): standing at a known place counts from 5 min (SEG-11 c's N); elsewhere 20 min for SEG-13 e and SEG-15. */
 export const KNOWN_DWELL_MIN_MS = 5 * MINUTE_MS;
+/** SEG-07 b (issue #244, D-70): standing away from known places splits a drive from 15 min, in a drive of 15 min or more. */
+const AWAY_DWELL_MIN_MS = 15 * MINUTE_MS;
 /** SEG-15 (issue #135): a gap is a step of 20 min or more with no points; a city speed of 25 mph over the straight line places the departure or arrival inside it. */
 const GAP_MIN_MS = 20 * MINUTE_MS;
 const GAP_CITY_MPS = 25 * 0.44704;
@@ -769,7 +771,7 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
 /**
  * SEG-07: a drive with a stationary period becomes trip, stop, trip (issue #228, D-68). (a) At a known place: the
  * consecutive waypoints inside it, one being enough, stretched into the gaps on both sides at 25 mph (as SEG-15's gap
- * clause), from 5 min, in a drive of any length. (b) Elsewhere: 3 mph steps for 20 min, in a drive of 20 min or more.
+ * clause), from 5 min, in a drive of any length. (b) Elsewhere: 3 mph steps for 15 min, in a drive of 15 min or more (issue #244).
  * Only the longest period; a (b) period that overlaps an (a) period does not count. `skip` receives the windows of the
  * periods the user rejected (design 0048), for SEG-08.
  */
@@ -794,12 +796,12 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
     if (end - start >= KNOWN_DWELL_MIN_MS && start > t.start && end < t.end) periods.push({ from: k, to: j, start, end, place, gap: start < wp[k]!.time || end > wp[j]!.time });
     k = j + 1;
   }
-  // SEG-07 (b): only in a drive of 20 min or more, and only where no (a) period lies.
-  if (t.end - t.start >= DWELL_MIN_MS) {
+  // SEG-07 (b): only in a drive of 15 min or more, and only where no (a) period lies.
+  if (t.end - t.start >= AWAY_DWELL_MIN_MS) {
     const known = periods.length;
     let from = -1;
     const flush = (to: number) => {
-      if (from < 0 || to <= from || wp[to]!.time - wp[from]!.time < DWELL_MIN_MS) return;
+      if (from < 0 || to <= from || wp[to]!.time - wp[from]!.time < AWAY_DWELL_MIN_MS) return;
       const start = wp[from]!.time, end = wp[to]!.time;
       if (!periods.slice(0, known).some((a) => a.start < end && a.end > start)) periods.push({ from, to, start, end, gap: false });
     };
