@@ -1,11 +1,11 @@
 # 0051 — Advanced cleanup menu
 
 Issue #212 (feature). Follow-up to #178 (D-64 (7); design 0041, section 9). Decisions read: D-12,
-D-47, D-49, D-53, D-55, D-58, D-63, D-64. Rules: STO-15 (new, partly open); STO-01, STO-03,
-STO-07, STO-10 (changed when built); VEH-09, STO-13 (read). Vault schema 4 to 5. No pipeline
+D-47, D-49, D-53, D-55, D-58, D-63, D-64. Rules: STO-15 (new); STO-01, STO-03,
+STO-07, STO-10, VEH-09 (changed); STO-13 (read). Vault schema 4 to 5. No pipeline
 change, so `PIPELINE_VERSION` stays. No new dependency, no new host.
 
-Six questions wait for Kirill (section 8). Section 9 says what can be built before the answers.
+Kirill answered the six questions (section 8, D-74); everything below is built.
 
 ## 1. Context
 
@@ -46,21 +46,20 @@ day-by-day before/after view; cleanup on golden sets; changing the easy option o
 
 ## 3. Rules
 
-**STO-15 (new).** The independent part is in docs/spec/RULES.md now; the parts marked *Open* wait
-for section 8. Draft text of the open parts is in section 8 with each question.
+**STO-15 (new)** is in docs/spec/RULES.md, with the answers of section 8.
 
-Changed when built (not edited now, so the rules stay true of the code):
+Changed with the build:
 
 - STO-01: a row may also be removed or range-cut by STO-15; a row gains `cut_ranges`.
 - STO-03: the commit writes the working DB as STO-09 and STO-13 do.
 - STO-07: manifest `cutRanges`; a DoorDash or dashcam entry whose bytes differ from its id
   needs `cutBefore` or `cutRanges`.
 - STO-10: what a re-import of a range-cut file does (Q1).
-- VEH-09: only if Q2 picks (a).
+- VEH-09: the interval answers a removed reading takes with it (Q2).
 
 ## 4. Data
 
-### Vault (migration 5; schema 4 to 5; only with Q1 (a) or (b))
+### Vault (migration 5; schema 4 to 5)
 
 ```sql
 ALTER TABLE raw_source ADD COLUMN cut_ranges TEXT; -- STO-15: JSON [[from, to], ...] in epoch ms; null when never range-cut
@@ -221,105 +220,42 @@ Synthetic fixtures (tests/fixtures/synthetic/, invented coordinates near `10°, 
 
 Golden impact: none. No pipeline change; cleanup never runs on golden sets.
 
-## 8. Questions for Kirill
+## 8. Answers of Kirill
 
-**Q1. Do removed dates stay removed?** (open point 1)
+Kirill answered all six questions with option (a) on 2026-12-18 (issue #212); recorded as D-74.
 
-You remove March 2025. Later you import a new DoorDash or Timeline export that holds March 2025
-again.
+- **Q1 (a).** A range removal sets no cutoff. A later import or re-import of a file cut by a range
+  brings those dates back: the row is refilled in place and `cut_ranges` is cleared. The
+  confirmation says so.
+- **Q2 (a).** Removing a reading deletes the `odometerIntervals` answers keyed to it in the same
+  step; the check names them.
+- **Q3 (a).** The date-range removal has the box "Also remove odometer readings in these dates",
+  off by default. Single readings stay in the vehicle settings.
+- **Q4 (a).** Removing the kept facts is offered only while no history cutoff is set ("Reset the
+  history cutoff first").
+- **Q5 (a).** A range of all kinds from the start of the data to a December 31 works like the
+  oldest-years removal (kept facts, later years exact, sets the cutoff), for any year up to the
+  current one, only in this menu. Built as: the year after that December 31 is at most the current
+  year (so the current year itself is never removed by it).
+- **Q6 (a).** Per changed tax year: business miles, deduction, each car's miles, odometer-adjusted
+  miles and the number of trips in review (`reviewItems` is the count of the year's trips in
+  review), before to after; plus the dates outside the range whose trips change.
 
-- (a) March comes back, as if never removed. The removal is a one-time cleanup. Re-importing a
-  file you cut also brings its March back. The confirmation says so.
-- (b) The app remembers the removed dates and skips them on every later import, as the history
-  cutoff does for old years, until you reset it in the settings.
-- (c) Only allow removing whole files, not dates in the middle.
+Rule text: STO-15 (e) to (h), STO-01, STO-03, STO-07, STO-10, VEH-09 in docs/spec/RULES.md.
 
-Recommendation: (a). One clear meaning, nothing new to remember or reset; (b) means a list of
-holes that every import must respect.
-Draft rule (a): "A range removal sets no cutoff. A re-import of a range-cut file refills it in place
-(as STO-13 (f)) and clears `cut_ranges`."
+Found while building:
 
-**Q2. A removed reading had an answer on its interval.** (open point 2)
+- A facts removal (Q4) leaves rows with `cut_before` whose backup entry a restore would refuse, since
+  STO-07 believes `cutBefore` only with facts in the backup. The removal therefore turns each
+  `cut_before` into the cut range `[0, cut_before]` (STO-15 g).
+- A cut range's `to` is stored not after the time of the removal (the last picked date may be
+  today), so STO-07's "not after the backup was made" holds.
+- Dashcam: lines of a protected clock period stay and the rest of the range is cut; a file that
+  would change only in protected lines is listed as kept whole, with the reason.
+- Q5 reuses `removeHistory` with a check mode (no write) and without the window limit.
 
-You marked the odometer stretch between two readings "Explained" (D-63), then remove one of those
-readings. The stretch no longer exists; a new, longer one takes its place.
+## 9. Build order
 
-- (a) The removal also deletes that answer, in the same step. The check names it: "Your answer
-  'Explained' on Jan 5 to Mar 2 is removed with this reading." The new stretch may ask again.
-- (b) As today when you delete a reading in the settings: the answer stays, and the review queue
-  shows it as a lost answer with only Undo.
-- (c) The app refuses to remove the reading until you undo the answer.
-
-Recommendation: (a). You asked for the removal, so a leftover item is busywork. The deletion is
-named before you confirm, so it is not silent (D-47).
-Draft rule (a): "Removing a reading in STO-15 deletes the `odometerIntervals` answers keyed to it,
-named in the check."
-
-**Q3. How are readings removed in the menu?**
-
-A single reading can already be deleted in the settings.
-
-- (a) The date-range removal has a box "Also remove odometer readings in these dates", off by
-  default. Single readings stay in the vehicle settings.
-- (b) A separate list of all readings in the menu, with boxes to tick.
-- (c) Nothing in the menu; the vehicle settings are the only way.
-
-Recommendation: (a). It covers the bulk case with one box and adds no second list.
-
-**Q4. Removing the kept facts while a history cutoff is set.**
-
-The kept facts keep later years exact while old data is gone. The cutoff stops old data from
-coming back.
-
-- (a) Offered only after the cutoff is reset; the menu says "Reset the history cutoff first".
-- (b) Removing the facts also resets the cutoff, in one step; the check says so.
-- (c) Allowed, the cutoff stays: later years may change, and old data cannot be brought back to
-  fix them.
-
-Recommendation: (a). Two clear steps, and no state the app does not handle today.
-Draft rule (a): "Offered while no cutoff is set; deletes every `history_fact` row; the check shows
-what changes."
-
-**Q5. Removing everything before a recent year.**
-
-The easy option removes only years before the Timeline window (today: before 2024).
-
-- (a) In the menu, a range of all kinds from the first stored data to a December 31 works as the
-  easy option: results of later years stay the same (kept facts), and it sets the cutoff. Any
-  year up to the current one.
-- (b) It works as any other range: no kept facts, no cutoff; the check shows what changes.
-- (c) Not allowed: only the easy option removes from the start.
-
-Recommendation: (a). It is the one case where results can stay exact, as the issue asks.
-Draft rule (a): "STO-13's removal with year Y, without its window limit."
-
-**Q6. What does "what will change" show?**
-
-- (a) For each tax year that changes: business miles, deduction, each car's total miles,
-  odometer-adjusted miles, review items, before → after; and the dates outside the range whose
-  trips change.
-- (b) Only the years that change: "Results for 2025 will change".
-- (c) (a) plus a day-by-day list of every changed trip.
-
-Recommendation: (a). Enough to judge a tax figure, short enough for a phone.
-
-## 9. Built before the answers
-
-Independent of every answer:
-
-- `cleanupChanges` (it computes every figure of Q6 (a); the options differ only in what is shown).
-- `checkCleanup` and `runCleanup` (5.1) with file removal (5.2), with tests.
-
-Needed by Q1 (a) and (b), not by (c), so it waits for Q1:
-
-- Migration 5 (`cut_ranges`), manifest `cutRanges` and its restore check.
-- The four cuts taking a `CutRange`, with STO-13 calling them as a prefix; range removal (5.3).
-
-Depends on other answers:
-
-- The menu itself, since every check shows Q6's text.
-- Re-import of a range-cut file (Q1).
-- Readings (Q2, Q3), kept facts (Q4), the "from the start" case (Q5).
-
-Until answered, no menu is shown and no default is given (CLAUDE.md rule 8). The worker and core
-parts are unused but tested.
+Core cuts and `cleanupChanges`, the vault migration, backup and re-import, `checkCleanup` and
+`runCleanup` (file, range, readings, kept facts), the "from the start" case through `removeHistory`,
+then the menu in the storage panel, next to "Old history".
