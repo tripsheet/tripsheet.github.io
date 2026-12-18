@@ -138,6 +138,8 @@ export interface Stop {
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */
   events: AttachedEvent[];
   confidence: number; evidence: Evidence[]; reviews: Review[];
+  /** REV-08 (design 0052): the items (rule and key) a "Leave as computed" answer closed here; absent when none. */
+  closed?: { rule: string; key: Review['key'] }[];
 }
 export type TripPart =
   | { source: 'dashcam'; start: number; end: number; period: number; first: number; last: number }
@@ -171,6 +173,8 @@ export interface Trip {
   /** VEH-03: the vehicle id of a drive trip; null for other modes and for "Unassigned" drives; with no vehicle entered, the assumed car (VEH-01). Set by assignVehicles. */
   vehicle: Inferred<string> | null;
   confidence: number; evidence: Evidence[]; reviews: Review[];
+  /** REV-08 (design 0052): the items (rule and key) a "Leave as computed" answer closed here; absent when none. */
+  closed?: { rule: string; key: Review['key'] }[];
 }
 export type Item = Stop | Trip;
 export interface Timeline {

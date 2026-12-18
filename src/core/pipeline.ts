@@ -18,7 +18,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 19;
+export const PIPELINE_VERSION = 20;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -63,7 +63,7 @@ export interface PipelineResult {
 }
 
 /** REV-08: a `kept` answer matches an item of its rule by start and end within 2 min and position within 200 m. */
-const keptMatches = (k: KeptAnswer, r: Review): boolean =>
+export const keptMatches = (k: KeptAnswer, r: Pick<Review, 'rule' | 'key'>): boolean =>
   k.rule === r.rule && keptKeyMatches(k, r.key);
 
 /** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
@@ -128,7 +128,8 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const items = classified.map((it): Item => {
     const gone = it.reviews.filter((r) => isKept(r, answers.kept));
     if (gone.length === 0) return it;
-    return { ...it, reviews: it.reviews.filter((r) => !gone.includes(r)),
+    // REV-08 (design 0052): the carrier keeps the closed items' rule and key, so the day view can show the answer on its row.
+    return { ...it, reviews: it.reviews.filter((r) => !gone.includes(r)), closed: [...(it.closed ?? []), ...gone.map((r) => ({ rule: r.rule, key: r.key }))],
       evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
   });
   const registry = { ...rest.registry, reviews: rest.registry.reviews.filter((r) => !isKept(r, answers.kept)) }; // VEN-04
