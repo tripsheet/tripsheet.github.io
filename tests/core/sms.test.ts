@@ -113,6 +113,12 @@ describe('EVT-08 pairing', () => {
     const up = pairOffers([order('a', 'Pizza Place', 20)], [text(0, 'Pizza Place', { others: 2 }), text(4, 'Pizza Place', { others: 4 })]);
     expect(up.offers.map((o) => [o.order, (o.text.time - T) / MIN])).toEqual([['a', 0]]);
     expect(up.info.map((t) => [(t.time - T) / MIN, t.others])).toEqual([[4, 4]]);
+    // A second order of the store does not make the larger batch's text an offer of its own.
+    const two = pairOffers([order('a', 'Pizza Place', 20), order('b', 'Pizza Place', 60)], [text(0, 'Pizza Place', { others: 2 }), text(4, 'Pizza Place', { others: 4 })]);
+    expect(two.offers.map((o) => o.order)).toEqual(['a']);
+    // A smaller batch takes the order the larger one held, though a later order of the store is free.
+    const steal = pairOffers([order('a', 'Pizza Place', 15), order('b', 'Pizza Place', 60)], [text(0, 'Pizza Place', { others: 2 }), text(10, 'Pizza Place')]);
+    expect(steal.offers.map((o) => [o.order, (o.text.time - T) / MIN])).toEqual([['a', 10]]);
   });
 
   it('EVT-08-created-after-text: an order created after the text is not a candidate; a null creation time is not tested', () => {

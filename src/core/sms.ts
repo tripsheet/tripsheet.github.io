@@ -182,7 +182,9 @@ export function pairOffers(orders: readonly Order[], texts: readonly DoorDashTex
       const o = byPickup[i]!;
       if (!sameStore(t.store!, o.store) || (o.created !== null && o.created > t.time)) continue;
       const prev = takenBy.get(o.id);
-      if (prev && !(prev.others > t.others && sameStore(t.store!, prev.store!))) continue;
+      const batch = prev !== undefined && prev.others !== t.others && sameStore(t.store!, prev.store!);
+      if (batch && prev.others < t.others) break; // D-73: a batch added to an accepted one; the text is information
+      if (prev && !batch) continue;
       hit = o;
       break;
     }
