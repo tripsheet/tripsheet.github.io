@@ -9,14 +9,16 @@ import { dateOf, type DateText } from './vehicles';
 import { venuesNear, type Registry } from './venues';
 
 /** How a row's destination was named (LOC-06, design 0035 5.2). */
-export type Named = 'store' | 'customer' | 'gas' | 'cancelled_store' | 'home' | 'label' | 'unnamed';
+export type Named = 'store' | 'customer' | 'gas' | 'cancelled_store' | 'home' | 'label' | 'flex_customer';
 export type LogRule = 'OUT-02' | 'OUT-12' | 'OUT-13';
 export interface LogRow {
   seq: number; date: DateText; monday: DateText;
   destination: string; named: Named;
-  /** LOC-06: the offer point (EVT-08) the trip ended at, skipped for its chain's destination; null when none. */
+  /** LOC-06: the first offer point (EVT-08) or short personal stop (CAN-07 e) skipped for the destination; null when none. */
   via: number | null;
   category: Category; rule: LogRule; purpose: string; miles: number;
+  /** CAN-07 (e), design 0050 5.3: the seqs of the later trips joined into this row through short personal stops; [] for a plain row. */
+  joined: number[];
 }
 export interface LogNames {
   /** LOC-06: the name of each labeled place, by its `KnownPlace.id` (`label:<id>`). */
@@ -48,27 +50,42 @@ export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
   commute_from_flex: 'Drive back after Amazon Flex block',
   commute_accepted: 'Drive to DoorDash pickup after an accepted offer',
 };
-/** LOC-06 (design 0035 Q1 b): a business trip's end with no order event, no home and no label. */
-const UNNAMED = { flex: 'Amazon Flex customer', other: 'Stop during DoorDash deliveries' } as const;
+/** Design 0050 Q4 (open, interim): a `cancelled_order` trip with no known venue near its end, and the name at the very end of the data. */
+const NO_VENUE_STORE = 'DoorDash store';
 
-/** LOC-06, design 0035 5.2: the destination of the trip at `seq`, first match wins. */
+/** True for a stop the log names past: an offer point (EVT-08 c) or a short personal stop (CAN-07 e). */
+const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && (it.offerPoint || it.personal === 'short');
+
+/**
+ * LOC-06, OUT-05, design 0035 5.2 and design 0050 5.3: the destination of the trip at `seq`. The stop E after the trip is
+ * first moved past offer points and short personal stops (the first one skipped goes to `via`); then, first match wins:
+ * a `refuel` trip, a pickup, a delivery, a `cancelled_order` trip, a home, a labeled place, a `flex` trip; a stop none of
+ * these names is skipped as well, so no row reads "unnamed".
+ */
 function destinationOf(items: readonly Item[], seq: number, category: Category, names: LogNames): { destination: string; named: Named; via: number | null } {
-  // LOC-06: a trip ending at an offer point (EVT-08) is named by its chain's destination.
   let e = seq + 1, via: number | null = null;
-  while ((items[e] as Stop | undefined)?.offerPoint === true && items[e + 2]?.kind === 'stop') { via ??= e; e += 2; }
-  const end = items[e] as Stop | undefined;
-  const first = end?.events[0];
-  if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via };
-  if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via };
-  if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via };
-  if (category === 'cancelled_order' && end !== undefined) {
-    const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
-    if (v) return { destination: v.store, named: 'cancelled_store', via };
+  const skip = (): boolean => {
+    if (items[e + 2]?.kind !== 'stop') return false;
+    via ??= e; e += 2;
+    return true;
+  };
+  for (;;) {
+    while (passedThrough(items[e]) && skip()) { /* LOC-06: named by the stop after */ }
+    const end = items[e] as Stop | undefined;
+    const first = end?.events[0];
+    if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via };
+    if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via };
+    if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via };
+    if (category === 'cancelled_order' && end !== undefined) {
+      const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
+      return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via }; // Q4 (open): no venue, "DoorDash store"
+    }
+    if (end?.type.value === 'home') return { destination: 'Home', named: 'home', via };
+    const label = end?.type.place != null ? names.labels.get(end.type.place) : undefined;
+    if (end?.type.value === 'place' && label !== undefined) return { destination: label, named: 'label', via };
+    if (category === 'flex') return { destination: 'Amazon Flex customer', named: 'flex_customer', via };
+    if (!skip()) return category === 'delivery' ? { destination: 'DoorDash customer', named: 'customer', via } : { destination: NO_VENUE_STORE, named: 'store', via }; // the data ends: no stop left to name it
   }
-  if (end?.type.value === 'home') return { destination: 'Home', named: 'home', via };
-  const label = end?.type.place != null ? names.labels.get(end.type.place) : undefined;
-  if (end?.type.value === 'place' && label !== undefined) return { destination: label, named: 'label', via };
-  return { destination: category === 'flex' ? UNNAMED.flex : UNNAMED.other, named: 'unnamed', via };
 }
 
 /** OUT-05 (design 0035): the log rows are exactly the year's OUT-02 business figure, so its total is the report's. */
@@ -81,9 +98,21 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
     const purpose = PURPOSE[category];
     if (purpose === undefined) throw new Error(`log: no OUT-05 purpose for ${category}`);
     const d = date(it.start);
-    return { seq: ref.seq, date: d, monday: isoWeek(d).monday, ...destinationOf(items, ref.seq, category, names), category, rule: ref.rule as LogRule, purpose, miles: ref.miles };
+    return { seq: ref.seq, date: d, monday: isoWeek(d).monday, ...destinationOf(items, ref.seq, category, names), category, rule: ref.rule as LogRule, purpose, miles: ref.miles, joined: [] };
   });
   rows.sort((a, b) => a.seq - b.seq);
+  // CAN-07 (e), design 0050 5.3: a row whose trip ends at a short personal stop joins the row of the next drive trip (the report's year holds
+  // both); repeated while the end is such a stop. The first trip gives the date and week, the last one the rest; miles are summed unrounded.
+  const joined: LogRow[] = [];
+  for (const r of rows) {
+    const head = joined[joined.length - 1];
+    const tail = head === undefined ? -1 : head.joined[head.joined.length - 1] ?? head.seq;
+    if (head !== undefined && (items[tail + 1] as Stop).personal === 'short' && r.seq === tail + 2) {
+      joined[joined.length - 1] = { ...head, destination: r.destination, named: r.named, via: r.via, category: r.category, rule: r.rule, purpose: r.purpose, miles: head.miles + r.miles, joined: [...head.joined, r.seq] };
+    } else joined.push(r);
+  }
+  rows.length = 0;
+  rows.push(...joined);
   const total = { miles: 0, trips: rows.length };
   const weeks = new Map<DateText, Log['weeks'][number]>();
   for (const r of y.business.trips) total.miles += r.miles; // same refs, same order as the report: equal to y.business.miles
