@@ -11,7 +11,7 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { categoryOffers, computedAt, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopOfAnswer, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { categoryOffers, computedAt, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus, recompute } from './recompute';
 
@@ -294,14 +294,15 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
  * those of the other kinds (and of its own kind under another key, a stop that moved a little) that belong to the same stop as a saved answer. "Personal stop" and "Waiting for the next order" share one key and replace each other.
  */
 export function stopExclusions(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
+  const stopOf = stopFinder(items);
   const out = new Map<string, { kind: AnswerKind; key: string }>();
   for (const p of put) {
     if (!isStopAnswer(p.kind, p.value)) continue;
-    const at = stopOfAnswer(items, p.kind, p.value);
+    const at = stopOf(p.kind, p.value);
     if (at < 0) continue;
     for (const s of stored) {
       const v = s.value as Record<string, unknown>;
-      if ((s.kind === p.kind && s.key === answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) || !isStopAnswer(s.kind, v) || stopOfAnswer(items, s.kind, v) !== at) continue; // the same key is replaced by the save itself
+      if ((s.kind === p.kind && s.key === answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) || !isStopAnswer(s.kind, v) || stopOf(s.kind, v) !== at) continue; // the same key is replaced by the save itself
       out.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key });
     }
   }

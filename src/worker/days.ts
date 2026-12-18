@@ -289,18 +289,21 @@ export const isStopAnswer = (kind: string, value: Record<string, unknown>): bool
   (kind === 'kept' && value.rule === 'CAN-07') || kind === 'gas' || (kind === 'categories' && value.category === 'cancelled_order');
 
 /**
- * CAN-07 (d), STO-02 (design 0050): the index of the unexplained stop (one holding CAN-07 evidence) an answer is about, or -1. A `kept` CAN-07
+ * CAN-07 (d), STO-02 (design 0050): a finder of the unexplained stop (one holding CAN-07 evidence) an answer is about (index, or -1). A `kept` CAN-07
  * answer and a gas station answer match the stop as REV-08 and LOC-04 d do; a cancelled-order answer matches the drive into the stop as CLS-13 does.
  */
-export function stopOfAnswer(items: readonly Item[], kind: string, value: Record<string, unknown>): number {
-  const range = value as unknown as { start: number; end: number; position?: { lat: number; lng: number } };
+export function stopFinder(items: readonly Item[]): (kind: string, value: Record<string, unknown>) => number {
+  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [i] : [])); // built once per call
+  const driveItems = drives.map((i) => items[i]!);
   const candidate = (i: number): boolean => items[i]?.kind === 'stop' && items[i]!.evidence.some((e) => e.rule === 'CAN-07');
-  if (kind === 'categories') {
-    const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [i] : []));
-    const hit = answerTargets([range], drives.map((i) => items[i]!))[0]!;
-    return hit >= 0 && candidate(drives[hit]! + 1) ? drives[hit]! + 1 : -1;
-  }
-  return items.findIndex((it, i) => candidate(i) && (kind === 'gas' ? gasAnswerAt([value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it as Stop) !== null : keptKeyMatches(range, stopKey(it as Stop))));
+  return (kind, value) => {
+    const range = value as unknown as { start: number; end: number; position?: { lat: number; lng: number } };
+    if (kind === 'categories') {
+      const hit = answerTargets([range], driveItems)[0]!;
+      return hit >= 0 && candidate(drives[hit]! + 1) ? drives[hit]! + 1 : -1;
+    }
+    return items.findIndex((it, i) => candidate(i) && (kind === 'gas' ? gasAnswerAt([value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it as Stop) !== null : keptKeyMatches(range, stopKey(it as Stop))));
+  };
 }
 
 /**
@@ -324,6 +327,7 @@ export function stopOffers(stop: Stop, into: Trip): Offer[] {
  * each on the row of the stop it matches, keyed by seq, with Undo. An answer that matches no such stop goes to no row (the Review page lists it).
  */
 export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StopAnswers> {
+  const stopOf = stopFinder(items);
   const out: Record<number, StopAnswers> = {};
   // Q1 (b): a short window has no question, and its row still offers the answers.
   items.forEach((it, i) => {
@@ -333,7 +337,7 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   for (const s of stored) {
     const v = s.value as Record<string, unknown>;
     if (!isStopAnswer(s.kind, v)) continue;
-    const i = stopOfAnswer(items, s.kind, v);
+    const i = stopOf(s.kind, v);
     if (i >= 0) (out[first + i] ??= { offers: [], answers: [] }).answers.push({ kind: s.kind, key: s.key, value: s.value, day: localDate((v as { start: number }).start, timeZone) });
   }
   return out;
