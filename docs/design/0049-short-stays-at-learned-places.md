@@ -4,7 +4,7 @@ Issue #238 (feature). Follow-up of #228 Q3 (D-68 (4); design 0046). Builds on de
 (events), 0046 (stays at known places) and 0048 (No stop here). Rules: SEG-07, EVT-02, VEN-03,
 LOC-02.
 
-**Status: not adopted** (Kirill's answer of 2026-12-17, D-69). Short stays are found only at
+**Status: not adopted** (Kirill's answer of 2026-12-17, D-71). Short stays are found only at
 known places (homes and labeled places, D-68); a stay at a venue, a customer or an unlabeled
 regular place stays inside the drive. Venue and customer stops already come from DoorDash
 events (EVT-02), their length matters little and a missed one barely moves miles, while a
@@ -174,7 +174,7 @@ Golden (prototype in a scratch copy, whole export as golden runs it):
 
 ## 8. Open questions
 
-Answered 2026-12-17 (D-69): none of (a), (b) or (c) in Q1, so Q2 does not arise; Q3 (a).
+Answered 2026-12-17 (D-71): none of (a), (b) or (c) in Q1, so Q2 does not arise; Q3 (a).
 
 **Q1. What localizes a short stay inside a Google drive, beyond homes and labeled places?**
 

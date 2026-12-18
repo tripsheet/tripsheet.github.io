@@ -62,7 +62,7 @@ Non-goals:
 
 - `activityRecord`, `wifiScan`, `userLocationProfile`: never kept (D-54).
 - Positions in SEG, EVT, CAN or EVT-08 rules, and in DIST-09 routing requests. A later issue may
-  revisit any of these on golden data.
+  revisit any of these on golden data. Revisited for stays in issue #236: kept (D-69).
 - Dropping a review because positions now show the route (Q2).
 - Reminding the user to export Timeline monthly (Q1).
 - Any change to dashcam-covered distances: D-19 holds.
