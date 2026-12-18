@@ -326,10 +326,8 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       if (p.why !== null) continue; // EVT-02 would ask here: evidence only, no T'
       pos = p.pos; source = 'interpolated'; confidence = INTERPOLATED_POINT_CONFIDENCE; note = `${p.note}, as EVT-02 places an event`;
     }
-    // EVT-08 b readings: a trip already in review is not split, nor one that is a part of an earlier split (an activity reaching
-    // outside it, so DIST-05 cannot be redone from the final items); a split keeps no review item added or dropped.
+    // EVT-08 b readings: a trip already in review is not split; a split keeps no review item added or dropped.
     if (here.reviews.length > 0 || here.distance === null) continue;
-    if (here.activities.some((i) => { const a = ctx.facts.activities[i]!; return a.start < here.start - EDGE_MS || a.end > here.end + EDGE_MS; })) continue;
     const point: Stop = {
       kind: 'stop', start: T, end: T,
       position: { value: pos, confidence, evidence: [ev('EVT-08', note)], source },
@@ -338,6 +336,12 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       evidence: [ev('EVT-08', `an offer point: the offer of order ${offer.order} (text at ${iso(T)}); the effective point is here`)], reviews: [],
     };
     const wide: WTrip = { ...here, src: 'dash', from: before.position.value, to: next.position.value, noMode: false, lost: false, meters: null };
+    // EVT-08 b, DIST-05 (issue #252): a trip whose Google activity reaches outside it (a part of an earlier split or a trimmed
+    // edge) is the parent here; when it took a share of Google's distance, that share is the total its two parts divide.
+    const reaches = here.activities.some((i) => { const a = ctx.facts.activities[i]!; return a.start < here.start - EDGE_MS || a.end > here.end + EDGE_MS; });
+    if (reaches && here.distance.source === 'activity') {
+      wide.whole = { start: here.start, end: here.end, from: wide.from, to: wide.to, total: here.distance.value - here.carryInMeters };
+    }
     wide.evidence = wide.evidence.filter((e) => e.rule !== 'DIST-10');
     const cutItems = splitTrip([...cur.slice(0, k), wide, ...cur.slice(k + 1)], k, point);
     const parts = [k, k + 2].map((x): WTrip => cutItems[x] as WTrip);

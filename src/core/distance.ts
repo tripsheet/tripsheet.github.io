@@ -193,7 +193,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     }
   } else if (t.activities.length > 0) {
     // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
-    d = coveredByPositions(t, A, B, line, ctx) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
+    // EVT-08 b (issue #252): a parent bringing its own Google share keeps it; positions did not measure it.
+    d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews);
   } else {
     // SEG-03: a gap drive shown by raw points.
     d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };
@@ -246,8 +247,9 @@ function fromActivities(
   const points = ctx.facts.points;
   const w = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
   const legs = t.activities.map((i) => ctx.facts.activities[i]!).map((a) => ({ a, m: activityMeters(a, points) }));
-  // DIST-05: a trusted total needs every activity to have a distance and to lie whole inside the parent.
-  const trusted = legs.every(({ a, m }) => m.meters !== null && a.start >= w.start - EDGE_MS && a.end <= w.end + EDGE_MS);
+  // DIST-05: a trusted total needs every activity to have a distance and to lie whole inside the parent; EVT-08 b's
+  // parent that is itself a part brings its own share as the total (issue #252).
+  const trusted = w.total !== undefined || legs.every(({ a, m }) => m.meters !== null && a.start >= w.start - EDGE_MS && a.end <= w.end + EDGE_MS);
   const evidence: Evidence[] = [];
   let value: number, source: Distance['source'], substituted: boolean;
   // DIST-04 (D-40): DIST-02 fixes a known Google bug; only a DIST-03 or missing-distance substitution checks the ratio.
@@ -263,7 +265,7 @@ function fromActivities(
     value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${distanceText(padded)}`));
   } else {
-    const total = legs.reduce((sum, { m }) => sum + m.meters!, 0);
+    const total = w.total ?? legs.reduce((sum, { m }) => sum + m.meters!, 0);
     // DIST-05 (issues #124, #126): Google's own distance (DIST-01) holds none of the standing the parent gave to its
     // stops, so that time leaves the whole; a DIST-02 path does hold its jitter, so the part under a DIST-02 activity stays.
     const d02 = legs.filter(({ m }) => m.dist02).map(({ a }) => a);
@@ -276,8 +278,10 @@ function fromActivities(
     const bugged = legs.filter(({ m }) => m.dist02);
     rejected = `Google's distance for ${bugged.length < legs.length ? 'part of this drive' : 'this drive'} (${distanceText(bugged.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0))}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
     const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${standing.length > 0 ? ' of the drive without the standing at its stops' : ''}`;
-    evidence.push(ev('DIST-01', `Google's distance ${distanceText(total)}${share}`));
-    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used, ${distanceText(total)}`));
+    evidence.push(w.total === undefined
+      ? ev('DIST-01', `Google's distance ${distanceText(total)}${share}`)
+      : ev('DIST-05', `this drive's share of Google's distance before the offer split it, ${distanceText(total)}${share}`));
+    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used${w.total === undefined ? `, ${distanceText(total)}` : ' in the share above'}`));
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
       evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));
