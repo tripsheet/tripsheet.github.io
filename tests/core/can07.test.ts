@@ -8,9 +8,10 @@ import file from '../fixtures/synthetic/CAN-07-unexplained-stop.json';
 type Case = DayScenario & { name: string };
 const day = (name: string, extra: Partial<DayScenario> = {}): DayScenario => ({ ...(file.cases as Case[]).find((c) => c.name === name)!, ...extra });
 /** The pipeline of design 0050 over classify.test.ts's steps: build, flexBlocks, personalBreaks, buildSessions, classify. */
-function run(c: DayScenario) {
+function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x) {
   const input = expandDay(c);
-  const tl = buildTimeline(input);
+  const tl = { ...buildTimeline(input) };
+  tl.items = edit(tl.items);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
   const blocks = flexBlocks(tl.items, []);
   const breaks = personalBreaks({ items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
@@ -219,6 +220,17 @@ describe('CAN-07 (b), Q5 (b): a loop out and back', () => {
     const answered = run(day('loop', { kept: [{ start: 20, end: 30, at: [2000, 1500] }] }));
     expect(unexplained(answered.items)[0]!.personal).toBe('long');
     expect(drives(answered.items).filter((t) => t.category!.value === 'personal')).toHaveLength(2);
+  });
+});
+
+describe('CAN-07 (b): an unknown path', () => {
+  it('counts as long, so a short-looking stop is asked, with the distance said to be unknown (CLAUDE.md rule 5)', () => {
+    const noDistance = (items: Item[]): Item[] => items.map((it) => (it.kind === 'trip' && it.mode === 'drive' && it.start > at(12) && it.end < at(37) ? { ...it, distance: null } : it));
+    const { items } = run(day('short'), noDistance);
+    const s = unexplained(items)[0]!;
+    expect(can07(s)).toHaveLength(1);
+    expect(s.personal).toBeNull();
+    expect(s.evidence.some((e) => e.rule === 'CAN-07' && e.note.includes('distance of the window trips unknown, so it counts as long'))).toBe(true);
   });
 });
 

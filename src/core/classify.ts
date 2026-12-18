@@ -234,7 +234,8 @@ function windowAt(c: WinCtx, i: number): StopWindow | null {
   return {
     stop: i, a, b, from: sa.last, to: sb.first, fromKind: kindAt(sa.last), toKind: kindAt(sb.first), trips, path, line,
     ratio: path !== null && line > 0 ? path / line : null, detour,
-    long: sb.first - sa.last >= SHORT_SPAN_MS || detour,
+    // CAN-07 (b): an unknown path cannot rule a detour out, so the window counts as long and the stop is asked (CLAUDE.md rule 5).
+    long: sb.first - sa.last >= SHORT_SPAN_MS || detour || path === null,
     inHand: c.orders.some((o) => o.pickup < arrival && arrival < o.delivery),
   };
 }
@@ -592,18 +593,18 @@ export function classify(input: ClassifyInput): Item[] {
     const pass = (why: string): void => { personal.set(i, 'short'); passedWhy.set(i, why); };
     if (ans?.waiting === true) pass('waiting for the next order, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
     else if (ans !== undefined) { // "Personal stop"
-      if (w.inHand) pass('personal stop by your answer, but an order was in hand on arrival (D-26): the trips stay delivery'); // Q3 (c)
+      if (brokeAt.has(it.start)) personal.set(i, 'long'); // the break personalBreaks already applied wins over this recomputed window
+      else if (w.inHand) pass('personal stop by your answer, but an order was in hand on arrival (D-26): the trips stay delivery'); // Q3 (c)
       else if (!w.long) pass('personal stop by your answer');
-      else if (brokeAt.has(it.start)) personal.set(i, 'long');
       else unanswered.add(i); // the sessions did not break here (the orders changed since): ask again rather than guess
     } else if (!w.long) pass('no answer needed: under 1 h and no detour'); // Q1 (b, Kirill 2026-12-18): only long windows are asked
-    else if (w.inHand && !w.detour) pass('no answer needed: an order in hand and no detour (time alone does not matter)'); // Q3 (c)
+    else if (w.inHand && !w.detour && w.path !== null) pass('no answer needed: an order in hand and no detour (time alone does not matter)'); // Q3 (c)
     else unanswered.add(i);
   }
   const span = (w: StopWindow): string => `${Math.round((w.to - w.from) / MINUTE_MS)} min from the ${w.fromKind} at ${new Date(w.from).toISOString()} to the ${w.toKind} at ${new Date(w.to).toISOString()}`;
-  const figures = (w: StopWindow): string => w.path === null || w.ratio === null ? 'distance of the window trips unknown'
+  const figures = (w: StopWindow): string => w.path === null || w.ratio === null ? 'distance of the window trips unknown, so it counts as long'
     : `${distanceText(w.path)} for a straight line of ${distanceText(w.line)} (ratio ${w.ratio.toFixed(2)}, ${w.detour ? 'a detour' : 'no detour'} by CAN-04's values)`;
-  const reason = (w: StopWindow): string => (w.detour ? 'a detour' : `${Math.round((w.to - w.from) / MINUTE_MS)} min is 1 h or more`);
+  const reason = (w: StopWindow): string => (w.detour ? 'a detour' : w.path === null ? 'distance unknown' : `${Math.round((w.to - w.from) / MINUTE_MS)} min is 1 h or more`);
   for (const [i, kind] of personal) {
     const w = unexplained.get(i)!;
     if (kind !== 'long') continue;

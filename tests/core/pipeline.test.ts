@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
 import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
-import { checkTimeline } from '../../src/core/segment';
+import { checkTimeline, type Stop } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { buildRegistry } from '../../src/core/venues';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
@@ -302,5 +302,45 @@ describe('CAN-07 and REV-08 (design 0050): the "Personal stop" answer', () => {
     expect(KEPT_RULES).toContain('CAN-07');
     expect(isKept({ rule: 'CAN-07', question: 'q', key }, [{ rule: 'CAN-07', ...key }])).toBe(false);
     expect(isKept({ rule: 'CAN-05', question: 'q', key }, [{ rule: 'CAN-05', ...key }])).toBe(true);
+  });
+});
+
+describe('CAN-07 through runPipeline: personalBreaks, SES-02, EVT-08, classify and REV-08 together (design 0050)', () => {
+  // The CAN-07 "long-time" day on an invented plane (minutes from 08:00 UTC): a delivery at 08:12, a 42 min stop, the next pickup at 09:15.
+  const ll = (x: number, y: number): string => `${(10 + y / 111_195).toFixed(6)}°, ${(20 + x / (111_195 * Math.cos((10 * Math.PI) / 180))).toFixed(6)}°`;
+  const time = (m: number): string => `2026-03-02T${String(8 + Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}:00Z`;
+  const visit = (a: number, b: number, x: number, y: number) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(x, y) } } } });
+  const drive = (a: number, b: number, from: [number, number], to: [number, number], meters: number) =>
+    ({ startTime: time(a), endTime: time(b), activity: { start: { latLng: ll(...from) }, end: { latLng: ll(...to) }, distanceMeters: String(meters), topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } });
+  const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
+    visit(0, 4, 0, 0), drive(4, 10, [0, 0], [2000, 0], 2100), visit(10, 14, 2000, 0), drive(14, 18, [2000, 0], [3000, 500], 1174),
+    visit(18, 60, 3000, 500), drive(60, 66, [3000, 500], [5000, 0], 2165), visit(66, 80, 5000, 0), drive(80, 86, [5000, 0], [7000, 0], 2100), visit(86, 96, 7000, 0),
+  ] }));
+  const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 07:55:00,2026-03-02 08:02:00,2026-03-02 08:12:00,Test Burger,1,900,Order Delivered\n'
+    + '2026-03-02 08:50:00,2026-03-02 09:15:00,2026-03-02 09:30:00,Sample Tacos,1,900,Order Delivered\n';
+  const d = parseDoorDash('in2', csv);
+  // An offer for the second order, 09:00:30: it exists only once the break makes that order a session's first, and it lands on the stop in the window (EVT-08 b).
+  const sms = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: Date.UTC(2026, 2, 2, 9, 0, 30), type: 1 }] }), 'in3');
+  if (!t.ok || !d.ok || !sms.ok) throw new Error('fixture does not parse');
+  const go = (kept: PipelineInput['answers']['kept']) => runPipeline({ ...base, timeline: [t.file], doordash: [d.file], sms: [sms.file], answers: { ...NO_ANSWERS, kept } });
+  const stopOf = (r: ReturnType<typeof go>) => r.items.find((i) => i.kind === 'stop' && i.evidence.some((e) => e.rule === 'CAN-07'))!;
+
+  it('unanswered: the item is asked; "Personal stop": two sessions, the offer lands on the window stop, window trips personal, no item left', () => {
+    const open = go([]);
+    expect(open.sessions).toHaveLength(1);
+    expect(open.items.filter((i) => i.kind === 'stop').flatMap((i) => i.reviews).filter((r) => r.rule === 'CAN-07')).toHaveLength(1);
+    const s = stopOf(open);
+    const answer = { rule: 'CAN-07' as const, start: s.start, end: s.end, position: (s as Stop).position.value };
+    const r = go([answer]);
+    expect(checkTimeline(r.items)).toEqual([]);
+    expect(r.sessions.map((x) => x.endedBy)).toEqual(['personal', 'last']);
+    expect((stopOf(open) as Stop).offer).toBeNull();
+    expect((stopOf(r) as Stop).offer).not.toBeNull(); // placeOffers ran on the sessions the break made
+    expect((stopOf(r) as Stop).personal).toBe('long');
+    expect(r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CAN-07')).toEqual([]);
+    const personal = r.items.filter((i) => i.kind === 'trip' && i.category?.evidence[0]?.rule === 'CAN-07');
+    expect(personal.length).toBeGreaterThanOrEqual(2);
+    expect(personal.every((i) => i.kind === 'trip' && i.category!.value === 'personal' && !i.reviews.some((x) => x.rule === 'CAN-07'))).toBe(true);
   });
 });
