@@ -692,7 +692,7 @@ export function classify(input: ClassifyInput): Item[] {
         // CAN-03: no candidate at home, or near a work label with no order event within 3 h of the trip.
         const excluded = far !== null && (atHome(far, t.start, t.end) || (workNear(far) && !anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)));
         const cands = far !== null && !excluded ? nearVenue(far) : [];
-        const offer = explainingOffer(k, t, far);
+        const offer = cands.length > 0 || ratio > LARGE_DETOUR_RATIO ? explainingOffer(k, t, far) : null; // only a trip this rule would ask
         if (offer !== null) { // design 0054, D-76 (Q1 a, Q2 a): the offer explains the turn; ratio only, venues listed
           const after = Math.round((far!.time - offer.text.time) / MINUTE_MS);
           const venues = cands.length > 0 ? `; a venue near the farthest point, no review: ${cands.map((c) => c.store).join(', ')}` : '';
