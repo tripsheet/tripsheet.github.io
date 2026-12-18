@@ -109,7 +109,7 @@ skipped stop in `via`: the trip is named by its chain's destination.
    distance of E, as CLS-07 matches it (`cancelled_store`).
 5. E is at a home (`type.value` is `home`, SEG-10) → "Home" (`home`).
 6. E is at a labeled place → the label's name (`label`; the Flex station, work, LOC-02, LOC-05).
-7. Otherwise → the unnamed text of 8 Q1 (`unnamed`).
+7. Otherwise → the unnamed text of 8 Q1 (`unnamed`). Replaced by design 0050, 5.3.
 
 Pickups and deliveries are tested before the category, so a `to_pickup`, a `between_gigs` into a
 first pickup or a commute to a first pickup all get the store.
@@ -221,7 +221,14 @@ by kind, "Amazon Flex customer" in a Flex block and "Stop during DoorDash delive
 the chain's next destination, as for offer points (rejected in the recommendation: the row would
 name a place the trip did not end at).
 
-Both are text only: no miles, rows or totals depend on them, and sending these trips to review
+**(b) answered by Kirill 2026-12-12 and 2026-12-13 (issue #203, D-72, design 0050).** Inside a
+Flex block: "Amazon Flex customer", as recommended. During a DoorDash session the placeholder
+"Stop during DoorDash deliveries" is dropped: such a stop gets a CAN-07 question (cancelled
+order, refueling, personal stop), its trips stay out of the log until it is answered, and a short
+personal stop joins its two trips into one row to the next point (LOC-06, OUT-05, design 0050).
+
+The text below is the reasoning before the answer, kept for the record. Both are text only: no
+miles, rows or totals depend on them, and sending these trips to review
 would change the report figures this issue must not touch. So the implementation keeps them in
 the one table of 5.3 and the one fallback of 5.2, using the recommended text, and an answer changes
 only that text and its test. The PR says `Refs #151` until Kirill answers.

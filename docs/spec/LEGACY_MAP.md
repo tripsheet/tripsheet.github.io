@@ -15,7 +15,7 @@ created by earlier stages; in Tripsheet the stop → trip → stop sequence is b
 | 2.5 | Seed store locations from pickups inside visits | VEN-01 |
 | 2.75 | Load place labels from earlier sessions | LOC-03 (vault) |
 | 3 | Detect home | LOC-01 |
-| 4 | Create stops from visits, cancelled-order candidates | SEG-02, SEG-10, CAN-01 to CAN-03 |
+| 4 | Create stops from visits, cancelled-order candidates | SEG-02, SEG-10, CAN-01 to CAN-03; CAN-07 asks what an unexplained stop during a dash was (design 0050) |
 | 5 | Process activities: waypoints, splits at order events, distances, classification | SEG-02, EVT-02, DIST-01 to DIST-05, CLS |
 | 5.2 | Lost movement from gaps in raw points | SEG-06 |
 | 5.3 | Merge stops joined by a zero-displacement leg | SEG-04 |
