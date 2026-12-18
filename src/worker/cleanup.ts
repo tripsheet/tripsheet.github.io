@@ -7,7 +7,7 @@ import { PIPELINE_VERSION, runPipeline, type PipelineInput } from '../core/pipel
 import { buildReport } from '../core/report';
 import { dateOf, type IntervalAnswer, type OdometerReading } from '../core/vehicles';
 import { pack } from '../storage/gzip';
-import { commitCleanup, cutoffMs, readAnswers, readRawSourceById, readVaultInputs, type SourceKind } from '../storage/vault';
+import { commitCleanup, cutoffMs, listRawSources, readAnswers, readRawSourceById, readVaultInputs, type HistoryCutoff, type SourceKind } from '../storage/vault';
 import { writeWork } from '../storage/work';
 import { buildTracks, readItems, reportInputOf } from './days';
 import { cutAll, isCurrent, MSG_CHANGED_SINCE_CHECK, MSG_NEEDS_RECOMPUTE, removeHistory, seamOf, withCuts } from './history';
@@ -53,6 +53,35 @@ export interface CleanupSummary {
 }
 export type CleanupCheck = ({ ok: true; status: StorageStatus } & CleanupSummary) | { ok: false; status: StorageStatus; message: string };
 export type CleanupResult = CleanupCheck;
+
+/** STO-15: what the menu lists: the stored files, the cutoff and kept facts, and the dates the data covers. `current`: the working DB is current, so a check can run. */
+export interface CleanupMenu {
+  current: boolean; timeZone: string; cutoff: HistoryCutoff | null; facts: number; first: string | null; last: string | null;
+  files: { sha256: string; kind: SourceKind; fileName: string; importedAt: number; size: number; cut: boolean }[];
+}
+export function readCleanupMenu(vault: Database, work: Database): CleanupMenu {
+  const inputs = readVaultInputs(vault);
+  const current = isCurrent(vault, work);
+  const items = current ? readItems(work) : [];
+  const date = dateOf(inputs.timeZone);
+  return {
+    current, timeZone: inputs.timeZone, cutoff: inputs.cutoff, facts: vault.selectValue('SELECT count(*) FROM history_fact') as number,
+    first: items.length === 0 ? null : date(items[0]!.start), last: items.length === 0 ? null : date(items[items.length - 1]!.end),
+    files: listRawSources(vault).map((s) => ({ sha256: s.sha256, kind: s.kind, fileName: s.fileName, importedAt: s.importedAt, size: s.size, cut: s.cutBefore !== null || s.cutRanges !== null })),
+  };
+}
+
+/** STO-15: the action of a request from the page, checked; null when it is not one of the three shapes. */
+export function readAction(v: unknown): CleanupAction | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const a = v as Record<string, unknown>;
+  if (typeof a.file === 'string') return a.file.length > 0 && a.file.length <= 128 ? { file: a.file } : null;
+  if (a.facts === true) return { facts: true };
+  const r = a.range as Record<string, unknown> | null | undefined;
+  if (typeof r !== 'object' || r === null || typeof r.from !== 'string' || typeof r.to !== 'string' || typeof a.readings !== 'boolean') return null;
+  if (a.kinds !== 'all' && !(typeof a.kinds === 'string' && KINDS.includes(a.kinds))) return null;
+  return { range: { from: r.from, to: r.to }, kinds: a.kinds as 'all' | SourceKind, readings: a.readings };
+}
 
 /** Test hook: the one place the run on the change set can be changed, standing for "the data changed since the check". */
 export interface CleanupHooks { afterCleanupRun?: (r: ReturnType<typeof runPipeline>) => ReturnType<typeof runPipeline> }

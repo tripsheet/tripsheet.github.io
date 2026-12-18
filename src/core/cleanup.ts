@@ -66,7 +66,7 @@ export interface YearFigures {
   /** The odometer-adjusted business miles (OUT-09); null when no vehicle of the year has an odometer reading. */
   adjustedMiles: number | null;
   /** VEH-08: total miles per vehicle, in the report's row order. */
-  vehicleMiles: { vehicle: string; miles: number }[];
+  vehicleMiles: { vehicle: string; name: string; miles: number }[];
   /** Trips awaiting an answer or with a review item (OUT-05). */
   reviewItems: number;
 }
@@ -85,7 +85,7 @@ function figuresOf(y: YearReport): YearFigures {
   return {
     businessMiles: y.business.miles, deduction: y.deduction.dollars, driveMiles: y.drive.miles,
     adjustedMiles: y.rows.some((r) => !r.total.noReadings) ? y.adjusted.business.miles : null,
-    vehicleMiles: y.rows.map((r) => ({ vehicle: r.vehicle.id, miles: r.total.miles })),
+    vehicleMiles: y.rows.map((r) => ({ vehicle: r.vehicle.id, name: r.vehicle.name, miles: r.total.miles })),
     reviewItems: y.inReview.trips.length,
   };
 }

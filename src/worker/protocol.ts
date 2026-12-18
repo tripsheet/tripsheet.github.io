@@ -12,6 +12,7 @@ import type { DayRange } from '../core/timeline';
 import type { AnswerKind, HistoryCutoff, HomeOfficeSetting, SourceKind } from '../storage/vault';
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
+import type { CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ReplacedSource } from './recompute';
 
 export interface StorageStatus {
@@ -67,7 +68,9 @@ export type StorageRequest = { id: number } & (
   /** Design 0035: the IRS log of one tax year. */
   | { type: 'log'; year: number }
   /** Design 0041 (STO-13): what each year's removal frees; the removal of everything before January 1 of `year`; the cutoff's reset. */
-  | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' });
+  | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' }
+  /** Design 0051 (STO-15): the check of an advanced cleanup (read-only), and its commit with the changes the check showed. */
+  | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CleanupChanges });
 
 // ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
 /** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */
@@ -297,6 +300,8 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; log: LogPage }
   | { id: number; ok: true; status: StorageStatus; plan: HistoryPlan }
   | { id: number; ok: true; status: StorageStatus; history: HistoryResult }
+  | { id: number; ok: true; status: StorageStatus; cleanup: CleanupCheck }
+  | { id: number; ok: true; status: StorageStatus; menu: CleanupMenu }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

@@ -1,5 +1,7 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
+import type { CleanupChanges } from '../core/cleanup';
 import type { AnswerKind } from '../storage/vault';
+import type { CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ImportConfirm } from '../storage/vaultFile';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
@@ -18,7 +20,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number, checking: boolean) => void>();
 /** STO-10, SRC-12: who wants to know which file inside an archive is read. */
@@ -90,6 +92,22 @@ export const removeHistoryBefore = (year: number): Promise<HistoryResult> => req
 });
 /** STO-13 (Q1 b): deletes the cutoff setting only; the kept facts stay. */
 export const resetHistoryCutoff = (): Promise<StorageStatus> => request({ type: 'resetHistoryCutoff' }).then((r) => r.status);
+
+/** STO-15: the stored files, the cutoff and the dates the data covers, for the advanced cleanup menu. */
+export const getCleanupMenu = (): Promise<CleanupMenu> => request({ type: 'cleanupMenu' }).then((r) => {
+  if (!r.menu) throw new Error('No answer from storage.');
+  return r.menu;
+});
+/** STO-15: what an advanced cleanup would remove, free and change; writes nothing. */
+export const checkAdvancedCleanup = (action: CleanupAction): Promise<CleanupCheck> => request({ type: 'checkCleanup', action }).then((r) => {
+  if (!r.cleanup) throw new Error('No answer from storage.');
+  return r.cleanup;
+});
+/** STO-15: the cleanup, with the changes its check showed; the worker writes nothing when its own runs find other ones. */
+export const runAdvancedCleanup = (action: CleanupAction, checked: CleanupChanges): Promise<CleanupCheck> => request({ type: 'runCleanup', action, checked }).then((r) => {
+  if (!r.cleanup) throw new Error('No answer from storage.');
+  return r.cleanup;
+});
 
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
 /** OUT-11: the work days and weeks of the working DB. */

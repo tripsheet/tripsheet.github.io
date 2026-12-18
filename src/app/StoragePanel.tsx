@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
 import { exportDue, type ImportConfirm } from '../storage/vaultFile';
+import { CleanupPanel } from './CleanupPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { ImportPanel } from './ImportPanel';
 import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
@@ -128,6 +129,7 @@ export function StoragePanel() {
           {error !== null && <p role="alert">{error}</p>}
           <ImportPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
           <HistoryPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
+          <CleanupPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
         </>
       )}
     </section>
