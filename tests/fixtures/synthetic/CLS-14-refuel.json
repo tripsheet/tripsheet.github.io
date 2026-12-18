@@ -265,10 +265,7 @@
     "to_pickup",
     "delivery"
    ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07"
-   ]
+   "tripReviews": []
   },
   {
    "name": "home gas first pickup is a commute",

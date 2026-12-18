@@ -424,10 +424,7 @@
     "to_pickup",
     "delivery"
    ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07"
-   ]
+   "tripReviews": []
   },
   {
    "name": "the waypoint at home is no candidate",

@@ -31,15 +31,6 @@ const DETOUR_MIN_LINE_M = 100;
 const LARGE_DETOUR_RATIO = 2.5;
 /** CAN-07 (b): a window is short when its span is under this (and it has no detour). */
 const SHORT_SPAN_MS = 60 * MINUTE_MS;
-/** Design 0050 Q5 (open, interim): A and B under this far apart with a path over LOOP_PATH_M is a loop out and back; CAN-04's detour test never sees it. */
-const LOOP_LINE_M = 100;
-const LOOP_PATH_M = 1100;
-/**
- * Design 0050 Q3 and Q5 (open, interim): the notes of a "Personal stop" answer that keeps its item open, and the only place that does it
- * (`heldNote`). When Kirill answers, change `heldNote` alone: Q3 (b) or (c) makes it return null for an order in hand, Q5 (b) makes
- * `loop` count as a detour in `windowAt`.
- */
-const HELD_NOTES = { inHand: "waiting for Kirill's decision on a personal stop with an order in hand", loop: "waiting for Kirill's decision on a loop out and back" } as const;
 /** CAN-05. */
 const LONG_STOP_MS = 120 * MINUTE_MS;
 /** REV-02. */
@@ -187,13 +178,13 @@ export function chainsOf(items: readonly Item[], flags: AnchorFlags): Chain[] {
 
 // ---- CAN-07 (design 0050): an unexplained stop during a dash ----
 /** LOC-04 d: the gas station answer that matches a stop (start and end within 2 min, position within 200 m). */
-const gasAnswerAt = (gas: readonly GasYes[], it: Stop): GasYes | null =>
+export const gasAnswerAt = (gas: readonly GasYes[], it: Stop): GasYes | null =>
   gas.find((g) => Math.abs(g.start - it.start) <= ANSWER_MS && Math.abs(g.end - it.end) <= ANSWER_MS && haversineMeters(g.position, it.position.value) <= ANSWER_M) ?? null;
 
-/** CAN-07 (d): a `kept` answer with rule CAN-07 (REV-08's key: the stop's start, end and position). */
-export interface StopAnswer extends TimeRange { position?: LatLng }
-const stopKey = (it: Stop): StopAnswer => ({ start: it.start, end: it.end, position: it.position.value });
-const personalAnswered = (kept: readonly StopAnswer[], it: Stop): boolean => kept.some((k) => keptKeyMatches(k, stopKey(it)));
+/** CAN-07 (d): a `kept` answer with rule CAN-07 (REV-08's key: the stop's start, end and position); `waiting`: "Waiting for the next order" (Q2 b), else "Personal stop". */
+export interface StopAnswer extends TimeRange { position?: LatLng; waiting?: true }
+export const stopKey = (it: Stop): StopAnswer => ({ start: it.start, end: it.end, position: it.position.value });
+const answerOf = (kept: readonly StopAnswer[], it: Stop): StopAnswer | undefined => kept.find((k) => keptKeyMatches(k, stopKey(it)));
 
 /** CAN-07 (b): the window of an unexplained stop, from A's last order event to B's first. */
 export interface StopWindow {
@@ -209,8 +200,6 @@ export interface StopWindow {
   long: boolean;
   /** An order in hand on arrival at the stop (design 0050 Q3). */
   inHand: boolean;
-  /** Design 0050 Q5: A and B under 100 m apart and a path over 1.1 km. */
-  loop: boolean;
 }
 interface WinCtx { items: readonly Item[]; evs: readonly OrderEvent[]; times: readonly number[]; hasEv: readonly boolean[]; orders: readonly Order[] }
 
@@ -247,12 +236,14 @@ function windowAt(c: WinCtx, i: number): StopWindow | null {
     ratio: path !== null && line > 0 ? path / line : null, detour,
     long: sb.first - sa.last >= SHORT_SPAN_MS || detour,
     inHand: c.orders.some((o) => o.pickup < arrival && arrival < o.delivery),
-    loop: path !== null && line < LOOP_LINE_M && path > LOOP_PATH_M,
   };
 }
 
-/** CAN-04 (also CAN-07 b): a straight line of at least 100 m, a path over 2.0 times it and over 1000 m longer. */
-const isDetour = (line: number, path: number): boolean => line >= DETOUR_MIN_LINE_M && path > DETOUR_RATIO * line && path > line + DETOUR_EXTRA_M;
+/** CAN-07 (b), Q5 (b, Kirill 2026-12-18): CAN-04's values, with a straight line under 100 m counted as 100 m, so a loop out and back is a detour. */
+const isDetour = (line: number, path: number): boolean => {
+  const l = Math.max(line, DETOUR_MIN_LINE_M);
+  return path > DETOUR_RATIO * l && path > l + DETOUR_EXTRA_M;
+};
 
 /** CAN-07 (a), the part that does not read categories: no event, no home, no labeled place, no Flex block, a drive trip in, no offer point. */
 function unexplainedShape(items: readonly Item[], flags: AnchorFlags, places: readonly KnownPlace[], i: number): boolean {
@@ -263,18 +254,8 @@ function unexplainedShape(items: readonly Item[], flags: AnchorFlags, places: re
 }
 
 /**
- * Design 0050 Q3 (open, interim): what keeps a personal answer open, or null. The one place for Q3 and Q5: with an order in hand a long
- * window waits; so does a loop out and back.
- */
-function heldNote(w: StopWindow): string | null {
-  if (w.long && w.inHand) return HELD_NOTES.inHand;
-  if (w.loop) return HELD_NOTES.loop; // Q5
-  return null;
-}
-
-/**
  * CAN-07 (e), SES-02: the arrival times of the stops that break the orders, before the sessions are built. A stop the user answered
- * "Personal stop" whose window is long, with no order in hand on arrival and nothing waiting (`heldNote`), when the trip into it is
+ * "Personal stop" whose window is long, with no order in hand on arrival (Q3 c: with one it is passed through), when the trip into it is
  * inside a session (the `between_orders` test of CLS-04) and no gas station or cancelled order answer explains it.
  */
 export function personalBreaks(a: {
@@ -288,12 +269,12 @@ export function personalBreaks(a: {
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
   const out: number[] = [];
   items.forEach((it, i) => {
-    if (it.kind !== 'stop' || !unexplainedShape(items, flags, places, i) || !personalAnswered(kept, it) || gasAnswerAt(gas, it) !== null) return;
+    if (it.kind !== 'stop' || !unexplainedShape(items, flags, places, i) || answerOf(kept, it)?.waiting !== undefined || answerOf(kept, it) === undefined || gasAnswerAt(gas, it) !== null) return;
     const into = items[i - 1] as Trip;
     if (categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
     const inSpan = sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2];
     const w = inSpan ? windowAt(ctx, i) : null;
-    if (w !== null && w.long && heldNote(w) === null) out.push(it.start);
+    if (w !== null && w.long && !w.inHand) out.push(it.start);
   });
   return out;
 }
@@ -602,18 +583,22 @@ export function classify(input: ClassifyInput): Item[] {
   }
 
   // ---- CAN-07 (d), (e): what the user said about each unexplained stop ----
-  const unanswered = new Set<number>();            // no answer: the item asks
-  const waiting = new Map<number, string>();       // "Personal stop" saved, the item stays open with this note (Q3, Q5)
-  const personal = new Map<number, 'short' | 'long'>();
+  const unanswered = new Set<number>();            // the item asks
+  const personal = new Map<number, 'short' | 'long'>(); // short: passed through (the log joins its trips); long: the session is split
+  const passedWhy = new Map<number, string>();     // why a stop was passed through
   for (const [i, w] of unexplained) {
-    const it = stopOf(i);
+    const it = stopOf(i), ans = answerOf(kept, it);
     if (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order')) continue; // "Refueling", "Cancelled order": explained
-    if (!personalAnswered(kept, it)) { unanswered.add(i); continue; }
-    const note = heldNote(w);
-    if (note !== null) waiting.set(i, note);
-    else if (!w.long) personal.set(i, 'short');
-    else if (brokeAt.has(it.start)) personal.set(i, 'long');
-    else unanswered.add(i); // the sessions did not break here (the orders changed since): ask again rather than guess
+    const pass = (why: string): void => { personal.set(i, 'short'); passedWhy.set(i, why); };
+    if (ans?.waiting === true) pass('waiting for the next order, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
+    else if (ans !== undefined) { // "Personal stop"
+      if (w.inHand) pass('personal stop by your answer, but an order was in hand on arrival (D-26): the trips stay delivery'); // Q3 (c)
+      else if (!w.long) pass('personal stop by your answer');
+      else if (brokeAt.has(it.start)) personal.set(i, 'long');
+      else unanswered.add(i); // the sessions did not break here (the orders changed since): ask again rather than guess
+    } else if (!w.long) pass('no answer needed: under 1 h and no detour'); // Q1 (b, Kirill 2026-12-18): only long windows are asked
+    else if (w.inHand && !w.detour) pass('no answer needed: an order in hand and no detour (time alone does not matter)'); // Q3 (c)
+    else unanswered.add(i);
   }
   const span = (w: StopWindow): string => `${Math.round((w.to - w.from) / MINUTE_MS)} min from the ${w.fromKind} at ${new Date(w.from).toISOString()} to the ${w.toKind} at ${new Date(w.to).toISOString()}`;
   const figures = (w: StopWindow): string => w.path === null || w.ratio === null ? 'distance of the window trips unknown'
@@ -734,25 +719,23 @@ export function classify(input: ClassifyInput): Item[] {
   // CAN-07 (c): one item per open stop, on the stop and on every window trip (one key, design 0033 5.4).
   const canEvidence = new Map<number, Evidence[]>();
   for (const [i, w] of unexplained) {
-    const it = stopOf(i), note = waiting.get(i) ?? null, mi = (m: number): string => distanceText(m);
-    const wouldWait = heldNote(w); // what a "Personal stop" answer would do here (Q3, Q5)
+    const it = stopOf(i);
     const trips = `${w.trips.length} trip${w.trips.length === 1 ? '' : 's'}`;
-    const miles = w.path === null ? '' : `, ${mi(w.path)}`;
-    const lead = ev('CAN-07', `no order event on this ${Math.round((it.end - it.start) / MINUTE_MS)} min stop during a dash; ${span(w)}; ${figures(w)}`);
     const kind = personal.get(i);
+    const venues = nearVenue(it.position.value).map((c) => c.store);
+    const venueLine = venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : []; // CAN-01's candidates
     if (kind !== undefined) {
-      canEvidence.set(i, [ev('CAN-07', `personal stop by your answer; ${span(w)}; ${figures(w)}${kind === 'short' ? ' (under 1 h)' : `; long: ${reason(w)}`}: ${kind === 'short'
-        ? 'ignored in the IRS log, trips stay business' : 'the dash session is split here, trips personal'}`)]);
+      canEvidence.set(i, [ev('CAN-07', `${passedWhy.get(i) ?? `personal stop by your answer`}; ${span(w)}; ${figures(w)}${kind === 'short' ? '' : `; long: ${reason(w)}`}: ${kind === 'short'
+        ? 'ignored in the IRS log, trips stay business' : 'the dash session is split here, trips personal'}`), ...venueLine]);
       continue;
     }
-    const wouldDo = wouldWait !== null ? `a Personal stop answer would keep this item open: ${wouldWait}`
-      : w.long ? `a Personal stop answer would end the dash here and make the ${trips}${miles} personal (${reason(w)})`
-        : `a Personal stop answer would ignore this stop in the IRS log: the ${trips}${miles} stay business and are logged as one trip to the next point`;
-    const venues = nearVenue(it.position.value).map((c) => c.store);
-    canEvidence.set(i, [lead, ev('CAN-07', wouldDo), ...(venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : [])]);
-    if (!unanswered.has(i) && !waiting.has(i)) continue; // explained by a gas station or cancelled order answer
-    const question = `What was this stop? ${Math.round((it.end - it.start) / MINUTE_MS)} min during a dash with no order event, ${Math.round((w.to - w.from) / MINUTE_MS)} min between the ${w.fromKind} and the ${w.toKind}.${note !== null ? ` Your answer "Personal stop" is saved; ${note}.` : ''}`;
-    const review: Review = { rule: 'CAN-07', question, key: { start: it.start, end: it.end, position: it.position.value }, ...(note !== null ? { held: true as const } : {}) };
+    const wouldDo = w.long && !w.inHand ? `a Personal stop answer would end the dash here and make the ${trips}${w.path === null ? '' : `, ${distanceText(w.path)}`} personal (${reason(w)})`
+      : `a Personal stop answer would ignore this stop in the IRS log: the ${trips}${w.path === null ? '' : `, ${distanceText(w.path)}`} stay business and are logged as one trip to the next point`;
+    canEvidence.set(i, [ev('CAN-07', `no order event on this ${Math.round((it.end - it.start) / MINUTE_MS)} min stop during a dash; ${span(w)}; ${figures(w)}`), ev('CAN-07', wouldDo),
+      ...venueLine]);
+    if (!unanswered.has(i)) continue; // explained by a gas station or cancelled order answer
+    const question = `What was this stop? ${Math.round((it.end - it.start) / MINUTE_MS)} min during a dash with no order event, ${Math.round((w.to - w.from) / MINUTE_MS)} min between the ${w.fromKind} and the ${w.toKind}.`;
+    const review: Review = { rule: 'CAN-07', question, key: { start: it.start, end: it.end, position: it.position.value } };
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), review]);
     for (const k of w.trips) cat.get(k)!.reviews.push(review);
   }

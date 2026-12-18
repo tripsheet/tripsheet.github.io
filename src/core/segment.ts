@@ -74,8 +74,6 @@ export interface Review {
   clock?: ClockQuestion;
   /** VEH-09 (design 0040): the answer "Explained" stores, with the interval's numbers; `interval` null for a stored answer no interval matches. */
   odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null };
-  /** CAN-07 (design 0050 Q3, Q5, open): the user's "Personal stop" answer does not close this item (REV-08 skips it); its question says what it waits for. */
-  held?: true;
 }
 
 /**

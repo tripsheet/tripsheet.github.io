@@ -64,6 +64,19 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(rows[0]!.key).toBe('SEG-07/1/2/40.7/-74');
     expect(String(rows[0]!.json)).toContain('noStop');
   });
+  it('design 0050: CAN-07 is accepted with a position; waiting only as true on CAN-07 with a position; both share one key', () => {
+    const can = { rule: 'CAN-07', start: 1, end: 2, position: pt };
+    expect(SHAPES.kept(can)).toBe(true);
+    expect(SHAPES.kept({ ...can, waiting: true })).toBe(true);
+    expect(SHAPES.kept({ ...can, waiting: false })).toBe(false);
+    expect(SHAPES.kept({ rule: 'CAN-07', start: 1, end: 2, waiting: true })).toBe(false);
+    expect(SHAPES.kept({ ...ok, waiting: true })).toBe(false);
+    putAnswer(vault, 'kept', { rule: 'CAN-07', start: 1, end: 2, position: pt });
+    putAnswer(vault, 'kept', { rule: 'CAN-07', start: 1, end: 2, position: pt, waiting: true });
+    const rows = vault.selectObjects('SELECT key, json FROM answer');
+    expect(rows).toHaveLength(1);
+    expect(String(rows[0]!.json)).toContain('waiting');
+  });
   it('refuses a rule outside KEPT_RULES, an extra field, a bad range or a bad position', () => {
     expect(SHAPES.kept({ ...ok, rule: 'CLS-09' })).toBe(false);
     expect(SHAPES.kept({ ...ok, extra: 1 })).toBe(false);

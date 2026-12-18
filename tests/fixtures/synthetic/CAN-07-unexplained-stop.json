@@ -121,13 +121,8 @@
      ]
     }
    ],
-   "stopReviews": [
-    "CAN-07"
-   ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07"
-   ]
+   "stopReviews": [],
+   "tripReviews": []
   },
   {
    "name": "long-time",
@@ -455,6 +450,77 @@
      ]
     }
    ],
+   "stopReviews": [],
+   "tripReviews": []
+  },
+  {
+   "name": "in-hand-detour",
+   "orders": [
+    {
+     "pickup": 2,
+     "delivery": 40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      4
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      4,
+      12
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      3000
+     ]
+    },
+    {
+     "visit": [
+      12,
+      22
+     ],
+     "at": [
+      3000,
+      3000
+     ]
+    },
+    {
+     "drive": [
+      22,
+      30
+     ],
+     "from": [
+      3000,
+      3000
+     ],
+     "to": [
+      500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      30,
+      45
+     ],
+     "at": [
+      500,
+      0
+     ]
+    }
+   ],
    "stopReviews": [
     "CAN-07"
    ],
@@ -464,11 +530,15 @@
    ]
   },
   {
-   "name": "in-hand-short",
+   "name": "two-stops",
    "orders": [
     {
      "pickup": 2,
-     "delivery": 40
+     "delivery": 12
+    },
+    {
+     "pickup": 80,
+     "delivery": 95
     }
    ],
    "google": [
@@ -492,14 +562,38 @@
       0
      ],
      "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      10,
+      14
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      14,
+      18
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
       3000,
       500
      ]
     },
     {
      "visit": [
-      10,
-      20
+      18,
+      24
      ],
      "at": [
       3000,
@@ -508,7 +602,7 @@
     },
     {
      "drive": [
-      20,
+      24,
       28
      ],
      "from": [
@@ -516,31 +610,84 @@
       500
      ],
      "to": [
-      5000,
-      0
+      4000,
+      500
      ]
     },
     {
      "visit": [
       28,
-      45
+      34
      ],
      "at": [
-      5000,
+      4000,
+      500
+     ]
+    },
+    {
+     "drive": [
+      34,
+      40
+     ],
+     "from": [
+      4000,
+      500
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      85
+     ],
+     "at": [
+      6000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      85,
+      91
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      91,
+      101
+     ],
+     "at": [
+      7000,
       0
      ]
     }
    ],
    "stopReviews": [
+    "CAN-07",
     "CAN-07"
    ],
    "tripReviews": [
+    "CAN-07",
+    "CAN-07",
+    "CAN-07",
+    "CAN-07",
     "CAN-07",
     "CAN-07"
    ]
   },
   {
-   "name": "two-stops",
+   "name": "two-stops-short",
    "orders": [
     {
      "pickup": 2,
@@ -683,18 +830,8 @@
      ]
     }
    ],
-   "stopReviews": [
-    "CAN-07",
-    "CAN-07"
-   ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07",
-    "CAN-07",
-    "CAN-07",
-    "CAN-07",
-    "CAN-07"
-   ]
+   "stopReviews": [],
+   "tripReviews": []
   },
   {
    "name": "foot with a venue",

@@ -386,9 +386,7 @@
      ]
     }
    ],
-   "stopReviews": [
-    "CAN-07"
-   ],
+   "stopReviews": [],
    "name": "the same without the label",
    "categories": [
     "delivery",

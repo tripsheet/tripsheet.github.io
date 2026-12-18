@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
-import { isKept, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
+import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { buildRegistry } from '../../src/core/venues';
@@ -298,11 +298,9 @@ describe('SRC-06 (e), REV-08: a clock item is returned and a kept answer never c
 
 describe('CAN-07 and REV-08 (design 0050): the "Personal stop" answer', () => {
   const key = { start: 1_000_000, end: 2_000_000, position: { lat: 10, lng: 20 } };
-  const answer = { rule: 'CAN-07' as const, ...key };
-  it('is a kept answer: it closes a CAN-07 item with its key, but not an item held open (Q3, Q5), nor another rule\'s', () => {
-    expect(isKept({ rule: 'CAN-07', question: 'q', key }, [answer])).toBe(true);
-    expect(isKept({ rule: 'CAN-07', question: 'q', key, held: true }, [answer])).toBe(false);
-    expect(isKept({ rule: 'CAN-02', question: 'q', key }, [answer])).toBe(false);
-    expect(isKept({ rule: 'CAN-07', question: 'q', key: { ...key, start: key.start + 121_000 } }, [answer])).toBe(false);
+  it('is a kept answer the vault accepts, but this step never closes a CAN-07 item: classify reads the answer, and an item still open means it did nothing', () => {
+    expect(KEPT_RULES).toContain('CAN-07');
+    expect(isKept({ rule: 'CAN-07', question: 'q', key }, [{ rule: 'CAN-07', ...key }])).toBe(false);
+    expect(isKept({ rule: 'CAN-05', question: 'q', key }, [{ rule: 'CAN-05', ...key }])).toBe(true);
   });
 });

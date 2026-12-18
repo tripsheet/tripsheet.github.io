@@ -81,8 +81,6 @@
     "delivery"
    ],
    "tripReviews": [
-    "CAN-07",
-    "CAN-07",
     "REV-07"
    ]
   },
@@ -168,10 +166,7 @@
     "personal",
     "delivery"
    ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07"
-   ]
+   "tripReviews": []
   },
   {
    "name": "new order after keep",
@@ -260,8 +255,6 @@
     "delivery"
    ],
    "tripReviews": [
-    "CAN-07",
-    "CAN-07",
     "REV-07"
    ]
   },
@@ -345,8 +338,6 @@
     "delivery"
    ],
    "tripReviews": [
-    "CAN-07",
-    "CAN-07",
     "REV-07"
    ]
   },
@@ -429,10 +420,7 @@
     "between_orders",
     "delivery"
    ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07"
-   ]
+   "tripReviews": []
   },
   {
    "name": "detour home",

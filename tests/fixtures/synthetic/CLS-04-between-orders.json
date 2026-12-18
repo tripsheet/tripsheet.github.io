@@ -127,13 +127,8 @@
     "to_pickup",
     "delivery"
    ],
-   "tripReviews": [
-    "CAN-07",
-    "CAN-07"
-   ],
-   "stopReviews": [
-    "CAN-07"
-   ]
+   "tripReviews": [],
+   "stopReviews": []
   }
  ]
 }

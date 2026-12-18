@@ -30,8 +30,8 @@ export interface PipelineAnswers {
 }
 /** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050). */
 export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07'] as const;
-/** `noStop` (design 0048): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true }
+/** `noStop` (design 0048), `waiting` (design 0050): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true }
 export const NO_ANSWERS: PipelineAnswers = {
   clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [],
 };
@@ -68,7 +68,8 @@ const keptMatches = (k: KeptAnswer, r: Review): boolean =>
 
 /** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
 export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
-  r.clock === undefined && r.held !== true && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
+  // CAN-07: classify reads its own answers (the window decides what they do); an item still open means the answer did nothing, so this step never closes it.
+  r.clock === undefined && r.rule !== 'CAN-07' && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
 export function runPipeline(input: PipelineInput): PipelineResult {
   const { given } = input;
