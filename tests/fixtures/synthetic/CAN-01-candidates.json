@@ -137,9 +137,7 @@
      ]
     }
    ],
-   "stopReviews": [
-    "CAN-01"
-   ]
+   "stopReviews": []
   },
   {
    "name": "events 10 min on each side",

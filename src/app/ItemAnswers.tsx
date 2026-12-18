@@ -24,8 +24,10 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       const who = v.vehicle === 'taxi' ? 'no car' : v.vehicle === 'other' ? 'another vehicle' : vehicles.find((x) => x.id === v.vehicle)?.name ?? 'a deleted vehicle';
       return `Drives ${span}: ${who}`;
     }
-    case 'kept': // REV-08; design 0048: "No stop here" names its time range
+    case 'kept': // REV-08; design 0048: "No stop here" names its time range; design 0050: CAN-07 is "Personal stop" or, marked, "Waiting for the next order"
+      if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? 'Waiting for the next order' : 'Personal stop'}: ${span}`;
       return (a.value as { noStop?: boolean }).noStop === true ? `No stop here: ${span}` : `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`;
+    case 'gas': return `Refueling: ${span}`; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
       const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
       return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'computed offsets kept'}`;

@@ -14,7 +14,7 @@ function run(sc: DayScenario): Item[] {
   const tl = buildTimeline(input);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
   const items = classify({ items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
-    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } });
+    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
   expect(checkTimeline(items)).toEqual([]);
   return items;
 }

@@ -133,6 +133,8 @@ export interface Stop {
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
   offerPoint: boolean;
+  /** CAN-07 (e): set by classify from the user's "Personal stop" answer: `short` is passed through (the IRS log joins its trips), `long` splits the dash session; null elsewhere. */
+  personal: 'short' | 'long' | null;
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */
   events: AttachedEvent[];
   confidence: number; evidence: Evidence[]; reviews: Review[];
@@ -735,7 +737,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           kind: 'stop', start: s, end: e, src: 'dash', synthetic: false, split: false,
           position: { value: pos, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-14', `${source === 'dashcam_arrival' ? 'the last moving fix of the run' : 'the first standing fix in the stop'} ${fmtPos(pos)}`)], source },
           type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-          visit: null, halt: thisHalt, carryMeters: 0, offer: null, offerPoint: false, events: [], confidence: DASH_CONFIDENCE,
+          visit: null, halt: thisHalt, carryMeters: 0, offer: null, offerPoint: false, personal: null, events: [], confidence: DASH_CONFIDENCE,
           evidence: [evidence('SEG-11', 'the car standing, from the dashcam')], reviews: [],
         });
         const items: WItem[] = [];
@@ -880,7 +882,7 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
     kind: 'stop', start: t, end: t, src, synthetic: true, split: false,
     position: { value: pos, confidence: source === 'dashcam_arrival' || source === 'dashcam_fix' ? DASH_CONFIDENCE : POSITION_GOOGLE_CONFIDENCE, evidence: [evidence('SEG-14', why)], source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, events: [], confidence: POSITION_GOOGLE_CONFIDENCE,
+    visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null, events: [], confidence: POSITION_GOOGLE_CONFIDENCE,
     evidence: [evidence('SEG-01', 'a zero-length stop, because a trip needs a stop at both ends')], reviews: [],
   };
 }
@@ -1142,7 +1144,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, offer: null, offerPoint: false, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };

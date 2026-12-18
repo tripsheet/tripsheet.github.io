@@ -18,7 +18,7 @@ const car = (id: string): Vehicle => ({ id, name: `Car ${id}`, ownership: 'owned
 const period = (id: string, vehicle: string, first: string, last: string | null): VehiclePeriod => ({ id, vehicle, first, last });
 const stop = (start: number, end: number): Stop => ({
   kind: 'stop', start, end, position: { value: { lat: 1, lng: 1 }, confidence: 1, evidence: [], source: 'visit' } as unknown as Stop['position'],
-  type: { value: 'unknown', confidence: 1, evidence: [], place: null } as unknown as Stop['type'], visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false,
+  type: { value: 'unknown', confidence: 1, evidence: [], place: null } as unknown as Stop['type'], visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null,
   events: [], confidence: 1, evidence: [], reviews: [],
 });
 const trip = (start: number, end: number, o: Partial<Trip> = {}): Trip => ({

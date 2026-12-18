@@ -31,7 +31,7 @@ function run(c: Case, withTexts = true) {
   const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives } });
   const ci: ClassifyInput = {
     items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
-    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info,
+    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, kept: [], breaks: [],
   };
   const items = classify(ci);
   return { items, offers, info, built: tl.items, placed: placed.items, blocks: placed.blocks, dist, markers: offerMarkers(items, offers, info, dist) };

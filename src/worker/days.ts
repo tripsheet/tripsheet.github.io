@@ -1,7 +1,8 @@
 // Work days, weekly summary and map tracks for the day view (design 0026; OUT-11, OUT-08, STO-03).
 // Pure: items in, summaries out. Runs in the worker and in Node tests.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { answerTargets } from '../core/classify';
+import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
+import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
@@ -11,12 +12,12 @@ import { isoWeek } from '../core/time';
 import type { PreservedFacts } from '../core/history';
 import type { KeptAnswer, PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
-import type { Item, Review, Stop } from '../core/segment';
+import type { Item, Review, Stop, Trip } from '../core/segment';
 import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import type { TrackPiece } from '../storage/work';
-import type { DayText, Offer, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+import type { DayText, Offer, StopAnswers, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
 const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
@@ -283,6 +284,65 @@ export function noStopRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 
   return out;
 }
 
+/** CAN-07 (design 0050): the stop of a stored answer: a `kept` CAN-07 or gas answer on the stop, or a cancelled-order answer on the trip into it. */
+export const isStopAnswer = (kind: string, value: Record<string, unknown>): boolean =>
+  (kind === 'kept' && value.rule === 'CAN-07') || kind === 'gas' || (kind === 'categories' && value.category === 'cancelled_order');
+
+/**
+ * CAN-07 (d), STO-02 (design 0050): a finder of the unexplained stop (one holding CAN-07 evidence) an answer is about (index, or -1). A `kept` CAN-07
+ * answer and a gas station answer match the stop as REV-08 and LOC-04 d do; a cancelled-order answer matches the drive into the stop as CLS-13 does.
+ */
+export function stopFinder(items: readonly Item[]): (kind: string, value: Record<string, unknown>) => number {
+  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [i] : [])); // built once per call
+  const driveItems = drives.map((i) => items[i]!);
+  const candidate = (i: number): boolean => items[i]?.kind === 'stop' && items[i]!.evidence.some((e) => e.rule === 'CAN-07');
+  return (kind, value) => {
+    const range = value as unknown as { start: number; end: number; position?: { lat: number; lng: number } };
+    if (kind === 'categories') {
+      const hit = answerTargets([range], driveItems)[0]!;
+      return hit >= 0 && candidate(drives[hit]! + 1) ? drives[hit]! + 1 : -1;
+    }
+    return items.findIndex((it, i) => candidate(i) && (kind === 'gas' ? gasAnswerAt([value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it as Stop) !== null : keptKeyMatches(range, stopKey(it as Stop))));
+  };
+}
+
+/**
+ * CAN-07 (d), REV-05 (design 0050, Q2 b, Q4 a): the four one-tap answers of an unexplained stop, in this order: "Cancelled order" (CLS-13 on the
+ * trip into the stop), "Refueling" (LOC-04 d; no Google place id is known here), "Waiting for the next order" and "Personal stop" (REV-08 `kept`
+ * answers with rule CAN-07; `waiting` marks the first, as `noStop` marks design 0048's answer, so the two share a key and replace each other).
+ */
+export function stopOffers(stop: Stop, into: Trip): Offer[] {
+  const key = { start: stop.start, end: stop.end };
+  const position = stop.position.value;
+  return [
+    { label: 'Cancelled order', kind: 'categories', value: { start: into.start, end: into.end, category: 'cancelled_order' } },
+    { label: 'Refueling', kind: 'gas', value: { ...key, position, placeId: null } },
+    { label: 'Waiting for the next order', kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
+    { label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+  ];
+}
+
+/**
+ * CAN-07, REV-05 (design 0050): the stored answers of each unexplained stop (a `kept` CAN-07, a gas station or a cancelled-order answer),
+ * each on the row of the stop it matches, keyed by seq, with Undo. An answer that matches no such stop goes to no row (the Review page lists it).
+ */
+export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StopAnswers> {
+  const stopOf = stopFinder(items);
+  const out: Record<number, StopAnswers> = {};
+  // Q1 (b): a short window has no question, and its row still offers the answers.
+  items.forEach((it, i) => {
+    const into = items[i - 1];
+    if (it.kind === 'stop' && into?.kind === 'trip' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [] };
+  });
+  for (const s of stored) {
+    const v = s.value as Record<string, unknown>;
+    if (!isStopAnswer(s.kind, v)) continue;
+    const i = stopOf(s.kind, v);
+    if (i >= 0) (out[first + i] ??= { offers: [], answers: [] }).answers.push({ kind: s.kind, key: s.key, value: s.value, day: localDate((v as { start: number }).start, timeZone) });
+  }
+  return out;
+}
+
 /**
  * EVT-08 d, CAN-06 (design 0037): the texts whose time `inDay` holds, from the stored offers, information texts and markers.
  * A marker belongs to the text with the same time, store and kind; `items` start at `first`.
@@ -363,7 +423,8 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
-    noStopRows: noStopRows(readAnswers(vault, ['kept']), items, req.first, timeZone) };
+    noStopRows: noStopRows(readAnswers(vault, ['kept']), items, req.first, timeZone),
+    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone) };
 }
 
 const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01

@@ -4,7 +4,7 @@
 import type { ClockPeriod, Fix } from '../../src/core/dashcam';
 import type { Order } from '../../src/core/doordash';
 import type { LatLng } from '../../src/core/geo';
-import type { CategoryAnswer } from '../../src/core/classify';
+import type { CategoryAnswer, StopAnswer } from '../../src/core/classify';
 import type { GasYes } from '../../src/core/places';
 import type { BuildInput, DriveAnswer, HaltAnswer, KnownPlace, LabelKind } from '../../src/core/segment';
 import type { PathPoint, RawPosition, TimelineFacts } from '../../src/core/timeline';
@@ -56,6 +56,8 @@ export interface DayScenario {
   expect?: string; reviews?: string[];
   /** CLS-14: stops the user answered "gas station" (LOC-04 d), as minutes and a position. */
   gas?: { start: number; end: number; at: XY }[];
+  /** CAN-07 (d): stops the user answered "Personal stop", as minutes and the stop's position (a `kept` answer with rule CAN-07; `waiting`: "Waiting for the next order"). */
+  kept?: { start: number; end: number; at: XY; waiting?: true }[];
   /** CLS-13: the user's category answers, as minutes. */
   answers?: { start: number; end: number; category: CategoryAnswer['category']; keptFacts?: string[] }[];
   /** Which sessions classify gets: SES-01 to SES-04 (default), `ses01` (orders alone) or none. */
@@ -71,7 +73,7 @@ const KINDS: [keyof GoogleBlock, string | null][] = [
 interface CarLeg { t0: number; t1: number; p0: XY; p1: XY }
 
 /** Builds the inputs of buildTimeline from a scenario. */
-export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: number) => XY | null; gas: GasYes[]; categoryAnswers: CategoryAnswer[] } {
+export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: number) => XY | null; gas: GasYes[]; categoryAnswers: CategoryAnswer[]; keptAnswers: StopAnswer[] } {
   // The car: fixes once a second; a leg per block, positions by minute.
   const legs: CarLeg[] = [];
   const fixes: Fix[] = [];
@@ -165,6 +167,7 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     venues: (sc.venues ?? []).map((v) => ({ store: v.store, position: plane(...v.at) })),
     carPos,
     gas: (sc.gas ?? []).map((g) => ({ start: at(g.start), end: at(g.end), position: plane(...g.at), placeId: null })),
+    keptAnswers: (sc.kept ?? []).map((k) => ({ start: at(k.start), end: at(k.end), position: plane(...k.at), ...(k.waiting ? { waiting: true as const } : {}) })),
     categoryAnswers: (sc.answers ?? []).map((a) => ({ start: at(a.start), end: at(a.end), category: a.category, ...(a.keptFacts ? { keptFacts: a.keptFacts } : {}) })),
   };
 }

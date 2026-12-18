@@ -2,10 +2,10 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mergeDoorDash, parseDoorDash } from '../../src/core/doordash';
 import type { PipelineResult } from '../../src/core/pipeline';
-import type { Item, Trip } from '../../src/core/segment';
+import type { Item, Stop, Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { PIPELINE_VERSION } from '../../src/core/pipeline';
-import { buildTracks, downsample, noStopRows, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
+import { buildTracks, downsample, noStopRows, stopAnswerRows, stopOffers, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
 import { storeOf } from '../../src/core/doordash';
 import { writeWork } from '../../src/storage/work';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
@@ -485,5 +485,28 @@ describe('SEG-07, REV-05: "No stop here" answers on the day view (design 0048)',
     expect(noStopRows([said(at(5, 12, 20), at(5, 12, 40))], items, 0, TZ)).toEqual({}); // the stay is in a trip without the evidence line
     expect(noStopRows([{ ...said(at(5, 9, 40), at(5, 9, 50)), value: { rule: 'SEG-07', start: at(5, 9, 40), end: at(5, 9, 50), position: { lat: 40, lng: -90 } } }], items, 0, TZ)).toEqual({});
     expect(noStopRows([said(at(5, 9, 40), at(5, 9, 50))], [{ ...joined(at(5, 9), at(5, 11)), mode: 'walk' } as Item], 0, TZ)).toEqual({});
+  });
+});
+
+describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design 0050)', () => {
+  const pos = { lat: 40, lng: -90 };
+  const can = (it: Item): Item => ({ ...it, evidence: [{ rule: 'CAN-07', note: 'n' }] }) as Item;
+  const items = [stop(at(5, 8), at(5, 9)), trip(at(5, 9), at(5, 10)), can(stop(at(5, 10), at(5, 11))), trip(at(5, 11), at(5, 12)), stop(at(5, 12), at(5, 13))];
+  const kept = (extra: object = {}) => ({ kind: 'kept' as const, key: `CAN-07/${at(5, 10)}/${at(5, 11)}/40/-90`, value: { rule: 'CAN-07', start: at(5, 10), end: at(5, 11), position: pos, ...extra } });
+
+  it('main path: the stop row gets the four answers in order and each stored answer that matches it', () => {
+    const rows = stopAnswerRows([kept({ waiting: true })], items, 10, TZ);
+    expect(Object.keys(rows)).toEqual(['12']);
+    expect(rows[12]!.offers.map((o) => o.label)).toEqual(['Cancelled order', 'Refueling', 'Waiting for the next order', 'Personal stop']);
+    expect(rows[12]!.offers.map((o) => o.kind)).toEqual(['categories', 'gas', 'kept', 'kept']);
+    expect(rows[12]!.offers[2]!.value).toMatchObject({ rule: 'CAN-07', waiting: true });
+    expect(rows[12]!.answers).toEqual([{ ...kept({ waiting: true }), day: '2026-01-05' }]);
+    expect(stopOffers(items[2] as Stop, items[1] as Trip)[0]!.value).toEqual({ start: at(5, 9), end: at(5, 10), category: 'cancelled_order' });
+  });
+
+  it('failure path: an answer of another rule or one that matches no CAN-07 stop goes to no row; a stop with no trip in has no offers', () => {
+    expect(stopAnswerRows([{ ...kept(), value: { rule: 'CAN-05', start: at(5, 10), end: at(5, 11), position: pos } }], items, 0, TZ)[2]!.answers).toEqual([]);
+    expect(stopAnswerRows([kept({ start: at(5, 12, 30) })], items, 0, TZ)[2]!.answers).toEqual([]);
+    expect(stopAnswerRows([], [can(stop(at(5, 8), at(5, 9)))], 0, TZ)).toEqual({});
   });
 });

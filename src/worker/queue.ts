@@ -11,19 +11,19 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { categoryOffers, computedAt, flexOffers, localDate, NOT_OFFERED, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { categoryOffers, computedAt, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus, recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
-const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals'];
+const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals', 'gas']; // 'gas': CAN-07 "Refueling" (design 0050)
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
 const HOME_RADIUS_METERS = 150; // LOC-01
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
-const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07']);
+const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07']);
 const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
 const label = (c: string): string => c.replaceAll('_', ' ');
 
@@ -108,9 +108,13 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
 }
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
-function offersOf(r: Review, carrier: Item | null, input: QueueInput): { offers: Offer[]; approve: Offer | null } {
+function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: number | null): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
   const range = { start: r.key.start, end: r.key.end };
+  if (r.rule === 'CAN-07') { // design 0050: before the REV-08 branch; no default, never bulk (REV-06)
+    const into = seq === null ? undefined : input.items[seq - 1];
+    return { offers: carrier?.kind === 'stop' && into?.kind === 'trip' ? stopOffers(carrier, into) : [], approve: null };
+  }
   if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null), approve: null };
   if (r.clock !== undefined) return { offers: clockOffers(r.clock), approve: null }; // SRC-06 e: no default, so never approved in bulk (REV-06)
   // VEH-09 (design 0040, 5.4; D-63): no default, so never approved in bulk (REV-06); a stale answer has Undo only. "Not explained"
@@ -229,7 +233,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
-    const answers = offersOf(r, carrier, input);
+    const answers = offersOf(r, carrier, input, seq);
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
@@ -237,6 +241,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
   };
   items.forEach((it, seq) => {
     for (const r of it.reviews) {
+      if (r.rule === 'CAN-07' && it.kind === 'trip') continue; // design 0050 5.2: the question sits on the stop's row; the window trips point to it
       // REV-07: name the camera files by the names the user imported them under; the orders are named in the trip's evidence.
       const files = (r.facts ?? []).filter((f) => f.startsWith('dashcam:')).map((f) => ({ rule: 'REV-07', note: `camera file: ${input.sources.get(f.slice('dashcam:'.length))?.fileName ?? f}` }));
       add(r, seq, [...evidenceOf(it), ...files]);
@@ -282,6 +287,26 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
     vehicles: veh.vehicles, periods: veh.periods,
     ...(from === null ? {} : { historyFrom: from }),
   });
+}
+
+/**
+ * CAN-07 (d), STO-02: saving one of a stop's three answers deletes the other two, so the stop has one. Returns the stored answers to delete:
+ * those of the other kinds (and of its own kind under another key, a stop that moved a little) that belong to the same stop as a saved answer. "Personal stop" and "Waiting for the next order" share one key and replace each other.
+ */
+export function stopExclusions(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
+  const stopOf = stopFinder(items);
+  const out = new Map<string, { kind: AnswerKind; key: string }>();
+  for (const p of put) {
+    if (!isStopAnswer(p.kind, p.value)) continue;
+    const at = stopOf(p.kind, p.value);
+    if (at < 0) continue;
+    for (const s of stored) {
+      const v = s.value as Record<string, unknown>;
+      if ((s.kind === p.kind && s.key === answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) || !isStopAnswer(s.kind, v) || stopOf(s.kind, v) !== at) continue; // the same key is replaced by the save itself
+      out.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key });
+    }
+  }
+  return [...out.values()];
 }
 
 const MAX_CHANGES = 5000;
@@ -364,9 +389,11 @@ export async function applyAnswer(
       if (!ok) throw new Error('These odometer readings changed. Reload the list.');
     }
   }
+  // CAN-07 (d), STO-02: a stop has one of its three answers; the stored others go in the same transaction.
+  const exclusive = put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), readAnswers(vault, ['categories', 'gas', 'kept']), put) : [];
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
-    for (const r of remove) deleteAnswer(vault, r.kind, r.key);
+    for (const r of [...remove, ...exclusive]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
     // never an answer that still matches another trip; all deletes run before any put.
     const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });

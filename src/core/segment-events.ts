@@ -86,7 +86,7 @@ function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, pos
     kind: 'stop', start: t, end: t, src, synthetic: true, split: true,
     position: { value: pos, confidence: posConfidence, evidence: [ev('SEG-14', posNote)], source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, events: [],
+    visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null, events: [],
     confidence, evidence: [ev(rule, note)],
     reviews: review ? [{ ...review, key: { start: t, end: t, position: pos } }] : [],
   };
