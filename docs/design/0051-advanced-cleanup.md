@@ -122,7 +122,8 @@ It reuses `cutAll`, `withCuts`, `guarded`, `writeWork` and `reportInputOf`; no p
 
 ### 5.2 Remove a file
 
-The menu lists every stored file: kind, name, import date, first and last date it holds, size.
+The menu lists every stored file: kind, name, import date, size. The first and last date a file
+holds are left out: they need every file parsed when the menu opens.
 The change set removes the row. Re-importing it later stores it again (D-64 (5): re-importing
 is not restricted otherwise).
 
@@ -203,9 +204,9 @@ held at once).
 ## 7. Test plan
 
 Synthetic fixtures (tests/fixtures/synthetic/, invented coordinates near `10°, 20°`):
-`STO-15-timeline.json` (February to April 2025, a dash across March 31), `STO-15-doordash.csv`
-(orders in all three months), `STO-15-dashcam.txt` (two clock periods, one with a clock answer),
-`STO-15-sms.json`. Zone America/New_York.
+the STO-13 files `STO-13-timeline.json`, `STO-13-doordash.csv` and `STO-13-sms.json` (December
+2023 to early 2024; STO-15 needs no copies of its own). Dashcam cuts are tested in core with
+generated scenarios (`tests/helpers/dashcamScenario.ts`). Zone America/New_York.
 
 - **Core:** each kind's range cut keeps the units outside the range, with their original indexes;
   a prefix range gives exactly STO-13's current output (existing STO-13 tests stay green
@@ -219,6 +220,22 @@ Synthetic fixtures (tests/fixtures/synthetic/, invented coordinates near `10°, 
   refused.
 
 Golden impact: none. No pipeline change; cleanup never runs on golden sets.
+
+## 7a. Built as (deviations from the plan above)
+
+- A facts removal (5.6) records each row's `cut_before` as the cut range `[0, cut_before]` and
+  clears `cut_before`; a row whose `cut_before` is 0 or less has no range to record and loses
+  `cut_before` too.
+- The `to` of every recorded range is capped at the time of the removal, so a backup never holds
+  a range reaching past its own time.
+- A dashcam file whose protected clock period (review or answer) lies partly inside the range is
+  cut outside that period; the period stays whole (5.3).
+- Q5 (from the start to a December 31) is offered for past years only: the current year cannot
+  be removed that way (D-74 (7)). A December 31 after all the data is an ordinary range.
+- A re-import refills a range-cut Timeline row only when the new read starts no later than the
+  row's own earliest kept data; otherwise the row stays and the file is "already imported".
+- The commit compares the whole check (files removed, cut and held, readings, answers, facts,
+  changes), not only the changes.
 
 ## 8. Answers of Kirill
 
