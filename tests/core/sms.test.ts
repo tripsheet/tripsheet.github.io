@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../../src/core/doordash';
-import { mergeSms, pairOffers, readSmsFile, type DoorDashText, type SmsFile } from '../../src/core/sms';
+import { mergeSms, pairOffers, readSmsFile, sameStore, type DoorDashText, type SmsFile } from '../../src/core/sms';
 import mixed from '../fixtures/synthetic/SRC-09-sms-file.sms?raw';
 
 const read = (text: string, id = 'f'): SmsFile => {
@@ -65,6 +65,11 @@ describe('EVT-08-resend (SRC-09)', () => {
     const merged = mergeSms([a, b]);
     expect(merged.map((t) => [(t.time - T) / MIN, t.store])).toEqual([[0, 'Pizza Place'], [2, 'Taco Spot'], [3, 'Pizza Place'], [10, 'Taco Spot']]);
   });
+
+  it('keeps an offer of the same store within 2 min when its stack count changed: a new batch (D-73)', () => {
+    const a = { ...read(mixed, 'a'), texts: [text(0, 'Pizza Place', { others: 2 }), text(1, 'Pizza Place', { others: 1 }), text(2, 'Pizza Place', { others: 1 })] };
+    expect(mergeSms([a]).map((t) => [(t.time - T) / MIN, t.others])).toEqual([[0, 2], [1, 1]]);
+  });
 });
 
 describe('EVT-08 pairing', () => {
@@ -85,6 +90,29 @@ describe('EVT-08 pairing', () => {
     expect(pairOffers([order('a', 'Pizza Place (00123)', 10)], [t]).offers).toHaveLength(1);
     expect(pairOffers([order('a', 'PIZZA-PLACE', 10)], [t]).offers).toHaveLength(1);
     expect(pairOffers([order('a', 'Pizza Palace', 10)], [t]).offers).toEqual([]);
+  });
+
+  it('EVT-08-name: a final " - <code>" or " #<code>", "&" and "and", and one name starting the other (D-73)', () => {
+    expect(sameStore('Pizza Place', 'PIZZA PLACE #0298')).toBe(true);
+    expect(sameStore('Pizza Place', 'Pizza Place - 001872')).toBe(true);
+    expect(sameStore('Pizza Place Kitchen and Bar', 'Pizza Place - 5645')).toBe(true);
+    expect(sameStore('Pizza Place', 'Pizza Place Express (Main St)')).toBe(true);
+    expect(sameStore('B B pizza and wings', 'B & B Pizza Wings & More (Main St)')).toBe(true);
+    expect(sameStore('Pizza Place', 'PizzaPlace (12)')).toBe(true);
+    expect(sameStore('Pizza Place', 'Pizza Palace - 12')).toBe(false);
+    expect(sameStore('Pizza Place', 'Taco Spot - Pizza Place')).toBe(false);
+    expect(sameStore('Pizza Place', 'Pizza - Place')).toBe(true);
+    expect(sameStore('&', 'Pizza Place')).toBe(false);
+    expect(pairOffers([order('a', 'Pizza Place #12', 10)], [text(0, 'pizza place')]).offers).toHaveLength(1);
+  });
+
+  it('EVT-08-stack-count: a later offer of the same store with a smaller count takes the order; with a larger count the first keeps it (D-73)', () => {
+    const down = pairOffers([order('a', 'Pizza Place', 20)], [text(0, 'Pizza Place', { others: 2 }), text(4, 'Pizza Place', { others: 1 })]);
+    expect(down.offers.map((o) => [o.order, (o.text.time - T) / MIN])).toEqual([['a', 4]]);
+    expect(down.info.map((t) => [(t.time - T) / MIN, t.others])).toEqual([[0, 2]]);
+    const up = pairOffers([order('a', 'Pizza Place', 20)], [text(0, 'Pizza Place', { others: 2 }), text(4, 'Pizza Place', { others: 4 })]);
+    expect(up.offers.map((o) => [o.order, (o.text.time - T) / MIN])).toEqual([['a', 0]]);
+    expect(up.info.map((t) => [(t.time - T) / MIN, t.others])).toEqual([[4, 4]]);
   });
 
   it('EVT-08-created-after-text: an order created after the text is not a candidate; a null creation time is not tested', () => {
