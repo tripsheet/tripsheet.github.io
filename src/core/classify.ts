@@ -9,8 +9,8 @@ import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import { keptKeyMatches } from './segment-google';
 import { contradiction, type Evidence, type Item, type KnownPlace, type Review, type Stop, type Trip, type TripChain } from './segment';
 import type { TimeRange } from './timeline';
-import { pointsIn } from './track';
-import type { DoorDashText } from './sms';
+import { pointsIn, type TimedPoint } from './track';
+import type { DoorDashText, Offer } from './sms';
 import { storeMatchMeters, venuesNear, type Registry } from './venues';
 
 // ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----
@@ -29,6 +29,9 @@ const DETOUR_EXTRA_M = 1000;
 const DETOUR_MIN_LINE_M = 100;
 /** CAN-04, REV-03. */
 const LARGE_DETOUR_RATIO = 2.5;
+/** CAN-04 (design 0054, D-76): an offer explains a detour when the turn comes at most 15 min after the text; the text may come up to 60 s before the trip. Starting values, checked on golden data. */
+const OFFER_TURN_MS = 15 * MINUTE_MS;
+const OFFER_EDGE_MS = 60_000;
 /** CAN-07 (b): a window is short when its span is under this (and it has no detour). */
 const SHORT_SPAN_MS = 60 * MINUTE_MS;
 /** CAN-05. */
@@ -89,6 +92,8 @@ export interface ClassifyInput {
   points: Pick<DistCtx, 'facts' | 'periods'>;
   /** CAN-06: the texts that are information only; [] when there are none. */
   info: readonly DoorDashText[];
+  /** EVT-08 a: the paired offers, read by CAN-04 (design 0054); [] when there are none. */
+  offers: readonly Offer[];
   /** CAN-07 (d): the `kept` answers with rule CAN-07; [] when there are none. */
   kept: readonly StopAnswer[];
   /** CAN-07 (e), SES-02: the arrival times `personalBreaks` gave the sessions; [] when there are none. */
@@ -290,7 +295,7 @@ const asked = (value: Category, rule: string, note: string, t: TimeRange, questi
 
 /** CLS, FLX, CAN, REV-01 to REV-04: a new item list; drive trips get `category`, trips and stops get their review items. */
 export function classify(input: ClassifyInput): Item[] {
-  const { items, orders, sessions, places, registry, blocks, gas, answers, points, info, kept, breaks } = input;
+  const { items, orders, sessions, places, registry, blocks, gas, answers, points, info, offers, kept, breaks } = input;
   const n = items.length;
   if (n === 0) return [];
   const stopOf = (i: number): Stop => items[i] as Stop;
@@ -646,6 +651,25 @@ export function classify(input: ClassifyInput): Item[] {
     const f = len2 === 0 ? 0 : Math.max(0, Math.min(1, (px * bx + py * by) / len2));
     return Math.hypot(px - f * bx, py - f * by);
   };
+  // CAN-04 (design 0054, D-76): the stop each drive trip's chain ends at, and the cancel and removed texts, for the offer test.
+  const chainEnd = new Map<number, number>();
+  for (const c of chains) if (c.to !== null) for (const k of c.trips) chainEnd.set(k, c.to);
+  const offerTimes = offers.map((o) => o.text.time).sort((a, b) => a - b);
+  const byTime = [...offers].sort((a, b) => a.text.time - b.text.time);
+  const cancelTimes = info.filter((x) => x.kind !== 'offer').map((x) => x.time).sort((a, b) => a - b);
+  /** The earliest paired offer that explains this trip's detour, given its farthest waypoint, or null. */
+  const explainingOffer = (k: number, t: Trip, far: TimedPoint | null): Offer | null => {
+    if (far === null) return null; // sparse data only keeps a question
+    const end = chainEnd.get(k);
+    if (end === undefined) return null;
+    const c = lowerBound(cancelTimes, t.start);
+    if (c < cancelTimes.length && cancelTimes[c]! <= t.end + CANCEL_EVIDENCE_MS) return null; // a cancel or removed text keeps the question
+    for (let i = lowerBound(offerTimes, t.start - OFFER_EDGE_MS); i < byTime.length && byTime[i]!.text.time <= t.end; i++) {
+      const o = byTime[i]!, T = o.text.time;
+      if (pickupStop.get(o.order) === end && far.time >= T && far.time <= T + OFFER_TURN_MS) return o;
+    }
+    return null;
+  };
   for (const k of drives) {
     if (answered.has(k)) continue;
     const t = tripOf(k), r = cat.get(k)!;
@@ -659,16 +683,21 @@ export function classify(input: ClassifyInput): Item[] {
       if (r.value === 'to_pickup' || r.value === 'delivery' || r.value === 'flex' || r.value === 'commute_accepted' || confidentPersonal || r.rule === 'CAN-07') { // Q2 (answered 2026-12-09, option b): flex only records the ratio; D-73: commute_accepted too
         r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only`));
       } else {
-        const wps: LatLng[] = [...pointsIn(points.facts.points, t.start, t.end)];
+        const wps: TimedPoint[] = [...pointsIn(points.facts.points, t.start, t.end)];
         for (const part of t.parts) {
           if (part.source === 'dashcam') wps.push(...(points.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []));
         }
-        let far: LatLng | null = null, farM = -1;
+        let far: TimedPoint | null = null, farM = -1;
         for (const w of wps) { const m = segDist(w, S, E); if (m > farM) { far = w; farM = m; } }
         // CAN-03: no candidate at home, or near a work label with no order event within 3 h of the trip.
         const excluded = far !== null && (atHome(far, t.start, t.end) || (workNear(far) && !anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)));
         const cands = far !== null && !excluded ? nearVenue(far) : [];
-        if (cands.length > 0) {
+        const offer = cands.length > 0 || ratio > LARGE_DETOUR_RATIO ? explainingOffer(k, t, far) : null; // only a trip this rule would ask
+        if (offer !== null) { // design 0054, D-76 (Q1 a, Q2 a): the offer explains the turn; ratio only, venues listed
+          const after = Math.round((far!.time - offer.text.time) / MINUTE_MS);
+          const venues = cands.length > 0 ? `; a venue near the farthest point, no review: ${cands.map((c) => c.store).join(', ')}` : '';
+          r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only: explained by the order offer at ${new Date(offer.text.time).toISOString()}, ${offer.text.store} (text message), for order ${offer.order}; the car went ${distanceText(farM)} off the straight line ${after} min after the text${venues}`));
+        } else if (cands.length > 0) {
           r.evidence.push(ev('CAN-04', `${fact}; a venue near the farthest point: ${cands.map((c) => c.store).join(', ')}`));
           r.reviews.push(tripReview(t, 'CAN-04', `Possible cancelled order? This drive of ${distanceText(dist)} went ${distanceText(farM)} off the straight line, near ${cands.map((c) => c.store).join(', ')}.`));
         } else if (ratio > LARGE_DETOUR_RATIO) {

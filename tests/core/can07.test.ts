@@ -18,7 +18,7 @@ function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x) {
     sessions: buildSessions(input.orders, tl.items, input.places, blocks) });
   const sessions = buildSessions(input.orders, tl.items, input.places, blocks, breaks);
   const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers,
-    info: [], kept: input.keptAnswers, breaks, points: { facts: input.facts, periods: input.periods } };
+    info: [], offers: [], kept: input.keptAnswers, breaks, points: { facts: input.facts, periods: input.periods } };
   const items = classify(ci);
   expect(checkTimeline(items)).toEqual([]); // SEG-01: no stop or trip added, removed or moved
   return { items, sessions, breaks, built: tl.items };
