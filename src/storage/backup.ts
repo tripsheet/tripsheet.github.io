@@ -1,5 +1,6 @@
 // Full backup and restore (design 0021; STO-07): a store-only zip of the vault export and the raw sources.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
+import { isCutRanges, parseCutRanges, type CutRanges } from '../core/cleanup';
 import { ImportError, damaged } from './importError';
 import { pack, unpackDigest } from './gzip';
 import { addRawSource, listRawSources, markExported, readRawSourceById, type SourceKind } from './vault';
@@ -17,8 +18,8 @@ const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms'];
 const HEX64 = /^[0-9a-f]{64}$/;
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
-/** STO-13: `cutBefore` is present only for a row a removal cut, and the seam it was cut at. */
-export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; bytesSha256: string; importedAt: number; cutBefore?: number }
+/** STO-13: `cutBefore` is present only for a row a removal cut, and the seam it was cut at. STO-15: `cutRanges` only for a row a range removal cut. */
+export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; bytesSha256: string; importedAt: number; cutBefore?: number; cutRanges?: CutRanges }
 /** `bytes` is the row's gzip bytes (STO-12), `size` the stored bytes' length uncompressed. */
 export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array; size: number })[]; temp: Database }
 
@@ -43,7 +44,7 @@ export async function makeBackup(vault: Database, now: number): Promise<Uint8Arr
       gz = row.encoding === 'gzip' ? row.bytes : await pack(row.bytes);
       bytesSha256 = (await unpackDigest(gz, MAX_SOURCE_BYTES_DECOMPRESSED)).sha256;
     } catch { throw new Error(`The stored copy of ${info.fileName} is damaged; no backup was made.`); }
-    rows.push({ kind: info.kind, fileName: info.fileName, sha256: info.sha256, bytesSha256, importedAt: info.importedAt, ...(info.cutBefore !== null ? { cutBefore: info.cutBefore } : {}) });
+    rows.push({ kind: info.kind, fileName: info.fileName, sha256: info.sha256, bytesSha256, importedAt: info.importedAt, ...(info.cutBefore !== null ? { cutBefore: info.cutBefore } : {}), ...(info.cutRanges !== null ? { cutRanges: parseCutRanges(info.cutRanges) } : {}) });
     entries.push({ name: `sources/${info.sha256}`, data: gz });
   }
   const parts = writeZip([
@@ -79,9 +80,10 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
     const s = raw as Record<string, unknown> | null;
     if (typeof s !== 'object' || s === null || Array.isArray(s)) throw bad(`${at}: shape`);
     const keys = Object.keys(s);
-    const hasCut = Object.hasOwn(s, 'cutBefore');
-    if (keys.length !== (hasCut ? 6 : 5) || !['kind', 'fileName', 'sha256', 'bytesSha256', 'importedAt'].every((k) => keys.includes(k))) throw bad(`${at}: fields`);
+    const hasCut = Object.hasOwn(s, 'cutBefore'), hasRanges = Object.hasOwn(s, 'cutRanges');
+    if (keys.length !== 5 + (hasCut ? 1 : 0) + (hasRanges ? 1 : 0) || !['kind', 'fileName', 'sha256', 'bytesSha256', 'importedAt'].every((k) => keys.includes(k))) throw bad(`${at}: fields`);
     if (hasCut && (typeof s.cutBefore !== 'number' || !Number.isSafeInteger(s.cutBefore) || s.cutBefore < 0)) throw bad(`${at}: cut time`);
+    if (hasRanges && !isCutRanges(s.cutRanges)) throw bad(`${at}: cut ranges`); // STO-15
     if (typeof s.kind !== 'string' || !KINDS.includes(s.kind)) throw bad(`${at}: kind`);
     if (typeof s.fileName !== 'string' || s.fileName.length < 1) throw bad(`${at}: file name`);
     if (typeof s.sha256 !== 'string' || !HEX64.test(s.sha256) || seen.has(s.sha256)) throw bad(`${at}: SHA-256`);
@@ -90,13 +92,13 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
     seen.add(s.sha256);
     const data = entries.get(`sources/${s.sha256}`);
     if (!data) throw bad(`${at}: its bytes are missing`);
-    sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, bytesSha256: s.bytesSha256, importedAt: s.importedAt, ...(hasCut ? { cutBefore: s.cutBefore as number } : {}), bytes: data, size: 0 });
+    sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, bytesSha256: s.bytesSha256, importedAt: s.importedAt, ...(hasCut ? { cutBefore: s.cutBefore as number } : {}), ...(hasRanges ? { cutRanges: s.cutRanges as CutRanges } : {}), bytes: data, size: 0 });
   }
   if (entries.size !== 2 + sources.length) throw bad('backup: an unexpected part');
   for (const [i, s] of sources.entries()) {
     // STO-07: a DoorDash or dashcam file is stored as the file itself, so its stored bytes' hash is its id (SRC-05), unless a
-    // removal cut it (STO-13): then `cutBefore` says so.
-    if ((s.kind === 'doordash' || s.kind === 'dashcam') && s.cutBefore === undefined && s.bytesSha256 !== s.sha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
+    // removal cut it (STO-13) or a range removal did (STO-15): then `cutBefore` or `cutRanges` says so.
+    if ((s.kind === 'doordash' || s.kind === 'dashcam') && s.cutBefore === undefined && s.cutRanges === undefined && s.bytesSha256 !== s.sha256) throw bad(`source ${i + 1}: SHA-256 does not match`);
     if (gzip) {
       // STO-12: streamed, nothing kept; the counted size becomes the row's `size`. The entry may use what is left of the total.
       let r: { sha256: string; size: number };
@@ -120,6 +122,8 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
   const hasFacts = seamOf(temp) !== null;
   for (const [i, s] of sources.entries()) {
     if (s.cutBefore !== undefined && (!hasFacts || s.cutBefore > madeAt)) { temp.close(); throw bad(`source ${i + 1}: cut time`); }
+    // STO-15: ranges need no facts; none reaches past the backup's own time.
+    if (s.cutRanges !== undefined && s.cutRanges[s.cutRanges.length - 1]![1] > madeAt) { temp.close(); throw bad(`source ${i + 1}: cut ranges`); }
   }
   return { sources, temp };
 }
@@ -133,7 +137,7 @@ export function restoreBackup(vault: Database, checked: CheckedBackup, now: numb
       // The restore replaces raw sources too (Q1).
       vault.exec('DELETE FROM raw_source');
       // STO-01: insert in manifest order with the original import times, so the import order is kept.
-      for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes, encoding: 'gzip', size: s.size, cutBefore: s.cutBefore ?? null });
+      for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes, encoding: 'gzip', size: s.size, cutBefore: s.cutBefore ?? null, cutRanges: s.cutRanges === undefined ? null : JSON.stringify(s.cutRanges) });
       replaceVault(vault, checked.temp, now);
       return null;
     });

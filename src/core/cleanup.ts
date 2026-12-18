@@ -7,6 +7,41 @@ import { dateOf } from './vehicles';
 /** STO-15: what a cut removes, epoch ms, `from` included and `to` not; a prefix is `{ from: -Infinity, to }`. */
 export interface CutRange { from: number; to: number }
 
+/** STO-15: `cut_ranges` as a list of `[from, to]` integer pairs in epoch ms: `0 <= from < to`, sorted, not overlapping (touching ranges are merged). */
+export type CutRanges = [number, number][];
+export function isCutRanges(v: unknown): v is CutRanges {
+  if (!Array.isArray(v) || v.length === 0) return false;
+  let last = -1;
+  for (const p of v as unknown[]) {
+    if (!Array.isArray(p) || p.length !== 2 || !p.every((n) => typeof n === 'number' && Number.isSafeInteger(n))) return false;
+    const [from, to] = p as [number, number];
+    if (from < 0 || from >= to || from <= last) return false; // sorted, and a touching range would have been merged
+    last = to;
+  }
+  return true;
+}
+/** STO-15: the stored `cut_ranges` text as a list; none when null or not well formed. */
+export function parseCutRanges(json: string | null): CutRanges {
+  if (json === null) return [];
+  try { const v: unknown = JSON.parse(json); return isCutRanges(v) ? v : []; } catch { return []; }
+}
+/**
+ * STO-15 (e): the stored ranges with `range` added, merged. `to` is kept not after `now` (a backup believes no later one) and `from`
+ * not before 0. Returns the JSON text; the stored one when nothing is left of the range.
+ */
+export function addCutRange(json: string | null, range: CutRange, now: number): string | null {
+  const from = Math.max(0, Math.floor(range.from)), to = Math.min(Math.floor(range.to), now);
+  const all = [...parseCutRanges(json)];
+  if (from < to) all.push([from, to]);
+  all.sort((a, b) => a[0] - b[0]);
+  const out: CutRanges = [];
+  for (const r of all) {
+    const l = out[out.length - 1];
+    if (l !== undefined && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else out.push([r[0], r[1]]);
+  }
+  return out.length === 0 ? null : JSON.stringify(out);
+}
+
 /** STO-15: the figures of one tax year the check shows (design 0051, Q6 (a)). */
 export interface YearFigures {
   businessMiles: number; deduction: number; driveMiles: number;

@@ -61,6 +61,8 @@ export const VAULT_MIGRATIONS: readonly string[] = [
    CREATE TRIGGER history_fact_changed_insert AFTER INSERT ON history_fact BEGIN UPDATE export_state SET changed = 1; END;
    CREATE TRIGGER history_fact_changed_update AFTER UPDATE ON history_fact BEGIN UPDATE export_state SET changed = 1; END;
    CREATE TRIGGER history_fact_changed_delete AFTER DELETE ON history_fact BEGIN UPDATE export_state SET changed = 1; END;`,
+  // STO-15 (design 0051): the ranges a cleanup cut out of a row, JSON `[[from, to], ...]` in epoch ms; null when never range-cut.
+  'ALTER TABLE raw_source ADD COLUMN cut_ranges TEXT;',
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -80,8 +82,8 @@ export function migrateVault(db: Database, migrations: readonly string[] = VAULT
 export type SourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms';
 export type SourceEncoding = 'none' | 'gzip';
 /** STO-12: `bytes` is the row as stored (gzip-compressed for `gzip`); `size` is the length of the stored bytes uncompressed. */
-/** STO-13: `cutBefore` is the seam the row was cut at, or null when it never was. */
-export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; encoding: SourceEncoding; size: number; cutBefore: number | null; bytes: Uint8Array }
+/** STO-13: `cutBefore` is the seam the row was cut at, or null when it never was. STO-15: `cutRanges` is the JSON text of the ranges cut out of it, or null. */
+export interface RawSource { id: number; kind: SourceKind; fileName: string; sha256: string; importedAt: number; encoding: SourceEncoding; size: number; cutBefore: number | null; cutRanges: string | null; bytes: Uint8Array }
 /** A raw source without its bytes: what recompute lists before reading the rows one by one (STO-11). */
 export type RawSourceInfo = Omit<RawSource, 'bytes'>;
 
@@ -89,10 +91,10 @@ export type RawSourceInfo = Omit<RawSource, 'bytes'>;
  * STO-01: one row per file; a SHA-256 already stored is ignored, so its import order stays the first one's. Returns whether a row
  * was added. STO-12: `encoding` and `size` default to `none` and the bytes' length.
  */
-export function addRawSource(db: Database, s: Omit<RawSource, 'id' | 'encoding' | 'size' | 'cutBefore'> & { encoding?: SourceEncoding; size?: number; cutBefore?: number | null }): boolean {
+export function addRawSource(db: Database, s: Omit<RawSource, 'id' | 'encoding' | 'size' | 'cutBefore' | 'cutRanges'> & { encoding?: SourceEncoding; size?: number; cutBefore?: number | null; cutRanges?: string | null }): boolean {
   db.exec({
-    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes, encoding, size, cut_before) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes, s.encoding ?? 'none', s.size ?? s.bytes.length, s.cutBefore ?? null],
+    sql: 'INSERT OR IGNORE INTO raw_source (kind, file_name, sha256, imported_at, bytes, encoding, size, cut_before, cut_ranges) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    bind: [s.kind, s.fileName, s.sha256, s.importedAt, s.bytes, s.encoding ?? 'none', s.size ?? s.bytes.length, s.cutBefore ?? null, s.cutRanges ?? null],
   });
   return db.changes() === 1;
 }
@@ -102,10 +104,11 @@ export function replaceRawSourceBytes(db: Database, sha256: string, gz: Uint8Arr
   db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ? WHERE sha256 = ?", bind: [gz, size, sha256] });
 }
 
-const INFO = 'SELECT id, kind, file_name, sha256, imported_at, encoding, size, cut_before FROM raw_source';
+const INFO = 'SELECT id, kind, file_name, sha256, imported_at, encoding, size, cut_before, cut_ranges FROM raw_source';
 const toInfo = (r: Record<string, unknown>): RawSourceInfo => ({
   id: r.id as number, kind: r.kind as SourceKind, fileName: r.file_name as string, sha256: r.sha256 as string,
   importedAt: r.imported_at as number, encoding: r.encoding as SourceEncoding, size: r.size as number, cutBefore: (r.cut_before as number | null) ?? null,
+  cutRanges: (r.cut_ranges as string | null) ?? null,
 });
 
 /** STO-01, STO-11: every raw source in import order (SRC-07) without its bytes; read each by id, so no statement stays open across an await. */
@@ -115,7 +118,7 @@ export function listRawSources(db: Database): RawSourceInfo[] {
 
 /** STO-01, STO-12: one row's stored bytes by id, or null when it is gone. */
 export function readRawSourceById(db: Database, id: number): RawSource | null {
-  const r = db.selectObject(`SELECT id, kind, file_name, sha256, imported_at, encoding, size, cut_before, bytes FROM raw_source WHERE id = ?`, [id]);
+  const r = db.selectObject(`SELECT id, kind, file_name, sha256, imported_at, encoding, size, cut_before, cut_ranges, bytes FROM raw_source WHERE id = ?`, [id]);
   return r === undefined ? null : { ...toInfo(r), bytes: r.bytes as Uint8Array };
 }
 
@@ -137,7 +140,7 @@ export function supersedeRawSources(
   db.transaction(() => {
     for (const sha256 of [...removed, ...atCutoff.removed]) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
     for (const t of trimmed) replaceRawSourceBytes(db, t.sha256, t.bytes, t.size);
-    for (const c of atCutoff.cut) refillRawSource(db, c.sha256, c.bytes, c.size, c.cutBefore);
+    for (const c of atCutoff.cut) refillRawSource(db, c.sha256, c.bytes, c.size, c.cutBefore, true);
   });
 }
 
@@ -185,16 +188,39 @@ export function commitHistoryRemoval(
   });
 }
 
-/** STO-15 (d): the one vault transaction of a cleanup: delete the removed raw sources by file id. Any throw changes nothing. */
-export function commitCleanup(db: Database, c: { removed: readonly string[] }): void {
+/**
+ * STO-15: the one vault transaction of a cleanup. Delete the removed raw sources (file id), replace the cut rows' bytes and `cut_ranges`
+ * (each keeps its id, name, file id, import time and order), delete the odometer readings (id) and the interval answers (key), and, for
+ * `facts`, delete every history fact and record each `cut_before` as the cut range `[0, cut_before]` in `ranges`. Any throw changes nothing.
+ */
+export function commitCleanup(
+  db: Database,
+  c: {
+    removed: readonly string[]; cut?: readonly { sha256: string; bytes: Uint8Array; size: number; ranges: string }[];
+    readings?: readonly string[]; intervals?: readonly string[];
+    /** The `cut_ranges` of the rows that held a `cut_before`, by file id, when the facts go (STO-15 g). */
+    facts?: readonly { sha256: string; ranges: string }[] | null;
+  },
+): void {
   db.transaction(() => {
     for (const sha256 of c.removed) db.exec({ sql: 'DELETE FROM raw_source WHERE sha256 = ?', bind: [sha256] });
+    for (const t of c.cut ?? []) db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ?, cut_ranges = ? WHERE sha256 = ?", bind: [t.bytes, t.size, t.ranges, t.sha256] });
+    for (const id of c.readings ?? []) deleteAnswer(db, 'odometer', id);
+    for (const key of c.intervals ?? []) deleteAnswer(db, 'odometerIntervals', key);
+    if (c.facts !== undefined && c.facts !== null) {
+      db.exec('DELETE FROM history_fact');
+      for (const f of c.facts) db.exec({ sql: 'UPDATE raw_source SET cut_ranges = ?, cut_before = NULL WHERE sha256 = ?', bind: [f.ranges, f.sha256] });
+    }
   });
 }
 
-/** STO-13 (f): a cut row refilled in place from a new read (same id, name, import time and order). `cutBefore` null: no longer cut. */
-export function refillRawSource(db: Database, sha256: string, gz: Uint8Array, size: number, cutBefore: number | null): void {
-  db.exec({ sql: "UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ?, cut_before = ? WHERE sha256 = ?", bind: [gz, size, cutBefore, sha256] });
+/**
+ * STO-13 (f), STO-15: a cut row refilled in place from a new read (same id, name, import time and order). `cutBefore` null: no longer cut.
+ * A new read holds the whole file from its start, so the row's `cut_ranges` are cleared, unless `keepRanges`: the cut is of the stored
+ * text itself (STO-13 (f) after a run), which still has its holes.
+ */
+export function refillRawSource(db: Database, sha256: string, gz: Uint8Array, size: number, cutBefore: number | null, keepRanges = false): void {
+  db.exec({ sql: `UPDATE raw_source SET bytes = ?, encoding = 'gzip', size = ?, cut_before = ?${keepRanges ? '' : ', cut_ranges = NULL'} WHERE sha256 = ?`, bind: [gz, size, cutBefore, sha256] });
 }
 
 // ---- STO-02: answers ----
