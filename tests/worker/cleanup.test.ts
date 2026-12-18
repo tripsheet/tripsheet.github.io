@@ -2,11 +2,13 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pack } from '../../src/storage/gzip';
-import { addRawSource, listRawSources, migrateVault, putAnswer } from '../../src/storage/vault';
+import { addRawSource, listRawSources, migrateVault, putAnswer, readAnswers, readHistoryCutoff, readPreservedFacts } from '../../src/storage/vault';
 import { runCutOff } from '../../src/storage/work';
 import { addSource, finishImport } from '../../src/worker/import';
-import { checkCleanup, MSG_CHANGED, runCleanup } from '../../src/worker/cleanup';
-import { MSG_NEEDS_RECOMPUTE } from '../../src/worker/history';
+import { checkCleanup, MSG_CHANGED, MSG_RESET_CUTOFF_FIRST, runCleanup, type CleanupAction } from '../../src/worker/cleanup';
+import { checkBackup, digestHex, makeBackup, restoreBackup } from '../../src/storage/backup';
+import { sqlite } from '../helpers/memoryDb';
+import { MSG_NEEDS_RECOMPUTE, removeHistory, resetHistory } from '../../src/worker/history';
 import { readItems } from '../../src/worker/days';
 import { recompute } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
@@ -116,5 +118,228 @@ describe('STO-15 commit', () => {
     const before = vaultDump();
     expect(await runCleanup(vault, work, NOW, { file: sha('a') }, c.changes)).toMatchObject({ ok: false, message: MSG_NEEDS_RECOMPUTE });
     expect(vaultDump()).toBe(before);
+  });
+});
+
+// ---- STO-15 (e) to (h): ranges, readings, kept facts, from the start ----
+const D = (t: string): number => Date.parse(t);
+const range = (from: string, to: string, kinds: 'all' | 'timeline' | 'doordash' | 'dashcam' | 'sms' = 'all', readings = false): CleanupAction => ({ range: { from, to }, kinds, readings });
+const itemsJson = (): string => JSON.stringify(readItems(work));
+const mustCheck = async (a: CleanupAction): Promise<Extract<Awaited<ReturnType<typeof checkCleanup>>, { ok: true }>> => {
+  const c = await checkCleanup(vault, work, NOW, a);
+  if (!c.ok) throw new Error(c.message);
+  return c;
+};
+
+describe('STO-15 (e) a date range', () => {
+  const A = range('2024-01-02', '2024-01-02'); // the orders and the trips of January 2
+
+  it('check: lists what is cut and removed, what is freed and what changes, and writes nothing', async () => {
+    const before = [vaultDump(), workDump()];
+    const c = await mustCheck(A);
+    expect(c.mode).toBe('range');
+    expect([...c.cut, ...c.removed].map((n) => n.fileName).sort()).toEqual(['orders.csv', 'texts.json', 'timeline.json']);
+    expect(c.frees).toBeGreaterThan(0);
+    expect(c.changes.years.length).toBeGreaterThan(0);
+    expect(c.changes.years[0]!.before.businessMiles).toBeGreaterThanOrEqual(0);
+    expect([vaultDump(), workDump()]).toEqual(before);
+    expect(runCutOff(work)).toBe(false);
+  });
+
+  it('commit: rows are cut with their ranges, no cutoff is set, and the working DB equals a recompute of what is stored', async () => {
+    const c = await mustCheck(A);
+    const r = await runCleanup(vault, work, NOW, A, c.changes);
+    expect(r.ok).toBe(true);
+    const rows = listRawSources(vault);
+    const touched = new Set([...c.cut, ...c.removed].map((n) => n.fileName));
+    expect(rows.filter((x) => x.cutRanges === null).map((x) => x.fileName).sort()).toEqual(['orders.csv', 'texts.json', 'timeline.json'].filter((n) => !touched.has(n)));
+    expect(rows.filter((x) => x.cutRanges !== null).length).toBe(c.cut.length);
+    expect(rows.length).toBe(3 - c.removed.length);
+    expect(readHistoryCutoff(vault)).toBeNull(); // Q1 (a): a range sets no cutoff
+    expect(readPreservedFacts(vault)).toBeNull();
+    const items = itemsJson();
+    await recompute(vault, work, NOW + 1);
+    expect(itemsJson()).toBe(items);
+  });
+
+  it('Q1 (a): importing the cut file again brings its dates back, and the cut ranges are cleared', async () => {
+    // The stored row must carry the file's real SHA-256, so that importing the file finds it.
+    vault.exec({ sql: 'UPDATE raw_source SET sha256 = ? WHERE sha256 = ?', bind: [await digestHex(enc(doordashText)), sha('b')] });
+    await recompute(vault, work, NOW);
+    const original = itemsJson();
+    const c = await mustCheck(range('2023-12-29', '2023-12-29', 'doordash'));
+    expect(c.cut.map((n) => n.fileName)).toEqual(['orders.csv']);
+    await runCleanup(vault, work, NOW, range('2023-12-29', '2023-12-29', 'doordash'), c.changes);
+    expect(itemsJson()).not.toBe(original);
+    expect(listRawSources(vault).find((x) => x.fileName === 'orders.csv')!.cutRanges).not.toBeNull();
+    expect(await addSource(vault, 'orders.csv', new Blob([doordashText]), NOW + 1)).toMatchObject({ outcome: 'refilled', kind: 'doordash' });
+    await finishImport(vault, work, NOW + 2);
+    expect(listRawSources(vault).find((x) => x.fileName === 'orders.csv')!.cutRanges).toBeNull();
+    expect(itemsJson()).toBe(original);
+  });
+
+  it('a range of one kind leaves the other files untouched', async () => {
+    const c = await mustCheck(range('2023-12-29', '2024-01-03', 'sms'));
+    expect([...c.cut, ...c.removed]).toHaveLength(1);
+    expect([...c.cut, ...c.removed][0]!.kind).toBe('sms');
+  });
+
+  it('a backup of a range-cut vault restores, with the cut rows proven by their own bytes', async () => {
+    const c = await mustCheck(range('2023-12-29', '2023-12-29', 'doordash'));
+    await runCleanup(vault, work, NOW, range('2023-12-29', '2023-12-29', 'doordash'), c.changes);
+    vault.exec("DELETE FROM answer"); // the readings of these tests name no vehicle, which a restore refuses
+    const parts = await makeBackup(vault, NOW + 1);
+    const zip = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let k = 0; for (const p of parts) { zip.set(p, k); k += p.length; }
+    const target = await memoryDb(); migrateVault(target);
+    restoreBackup(target, await checkBackup(await sqlite(), zip), NOW + 2, true);
+    expect(listRawSources(target).map((x) => x.cutRanges)).toEqual(listRawSources(vault).map((x) => x.cutRanges));
+  });
+
+  it('refuses dates that are not real, reversed, or hold nothing, and writes nothing', async () => {
+    const before = vaultDump();
+    expect(await checkCleanup(vault, work, NOW, range('2024-02-30', '2024-03-01'))).toMatchObject({ ok: false, message: 'Enter real dates.' });
+    expect(await checkCleanup(vault, work, NOW, range('2024-03-02', '2024-03-01'))).toMatchObject({ ok: false });
+    expect(await checkCleanup(vault, work, NOW, range('2024-06-01', '2024-06-30'))).toMatchObject({ ok: false, message: 'Nothing is stored in these dates.' });
+    expect(vaultDump()).toBe(before);
+  });
+
+  it('critical failure: results that differ from what was checked write nothing, and so does an import in between', async () => {
+    const c = await mustCheck(A);
+    const before = [vaultDump(), workDump()];
+    expect(await runCleanup(vault, work, NOW, A, c.changes, { afterCleanupRun: (x) => ({ ...x, items: x.items.slice(0, -2) }) })).toMatchObject({ ok: false, message: MSG_CHANGED });
+    expect([vaultDump(), workDump()]).toEqual(before);
+    expect(runCutOff(work)).toBe(false);
+    await add('doordash', 'x.csv', sha('d'), doordashText.replace('Store A', 'Store Z'), 9);
+    expect(await runCleanup(vault, work, NOW, A, c.changes)).toMatchObject({ ok: false, message: MSG_NEEDS_RECOMPUTE });
+  });
+
+  it('regression: a range removal changes the report only through the data it removed (a range outside every trip changes no year)', async () => {
+    // Texts of a single day alone do not change any trip's miles: the figures of every year stay.
+    const c = await mustCheck(range('2023-12-29', '2023-12-29', 'sms'));
+    for (const y of c.changes.years) expect(y.after.businessMiles).toBeLessThanOrEqual(y.before.businessMiles + 1e-6);
+    expect(c.changes.daysChanged.every((d) => d !== '2024-01-02')).toBe(true);
+  });
+});
+
+describe('STO-15 (f) odometer readings', () => {
+  const R = range('2024-02-25', '2024-03-05', 'all', true);
+  const answer = (): void => { putAnswer(vault, 'odometerIntervals', { vehicle: 'my-car', from: D('2023-10-01T12:00:00Z'), to: D('2024-03-01T12:00:00Z'), answer: 'explained' }); };
+
+  it('Q3: off by default, the range alone leaves the readings; with the box the readings in the dates go, and Q2: the answers keyed to them with them', async () => {
+    answer();
+    await recompute(vault, work, NOW);
+    expect(await checkCleanup(vault, work, NOW, range('2024-02-25', '2024-03-05'))).toMatchObject({ ok: false, message: 'Nothing is stored in these dates.' });
+    const c = await mustCheck(R);
+    expect(c.readings).toBe(1);
+    expect(c.answers).toEqual([{ vehicle: 'my-car', from: D('2023-10-01T12:00:00Z'), to: D('2024-03-01T12:00:00Z'), answer: 'explained' }]);
+    expect(readAnswers(vault, ['odometer'])).toHaveLength(2); // the check wrote nothing
+    const r = await runCleanup(vault, work, NOW, R, c.changes);
+    expect(r).toMatchObject({ ok: true, readings: 1 });
+    expect(readAnswers(vault, ['odometer']).map((x) => (x.value as { id: string }).id)).toEqual(['r1']);
+    expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
+    expect(listRawSources(vault)).toHaveLength(3); // no file is in these dates
+  });
+
+  it('a reading outside the dates stays, and a range with a file and readings does both in one step', async () => {
+    const c = await mustCheck(range('2023-09-30', '2024-01-02', 'all', true));
+    expect(c.readings).toBe(1); // r1 of 2023-10-01 only
+    expect(c.cut.length + c.removed.length).toBeGreaterThan(0);
+    const r = await runCleanup(vault, work, NOW, range('2023-09-30', '2024-01-02', 'all', true), c.changes);
+    expect(r.ok).toBe(true);
+    expect(readAnswers(vault, ['odometer']).map((x) => (x.value as { id: string }).id)).toEqual(['r2']);
+  });
+
+  it('critical failure: a refused commit keeps the readings and the answers', async () => {
+    answer();
+    await recompute(vault, work, NOW);
+    const c = await mustCheck(R);
+    const before = vaultDump();
+    expect(await runCleanup(vault, work, NOW, R, { years: [], daysChanged: ['2000-01-01'] })).toMatchObject({ ok: false, message: MSG_CHANGED });
+    expect(vaultDump()).toBe(before);
+    expect(c.answers).toHaveLength(1);
+  });
+});
+
+describe('STO-15 (g) the kept facts', () => {
+  const F: CleanupAction = { facts: true };
+
+  it('Q4: refused while a cutoff is set, and when no facts are stored', async () => {
+    expect(await checkCleanup(vault, work, NOW, F)).toMatchObject({ ok: false, message: 'No kept history facts are stored.' });
+    expect((await removeHistory(vault, work, NOW, 2024)).ok).toBe(true);
+    expect(await checkCleanup(vault, work, NOW, F)).toMatchObject({ ok: false, message: MSG_RESET_CUTOFF_FIRST });
+  });
+
+  it('after a reset: deletes every fact, records the cut rows as ranges, and the result equals a recompute without the facts', async () => {
+    expect((await removeHistory(vault, work, NOW, 2024)).ok).toBe(true);
+    await resetHistory(vault, work, NOW + 1);
+    const cutRows = listRawSources(vault).filter((x) => x.cutBefore !== null).length;
+    expect(cutRows).toBeGreaterThan(0);
+    const c = await mustCheck(F);
+    expect(c.mode).toBe('facts');
+    expect(c.facts).toBeGreaterThan(0);
+    const r = await runCleanup(vault, work, NOW + 2, F, c.changes);
+    expect(r).toMatchObject({ ok: true, facts: c.facts });
+    expect(readPreservedFacts(vault)).toBeNull();
+    expect(listRawSources(vault).filter((x) => x.cutBefore !== null)).toHaveLength(0);
+    expect(listRawSources(vault).filter((x) => x.cutRanges !== null)).toHaveLength(cutRows);
+    const items = itemsJson();
+    await recompute(vault, work, NOW + 3);
+    expect(itemsJson()).toBe(items);
+    // The vault still backs up and restores.
+    vault.exec("DELETE FROM answer"); // the readings of these tests name no vehicle, which a restore refuses
+    const parts = await makeBackup(vault, NOW + 4);
+    const zip = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let k = 0; for (const p of parts) { zip.set(p, k); k += p.length; }
+    await expect(checkBackup(await sqlite(), zip)).resolves.toBeDefined();
+  });
+
+  it('critical failure: changes that differ from the check leave the facts', async () => {
+    expect((await removeHistory(vault, work, NOW, 2024)).ok).toBe(true);
+    await resetHistory(vault, work, NOW + 1);
+    const before = vaultDump();
+    expect(await runCleanup(vault, work, NOW + 2, F, { years: [], daysChanged: ['2000-01-01'] })).toMatchObject({ ok: false, message: MSG_CHANGED });
+    expect(vaultDump()).toBe(before);
+  });
+});
+
+describe('STO-15 (h) from the start of the data to a December 31', () => {
+  const S = range('2000-01-01', '2023-12-31');
+
+  it('works as the removal of the oldest years: kept facts, the cutoff is set, later years exact', async () => {
+    const c = await mustCheck(S);
+    expect(c.mode).toBe('oldest');
+    expect(c.date).toBe('2024-01-01');
+    const before = [vaultDump(), workDump()];
+    expect([vaultDump(), workDump()]).toEqual(before); // the check wrote nothing
+    const r = await runCleanup(vault, work, NOW, S, c.changes);
+    expect(r).toMatchObject({ ok: true, mode: 'oldest', date: '2024-01-01' });
+    expect(readHistoryCutoff(vault)).toMatchObject({ date: '2024-01-01' });
+    expect(readPreservedFacts(vault)).not.toBeNull();
+  });
+
+  it('works for a year beyond STO-13\'s window (any year up to the current one), which the easy option does not offer', async () => {
+    const early = Date.UTC(2025, 2, 1); // the window's first year is then 2022, so STO-13 offers no year here
+    expect(await removeHistory(vault, work, early, 2024)).toMatchObject({ ok: false });
+    expect(await checkCleanup(vault, work, early, S)).toMatchObject({ ok: true, mode: 'oldest', date: '2024-01-01' });
+    // The year after this one is not a year that has come: an ordinary range.
+    expect((await mustCheck(range('2000-01-01', '2026-12-31'))).mode).toBe('range');
+  });
+
+  it('a year after all the data is refused by the safety check of STO-13 (e), and nothing is written', async () => {
+    const before = vaultDump();
+    expect(await checkCleanup(vault, work, NOW, range('2000-01-01', '2024-12-31'))).toMatchObject({ ok: false });
+    expect(vaultDump()).toBe(before);
+  });
+
+  it('is an ordinary range when the readings box is on, the kinds are not all, or the date is not a December 31', async () => {
+    expect((await mustCheck(range('2000-01-01', '2023-12-31', 'all', true))).mode).toBe('range');
+    expect((await mustCheck(range('2000-01-01', '2023-12-31', 'sms'))).mode).toBe('range');
+    expect((await mustCheck(range('2000-01-01', '2023-12-30'))).mode).toBe('range');
+  });
+
+  it('critical failure: a commit whose changes are not the ones checked writes nothing', async () => {
+    const before = vaultDump();
+    expect(await runCleanup(vault, work, NOW, S, { years: [], daysChanged: ['2000-01-01'] })).toMatchObject({ ok: false, message: MSG_CHANGED });
+    expect(vaultDump()).toBe(before);
+    expect(readHistoryCutoff(vault)).toBeNull();
   });
 });

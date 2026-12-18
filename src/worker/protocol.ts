@@ -1,4 +1,5 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
+import type { CleanupChanges } from '../core/cleanup';
 import type { ClockQuestion, RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
 import type { Category } from '../core/golden';
@@ -244,7 +245,7 @@ export interface HistoryChoice { year: number; date: string; frees: number; cut:
 export type HistoryPlan = { ok: true; cutoff: HistoryCutoff | null; timeZone: string; choices: HistoryChoice[] } | { ok: false; cutoff: HistoryCutoff | null; timeZone: string; reason: string };
 /** A refused removal changed nothing (`message` says why); a done one lists the files cut and removed by name (untrusted text). */
 export type HistoryResult =
-  | { ok: true; status: StorageStatus; freed: number; cut: string[]; removed: string[]; date: string }
+  | { ok: true; status: StorageStatus; freed: number; cut: string[]; removed: string[]; date: string; changes: CleanupChanges }
   | { ok: false; status: StorageStatus; message: string };
 
 /** STO-10: the outcome of one file. `warnings` are the parser's fixed texts (the first five). */

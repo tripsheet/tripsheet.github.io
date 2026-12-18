@@ -2,7 +2,8 @@
 import type { PipelineResult } from './pipeline';
 import type { Report, YearReport } from './report';
 import type { Item } from './segment';
-import { dateOf } from './vehicles';
+import { utcFromLocal } from './time';
+import { dateOf, isRealDate } from './vehicles';
 
 /** STO-15: what a cut removes, epoch ms, `from` included and `to` not; a prefix is `{ from: -Infinity, to }`. */
 export interface CutRange { from: number; to: number }
@@ -42,6 +43,21 @@ export function addCutRange(json: string | null, range: CutRange, now: number): 
     if (l !== undefined && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else out.push([r[0], r[1]]);
   }
   return out.length === 0 ? null : JSON.stringify(out);
+}
+
+/** STO-15 (e): the local date after `date` (`YYYY-MM-DD`, a real date). */
+export function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+/** STO-15 (e): the instant a local date starts in the zone; a date whose midnight does not exist starts at the first hour that does. */
+export const localMidnight = (date: string, timeZone: string): number =>
+  utcFromLocal(date, '00:00', timeZone) ?? utcFromLocal(date, '01:00', timeZone) ?? Date.parse(`${date}T00:00:00Z`);
+/** STO-15 (e): the picked dates are real, in 1900 to 2100, and the first is not after the last. Returns the refusal text or null. */
+export function checkDates(from: unknown, to: unknown): string | null {
+  if (!isRealDate(from) || !isRealDate(to)) return 'Enter real dates.';
+  if (from < '1900-01-01' || to > '2100-12-31') return 'Enter dates between 1900 and 2100.';
+  return from > to ? 'The first date is after the last date.' : null;
 }
 
 /** STO-15: the figures of one tax year the check shows (design 0051, Q6 (a)). */
