@@ -217,7 +217,14 @@ export interface WTrip extends Trip {
    * time it gave to stops: SEG-15 edges, a SEG-07 dwell, EVT-03 clips (issues #124, #126). addStanding mutates this
    * one object in place so every piece sees it: never copy it (no spread, no structured clone) between stages.
    */
-  whole?: { start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[] };
+  whole?: {
+    start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[];
+    /**
+     * EVT-08 b (issue #252): a finished trip whose Google activity reaches outside it is split again as a parent of its
+     * own; its trusted total is its own Google share (DIST-05), less what SEG-05 carried into it.
+     */
+    total?: number;
+  };
 }
 export type WItem = WStop | WTrip;
 

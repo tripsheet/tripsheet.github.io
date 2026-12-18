@@ -170,6 +170,19 @@ describe('EVT-08 readings', () => {
     expect(r.items[r.blocks[0]!.last]!.end).toBe(at(100));
   });
 
+  it('EVT-08-offer-in-trimmed-drive: a drive whose Google activity reaches outside it splits; its parts divide its own share (issue #252)', () => {
+    const c = byName('EVT-08-offer-in-trimmed-drive');
+    const r = run(c), plain = run(c, false);
+    const whole = drives(plain.items)[0]!;
+    expect(whole.start).toBeGreaterThan(at(11)); // SEG-15 trimmed the standing at home: the activity starts before the trip
+    expect(whole.distance!.source).toBe('activity');
+    const [a, b] = drives(r.items);
+    expect(b!.offerAt).toBe(at(40));
+    for (const part of [a!, b!]) expect(part.distance!.evidence.map((e) => e.rule)).toContain('DIST-05');
+    expect(a!.distance!.value + b!.distance!.value).toBeCloseTo(whole.distance!.value, 3);
+    expect(b!.distance!.value / whole.distance!.value).toBeCloseTo(10 / 25, 2); // 10 of the 25 min of driving, at an even pace
+  });
+
   it('EVT-08-two-sessions: each session keeps its own offer point', () => {
     const r = run(byName('EVT-08-two-sessions'));
     const points = r.items.filter((i): i is Stop => i.kind === 'stop' && i.offerPoint);
