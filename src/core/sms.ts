@@ -111,7 +111,7 @@ export function readSmsFile(text: string, fileId: string): SmsParse {
 }
 
 // ---- SRC-09: several files ----
-/** SRC-09, SRC-07: identical (kind, time, store) records collapse; an offer of the same store within 2 min of a kept one is a resend. */
+/** SRC-09, SRC-07: identical (kind, time, store) records collapse; an offer of the same store and stack count within 2 min of a kept one is a resend. */
 export function mergeSms(files: readonly SmsFile[]): DoorDashText[] {
   const all = files.flatMap((f) => f.texts).sort((a, b) => a.time - b.time || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0)
     || ((a.store ?? '') < (b.store ?? '') ? -1 : (a.store ?? '') > (b.store ?? '') ? 1 : 0));
@@ -122,9 +122,11 @@ export function mergeSms(files: readonly SmsFile[]): DoorDashText[] {
     const key = `${t.kind}|${t.time}|${t.store ?? ''}`;
     if (seen.has(key)) continue;
     if (t.kind === 'offer') {
-      const prev = lastOffer.get(t.store!);
+      // A changed "n other stores" count is a new batch, never a resend (EVT-08 a, D-73).
+      const offerKey = `${t.store!}|${t.others}`;
+      const prev = lastOffer.get(offerKey);
       if (prev !== undefined && t.time - prev <= RESEND_MS) continue;
-      lastOffer.set(t.store!, t.time);
+      lastOffer.set(offerKey, t.time);
     }
     seen.add(key);
     out.push(t);
@@ -135,48 +137,68 @@ export function mergeSms(files: readonly SmsFile[]): DoorDashText[] {
 // ---- EVT-08 (a): pairing ----
 export interface Offer { order: string; text: DoorDashText; confidence: number; evidence: Evidence[] }
 
-/** EVT-08 a: case and punctuation ignored; a comparison, never a key (VEN-05). */
-const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-const beforeSuffix = (s: string): string => s.replace(/\s*\([^()]*\)\s*$/, '');
+/** EVT-08 a: the words of a name: case and punctuation ignored, "and" and "&" dropped (D-73). */
+const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '' && w !== 'and');
+/** EVT-08 a: the export's name, without a final " (...)", then without a final " - <code>" or " #<code>" (a code holds a digit). */
+const beforeParen = (s: string): string => s.replace(/\s*\([^()]*\)\s*$/, '');
+const beforeCode = (s: string): string => s.replace(/\s*(?:\s-\s*|#)[^\s()#-]*\d[^\s()#-]*\s*$/, '');
+const startsWith = (a: readonly string[], b: readonly string[]): boolean => b.length <= a.length && b.every((w, i) => a[i] === w);
+
+/**
+ * EVT-08 a (D-73): a text names an order's store when, for one of the export name's forms (whole, before a final " (...)",
+ * and that without a final code), the words are equal, the letters and digits run together are equal, or one name's words
+ * start the other's. A comparison, never a key (VEN-05).
+ */
+export function sameStore(text: string, store: string): boolean {
+  const t = words(text);
+  if (t.length === 0) return false;
+  const p = beforeParen(store);
+  return [store, p, beforeCode(p)].some((form) => {
+    const e = words(form);
+    return e.length > 0 && (e.join('') === t.join('') || startsWith(t, e) || startsWith(e, t));
+  });
+}
 
 /**
  * EVT-08 a: offers that pair, in time order, each take the unpaired order of the same store whose pickup lies 0 to 90 min
  * after the text (earliest pickup first) and which was not created after it. An offer pairs when it is unstacked, or when it
  * is stacked ("and n other stores") and no order is in hand at its time (EVT-04: picked up, not yet delivered), so it names
- * one of the offer's own stores (D-45 (1), #136). `info`: unpaired offers, stacked offers with an order in hand, cancel and
- * removed texts.
+ * one of the offer's own stores (D-45 (1), #136). A later offer of the same store with a smaller stack count means the
+ * earlier batch was declined: it takes the earlier offer's order, which turns information; with a larger count the earlier
+ * batch was accepted and the later text is information (D-73). `info`: unpaired offers, stacked offers with an order in
+ * hand, cancel and removed texts.
  */
 export function pairOffers(orders: readonly Order[], texts: readonly DoorDashText[]): { offers: Offer[]; info: DoorDashText[] } {
-  const byStore = new Map<string, Order[]>();
-  const add = (k: string, o: Order): void => { if (k !== '') { const l = byStore.get(k); if (l) l.push(o); else byStore.set(k, [o]); } };
-  for (const o of orders) {
-    const full = norm(o.store), part = norm(beforeSuffix(o.store));
-    add(full, o);
-    if (part !== full) add(part, o);
-  }
-  for (const l of byStore.values()) l.sort((a, b) => a.pickup - b.pickup);
-  const taken = new Set<string>();
-  const offers: Offer[] = [], info: DoorDashText[] = [];
+  const byPickup = [...orders].sort((a, b) => a.pickup - b.pickup);
+  const takenBy = new Map<string, DoorDashText>();
+  const offerOf = new Map<DoorDashText, Offer>();
+  const info: DoorDashText[] = [];
   for (const t of [...texts].sort((a, b) => a.time - b.time)) {
     if (t.kind !== 'offer' || (t.others > 0 && orders.some((o) => o.pickup <= t.time && t.time < o.delivery))) { info.push(t); continue; }
-    const list = byStore.get(norm(t.store!)) ?? [];
-    let lo = 0, hi = list.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid]!.pickup < t.time) lo = mid + 1; else hi = mid; }
+    let lo = 0, hi = byPickup.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (byPickup[mid]!.pickup < t.time) lo = mid + 1; else hi = mid; }
     let hit: Order | undefined;
-    for (let i = lo; i < list.length && list[i]!.pickup - t.time <= OFFER_WINDOW_MS; i++) {
-      const o = list[i]!;
-      if (taken.has(o.id) || (o.created !== null && o.created > t.time)) continue;
+    for (let i = lo; i < byPickup.length && byPickup[i]!.pickup - t.time <= OFFER_WINDOW_MS; i++) {
+      const o = byPickup[i]!;
+      if (!sameStore(t.store!, o.store) || (o.created !== null && o.created > t.time)) continue;
+      const prev = takenBy.get(o.id);
+      const batch = prev !== undefined && prev.others !== t.others && sameStore(t.store!, prev.store!);
+      if (batch && prev.others < t.others) break; // D-73: a batch added to an accepted one; the text is information
+      if (prev && !batch) continue;
       hit = o;
       break;
     }
     if (!hit) { info.push(t); continue; }
-    taken.add(hit.id);
+    const prev = takenBy.get(hit.id);
+    if (prev) { offerOf.delete(prev); info.push(prev); } // D-73: the earlier, larger batch was declined
+    takenBy.set(hit.id, t);
     const min = Math.round((hit.pickup - t.time) / MINUTE_MS);
-    offers.push({
+    offerOf.set(t, {
       order: hit.id, text: t, confidence: PAIR_CONFIDENCE,
       evidence: [{ rule: 'EVT-08', note: `${t.others > 0 ? `an offer text for ${t.store} and ${t.others} other store${t.others > 1 ? 's' : ''}, no order in hand,` : `an unstacked offer text for ${t.store}`} at ${new Date(t.time).toISOString()}, ${min} min before the pickup` }],
     });
   }
+  const offers = [...offerOf.values()].sort((a, b) => a.text.time - b.text.time);
   return { offers, info: info.sort((a, b) => a.time - b.time) };
 }
 

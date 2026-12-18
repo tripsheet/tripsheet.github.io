@@ -1,5 +1,5 @@
 {
- "rule": "SRC-09, EVT-08, CLS-15, CAN-06",
+ "rule": "SRC-09, EVT-08, CLS-15, CAN-06, CAN-04",
  "cases": [
   {
    "name": "CLS-15-offer-mid-trip",
@@ -1831,6 +1831,61 @@
     "delivery"
    ],
    "offerPoints": 2
+  },
+  {
+   "name": "CAN-04-offer-turnaround",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 12,
+     "east": 8000
+    },
+    {
+     "drive": 3,
+     "east": -2000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 8,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 27,
+     "delivery": 45,
+     "store": "Pizza Place"
+    }
+   ],
+   "texts": [
+    {
+     "at": 20.5,
+     "store": "Pizza Place"
+    }
+   ],
+   "categories": [
+    "commute_to_dash",
+    "commute_accepted",
+    "delivery"
+   ],
+   "offerPoints": 1
   }
  ]
 }

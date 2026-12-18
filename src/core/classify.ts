@@ -656,7 +656,7 @@ export function classify(input: ClassifyInput): Item[] {
     if (dist !== undefined && line >= DETOUR_MIN_LINE_M && dist > DETOUR_RATIO * line && dist > line + DETOUR_EXTRA_M) {
       const ratio = dist / line;
       const fact = `distance ${distanceText(dist)} is ${ratio.toFixed(1)} times the straight line of ${distanceText(line)}`;
-      if (r.value === 'to_pickup' || r.value === 'delivery' || r.value === 'flex' || confidentPersonal || r.rule === 'CAN-07') { // Q2 (answered 2026-12-09, option b): flex only records the ratio
+      if (r.value === 'to_pickup' || r.value === 'delivery' || r.value === 'flex' || r.value === 'commute_accepted' || confidentPersonal || r.rule === 'CAN-07') { // Q2 (answered 2026-12-09, option b): flex only records the ratio; D-73: commute_accepted too
         r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only`));
       } else {
         const wps: LatLng[] = [...pointsIn(points.facts.points, t.start, t.end)];
