@@ -149,6 +149,13 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     expect(log.rows.map((r) => [r.date, r.destination, r.joined, r.miles])).toEqual([['2026-12-31', 'Pho Place', [], 1]]);
   });
 
+  it('LOC-06: a pickup whose order names no store stays "DoorDash store"; it is never named by a later delivery stop', () => {
+    at('2026-07-07');
+    const items = [stop({ event: 'delivery' }), trip({ cat: 'to_pickup', mi: 1 }), stop({ event: 'pickup', store: '' }), trip({ cat: 'delivery', mi: 2 }), stop({ event: 'delivery' })];
+    const { log } = logOf(items);
+    expect(log.rows.map((r) => [r.destination, r.named])).toEqual([['DoorDash store', 'store'], ['DoorDash customer', 'customer']]);
+  });
+
   it('LOC-06, Q4 (a): a cancelled order names its venue, or "DoorDash store" when none is known; a delivery into a refuel stop is named by the next point', () => {
     at('2026-07-06');
     const items = [

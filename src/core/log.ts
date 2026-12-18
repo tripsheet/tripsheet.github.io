@@ -52,14 +52,15 @@ export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
 /** Design 0050 Q4 (a), Kirill 2026-12-18: a `cancelled_order` trip with no known venue near its end, and the name at the very end of the data. */
 const NO_VENUE_STORE = 'DoorDash store';
 
+const isShortPersonal = (it: Item | undefined): boolean => it?.kind === 'stop' && it.personal === 'short';
 /** True for a stop the log names past: an offer point (EVT-08 c) or a short personal stop (CAN-07 e). */
-const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && (it.offerPoint || it.personal === 'short');
+const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && (it.offerPoint || isShortPersonal(it));
 
 /**
  * LOC-06, OUT-05, design 0035 5.2 and design 0050 5.3: the destination of the trip at `seq`. The stop E after the trip is
  * first moved past offer points and short personal stops (the first one skipped goes to `via`); then, first match wins:
- * a `refuel` trip, a pickup, a delivery, a `cancelled_order` trip, a home, a labeled place, a `flex` trip; a stop none of
- * these names is skipped as well, so no row reads "unnamed".
+ * a `refuel` trip, a pickup, a delivery, a `cancelled_order` trip, a home, a labeled place, a `flex` trip; for any other stop
+ * the category's generic name ("DoorDash customer" for a delivery, else "DoorDash store"), never a later stop's name.
  */
 function destinationOf(items: readonly Item[], seq: number, category: Category, names: LogNames): { destination: string; named: Named; via: number | null } {
   let e = seq + 1, via: number | null = null;
@@ -68,8 +69,8 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
     via ??= e; e += 2;
     return true;
   };
-  for (;;) {
-    while (passedThrough(items[e]) && skip()) { /* LOC-06: named by the stop after */ }
+  while (passedThrough(items[e]) && skip()) { /* LOC-06: named by the stop after */ }
+  {
     const end = items[e] as Stop | undefined;
     const first = end?.events[0];
     if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via };
@@ -83,7 +84,8 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
     const label = end?.type.place != null ? names.labels.get(end.type.place) : undefined;
     if (end?.type.value === 'place' && label !== undefined) return { destination: label, named: 'label', via };
     if (category === 'flex') return { destination: 'Amazon Flex customer', named: 'flex_customer', via };
-    if (!skip()) return category === 'delivery' ? { destination: 'DoorDash customer', named: 'customer', via } : { destination: NO_VENUE_STORE, named: 'store', via }; // the data ends: no stop left to name it
+    // Nothing names this stop: the category's generic name, never a later unrelated stop's (a pickup whose order names no store stays "DoorDash store").
+    return category === 'delivery' ? { destination: 'DoorDash customer', named: 'customer', via } : { destination: NO_VENUE_STORE, named: 'store', via };
   }
 }
 
@@ -106,7 +108,7 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
   for (const r of rows) {
     const head = joined[joined.length - 1];
     const tail = head === undefined ? -1 : head.joined[head.joined.length - 1] ?? head.seq;
-    if (head !== undefined && (items[tail + 1] as Stop).personal === 'short' && r.seq === tail + 2) {
+    if (head !== undefined && isShortPersonal(items[tail + 1]) && r.seq === tail + 2) {
       joined[joined.length - 1] = { ...head, destination: r.destination, named: r.named, via: r.via, category: r.category, rule: r.rule, purpose: r.purpose, miles: head.miles + r.miles, joined: [...head.joined, r.seq] };
     } else joined.push(r);
   }

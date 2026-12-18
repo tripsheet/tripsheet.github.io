@@ -77,7 +77,8 @@ drive trips between A and B. The path is the sum of their distances; the line is
 between A and B (SEG-14 positions). Detour: CAN-04's values with the line taken as at least
 100 m (Q5 b): path more than 2.0 x max(line, 100 m) and more than max(line, 100 m) + 1000 m, so a
 loop out and back with a path over 1.1 km is a detour. Short: span under 60 min and no detour.
-Long: otherwise.
+Long: otherwise, and also when a window trip has no distance (the path is unknown, so no detour can
+be ruled out; the stop is asked and the evidence says the distance is unknown).
 
 (c) Item. One review item, keyed to S's start, end and position, asks "What was this stop?" only
 when S is unanswered, its window is long, and it is not passed by (f). It sits on S and on every
@@ -217,9 +218,9 @@ Joining is done only in the log, on rows.
 3. Destination order, first match wins, on the stop E after the skips: `refuel` → "Gas station";
    pickup → store; delivery → "DoorDash customer"; `cancelled_order` → the nearest venue's store,
    else "DoorDash store" (Q4 a); home → "Home"; labeled place → the label; `flex` → "Amazon Flex
-   customer"; otherwise skip E as in step 1 and go on. When no stop is left, a `delivery` trip is
-   "DoorDash customer" and any other "DoorDash store". In practice only a `delivery` trip into a
-   stop answered "Refueling" reaches the skip (5.1 holds or passes every other such trip).
+   customer"; otherwise the category's generic name, never a later stop's: a `delivery` trip is
+   "DoorDash customer", any other "DoorDash store" (a pickup whose order names no store stays
+   "DoorDash store"). Skipping forward happens only past offer points and short personal stops.
 4. Totals: miles are the sum of the report's refs, equal to its business miles. The trip count
    and the weekly counts count rows, so a joined row counts once. Categories are the report's own
    figures, so a joined row's first part still counts under its own category there.
