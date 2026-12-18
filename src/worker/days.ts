@@ -10,7 +10,7 @@ import { pointsIn } from '../core/track';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
 import type { PreservedFacts } from '../core/history';
-import type { KeptAnswer, PipelineResult } from '../core/pipeline';
+import { keptMatches, type KeptAnswer, type PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop, Trip } from '../core/segment';
 import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
@@ -267,18 +267,28 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
 }
 
 /**
- * SEG-07, REV-05 (design 0048): the stored "No stop here" answers each on the drive trip that carries SEG-07's evidence line for
- * it and holds the middle of the answer's stay, keyed by seq. An answer that matches no such trip goes to no row (it is listed
- * on the Review page).
+ * REV-05 (designs 0048, 0052): the stored answers no other row control shows, each on the row it acts on, keyed by seq, in save order:
+ * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed" on the first item
+ * whose `closed` has an entry REV-08 matches; a gas station answer on the first stop LOC-04 d matches, unless `stopAnswerRows` shows it
+ * (a CAN-07 stop). An answer that matches no row goes to none (the Review page lists it).
  */
-export function noStopRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StoredAnswer[]> {
+export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StoredAnswer[]> {
   const out: Record<number, StoredAnswer[]> = {};
+  const stopOf = stopFinder(items);
   for (const s of stored) {
-    const v = s.value as { start: number; end: number; noStop?: boolean };
-    if (s.kind !== 'kept' || v.noStop !== true) continue;
-    const mid = (v.start + v.end) / 2;
-    const i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= mid && mid <= it.end
-      && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));
+    const v = s.value as { start: number; end: number; rule?: string; noStop?: boolean };
+    let i = -1;
+    if (s.kind === 'kept' && v.noStop === true) {
+      const mid = (v.start + v.end) / 2;
+      i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= mid && mid <= it.end
+        && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));
+    } else if (s.kind === 'kept') {
+      if (v.rule === 'CAN-07') continue; // stopAnswerRows shows it
+      i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
+    } else if (s.kind === 'gas') {
+      if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
+      i = items.findIndex((it) => it.kind === 'stop' && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);
+    }
     if (i >= 0) (out[first + i] ??= []).push({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) });
   }
   return out;
@@ -423,7 +433,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
-    noStopRows: noStopRows(readAnswers(vault, ['kept']), items, req.first, timeZone),
+    undoRows: undoRows(readAnswers(vault, ['kept', 'gas']), items, req.first, timeZone),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone) };
 }
 

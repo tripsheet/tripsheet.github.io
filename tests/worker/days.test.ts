@@ -5,7 +5,7 @@ import type { PipelineResult } from '../../src/core/pipeline';
 import type { Item, Stop, Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer } from '../../src/storage/vault';
 import { PIPELINE_VERSION } from '../../src/core/pipeline';
-import { buildTracks, downsample, noStopRows, stopAnswerRows, stopOffers, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
+import { buildTracks, downsample, undoRows, stopAnswerRows, stopOffers, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
 import { storeOf } from '../../src/core/doordash';
 import { writeWork } from '../../src/storage/work';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
@@ -469,22 +469,56 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
   });
 });
 
-describe('SEG-07, REV-05: "No stop here" answers on the day view (design 0048)', () => {
+describe('REV-05: saved answers on their rows (design 0052; "No stop here" from design 0048)', () => {
   const said = (start: number, end: number) => ({ kind: 'kept' as const, key: `SEG-07/${start}/${end}/40/-90`, value: { rule: 'SEG-07', start, end, position: { lat: 40, lng: -90 }, noStop: true } });
   const joined = (start: number, end: number): Item => ({ ...trip(start, end), evidence: [{ rule: 'SEG-07', note: 'no stop for the stay of 10 min from a to b, by your answer (No stop here)' }] }) as Item;
 
   it('main path: the answer goes to the joined drive trip that holds its stay, with the day', () => {
     const items = [stop(at(5, 8), at(5, 9)), joined(at(5, 9), at(5, 11)), stop(at(5, 11), at(5, 12)), trip(at(5, 12), at(5, 13)), stop(at(5, 13), at(5, 14))];
-    const rows = noStopRows([said(at(5, 9, 40), at(5, 9, 50))], items, 10, TZ);
+    const rows = undoRows([said(at(5, 9, 40), at(5, 9, 50))], items, 10, TZ);
     expect(Object.keys(rows)).toEqual(['11']);
     expect(rows[11]).toEqual([{ ...said(at(5, 9, 40), at(5, 9, 50)), day: '2026-01-05' }]);
   });
 
-  it('failure path: an answer that matches no joined trip, a "Leave as computed" answer and a walk go to no row', () => {
+  it('failure path: an answer that matches no joined trip, a "Leave as computed" answer without a closed item and a walk go to no row', () => {
     const items = [stop(at(5, 8), at(5, 9)), joined(at(5, 9), at(5, 11)), stop(at(5, 11), at(5, 12)), trip(at(5, 12), at(5, 13)), stop(at(5, 13), at(5, 14))];
-    expect(noStopRows([said(at(5, 12, 20), at(5, 12, 40))], items, 0, TZ)).toEqual({}); // the stay is in a trip without the evidence line
-    expect(noStopRows([{ ...said(at(5, 9, 40), at(5, 9, 50)), value: { rule: 'SEG-07', start: at(5, 9, 40), end: at(5, 9, 50), position: { lat: 40, lng: -90 } } }], items, 0, TZ)).toEqual({});
-    expect(noStopRows([said(at(5, 9, 40), at(5, 9, 50))], [{ ...joined(at(5, 9), at(5, 11)), mode: 'walk' } as Item], 0, TZ)).toEqual({});
+    expect(undoRows([said(at(5, 12, 20), at(5, 12, 40))], items, 0, TZ)).toEqual({}); // the stay is in a trip without the evidence line
+    expect(undoRows([{ ...said(at(5, 9, 40), at(5, 9, 50)), value: { rule: 'SEG-07', start: at(5, 9, 40), end: at(5, 9, 50), position: { lat: 40, lng: -90 } } }], items, 0, TZ)).toEqual({});
+    expect(undoRows([said(at(5, 9, 40), at(5, 9, 50))], [{ ...joined(at(5, 9), at(5, 11)), mode: 'walk' } as Item], 0, TZ)).toEqual({});
+  });
+});
+
+describe('REV-05, REV-08: "Leave as computed" and gas answers on their rows (design 0052)', () => {
+  const pos = { lat: 40, lng: -90 };
+  const closedKey = { rule: 'EVT-02', key: { start: at(5, 10), end: at(5, 11), position: pos } };
+  const closing = (it: Item): Item => ({ ...it, closed: [closedKey] }) as Item;
+  const kept = (shift: number) => ({ kind: 'kept' as const, key: `EVT-02/${at(5, 10) + shift}`, value: { rule: 'EVT-02', start: at(5, 10) + shift, end: at(5, 11) + shift, position: pos } });
+  const gas = { kind: 'gas' as const, key: `gas/${at(5, 10)}`, value: { start: at(5, 10), end: at(5, 11), position: pos, placeId: null } };
+  const plain = (): Item[] => [stop(at(5, 8), at(5, 9)), trip(at(5, 9), at(5, 10)), stop(at(5, 10), at(5, 11)), trip(at(5, 11), at(5, 12)), stop(at(5, 12), at(5, 13))];
+
+  it('main path: a REV-08 answer 1 min off lands on the row whose closed item it matches, with its day; a gas answer lands on a plain stop', () => {
+    const items = plain();
+    items[2] = closing(items[2]!);
+    const rows = undoRows([kept(60_000), gas], items, 10, TZ);
+    expect(Object.keys(rows)).toEqual(['12']);
+    expect(rows[12]).toEqual([{ ...kept(60_000), day: '2026-01-05' }, { ...gas, day: '2026-01-05' }]);
+  });
+
+  it('failure path: an answer 3 min off, a CAN-07 kept answer and a gas answer on a CAN-07 stop go to no row', () => {
+    const items = plain();
+    items[2] = closing(items[2]!);
+    expect(undoRows([kept(180_000)], items, 0, TZ)).toEqual({});
+    expect(undoRows([{ ...kept(0), value: { ...kept(0).value, rule: 'CAN-07' } }], items, 0, TZ)).toEqual({});
+    const can = plain();
+    can[2] = { ...can[2]!, evidence: [{ rule: 'CAN-07', note: 'n' }] } as Item;
+    expect(undoRows([gas], can, 0, TZ)).toEqual({});
+  });
+
+  it('one answer matching two rows lands on the first only', () => {
+    const items = plain();
+    items[2] = closing(items[2]!);
+    items[4] = closing(items[4]!);
+    expect(Object.keys(undoRows([kept(0)], items, 0, TZ))).toEqual(['2']);
   });
 });
 
