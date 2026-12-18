@@ -312,7 +312,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       kind: 'stop', start: T, end: T,
       position: { value: pos, confidence, evidence: [ev('EVT-08', note)], source },
       type: { value: 'stop', confidence: 0.5, evidence: [], place: null }, visit: null, halt: null, carryMeters: 0,
-      offer, offerPoint: true, events: [], confidence,
+      offer, offerPoint: true, personal: null, events: [], confidence,
       evidence: [ev('EVT-08', `an offer point: the offer of order ${offer.order} (text at ${iso(T)}); the effective point is here`)], reviews: [],
     };
     const wide: WTrip = { ...here, src: 'dash', from: before.position.value, to: next.position.value, noMode: false, lost: false, meters: null };

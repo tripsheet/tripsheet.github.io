@@ -461,7 +461,7 @@ function mkStop(c: { start: number; end: number; pos: LatLng; source: 'timeline_
     kind: 'stop', start: c.start, end: c.end, src: 'google', synthetic: c.synthetic,
     position: { value: c.pos, confidence: POSITION_CONFIDENCE, evidence: [ev('SEG-14', `${c.why} ${fmtPos(c.pos)}`)], source: c.source },
     type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
-    visit: c.visit, halt: null, carryMeters: 0, offer: null, offerPoint: false, events: [], split: false,
+    visit: c.visit, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null, events: [], split: false,
     confidence: c.synthetic ? POSITION_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev('SEG-02', c.synthetic ? 'a zero-length stop at the end of a Google activity' : 'a Google visit')], reviews: [],
   };

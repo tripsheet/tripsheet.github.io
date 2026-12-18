@@ -17,7 +17,7 @@ function pipeline(c: DayScenario) {
   expect(checkTimeline(tl.items)).toEqual([]);
   const blocks = flexBlocks(tl.items, (c.flex ?? []).map(([start, end]) => ({ start: at(start), end: at(end) })));
   const sessions = c.sessionsFrom === 'none' ? [] : c.sessionsFrom === 'ses01' ? buildSessions(input.orders, [], [], []) : buildSessions(input.orders, tl.items, input.places, blocks);
-  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } };
+  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, info: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } };
   const items = classify(ci);
   expect(checkTimeline(items)).toEqual([]);
   return { items, input: ci, built: tl.items };
@@ -216,42 +216,39 @@ describe('seeded days: every drive trip is categorized, nothing else', () => {
   });
 });
 
-describe('CAN-01 with a store of several places (VEN-01, D-51, issue #161)', () => {
-  // The CAN-01 day with its stop at (2000, 150); the registry is replaced by learned places of one store.
+describe('CAN-07 and CAN-01 with a store of several places (VEN-01, D-51, issue #161)', () => {
+  // The CAN-01 day with its stop at (2000, 150); the registry is replaced by learned places of one store. CAN-01 and CAN-02 no longer
+  // fire on this stop (it is in CAN-07 a): CAN-07's evidence lists the candidate venues, and its absence is what CAN-02 used to say.
   const place = (i: number, x: number, y: number): Venue => ({
     store: 'Taco', place: i, site: i, center: plane(x, y), radius: 0, source: 'learned', folded: [`o${i}`], confidence: 0.9, evidence: [],
   });
-  const reviewsWith = (places: Venue[], pins: PinCircle[] = []) => {
+  const venuesAt = (places: Venue[], pins: PinCircle[] = []): string | null => {
     const c = fixture('CAN-01-candidates', 'stop within reach of two venues');
     const input = expandDay({ ...c, venues: [] });
     const tl = buildTimeline(input);
     const sessions = buildSessions(input.orders, tl.items, input.places, []);
-    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, reviews: [], skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } });
-    return items.filter((i) => i.kind === 'stop').flatMap((i) => i.reviews).filter((r) => /^CAN-0[12]$/.test(r.rule));
+    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, reviews: [], skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
+    const stops = items.filter((i): i is Stop => i.kind === 'stop');
+    expect(stops.flatMap((i) => i.reviews).map((r) => r.rule)).toEqual(['CAN-07']); // one question, never CAN-01 or CAN-02
+    return stops.flatMap((i) => i.evidence).find((e) => e.rule === 'CAN-07' && e.note.startsWith('venues near the stop: '))?.note.slice('venues near the stop: '.length) ?? null;
   };
 
   it('a stop 150 m from one of two places 2 km apart is near the store', () => {
-    const r = reviewsWith([place(0, 2000, 0), place(1, 2000, 2000)]);
-    expect(r.map((x) => x.rule)).toEqual(['CAN-01']);
-    expect(r[0]!.question).toContain('near Taco with');
+    expect(venuesAt([place(0, 2000, 0), place(1, 2000, 2000)])).toBe('Taco');
   });
 
   it('a stop halfway between two places 2 km apart is near no venue', () => {
-    expect(reviewsWith([place(0, 2000, -850), place(1, 2000, 1150)]).map((x) => x.rule)).toEqual(['CAN-02']);
+    expect(venuesAt([place(0, 2000, -850), place(1, 2000, 1150)])).toBeNull();
   });
 
   it('a stop at a Google pin the dashcam rule dropped is still near the store (design 0024, issue #164)', () => {
     const pin: PinCircle = { store: 'Taco', center: plane(2000, 0), radius: 0, folded: ['g1'], evidence: [] };
-    const r = reviewsWith([place(0, 2000, -600)], [pin]);
-    expect(r.map((x) => x.rule)).toEqual(['CAN-01']);
-    expect(r[0]!.question).toContain('near Taco with');
-    expect(reviewsWith([place(0, 2000, -600)]).map((x) => x.rule)).toEqual(['CAN-02']);
+    expect(venuesAt([place(0, 2000, -600)], [pin])).toBe('Taco');
+    expect(venuesAt([place(0, 2000, -600)])).toBeNull();
   });
 
   it('two places of one store both in reach name the store once', () => {
-    const r = reviewsWith([place(0, 2000, 0), place(1, 2000, 320)]);
-    expect(r.map((x) => x.rule)).toEqual(['CAN-01']);
-    expect(r[0]!.question).toContain('near Taco with');
+    expect(venuesAt([place(0, 2000, 0), place(1, 2000, 320)])).toBe('Taco');
   });
 });
 

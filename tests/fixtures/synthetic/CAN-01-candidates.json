@@ -138,7 +138,7 @@
     }
    ],
    "stopReviews": [
-    "CAN-01"
+    "CAN-07"
    ]
   },
   {
@@ -277,7 +277,9 @@
      ]
     }
    ],
-   "stopReviews": []
+   "stopReviews": [
+    "CAN-07"
+   ]
   }
  ]
 }

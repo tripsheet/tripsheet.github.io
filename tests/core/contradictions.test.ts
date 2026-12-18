@@ -13,8 +13,10 @@ function run(sc: DayScenario): Item[] {
   const input = expandDay(sc);
   const tl = buildTimeline(input);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
-  const items = classify({ items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
-    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], points: { facts: input.facts, periods: input.periods } });
+  // These tests are about REV-07, not CAN-07 (design 0050): every stop is answered "Personal stop" (the windows here are short), so no CAN-07 item sits on the trips.
+  const kept = tl.items.flatMap((it) => (it.kind === 'stop' ? [{ start: it.start, end: it.end, position: it.position.value }] : []));
+  const items = classify({ kept, items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
+    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
   expect(checkTimeline(items)).toEqual([]);
   return items;
 }

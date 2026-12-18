@@ -15,20 +15,20 @@ export interface Session {
   start: number; end: number;
   /** Order.id, by pickup. */
   orders: string[];
-  endedBy: 'gap' | 'home' | 'flex' | 'last';
+  endedBy: 'gap' | 'home' | 'flex' | 'personal' | 'last';
   confidence: number; evidence: Evidence[];
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
 const stamp = (t: number): string => new Date(t).toISOString();
 
-interface Break { at: number; cause: 'home' | 'flex'; evidence: Evidence }
+interface Break { at: number; cause: 'home' | 'flex' | 'personal'; evidence: Evidence }
 
 /**
  * SES-01 to SES-04. `items` are the built timeline (its stops give SES-02's home visits; [] for SES-01 alone),
- * `flex` the user's Flex blocks (SES-04; [] until phase 3).
+ * `flex` the user's Flex blocks (SES-04; [] until phase 3), `personal` the arrival times of long personal stops (SES-02, CAN-07 e; `personalBreaks`).
  */
-export function buildSessions(orders: readonly Order[], items: readonly Item[], places: readonly KnownPlace[], flex: readonly TimeRange[]): Session[] {
+export function buildSessions(orders: readonly Order[], items: readonly Item[], places: readonly KnownPlace[], flex: readonly TimeRange[], personal: readonly number[] = []): Session[] {
   // SES-02: a stop at home with no order in hand on arrival and no order event on it breaks the orders at its arrival.
   const homes = places.filter((p) => p.kind === 'home');
   const breaks: Break[] = [];
@@ -38,6 +38,8 @@ export function buildSessions(orders: readonly Order[], items: readonly Item[], 
     if (orders.some((o) => o.pickup < it.start && it.start < o.delivery)) continue;
     breaks.push({ at: it.start, cause: 'home', evidence: ev('SES-02', `a visit home from ${stamp(it.start)} to ${stamp(it.end)} with no order in hand and no order event`) });
   }
+  // SES-02, CAN-07 (e): a long personal stop breaks the orders at its arrival the same way (the caller checked: no order in hand, no order event on it).
+  for (const at of personal) breaks.push({ at, cause: 'personal', evidence: ev('SES-02', `a long personal stop from ${stamp(at)} (your answer, CAN-07) with no order in hand`) });
   // SES-04: a Flex block breaks the orders by pickup at its start, always.
   for (const b of flex) breaks.push({ at: b.start, cause: 'flex', evidence: ev('SES-04', `a Flex block from ${stamp(b.start)} to ${stamp(b.end)}`) });
   breaks.sort((a, b) => a.at - b.at);
@@ -57,7 +59,7 @@ export function buildSessions(orders: readonly Order[], items: readonly Item[], 
         if (brk) {
           // A break and a long gap both end it: the break names the cause, and the certainty of the gap wins.
           const both = gap > SESSION_GAP_MS;
-          cur.endedBy = brk.cause; cur.confidence = brk.cause === 'home' && !both ? HOME_CONFIDENCE : 1;
+          cur.endedBy = brk.cause; cur.confidence = brk.cause !== 'flex' && !both ? HOME_CONFIDENCE : 1;
           cur.evidence = both ? [brk.evidence, gapEv] : [brk.evidence];
         } else { cur.endedBy = 'gap'; cur.evidence = [gapEv]; }
         sessions.push(cur);

@@ -13,7 +13,7 @@ const period = (id: string, vehicle: string, first: string, last: string | null)
 const dflt = (id: string, vehicle: string, first: string, last: string | null): OverlapDefault => ({ id, vehicle, first, last });
 const stop = (start: number, end: number): Stop => ({
   kind: 'stop', start, end, position: { value: { lat: 1, lng: 1 }, confidence: 1, evidence: [], source: 'visit' } as unknown as Stop['position'],
-  type: { value: 'unknown', confidence: 1, evidence: [], place: null } as unknown as Stop['type'], visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false,
+  type: { value: 'unknown', confidence: 1, evidence: [], place: null } as unknown as Stop['type'], visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null,
   events: [], confidence: 1, evidence: [], reviews: [],
 });
 const trip = (start: number, end: number, o: Partial<Trip> = {}): Trip => ({
@@ -186,7 +186,7 @@ describe('runPipeline with vehicles', () => {
   const none = runPipeline({ ...base, given });
   const strip = (items: Item[]) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
 
-  it('is version 18', () => { expect(PIPELINE_VERSION).toBe(18); });
+  it('is version 19', () => { expect(PIPELINE_VERSION).toBe(19); });
   it('empty vehicles give the assumed car, which only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [], periods: [], defaults: [] } } });
     expect(r).toEqual(none);
