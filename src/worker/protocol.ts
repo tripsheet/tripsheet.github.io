@@ -179,7 +179,11 @@ export interface WorkDayDetail {
   categoryRows: Record<number, TripAnswers>;
   /** SEG-07, REV-05 (design 0048): seq of a drive trip to the stored "No stop here" answers it carries, each with Undo. */
   noStopRows: Record<number, StoredAnswer[]>;
+  /** CAN-07, REV-05 (design 0050): seq of an unexplained stop to its four answers and the stored ones it follows, each with Undo. */
+  stopAnswerRows: Record<number, StopAnswers>;
 }
+/** CAN-07 (design 0050): the answers a stop's row offers and the stored ones it follows. */
+export interface StopAnswers { offers: Offer[]; answers: StoredAnswer[] }
 /** VEH-03 (a), CLS-13 (designs 0038, 0045): the per-trip answers a row offers; `text` names the stored answer. */
 export interface TripAnswers { offers: Offer[]; answer: { stored: StoredAnswer; text: string } | null }
 /** EVT-08 d, CAN-06 (design 0037): one DoorDash text of a day. */

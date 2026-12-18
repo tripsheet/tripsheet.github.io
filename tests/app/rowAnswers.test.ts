@@ -1,6 +1,6 @@
 // REV-05, CLS-13, VEH-03 (design 0045): a review item's buttons on a row hide the same buttons of the per-trip control.
 import { describe, expect, it } from 'vitest';
-import { controlHidden } from '../../src/app/rowAnswers';
+import { controlHidden, stopAnswerText } from '../../src/app/rowAnswers';
 
 const item = (offers: string[], undo: [string, string][]) => ({ offers: offers.map((kind) => ({ kind })), undo: undo.map(([kind, key]) => ({ kind, key })) });
 
@@ -13,5 +13,15 @@ describe('controlHidden', () => {
     expect(controlHidden([item(['tripVehicles'], [])], 'tripVehicles', 'k')).toEqual({ showAnswer: true, showOffers: false });
     expect(controlHidden([item(['tripVehicles'], [['tripVehicles', 'k']])], 'tripVehicles', 'k')).toEqual({ showAnswer: false, showOffers: false });
     expect(controlHidden([item([], [['tripVehicles', 'other']])], 'tripVehicles', 'k')).toEqual({ showAnswer: true, showOffers: true });
+  });
+});
+
+describe('stopAnswerText (CAN-07, design 0050)', () => {
+  it('names each answer; a personal answer says what it did', () => {
+    expect(stopAnswerText({ kind: 'gas', value: {} }, null)).toBe('Refueling');
+    expect(stopAnswerText({ kind: 'categories', value: { category: 'cancelled_order' } }, null)).toBe('Cancelled order');
+    expect(stopAnswerText({ kind: 'kept', value: { waiting: true } }, 'short')).toBe('Waiting for the next order: ignored in the IRS log');
+    expect(stopAnswerText({ kind: 'kept', value: {} }, 'short')).toBe('Personal stop: ignored in the IRS log');
+    expect(stopAnswerText({ kind: 'kept', value: {} }, 'long')).toBe('Personal stop: dash split here');
   });
 });

@@ -10,3 +10,14 @@ export function controlHidden(
     showOffers: !rowItems.some((q) => q.offers.some((o) => o.kind === kind)),
   };
 }
+
+/**
+ * CAN-07, REV-05 (design 0050): what an unexplained stop's row says about the answer it follows. `personal` is the stop's own `Stop.personal`
+ * (a "Personal stop" answer on a window with an order in hand is passed through as well).
+ */
+export function stopAnswerText(a: { kind: string; value: unknown }, personal: 'short' | 'long' | null): string {
+  if (a.kind === 'gas') return 'Refueling';
+  if (a.kind === 'categories') return 'Cancelled order';
+  if ((a.value as { waiting?: boolean }).waiting === true) return 'Waiting for the next order: ignored in the IRS log';
+  return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? 'Personal stop: ignored in the IRS log' : 'Personal stop: saved, but the question above stays open';
+}

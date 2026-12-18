@@ -5,7 +5,7 @@ import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { describe, ItemAnswers } from './ItemAnswers';
-import { controlHidden } from './rowAnswers';
+import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
@@ -166,6 +166,20 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'trip' && detail.categoryRows[seq] ? (
               <TripAnswer row={detail.categoryRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Change category" yours="Your category"
                 {...controlHidden(rowItems, 'categories', detail.categoryRows[seq].answer?.stored.key)} />
+            ) : null}
+            {/* CAN-07 (design 0050): the answer an unexplained stop follows, with Undo, and the four answers (optional on a short window; an open item shows its own buttons). */}
+            {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
+              <div className="vehicleanswer">
+                {detail.stopAnswerRows[seq].answers.map((a) => (
+                  <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+                ))}
+                {rowItems.some((q) => q.rule === 'CAN-07') ? null : (
+                  <details>
+                    <summary>What was this stop?</summary>
+                    {detail.stopAnswerRows[seq].offers.map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
+                  </details>
+                )}
+              </div>
             ) : null}
             {/* SEG-07 (design 0048): the stay the user said was no stop, with Undo; its stop row is gone, so the answer sits on the joined trip. */}
             {it.kind === 'trip' ? (detail.noStopRows[seq] ?? []).map((a) => (
