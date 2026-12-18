@@ -6,6 +6,8 @@ import { dateOf } from './vehicles';
 
 /** STO-15: what a cut removes, epoch ms, `from` included and `to` not; a prefix is `{ from: -Infinity, to }`. */
 export interface CutRange { from: number; to: number }
+/** STO-13: everything before `to`, the cut of a history removal. */
+export const before = (to: number): CutRange => ({ from: -Infinity, to });
 
 /** STO-15: `cut_ranges` as a list of `[from, to]` integer pairs in epoch ms: `0 <= from < to`, sorted, not overlapping (touching ranges are merged). */
 export type CutRanges = [number, number][];

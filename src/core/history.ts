@@ -1,4 +1,5 @@
 // STO-13 (design 0041): what stands in for removed history. Pure: no DOM, network, storage, clock or randomness.
+import type { CutRange } from './cleanup';
 import { tooManyGlitches, type DashcamFacts, type DashcamFile, type DayOffset, type FixKey } from './dashcam';
 import { cutDoorDash } from './doordash';
 import type { LatLng } from './geo';
@@ -75,27 +76,31 @@ export function factsOf(rows: readonly HistoryFactRow[]): PreservedFacts | null 
 }
 
 // ---- 5.3: the cut of each kind ----
-/** What a cut did to one file: `whole` (nothing to cut, or it cannot be cut safely), `remove` (no fact left) or the cut text. */
-export type CutOutcome = { kind: 'whole' } | { kind: 'remove' } | { kind: 'cut'; text: string };
+/**
+ * What a cut did to one file: `whole` (nothing to cut, or it cannot be cut safely; `held`: STO-15 (e) left it because a clock period in
+ * review or with an answer is in it), `remove` (no fact left) or the cut text.
+ */
+export type CutOutcome = { kind: 'whole'; held?: true } | { kind: 'remove' } | { kind: 'cut'; text: string };
 const outcome = (r: { text: string; left: number; changed: boolean } | null): CutOutcome =>
   r === null || !r.changed ? { kind: 'whole' } : r.left === 0 ? { kind: 'remove' } : { kind: 'cut', text: r.text };
 
-/** STO-13: DoorDash, a row read as an order delivered before `at` becomes an empty line. */
-export const cutDoorDashText = (text: string, at: number): CutOutcome => outcome(cutDoorDash(text, at));
-/** STO-13: Timeline, cut at the seam minus the vote window (SRC-06 c) by SRC-11's rule. */
-export const cutTimelineText = (text: string, at: number): CutOutcome => outcome(cutCopy(text, at - VOTE_WINDOW_MS));
+/** STO-13, STO-15: DoorDash, a row read as an order delivered inside `range` becomes an empty line. */
+export const cutDoorDashText = (text: string, range: CutRange): CutOutcome => outcome(cutDoorDash(text, range));
+/** STO-13: Timeline, a prefix is cut at the seam minus the vote window (SRC-06 c) by SRC-11's rule. STO-15 (e): a range is cut as it is. */
+export const cutTimelineText = (text: string, range: CutRange): CutOutcome =>
+  outcome(cutCopy(text, range.from === -Infinity ? { from: -Infinity, to: range.to - VOTE_WINDOW_MS } : range));
 
 /**
- * STO-13: texts, a message before `at` becomes `{"adress": <its sender>, "body": "", "time": <its time>, "type": 2}`, a sent message,
+ * STO-13, STO-15: texts, a message inside `range` becomes `{"adress": <its sender>, "body": "", "time": <its time>, "type": 2}`, a sent message,
  * which SRC-09 never reads, so indexes and the sender test stay. The caller checks the cut text with SRC-09's reader.
  */
-export function cutSmsText(text: string, at: number): CutOutcome {
+export function cutSmsText(text: string, range: CutRange): CutOutcome {
   let json: { listSms?: unknown };
   try { json = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as { listSms?: unknown }; } catch { return { kind: 'whole' }; }
   if (typeof json !== 'object' || json === null || !Array.isArray(json.listSms)) return { kind: 'whole' };
   let left = 0, changed = false;
   const list = (json.listSms as { adress: string; body: string; time: number; type: number }[]).map((m) => {
-    if (m.time >= at) { left++; return m; }
+    if (m.time >= range.to || m.time < range.from) { left++; return m; }
     if (m.type === 2 && m.body === '') return m;
     changed = true;
     return { adress: m.adress, body: '', time: m.time, type: 2 };
@@ -113,7 +118,7 @@ const BLOCK = 60, WINDOW = 3600, WINDOW_SIDE = (WINDOW - BLOCK) / 2;
  * blocks and windows of every later fix are those of the whole file. A fix of a period in review (time unknown) or of a period with a
  * clock answer that reaches `at` is never in the prefix. A file wholly more than 12 h before `at` is removed.
  */
-export function cutDashcamText(text: string, at: number, fileId: string, parsed: DashcamFile, facts: DashcamFacts): CutOutcome {
+function cutDashcamPrefix(text: string, at: number, fileId: string, parsed: DashcamFile, facts: DashcamFacts): CutOutcome {
   const all = [...parsed.fixes, ...parsed.glitches].sort((a, b) => a.origin.line - b.origin.line);
   const n = all.length;
   const known = new Map<number, number>(); // line -> corrected time
@@ -147,16 +152,66 @@ export function cutDashcamText(text: string, at: number, fileId: string, parsed:
   return { kind: 'cut', text: lines.join('\n') };
 }
 
-/** STO-13: the cut of one stored text by kind; dashcam needs its parsed file and the full run's clock periods. */
+/**
+ * STO-15 (e): dashcam, a range with a first instant. A fix whose corrected time (the full run's clock periods) is inside the range
+ * becomes an empty line, line numbers stay; so does a glitch line (SRC-06 b) between two such fixes. Every line of a clock period in
+ * review (time unknown) or with a clock answer stays, so its answer's key (its first fix) is found again. No margin or block alignment:
+ * the check shows what moves. A cut that would change SRC-06 (e)'s glitch decision leaves the file whole. Nothing left: removed. A file
+ * that holds such a period near the range and would not change is `whole` with `held`.
+ */
+function cutDashcamRange(text: string, range: CutRange, fileId: string, parsed: DashcamFile, facts: DashcamFacts): CutOutcome {
+  const all = [...parsed.fixes, ...parsed.glitches].sort((a, b) => a.origin.line - b.origin.line);
+  if (all.length === 0) return { kind: 'whole' };
+  const known = new Map<number, number>(), held = new Set<number>(); // line -> corrected time; lines of a period that stays
+  for (const p of facts.periods) {
+    for (const f of [...p.fixes, ...p.droppedFixes]) {
+      if (f.origin.fileId !== fileId) continue;
+      if (p.status === 'review' || p.status === 'answer') held.add(f.origin.line); else known.set(f.origin.line, f.time);
+    }
+  }
+  const inside = (t: number | undefined): boolean => t !== undefined && t >= range.from && t < range.to;
+  const glitchLines = new Set(parsed.glitches.map((g) => g.origin.line));
+  const gone = new Set<number>();
+  // The nearest known time before and after each line, in line order.
+  const before: (number | undefined)[] = [], after: (number | undefined)[] = [];
+  let last: number | undefined;
+  for (const [i, f] of all.entries()) { before[i] = last; last = known.get(f.origin.line) ?? last; }
+  last = undefined;
+  for (let i = all.length - 1; i >= 0; i--) { after[i] = last; last = known.get(all[i]!.origin.line) ?? last; }
+  for (const [i, f] of all.entries()) {
+    const line = f.origin.line;
+    if (held.has(line)) continue;
+    if (glitchLines.has(line) ? inside(before[i]) && inside(after[i]) : inside(known.get(line))) gone.add(line);
+  }
+  if (gone.size === 0) {
+    const times = [...known.values()];
+    const near = times.length === 0 || (Math.min(...times) < range.to && Math.max(...times) >= range.from);
+    return held.size > 0 && near ? { kind: 'whole', held: true } : { kind: 'whole' };
+  }
+  if (gone.size === all.length) return { kind: 'remove' };
+  const leftGlitches = [...glitchLines].filter((l) => !gone.has(l)).length;
+  const leftFixes = all.length - gone.size - leftGlitches;
+  if (tooManyGlitches(leftGlitches, leftFixes) !== tooManyGlitches(parsed.glitches.length, parsed.fixes.length)) return { kind: 'whole' };
+  const lines = text.split('\n');
+  for (const line of gone) if (line - 1 < lines.length && line > 1) lines[line - 1] = ''; // line 1 is the `$V02` tag
+  return { kind: 'cut', text: lines.join('\n') };
+}
+
+/** STO-13, STO-15: dashcam by `range`; a prefix (`from` is -Infinity) is STO-13's cut, a range with a first instant is STO-15 (e)'s. */
+export function cutDashcamText(text: string, range: CutRange, fileId: string, parsed: DashcamFile, facts: DashcamFacts): CutOutcome {
+  return range.from === -Infinity ? cutDashcamPrefix(text, range.to, fileId, parsed, facts) : cutDashcamRange(text, range, fileId, parsed, facts);
+}
+
+/** STO-13, STO-15: the cut of one stored text by kind; dashcam needs its parsed file and the full run's clock periods. */
 export function cutSource(
-  kind: HistorySourceKind, fileId: string, text: string, at: number,
+  kind: HistorySourceKind, fileId: string, text: string, range: CutRange,
   dashcam?: { parsed: DashcamFile; facts: DashcamFacts },
 ): CutOutcome {
   switch (kind) {
-    case 'timeline': return cutTimelineText(text, at);
-    case 'doordash': return cutDoorDashText(text, at);
-    case 'sms': return cutSmsText(text, at);
-    case 'dashcam': return dashcam === undefined ? { kind: 'whole' } : cutDashcamText(text, at, fileId, dashcam.parsed, dashcam.facts);
+    case 'timeline': return cutTimelineText(text, range);
+    case 'doordash': return cutDoorDashText(text, range);
+    case 'sms': return cutSmsText(text, range);
+    case 'dashcam': return dashcam === undefined ? { kind: 'whole' } : cutDashcamText(text, range, fileId, dashcam.parsed, dashcam.facts);
   }
 }
 

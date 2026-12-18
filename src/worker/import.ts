@@ -2,6 +2,7 @@
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
+import { before } from '../core/cleanup';
 import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
 import { createTimelineCompactor, timelineKeepFrom, upgradeCopy, type CompactResult } from '../core/timelineCompact';
@@ -173,7 +174,7 @@ export async function addSource(
   let keptFrom = p.keptFrom;
   // STO-13 (f): DoorDash and texts are cut at the history cutoff at import (a Timeline copy was, by the compactor; dashcam files after the run).
   if (p.cutoff !== null && (kind === 'doordash' || kind === 'sms')) {
-    const out = cutSource(kind, sha256, r.storedText ?? p.text, p.cutoff.ms);
+    const out = cutSource(kind, sha256, r.storedText ?? p.text, before(p.cutoff.ms));
     if (out.kind === 'remove') return refused(fileName, msgOlderThanCutoff(p.cutoff.date));
     if (out.kind === 'cut' && typeof readChecked(kind, sha256, out.text) !== 'string') { stored = new TextEncoder().encode(out.text); cutBefore = p.cutoff.ms; keptFrom = p.cutoff.date; }
   }

@@ -1,5 +1,6 @@
 // DoorDash CSV importer and union of overlapping exports (design 0009).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
+import type { CutRange } from './cleanup';
 import { utcFromParts } from './time';
 
 const DAY_NS = 24 * 3_600_000 * 1_000_000;
@@ -154,11 +155,11 @@ export function parseDoorDash(fileId: string, text: string): DoorDashParse {
 }
 
 /**
- * STO-13 (design 0041, 5.3): the text with every row read as an order delivered before `at` made an empty line, so row numbers
- * (SRC-05) do not change; the rest is kept byte for byte. `left` counts the orders delivered at or after `at`; null when the
+ * STO-13 (design 0041, 5.3), STO-15 (e): the text with every row read as an order delivered inside `range` made an empty line, so row
+ * numbers (SRC-05) do not change; the rest is kept byte for byte. `left` counts the orders delivered outside it; null when the
  * text is not a DoorDash export.
  */
-export function cutDoorDash(text: string, at: number): { text: string; left: number; changed: boolean } | null {
+export function cutDoorDash(text: string, range: CutRange): { text: string; left: number; changed: boolean } | null {
   const spans: [number, number][] = [];
   const records = parseCsv(text, spans);
   if (records === null || records.length < 2) return null;
@@ -170,7 +171,7 @@ export function cutDoorDash(text: string, at: number): { text: string; left: num
     if (r === 0) return;
     const t = rec[status]?.trim() === DELIVERED ? parseStamp(rec[del] ?? '') : null;
     if (t === null) return;
-    if (t.ms >= at) { left++; return; }
+    if (t.ms >= range.to || t.ms < range.from) { left++; return; }
     out += text.slice(last, spans[r]![0]);
     last = spans[r]![1];
     changed = true;

@@ -1,5 +1,6 @@
 // Removing old history and the history cutoff (design 0041; STO-13). Takes sqlite-wasm databases, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import { before, type CutRange } from '../core/cleanup';
 import { parseDashcam, type DashcamFacts, type DashcamFile } from '../core/dashcam';
 import { cutSource, extractFacts, keptDifference, localYearStart, type CutOutcome, type PreservedFacts, type PreservedFile } from '../core/history';
 import type { HomeResult } from '../core/places';
@@ -42,9 +43,9 @@ function candidateYears(items: readonly Item[], now: number, timeZone: string, c
 
 interface Cut { sha256: string; info: { id: number; kind: SourceKind; fileName: string }; stored: number; length: number; outcome: CutOutcome }
 
-/** The cut of every stored file at `at`, one file in memory at a time. `visit` sees each cut text and the stored length. */
+/** The cut of every stored file by `range`, one file in memory at a time. `visit` sees each cut text and the stored length. */
 async function cutAll(
-  vault: Database, at: number, facts: DashcamFacts, ids: readonly { id: number; sha256: string; kind: SourceKind; fileName: string }[],
+  vault: Database, range: CutRange, facts: DashcamFacts, ids: readonly { id: number; sha256: string; kind: SourceKind; fileName: string }[],
   each: (c: Cut, text: string | null) => Promise<void>,
 ): Promise<void> {
   for (const src of ids) {
@@ -58,7 +59,7 @@ async function cutAll(
       if (!r.ok) continue;
       dashcam = { parsed: r.file, facts };
     }
-    let outcome = cutSource(src.kind, src.sha256, text, at, dashcam);
+    let outcome = cutSource(src.kind, src.sha256, text, range, dashcam);
     // STO-13 (c): a cut copy its parser rejects leaves the file whole.
     if (outcome.kind === 'cut') {
       let ok = false;
@@ -84,7 +85,7 @@ export async function planHistory(vault: Database, work: Database, now: number):
     const k = localYearStart(year, inputs.timeZone);
     const at = seamOf(items, homeKnown, inputs.timeZone, k.ms);
     const choice: HistoryChoice = { year, date: k.date, frees: 0, cut: 0, removed: 0 };
-    await cutAll(vault, at, dash, sources, async (c, text) => {
+    await cutAll(vault, before(at), dash, sources, async (c, text) => {
       if (c.outcome.kind === 'remove') { choice.removed++; choice.frees += c.stored; }
       else if (c.outcome.kind === 'cut') { choice.cut++; choice.frees += Math.round(c.stored * (1 - (text?.length ?? 0) / Math.max(1, c.length))); }
     });
@@ -135,7 +136,7 @@ export async function removeHistory(vault: Database, work: Database, now: number
     let freed = 0;
     const names = { cut: [] as string[], removed: [] as string[] };
     const ids = [...l.stored.values()].map((s) => ({ id: s.id, sha256: s.sha256, kind: s.kind, fileName: s.fileName }));
-    await cutAll(vault, at, full.dashcam, ids, async (c, text) => {
+    await cutAll(vault, before(at), full.dashcam, ids, async (c, text) => {
       if (c.outcome.kind === 'whole') return;
       const fileFact: PreservedFile = { fileId: c.sha256, kind: c.info.kind, fileName: c.info.fileName };
       if (c.outcome.kind === 'remove') { touched.push(fileFact); cuts.set(c.sha256, null); removed.push(c.sha256); names.removed.push(c.info.fileName); freed += c.stored; return; }
