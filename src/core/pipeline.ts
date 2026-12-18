@@ -122,7 +122,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 9. Categories and review items (CLS, FLX, CAN, REV).
   const classified = classify({
     items: placed.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
-    answers: answers.categories, points: { facts, periods: dashcam.periods }, info, kept: stopAnswers, breaks,
+    answers: answers.categories, points: { facts, periods: dashcam.periods }, info, offers, kept: stopAnswers, breaks,
   });
   // 10. REV-08: the last step. Closed items leave; their stop or trip keeps its values and says why. Nothing after reads reviews.
   const items = classified.map((it): Item => {

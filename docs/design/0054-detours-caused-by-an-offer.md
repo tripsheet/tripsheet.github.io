@@ -7,8 +7,8 @@ questions to close on their own when the app can recognize this. Builds on desig
 (classification, CAN-04), 0018 (offers, EVT-08), 0050 (CAN-07) and 0053 (offer split of a part).
 Rules: CAN-04, CAN-06, EVT-08, REV-03.
 
-**Status: waiting for Kirill (section 8).** RULES.md is not changed by this note. The wording in
-section 3 goes into RULES.md in the implementation PR, after Kirill answers.
+**Status: accepted.** Kirill answered Q1 (a) and Q2 (a) on 2026-12-18 (D-76); the wording in section 3
+is in RULES.md.
 
 ## 1. Context
 
@@ -129,7 +129,7 @@ confidence and miles do not change.
 
 **CAN-04**, appended:
 
-> Explained by an offer (design 0054; D-xx): a trip this rule would send to review only records the
+> Explained by an offer (design 0054; D-76): a trip this rule would send to review only records the
 > ratio when a paired offer (EVT-08 a) explains the detour: its text time T lies from 60 s before
 > the trip's start to the trip's end; the chain the trip is on (Conventions) ends at the stop
 > holding that offer's pickup; the waypoint farthest from the straight line exists and its time
@@ -222,9 +222,9 @@ Golden impact (expected): fewer CAN-04 items; no category or distance changes; d
 unchanged. Deductible miles may grow by the `between_orders` and `between_gigs` trips that leave
 review. The PR lists each closed item so Kirill can check it on his data.
 
-## 8. Open questions
+## 8. Questions answered
 
-Questions for Kirill (needs-decision on #253). Written plainly; he answers in Russian in chat.
+Kirill answered on 2026-12-18: Q1 (a) and Q2 (a), the recommendations (D-76).
 
 **Q1. When the app sees that an offer caused a detour, what should the trip get?**
 

@@ -6,6 +6,7 @@ import { buildSessions } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 import fixture from '../fixtures/synthetic/SRC-09-EVT-08-offer-scenarios.json';
+import explains from '../fixtures/synthetic/CAN-04-offer-explains.json';
 
 interface Case extends DayScenario {
   name: string;
@@ -31,7 +32,7 @@ function run(c: Case, withTexts = true) {
   const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives } });
   const ci: ClassifyInput = {
     items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
-    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, kept: [], breaks: [],
+    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [], breaks: [],
   };
   const items = classify(ci);
   return { items, offers, info, built: tl.items, placed: placed.items, blocks: placed.blocks, dist, markers: offerMarkers(items, offers, info, dist) };
@@ -210,4 +211,27 @@ describe('EVT-08 readings', () => {
     const r = run(byName('CLS-15-offer-at-home'));
     expect(r.markers[0]!.position).toEqual((r.items[0] as Stop).position.value);
   });
+});
+
+describe('CAN-04: a detour a paired offer explains (design 0054, D-76)', () => {
+  const detour = (items: readonly Item[]): Trip => drives(items).find((t) => t.start <= at(30) && t.end >= at(30))!;
+  for (const c of (explains as unknown as { cases: (Case & { explained: boolean })[] }).cases) {
+    it(`${c.name}: ${c.explained ? 'ratio only, no question' : 'the question stays'}; categories and miles unchanged`, () => {
+      const r = run({ ...c, categories: [], offerPoints: 0 }), plain = run({ ...c, categories: [], offerPoints: 0 }, false);
+      expect(checkTimeline(r.items)).toEqual([]);
+      expect(detour(plain.items).reviews.map((x) => x.rule)).toContain('CAN-04');
+      expect(detour(r.items).reviews.some((x) => x.rule === 'CAN-04')).toBe(!c.explained);
+      expect(cats(r.items)).toEqual(cats(plain.items));
+      expect(drives(r.items).map((t) => t.distance!.value)).toEqual(drives(plain.items).map((t) => t.distance!.value));
+      // only CAN-04 items differ
+      const others = (items: readonly Item[]) => reviewRules(items).filter((x) => x !== 'trip:CAN-04');
+      expect(others(r.items)).toEqual(others(plain.items));
+      if (c.explained) {
+        const note = detour(r.items).category!.evidence.find((e) => e.rule === 'CAN-04')!.note;
+        expect(note).toContain('explained by the order offer');
+        expect(note).toContain('Pizza Place');
+        expect(note).toContain('Exit Diner'); // Q2 a: the venue is listed, not asked
+      }
+    });
+  }
 });
