@@ -7,9 +7,9 @@ import { cutDashcamText, cutDoorDashText, cutSmsText, cutTimelineText } from '..
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline } from '../../src/core/timeline';
 import { expand } from '../helpers/dashcamScenario';
-import timelineText from '../fixtures/synthetic/STO-15-timeline.json?raw';
-import doordashText from '../fixtures/synthetic/STO-15-doordash.csv?raw';
-import smsText from '../fixtures/synthetic/STO-15-sms.json?raw';
+import timelineText from '../fixtures/synthetic/STO-13-timeline.json?raw';
+import doordashText from '../fixtures/synthetic/STO-13-doordash.csv?raw';
+import smsText from '../fixtures/synthetic/STO-13-sms.json?raw';
 
 const D = (s: string): number => Date.parse(s);
 const range = (from: string, to: string): CutRange => ({ from: D(from), to: D(to) });

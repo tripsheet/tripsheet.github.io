@@ -12,9 +12,9 @@ import { MSG_NEEDS_RECOMPUTE, removeHistory, resetHistory } from '../../src/work
 import { readItems } from '../../src/worker/days';
 import { recompute } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
-import timelineText from '../fixtures/synthetic/STO-15-timeline.json?raw';
-import doordashText from '../fixtures/synthetic/STO-15-doordash.csv?raw';
-import smsText from '../fixtures/synthetic/STO-15-sms.json?raw';
+import timelineText from '../fixtures/synthetic/STO-13-timeline.json?raw';
+import doordashText from '../fixtures/synthetic/STO-13-doordash.csv?raw';
+import smsText from '../fixtures/synthetic/STO-13-sms.json?raw';
 
 const TZ = 'America/New_York';
 const NOW = Date.UTC(2026, 11, 13, 12);
