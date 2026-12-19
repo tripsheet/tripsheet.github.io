@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
-import { activityMeters } from '../../src/core/track';
+import { activityMeters, pathMeters, pointsIn } from '../../src/core/track';
 import { buildTimeline, checkTimeline, findRuns, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { assignVehicles } from '../../src/core/vehicles';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
@@ -53,7 +53,13 @@ function assertValid(sc: DayScenario, label: string): void {
     }
   });
   for (const [k, sum] of share) {
-    const total = activityMeters(input.facts.activities[k]!, input.facts.points).meters!;
+    const a = input.facts.activities[k]!;
+    let total = activityMeters(a, input.facts.points).meters!;
+    // DIST-02 (issue #269): a bugged activity's total is the path joined to the stops around its trips, not to Google's points.
+    if (activityMeters(a, input.facts.points).dist02) {
+      const idx = tl.items.flatMap((it, i) => it.kind === 'trip' && it.activities.includes(k) ? [i] : []);
+      total = pathMeters([(tl.items[idx[0]! - 1] as Stop).position.value, ...pointsIn(input.facts.points, a.start, a.end), (tl.items[idx[idx.length - 1]! + 1] as Stop).position.value]);
+    }
     expect(sum, `${label}: activity ${k}`).toBeLessThanOrEqual(total + 1e-6);
   }
 }
