@@ -23,7 +23,8 @@ const keyFromHash = (): string | null => dayHash(window.location.hash)?.key ?? n
 const seqFromHash = (): number | null => dayHash(window.location.hash)?.seq ?? null;
 const placeFromHash = (): boolean => dayHash(window.location.hash)?.place === true;
 /** Pick mode (VEN-07, design 0055): the row being placed and the pin. */
-interface Placing { seq: number; store: string; at: { lat: number; lng: number } }
+/** `shown`: the pin is on the map; `moved`: the user moved it; `first`: the store has no hand-placed venue yet (VEN-07, design 0055). */
+interface Placing { seq: number; store: string; at: { lat: number; lng: number }; shown: boolean; moved: boolean; first: boolean }
 
 /** FLX-01 (design 0036): the mark's times; the full date and time when it reaches outside the shown day. */
 function markText(m: StoredAnswer, items: WorkDayDetail['items'], timeZone: string): string {
@@ -107,7 +108,7 @@ export function WorkDays() {
     const row = detail?.data.placeRows[seq], it = detail?.data.items[seq - detail.first];
     if (!row || it?.kind !== 'stop') return;
     setCursor(null); setSelected(seq); setMarking(null);
-    setPlacing({ seq, store: row.store, at: it.position.value }); // for a placed store the stop already sits at the placed point
+    setPlacing({ seq, store: row.store, at: it.position.value, shown: false, moved: false, first: row.placed === null }); // for a placed store the stop already sits at the placed point
   };
   useEffect(() => { // after the clearing effect above, so the link wins
     if (!wantPlace || !detail || detail.key !== day?.key) return;
@@ -251,11 +252,11 @@ export function WorkDays() {
               </div>
               <div className="map">
                 <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select}
-                  {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at })), onFailed: () => setPlacing(null) } } : {})} />
+                  {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at, moved: true })), onShown: () => setPlacing((p) => (p === null ? p : { ...p, shown: true })), onFailed: () => setPlacing(null) } } : {})} />
                 {placing ? (
                   <div className="marks">
                     <p>Placing {placing.store}. Drag the pin or tap the map where the store is. Every guessed pickup stop of {placing.store}, on any date, moves here.</p>
-                    <button type="button" disabled={busy} onClick={() => send([{ kind: 'venues', value: { store: placing.store, position: placing.at } }], [])}>Save</button>
+                    <button type="button" disabled={busy || !placing.shown || (placing.first && !placing.moved)} onClick={() => send([{ kind: 'venues', value: { store: placing.store, position: placing.at } }], [])}>Save</button>
                     <button type="button" onClick={() => setPlacing(null)}>Cancel</button>
                   </div>
                 ) : null}

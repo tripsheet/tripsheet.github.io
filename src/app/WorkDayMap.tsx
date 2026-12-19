@@ -3,9 +3,9 @@
 import { useMemo } from 'react';
 import type { WorkDayDetail } from '../worker/protocol';
 import { textLabel } from './dayTexts';
-import MapView, { type MapData, type Pick, type Pos } from './MapView';
+import MapView, { type MapData, type PinPick, type Pos } from './MapView';
 
-interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: Pick }
+interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick }
 
 const DOT_OFFSET = 0.00008; // degrees (about 9 m): pickup and delivery dots sit around their stop
 

@@ -13,8 +13,8 @@ export interface Collection { type: 'FeatureCollection'; features: Feature[] }
  */
 export interface MapData { lines: Collection; stops: Collection }
 /** VEN-07 (design 0055): pick mode. A draggable pin with no label at `at`; a tap on the map moves it instead of selecting a row. */
-export interface Pick { at: { lat: number; lng: number }; onMove: (p: { lat: number; lng: number }) => void; onFailed: () => void }
-interface Props { data: MapData; pick?: Pick; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
+export interface PinPick { at: { lat: number; lng: number }; onMove: (p: { lat: number; lng: number }) => void; onFailed: () => void; /** The pin is on the map (Save waits for it). */ onShown: () => void }
+interface Props { data: MapData; pick?: PinPick; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
 
 const EMPTY: Collection = { type: 'FeatureCollection', features: [] };
 
@@ -98,6 +98,7 @@ export default function MapView({ data, scope, onSelect, pick }: Props) {
     const pin = new lib.current.Marker({ draggable: true }).setLngLat([at.lng, at.lat]).addTo(m);
     pin.on('dragend', () => { const p = pin.getLngLat().wrap(); pickRef.current?.onMove({ lat: p.lat, lng: p.lng }); });
     marker.current = pin;
+    pickRef.current?.onShown();
     return () => { pin.remove(); marker.current = null; };
   }, [picking, tick]);
   useEffect(() => { if (pick) marker.current?.setLngLat([pick.at.lng, pick.at.lat]); }, [pick?.at.lat, pick?.at.lng]); // eslint-disable-line react-hooks/exhaustive-deps
