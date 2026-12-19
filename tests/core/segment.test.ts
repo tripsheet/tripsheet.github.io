@@ -54,10 +54,11 @@ function assertValid(sc: DayScenario, label: string): void {
   });
   for (const [k, sum] of share) {
     const a = input.facts.activities[k]!;
-    let total = activityMeters(a, input.facts.points).meters!;
+    const am = activityMeters(a, input.facts.points);
+    let total = am.meters!;
     // DIST-02 (issue #269): a bugged activity's total is the path joined to the stops around its trips, not to Google's points.
-    if (activityMeters(a, input.facts.points).dist02) {
-      const idx = tl.items.flatMap((it, i) => it.kind === 'trip' && it.activities.includes(k) ? [i] : []);
+    if (am.dist02) {
+      const idx = tl.items.flatMap((it, i) => it.kind === 'trip' && it.mode === 'drive' && it.distance!.source === 'activity' && it.activities.length === 1 && it.activities[0] === k ? [i] : []);
       total = pathMeters([(tl.items[idx[0]! - 1] as Stop).position.value, ...pointsIn(input.facts.points, a.start, a.end), (tl.items[idx[idx.length - 1]! + 1] as Stop).position.value]);
     }
     expect(sum, `${label}: activity ${k}`).toBeLessThanOrEqual(total + 1e-6);
