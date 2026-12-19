@@ -28,10 +28,18 @@ describe('VEN-07: a store placed by hand moves its interpolated pickup stop (des
     expect(checkTimeline(without.items)).toEqual([]);
   });
 
-  it('regression (miles): placing keeps every drive measured and moves no stop but the placed one', () => {
+  it('regression (miles): the two parts around the split stop are measured to the pin, every other trip and stop stays as it was', () => {
     const a = driveMeters(without.items), b = driveMeters(placed.items);
     expect(b).toHaveLength(a.length);
-    expect(b.every((m) => m > 0)).toBe(true);
     expect(without.items.length).toBe(placed.items.length);
+    // Without the venue the split stop sits on the drive's line: the two parts add up to the one drive (DIST-05, 4677.0 m).
+    expect(a[3]).toBeCloseTo(2338.526, 2); expect(a[4]).toBeCloseTo(2338.474, 2);
+    // With the venue 3 km off that line each part is measured to the pin (DIST-05 re-measures the parts; whether the share
+    // should follow a moved split stop instead is Q4 of design 0055, not built), so the pair no longer adds up to the old drive.
+    expect(b[3]).toBeCloseTo(6694.575, 2); expect(b[4]).toBeCloseTo(6694.526, 2);
+    expect(b.slice(0, 3)).toEqual(a.slice(0, 3)); // every earlier drive is untouched
+    expect(a.slice(0, 3).map((m) => Math.round(m))).toEqual([3150, 3150, 3150]);
+    const at = (items: readonly { kind: string }[]) => (items as Stop[]).filter((x) => x.kind === 'stop' && x !== splitOf(items)).map((x) => [x.start, x.end, x.position.value]);
+    expect(at(placed.items)).toEqual(at(without.items)); // no stop but the placed one moves
   });
 });
