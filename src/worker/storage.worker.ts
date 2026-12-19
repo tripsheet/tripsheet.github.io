@@ -12,6 +12,7 @@ import { applyAnswer, readQueue } from './queue';
 import { applySetup, readSetup } from './setup';
 import { readLog, readReport, readTrace } from './report';
 import { checkCleanup, readAction, readCleanupMenu, runCleanup } from './cleanup';
+import { runServiceCall } from './service';
 import { planHistory, removeHistory, resetHistory } from './history';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
@@ -149,6 +150,9 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: cleanup.status, cleanup });
           break;
         }
+        case 'serviceCacheGet': case 'serviceCachePut': case 'serviceReserve': case 'serviceSpend':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), service: runServiceCall(vault, req) }); // NET-03, NET-04
+          break;
         case 'setupWrite':
           scope.postMessage({ id, ok: true, ...(await applySetup(vault, work, now, () => crypto.randomUUID(), req)) });
           break;
