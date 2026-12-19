@@ -7,7 +7,7 @@ import { CATEGORIES, type Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
-import { roadPlan, type RoadPlan } from '../core/road';
+import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
 import type { PreservedFacts } from '../core/history';
@@ -16,7 +16,7 @@ import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop, Trip } from '../core/segment';
 import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
-import { cutoffMs, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
+import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import type { DayText, Offer, StopAnswers, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -489,7 +489,21 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone),
-    roadRows: roadRows(readAnswers(vault, ['roads']), items, req.first, roadSeqs(work, req.first, req.last), timeZone) };
+    ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) };
+}
+
+/** DIST-09: the day's road rows, and the matched route of each accepted answer whose service answer is still saved (issue #266). */
+function roadParts(vault: Database, items: readonly Item[], first: number, plans: readonly number[], timeZone: string): Pick<WorkDayDetail, 'roadRows' | 'roadRoutes'> {
+  const rows = roadRows(readAnswers(vault, ['roads']), items, first, plans, timeZone);
+  const roadRoutes: Record<number, [number, number][][]> = {};
+  for (const [seq, r] of Object.entries(rows)) {
+    const v = r.answer?.value as RoadAnswer | undefined;
+    if (v === undefined) continue;
+    const entry = getServiceCache(vault, v.cacheKey);
+    const routes = entry === null ? [] : matchRoutes(entry.answer, v.sent);
+    if (routes.length > 0) roadRoutes[Number(seq)] = routes;
+  }
+  return { roadRows: rows, roadRoutes };
 }
 
 const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01

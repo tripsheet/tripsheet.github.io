@@ -26,7 +26,7 @@ beforeEach(async () => {
 /** An invented OSRM answer for a plan: every coordinate matched in one matching, each leg `leg` meters. */
 const answerFor = (plan: RoadPlan, leg: number): string => JSON.stringify({
   code: 'Ok',
-  matchings: [{ confidence: 0.9, distance: 1, geometry: '_c`|@_c`|@', legs: Array.from({ length: plan.coordinates - 1 }, () => ({ distance: leg })) }],
+  matchings: [{ confidence: 0.9, distance: 1, geometry: '_c`|@_c`|@_ibE_ibE', legs: Array.from({ length: plan.coordinates - 1 }, () => ({ distance: leg })) }],
   tracepoints: Array.from({ length: plan.coordinates }, (_, k) => ({ matchings_index: 0, waypoint_index: k })),
 });
 const firstPlan = (): { seq: number; plan: RoadPlan } => {
@@ -53,6 +53,11 @@ describe('DIST-09 accept and undo', () => {
     // The day view shows the answer with Undo on the trip's row, and no button any more.
     const detail = readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: readItems(work).length - 2 })!;
     expect(detail.roadRows[seq]).toMatchObject({ plan: false, answer: { kind: 'roads', key: stored[0]!.key } });
+    // Issue #266: the map draws the matched route of the saved answer; with the saved answers cleared (D-78) it falls back.
+    expect(detail.roadRoutes[seq]).toHaveLength(1);
+    expect(detail.roadRoutes[seq]![0]).toHaveLength(2);
+    clearServiceCache(vault);
+    expect(readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: readItems(work).length - 2 })!.roadRoutes).toEqual({});
     await applyAnswer(vault, work, 3000, () => 'x', { computedAt: computedAt(work), put: [], remove: [{ kind: 'roads', key: stored[0]!.key }] });
     expect((readItems(work)[seq] as Trip).distance!.value).toBe(before);
     expect(readAnswers(vault, ['roads'])).toEqual([]);

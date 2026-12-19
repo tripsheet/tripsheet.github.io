@@ -195,6 +195,8 @@ export interface WorkDayDetail {
   placeRows: Record<number, { store: string; placed: StoredAnswer | null }>;
   /** DIST-09 (design 0004): seq of a drive trip that offers Road distance (`plan`) or follows an accepted one (`answer`, with Undo). */
   roadRows: Record<number, { plan: boolean; answer: StoredAnswer | null }>;
+  /** DIST-09 (issue #266): seq of a trip with an accepted road distance to the matched route of its saved answer, [lat, lng] lines; absent when the answer is not saved (D-78). */
+  roadRoutes: Record<number, [number, number][][]>;
 }
 /** CAN-07 (design 0050): the answers a stop's row offers and the stored ones it follows. */
 export interface StopAnswers { offers: Offer[]; answers: StoredAnswer[] }
