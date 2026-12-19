@@ -385,3 +385,34 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     expect(() => doImport(vault, text, NOW, true)).not.toThrow();
   });
 });
+
+// ---- Design 0055: the service cache and budget are not exported and import leaves them alone ----
+describe('STO-05 NET-04 service tables', () => {
+  const addCache = (db: Database): void => {
+    db.exec({ sql: "INSERT INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, 'osrm', '/r', 1, 'x')", bind: ['b'.repeat(64)] });
+    db.exec("INSERT INTO service_budget (service, day, queries, bytes) VALUES ('overpass', '2026-12-19', 3, 4)");
+  };
+
+  it('the export holds no cache or budget table, and a cache row does not change it', () => {
+    fill(vault);
+    const before = exportVault(vault, NOW);
+    addCache(vault);
+    const after = exportVault(vault, NOW);
+    expect(after).toBe(before);
+    expect(Object.keys(JSON.parse(after).tables)).toEqual(['answer', 'setting', 'history_fact']);
+  });
+
+  it('a schema 5 file still imports, with and without replace, and the local cache and budget stay', async () => {
+    fill(vault);
+    const o = JSON.parse(exportVault(vault, NOW));
+    o.schema = 5;
+    const target = await fresh();
+    addCache(target);
+    doImport(target, JSON.stringify(o));
+    expect(readAnswers(target, ['categories'])).toHaveLength(1);
+    putAnswer(target, 'notHome', { lat: 1, lng: 2 });
+    doImport(target, JSON.stringify(o), NOW, true);
+    expect(target.selectValue('SELECT count(*) FROM service_cache')).toBe(1);
+    expect(target.selectObjects('SELECT queries, bytes FROM service_budget')).toEqual([{ queries: 3, bytes: 4 }]);
+  });
+});

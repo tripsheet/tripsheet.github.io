@@ -38,7 +38,7 @@ Folders appear when the first code needs them; do not create empty structure ahe
 | Layer | Holds | On a new pipeline version |
 | --- | --- | --- |
 | Raw sources | Imported files as they are, except a Timeline export, stored as a compact copy from the cutoff year on, and a texts file with other senders (D-53, D-45), kept gzip-compressed (D-58, STO-12); an older file that adds nothing is removed after an import (STO-09) | Kept; parsed again |
-| Vault | User labels for places, geocoding and venue lookup cache, venue registry, answers to review questions, Amazon Flex marks, vehicles with in-use periods, odometer readings, settings | Kept; versioned schema with migrations |
+| Vault | User labels for places, the external-service cache and daily budget counts (NET-03, NET-04), venue registry, answers to review questions, Amazon Flex marks, vehicles with in-use periods, odometer readings, settings | Kept; versioned schema with migrations |
 | Working DB | Stops, trips, attached order events, classifications, review queue, report tables | Dropped and rebuilt from raw sources and the vault |
 
 - Files (design 0020): `/vault.sqlite3` holds the vault and the raw sources (rows with the bytes as
@@ -73,8 +73,24 @@ Every step is deterministic given its inputs. Each inference records the rule ID
 
 ## External services
 
-All calls go through one client in src/services with a per-service rate limiter and a cache in the vault.
-Every host must also be allowed in the CSP (vite.config.ts).
+All calls go through one client in src/services with a per-service rate limiter and a cache in the vault
+(design 0055; NET-01 to NET-05). Every host must also be allowed in the CSP (vite.config.ts), by the task that
+first calls it.
+
+- One client for the app, on the main thread; only src/services and the service worker name a network API
+  (a test scans src). The storage worker only keeps the client's two vault tables.
+- Each service has one policy: base URL, method, interval, daily budget, cache lifetime, timeout, headers. A
+  request to a service without a policy is refused.
+- Requests of one service run one at a time, at least the interval apart. Every request sends the page origin
+  as Referer to identify the app (a page cannot set User-Agent), omits credentials and refuses redirects. No
+  retries and no background work.
+- Overpass's daily budget is counted per UTC day in the vault table `service_budget`, so a reload keeps it;
+  over it, a request is refused with a reason the caller can show.
+- Successful answers of GET services are cached in the vault table `service_cache`, keyed by the SHA-256 of
+  service and path: Nominatim and OSRM forever, Overpass 180 days; assistant answers are never cached. The cache
+  is not exported or backed up; vault import and restore leave it alone.
+- A failure (refused, over budget, offline, network, timeout, HTTP status, bad answer, storage) comes back typed,
+  with a fixed message; nothing from a failure is cached.
 
 | Service | Use | Policy limits we must respect |
 | --- | --- | --- |

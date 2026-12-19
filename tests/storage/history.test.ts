@@ -38,8 +38,8 @@ const sourceRows = async (): Promise<void> => {
 
 describe('STO-13 vault schema 4', () => {
   it('migration 4 adds cut_before and history_fact with the STO-08 triggers; a removal makes the export reminder due', async () => {
-    expect(VAULT_MIGRATIONS.length).toBe(5);
-    expect(vault.selectValue('PRAGMA user_version')).toBe(5);
+    expect(VAULT_MIGRATIONS.length).toBe(6);
+    expect(vault.selectValue('PRAGMA user_version')).toBe(6);
     expect(vault.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'history_fact%' ORDER BY name"))
       .toEqual(['history_fact_changed_delete', 'history_fact_changed_insert', 'history_fact_changed_update']);
     await sourceRows();

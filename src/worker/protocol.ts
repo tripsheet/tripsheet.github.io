@@ -14,6 +14,7 @@ import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ReplacedSource } from './recompute';
+import type { ServiceCall, ServiceReply } from './service';
 
 export interface StorageStatus {
   vaultSchema: number;
@@ -70,7 +71,9 @@ export type StorageRequest = { id: number } & (
   /** Design 0041 (STO-13): what each year's removal frees; the removal of everything before January 1 of `year`; the cutoff's reset. */
   | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' }
   /** Design 0051 (STO-15): the check of an advanced cleanup (read-only), and its commit with the changes the check showed. */
-  | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup });
+  | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup }
+  /** Design 0055 (NET-03, NET-04): the shared service client's cache and budget in the vault. */
+  | ServiceCall);
 
 // ---- Report (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09) ----
 /** A figure with its trip list replaced by the length; the trips come by `reportTrace`. */
@@ -302,6 +305,7 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; history: HistoryResult }
   | { id: number; ok: true; status: StorageStatus; cleanup: CleanupCheck }
   | { id: number; ok: true; status: StorageStatus; menu: CleanupMenu }
+  | { id: number; ok: true; status: StorageStatus; service: ServiceReply }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

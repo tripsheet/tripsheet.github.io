@@ -3,6 +3,8 @@ import type { CleanupChanges } from '../core/cleanup';
 import type { AnswerKind } from '../storage/vault';
 import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ImportConfirm } from '../storage/vaultFile';
+import type { ServiceStore } from '../services/client';
+import type { ServiceReply } from './service';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
 import type { FirstCarQuestion, HistoryPlan, HistoryResult, ImportSummary, OverlapRange, QueueIndex, ReportIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, TracePage, LogPage, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
@@ -20,7 +22,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu; service?: ServiceReply }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number, checking: boolean) => void>();
 /** STO-10, SRC-12: who wants to know which file inside an archive is read. */
@@ -49,7 +51,7 @@ function start(): void {
     entryOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('sources' in m ? { sources: m.sources } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('sources' in m ? { sources: m.sources } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}), ...('service' in m ? { service: m.service } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -108,6 +110,26 @@ export const runAdvancedCleanup = (action: CleanupAction, checked: CheckedCleanu
   if (!r.cleanup) throw new Error('No answer from storage.');
   return r.cleanup;
 });
+
+/** NET-03, NET-04: the vault side of the shared service client (design 0055); every call goes through the worker's one request chain. */
+const serviceReply = async (req: Parameters<typeof request>[0]): Promise<ServiceReply> => {
+  const r = await request(req);
+  if (!r.service) throw new Error('No answer from storage.');
+  return r.service;
+};
+export const serviceStore: ServiceStore = {
+  async get(key) {
+    const r = await serviceReply({ type: 'serviceCacheGet', key });
+    return 'entry' in r ? r.entry : null;
+  },
+  async put(e) { await serviceReply({ type: 'serviceCachePut', ...e }); },
+  async reserve(service, day, maxQueries, maxBytes) {
+    const r = await serviceReply({ type: 'serviceReserve', service, day, maxQueries, maxBytes });
+    if (!('verdict' in r)) throw new Error('No answer from storage.');
+    return r.verdict;
+  },
+  async spend(service, day, bytes) { await serviceReply({ type: 'serviceSpend', service, day, bytes }); },
+};
 
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
 /** OUT-11: the work days and weeks of the working DB. */

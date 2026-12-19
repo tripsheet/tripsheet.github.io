@@ -70,7 +70,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T1.1b | Segments straddling the previous import's end were dropped | Not applicable: no import boundary, full rebuild (D-12); overlaps are SRC-07 |
 | T1.1c | Wider radius for applying a place label; crash checkpoint for imports | LOC-03 (label radius); the checkpoint is not applicable (disposable working DB, D-12) |
 | T1.2 | A store seeded from an interpolated position jumped silently to the first real one | VEN-02, VEN-03 |
-| T1.3 | Routing cache thread safety | Not applicable: one shared client with rate limiter and cache (ARCHITECTURE.md, External services) |
+| T1.3 | Routing cache thread safety | Not applicable: one shared client with rate limiter and cache in one tab (NET-01, NET-02, NET-04; design 0055) |
 | T1.4 | An order event beats home proximity when typing a short stop | SEG-10 (home stays under 2 h with an order event are typed by the event), CLS-06 |
 | T1.5 | Pickup/delivery pairing shown on a stop | EVT-04 |
 | T2.1 | "Near a known store" for cancelled orders uses the store's learned radius plus a buffer | CLS-07, store match distance (RULES.md, Conventions) |
@@ -193,7 +193,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.96 | Merge same-place stops across a data gap | SEG-04 |
 | T6.97 | Continuity audit of the stop and leg chain | SEG-01 |
 | T6.98 | Same-place merge distance | SEG-04 |
-| T7.1 | Persistent routing cache, budget, rebuild a trip's route on request | DIST-06, DIST-09 |
+| T7.1 | Persistent routing cache, budget, rebuild a trip's route on request | DIST-06, DIST-09; cache and budget: NET-03, NET-04 (design 0055) |
 | T7.2 | Explicit stage table in the import function | Not applicable: v1 code structure (no repair stages, SEG-01) |
 | T7.3 | Plaza clustering with DBSCAN | Dropped (D-01) |
 | T7.4 | Threshold report script | Replaced by the golden runner (`npm run golden`) and its threshold procedure: thresholds are judged on golden datasets (D-11; design 0016) |
