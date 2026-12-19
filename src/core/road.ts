@@ -72,30 +72,34 @@ export interface RoadAnswer extends TimeRange {
 export const roadEligible = (it: Item): it is Trip & { distance: Distance } =>
   it.kind === 'trip' && it.mode === 'drive' && it.distance !== null && it.distance.source !== 'track' && it.distance.source !== 'road';
 
+/** The Timeline's points: `points` (timelinePath, the waypoints DIST-09 sends, Conventions) and DIST-11's track (raw positions too, which DIST-07 d measures). */
+export interface RoadPoints { points: readonly TimedPoint[]; track: readonly TimedPoint[] }
+
 /** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
-function routePieces(t: Trip, from: Stop, to: Stop, track: readonly TimedPoint[], periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
+function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
   const A: Vertex = { p: from.position.value, time: t.start, kind: 'stop' };
   const B: Vertex = { p: to.position.value, time: t.end, kind: 'stop' };
   if (t.distance?.source !== 'track_gaps') {
-    const points = pointsIn(track, t.start, t.end);
-    return { pieces: [{ a: A, b: B, points, meters: pathMeters([A.p, ...points, B.p]) }], kept: 0, track: 0 };
+    // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.
+    return { pieces: [{ a: A, b: B, points: pointsIn(path, t.start, t.end), meters: pathMeters([A.p, ...pointsIn(track, t.start, t.end), B.p]) }], kept: 0, track: 0 };
   }
   // The walk of DIST-07 c, d (core/distance.ts, measureTrip): the dashcam parts' track, every other stretch a join.
   const pieces: RawPiece[] = [];
-  let cursor = A, pending: TimedPoint[] = [], kept = 0, trackLen = 0;
+  // `pending`: the join's track points, as DIST-07 d measures it; `waypoints`: its path points, which a routed gap sends.
+  let cursor = A, pending: TimedPoint[] = [], waypoints: TimedPoint[] = [], kept = 0, trackLen = 0;
   const join = (next: Vertex): void => {
     const meters = pathMeters([cursor.p, ...pending, next.p]);
-    if (next.time - cursor.time > GAP_MS) pieces.push({ a: cursor, b: next, points: pending, meters });
+    if (next.time - cursor.time > GAP_MS) pieces.push({ a: cursor, b: next, points: waypoints, meters });
     else kept += meters;
   };
   for (const part of t.parts) {
     const fixes = part.source === 'dashcam' ? pointsIn(periods[part.period]?.fixes ?? [], part.start, part.end) : [];
-    if (fixes.length === 0) { pending.push(...pointsIn(track, part.start, part.end)); continue; }
+    if (fixes.length === 0) { pending.push(...pointsIn(track, part.start, part.end)); waypoints.push(...pointsIn(path, part.start, part.end)); continue; }
     join({ p: fixes[0]!, time: fixes[0]!.time, kind: 'fix' });
     trackLen += trackMeters(fixes, part.start, part.end);
     const last = fixes[fixes.length - 1]!;
     cursor = { p: last, time: last.time, kind: 'fix' };
-    pending = [];
+    pending = []; waypoints = [];
   }
   join(B);
   return { pieces, kept: kept + trackLen, track: trackLen };
@@ -109,9 +113,9 @@ const sec = (ms: number): number => Math.round(ms / 1000);
  * Anchors are listed once and never dropped; the other points are thinned to an even spacing so that at most
  * MAX_COORDINATES go; timestamps are seconds since the first coordinate and strictly increase.
  */
-export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, track: readonly TimedPoint[], periods: readonly { fixes: readonly TimedPoint[] }[]): RoadPlan | null {
+export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadPlan | null {
   if (!roadEligible(t) || from?.kind !== 'stop' || to?.kind !== 'stop') return null;
-  const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, track, periods);
+  const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, pts, periods);
   const line = haversineMeters(from.position.value, to.position.value);
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
   const base = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, kept, track: trackLen, line, carry: t.carryInMeters, current };
@@ -279,7 +283,7 @@ export interface RoadApplied {
  * a trip. A fitting trip takes the accepted meters with confidence 1, and its distance review items are resolved. A
  * stale answer raises one review on each overlapping drive trip the dashcam does not cover.
  */
-export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadAnswer[], track: readonly TimedPoint[], periods: readonly { fixes: readonly TimedPoint[] }[]): RoadApplied {
+export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadAnswer[], pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadApplied {
   const out = [...items];
   const reviews: Review[] = [];
   const obsolete: RoadAnswer[] = [];
@@ -290,7 +294,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     let g = gapsOf.get(i);
     if (g === undefined) {
       const t = items[i] as Trip;
-      const r = routePieces(t, items[i - 1] as Stop, items[i + 1] as Stop, track, periods);
+      const r = routePieces(t, items[i - 1] as Stop, items[i + 1] as Stop, pts, periods);
       g = { gaps: t.distance?.source === 'track_gaps' ? r.pieces.map((p) => ({ start: p.a.time, end: p.b.time })) : [], track: r.track };
       gapsOf.set(i, g);
     }

@@ -8,6 +8,7 @@ import * as partly from '../fixtures/synthetic/DIST-07-partly-covered.json';
 
 const T0 = Date.UTC(2026, 0, 5, 12, 0, 0);
 const MIN = 60_000;
+const pts = (p: readonly TimedPoint[]) => ({ points: p, track: p });
 const stop = (minute: number, x: number, until: number): Stop => ({
   kind: 'stop', start: T0 + minute * MIN, end: T0 + until * MIN, position: { value: plane(x, 0), confidence: 0.7, evidence: [], source: 'timeline_visit' },
   type: { value: 'stop', confidence: 0.7, evidence: [], place: null }, visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null,
@@ -57,7 +58,7 @@ describe('DIST-09 request: thinning and timestamps', () => {
   const from = stop(0, 0, 0), to = stop(100, 40_000, 110);
   const t = trip(0, 100, 30_000);
   const points = line(400, 0, 100, 40_000);
-  const plan = roadPlan(t, from, to, points, [])!;
+  const plan = roadPlan(t, from, to, pts(points), [])!;
 
   it('400 points on a whole trip: at most MAX_COORDINATES, both stops kept, spacing at least 100 m', () => {
     expect(plan.path).not.toBeNull();
@@ -84,21 +85,25 @@ describe('DIST-09 request: thinning and timestamps', () => {
   });
   it('a point in the same second as the end stop is dropped and the stop kept; of two points in one second the later goes', () => {
     const two: TimedPoint[] = [{ ...plane(5000, 0), time: T0 + 10 * MIN }, { ...plane(5200, 0), time: T0 + 10 * MIN + 200 }, { ...plane(39_000, 0), time: T0 + 100 * MIN }];
-    const p = roadPlan(t, from, to, two, [])!;
+    const p = roadPlan(t, from, to, pts(two), [])!;
     expect(p.coordinates).toBe(3);
     expect(params(p).get('timestamps')).toBe('0;600;6000');
     expect(p.path).toContain(`${plane(5000, 0).lng.toFixed(5)}`);
     expect(p.path).not.toContain(`${plane(5200, 0).lng.toFixed(5)},`);
   });
+  it('raw positions are never sent (Conventions): only path points are waypoints, the track only measures', () => {
+    const p = roadPlan(t, from, to, { points: [], track: points }, [])!;
+    expect(p.coordinates).toBe(2);
+  });
   it('a trip with no recorded points is matched on its two stops', () => {
-    const p = roadPlan(t, from, to, [], [])!;
+    const p = roadPlan(t, from, to, pts([]), [])!;
     expect(p.coordinates).toBe(2);
     expect(p.pieces[0]!.points).toBe(0);
   });
   it('no plan for a trip the dashcam covers, a walk, or a trip without both stops (D-19)', () => {
-    expect(roadPlan(trip(0, 100, 1, 'track'), from, to, points, [])).toBeNull();
-    expect(roadPlan({ ...t, mode: 'walk' }, from, to, points, [])).toBeNull();
-    expect(roadPlan(t, undefined, to, points, [])).toBeNull();
+    expect(roadPlan(trip(0, 100, 1, 'track'), from, to, pts(points), [])).toBeNull();
+    expect(roadPlan({ ...t, mode: 'walk' }, from, to, pts(points), [])).toBeNull();
+    expect(roadPlan(t, undefined, to, pts(points), [])).toBeNull();
   });
 });
 
@@ -108,7 +113,7 @@ describe('DIST-09 request: a partly covered trip routes only its gaps (DIST-07 d
   const items = buildTimeline(input).items;
   const i = items.findIndex((it) => it.kind === 'trip' && it.distance?.source === 'track_gaps');
   const t = items[i] as Trip;
-  const plan = roadPlan(t, items[i - 1], items[i + 1], input.facts.track, input.periods)!;
+  const plan = roadPlan(t, items[i - 1], items[i + 1], input.facts, input.periods)!;
 
   it('one piece per gap between two fixes, anchored at fixes (radius 25 m), the track kept', () => {
     expect(i).toBeGreaterThan(0);
@@ -132,7 +137,7 @@ describe('DIST-09 request: a partly covered trip routes only its gaps (DIST-07 d
 
 describe('DIST-09 reading the answer (5.4)', () => {
   const from = stop(0, 0, 0), to = stop(30, 10_000, 40);
-  const plan = roadPlan(trip(0, 30, 8000), from, to, line(6, 0, 30, 10_000), [])!;
+  const plan = roadPlan(trip(0, 30, 8000), from, to, pts(line(6, 0, 30, 10_000)), [])!;
 
   it('Ok: the sum of the legs between the anchors, the confidence, ignored points counted', () => {
     expect(plan.coordinates).toBe(8);
@@ -167,13 +172,13 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   const from = stop(0, 0, 0), to = stop(30, 10_000, 40);
   const t = trip(0, 30, 8000, 'activity', ['DIST-04', 'DIST-08', 'SEG-12']);
   const items: Item[] = [from, t, to];
-  const plan = roadPlan(t, from, to, [], [])!;
+  const plan = roadPlan(t, from, to, pts([]), [])!;
   const ok = readMatch(plan, answer(plan, 11_000));
   if (!ok.ok) throw new Error('fixture');
   const a: RoadAnswer = roadAnswer(plan, ok, 'a'.repeat(64), T0);
 
   it('a fitting answer sets the distance, confidence 1, and resolves the distance items only', () => {
-    const r = applyRoadAnswers(items, [a], [], []);
+    const r = applyRoadAnswers(items, [a], pts([]), []);
     const got = r.items[1] as Trip;
     expect(got.distance).toMatchObject({ value: 11_000, source: 'road', confidence: 1 });
     expect(got.reviews.map((x) => x.rule)).toEqual(['SEG-12']);
@@ -182,9 +187,9 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   });
   it('within 2 min and 200 m it still applies; a boundary moved 3 min gives the stale review', () => {
     const moved = { ...t, start: t.start + 90_000 };
-    expect((applyRoadAnswers([from, moved, to], [a], [], []).items[1] as Trip).distance!.source).toBe('road');
+    expect((applyRoadAnswers([from, moved, to], [a], pts([]), []).items[1] as Trip).distance!.source).toBe('road');
     const stale = { ...t, end: t.end + 3 * MIN };
-    const r = applyRoadAnswers([from, stale, { ...to, start: to.start + 3 * MIN }], [a], [], []);
+    const r = applyRoadAnswers([from, stale, { ...to, start: to.start + 3 * MIN }], [a], pts([]), []);
     const got = r.items[1] as Trip;
     expect(got.distance!.source).toBe('activity');
     expect(got.reviews.map((x) => x.rule)).toContain('DIST-09');
@@ -192,18 +197,18 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   });
   it('a trip the dashcam now covers: not applied, no review, and the answer is obsolete (D-19)', () => {
     const covered = trip(0, 34, 9000, 'track');
-    const r = applyRoadAnswers([from, covered, { ...to, start: to.start + 4 * MIN }], [a], [], []);
+    const r = applyRoadAnswers([from, covered, { ...to, start: to.start + 4 * MIN }], [a], pts([]), []);
     expect((r.items[1] as Trip).reviews).toEqual([]);
     expect((r.items[1] as Trip).evidence.map((e) => e.note).join()).toContain('dashcam covers this trip');
     expect(r.obsolete).toEqual([a]);
   });
   it('an answer over no drive trip is a day-level review', () => {
     const later = { ...a, start: a.start + 600 * MIN, end: a.end + 600 * MIN };
-    const r = applyRoadAnswers(items, [later], [], []);
+    const r = applyRoadAnswers(items, [later], pts([]), []);
     expect(r.reviews.map((x) => x.rule)).toEqual(['DIST-09']);
   });
   it('the latest of two answers on one trip wins', () => {
     const newer = { ...a, meters: 12_000 };
-    expect((applyRoadAnswers(items, [a, newer], [], []).items[1] as Trip).distance!.value).toBe(12_000);
+    expect((applyRoadAnswers(items, [a, newer], pts([]), []).items[1] as Trip).distance!.value).toBe(12_000);
   });
 });

@@ -188,7 +188,7 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
 export function buildRoadPlans(result: PipelineResult): Map<number, RoadPlan> {
   const out = new Map<number, RoadPlan>();
   result.items.forEach((it, seq) => {
-    const plan = roadPlan(it, result.items[seq - 1], result.items[seq + 1], result.facts.track, result.dashcam.periods);
+    const plan = roadPlan(it, result.items[seq - 1], result.items[seq + 1], result.facts, result.dashcam.periods);
     if (plan !== null) out.set(seq, plan);
   });
   return out;

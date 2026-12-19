@@ -325,3 +325,7 @@ What the build settled or changed. RULES.md DIST-09 has the same readings.
   the recompute that finds it (D-47 (4)).
 - **Map.** The view draws every matching's geometry in green, under the tracks.
 - **Saved map answers (D-78).** Advanced cleanup has "Clear saved map answers".
+- **Order with EVT-08.** Answers are applied after EVT-08's placement, because the day's plans are built from
+  the final items: an answer accepted on a part of a split meets that part again. EVT-08 never splits a trip
+  that a stored answer matches whole. Waypoints are `timelinePath` points only (Conventions); the track only
+  measures.

@@ -74,3 +74,12 @@ describe('DIST-09 accept and undo', () => {
     expect(vault.selectValue('SELECT count(*) FROM raw_source')).toBe(1);
   });
 });
+
+describe('NET-04: the road cache key', () => {
+  it('is the shared client key of the osrm service, so an accept finds the answer the page fetched', async () => {
+    const { cacheKey } = await import('../../src/services/client');
+    const { roadCacheKey } = await import('../../src/worker/road');
+    const path = '/match/v1/driving/1.00000,2.00000;1.10000,2.10000?timestamps=0;60';
+    expect(roadCacheKey(path)).toBe(cacheKey('osrm', path));
+  });
+});

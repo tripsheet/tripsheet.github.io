@@ -106,15 +106,12 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 6. SES-01 spans, which SEG-05 reads.
   const spans = buildSessions(orders, [], places, []).map((s) => ({ start: s.start, end: s.end }));
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
-  const { items: timelineItems0, ...rest } = buildTimeline({
+  const { items: timelineItems, ...rest } = buildTimeline({
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     answers: { drives: answers.drives, halts: answers.halts, noStops }, venues: answers.venues,
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
     preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
   });
-  // 7a. DIST-09: the road distances the user accepted, on the trips they still fit; before EVT-08, which never splits such a trip.
-  const roads = applyRoadAnswers(timelineItems0, answers.roads, facts.track, dashcam.periods);
-  const timelineItems = roads.items;
   // 8. Flex blocks and the full sessions (SES-02 to SES-04).
   const blocks = flexBlocks(timelineItems, given.flexMarks);
   // 8a. VEH-02 to VEH-04: the vehicle of each drive trip; after the blocks, which VEH-04 reads, before SES-02 and classify.
@@ -126,10 +123,13 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 8b. DoorDash's texts: pair offers with orders and place the offer points (EVT-08); sessions never read them.
   const { offers, info } = pairOffers(orders, mergeSms(input.sms));
   const dist = { facts, periods: dashcam.periods, dashcamTime: rest.dashcamTime, silences: rest.silences };
-  const placed = placeOffers({ items: built, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives } });
+  const placed = placeOffers({ items: built, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives, roads: answers.roads } });
+  // 8c. DIST-09: the road distances the user accepted, on the trips they still fit; after EVT-08, so a part's answer meets that part
+  // (the day's road plans are built from the same final items), and EVT-08 never splits a trip an answer fits whole.
+  const roads = applyRoadAnswers(placed.items, answers.roads, facts, dashcam.periods);
   // 9. Categories and review items (CLS, FLX, CAN, REV).
   const classified = classify({
-    items: placed.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
+    items: roads.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
     answers: answers.categories, points: { facts, periods: dashcam.periods }, info, offers, kept: stopAnswers, breaks,
   });
   // 10. REV-08: the last step. Closed items leave; their stop or trip keeps its values and says why. Nothing after reads reviews.

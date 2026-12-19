@@ -155,7 +155,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 </p>
                 <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)}>
                   {/* DIST-09, D-32: the button inside the first item of the row that doubts the distance. */}
-                  {q.road !== null && rowItems.find((x) => x.road !== null) === q ? <RoadDistance computedAt={road.computedAt} seq={q.road} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} /> : null}
+                  {q.road !== null && rowItems.find((x) => x.road !== null) === q ? <RoadDistance computedAt={road.computedAt} seq={q.road} again={q.rule === 'DIST-09'} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} /> : null}
                 </ItemAnswers>
               </div>
             )) : null}

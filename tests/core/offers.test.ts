@@ -3,6 +3,7 @@ import { classify, flexBlocks, type CategoryAnswer, type ClassifyInput } from '.
 import { DEDUCTIBLE } from '../../src/core/golden';
 import { offerMarkers, pairOffers, placeOffers, type DoorDashText } from '../../src/core/sms';
 import { buildSessions } from '../../src/core/sessions';
+import { applyRoadAnswers, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 import fixture from '../fixtures/synthetic/SRC-09-EVT-08-offer-scenarios.json';
@@ -17,7 +18,7 @@ const cases = (fixture as unknown as { cases: Case[] }).cases;
 const byName = (name: string): Case => cases.find((c) => c.name === name)!;
 
 /** The pipeline's steps from the timeline on (design 0018): sessions, offers, placement, classification. */
-function run(c: Case, withTexts = true) {
+function run(c: Case, withTexts = true, roads: readonly RoadAnswer[] = []) {
   const input = expandDay(c);
   const tl = buildTimeline(input);
   const marks = (c.flex ?? []).map(([start, end]) => ({ start: at(start), end: at(end) }));
@@ -29,7 +30,7 @@ function run(c: Case, withTexts = true) {
   const { offers, info } = pairOffers(input.orders, texts);
   const dist = { facts: input.facts, periods: input.periods, dashcamTime: tl.dashcamTime, silences: tl.silences };
   const answers: CategoryAnswer[] = input.categoryAnswers;
-  const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives } });
+  const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives, roads } });
   const ci: ClassifyInput = {
     items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
     gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [], breaks: [],
@@ -182,6 +183,26 @@ describe('EVT-08 readings', () => {
     for (const part of [a!, b!]) expect(part.distance!.evidence.map((e) => e.rule)).toContain('DIST-05');
     expect(a!.distance!.value + b!.distance!.value).toBeCloseTo(whole.distance!.value, 3);
     expect(b!.distance!.value / whole.distance!.value).toBeCloseTo(10 / 25, 2); // 10 of the 25 min of driving, at an even pace
+  });
+
+  it('DIST-09 after EVT-08: an answer accepted on a part fits that part again; one on the whole trip keeps it whole', () => {
+    const c = byName('EVT-08-offer-in-trimmed-drive');
+    const answerFor = (items: readonly Item[], t: Trip): RoadAnswer => {
+      const i = items.indexOf(t);
+      const plan = roadPlan(t, items[i - 1], items[i + 1], expandDay(c).facts, expandDay(c).periods)!;
+      return { start: plan.start, end: plan.end, from: plan.from, to: plan.to, gaps: plan.gaps, meters: 12_345, replaced: plan.current,
+        cacheKey: '0'.repeat(64), fetchedAt: 0, confidence: 0.9, sent: 2, ignored: 0 };
+    };
+    const split = run(c);
+    const part = drives(split.placed)[1]!;
+    const again = run(c, true, [answerFor(split.placed, part)]);
+    const applied = applyRoadAnswers(again.placed, [answerFor(split.placed, part)], expandDay(c).facts, expandDay(c).periods);
+    expect(drives(applied.items).map((t) => t.distance!.source)).toEqual(['activity', 'road', 'activity']);
+    expect(reviewRules(applied.items)).not.toContain('trip:DIST-09');
+    const plain = run(c, false);
+    const whole = drives(plain.placed)[0]!;
+    const kept = run(c, true, [answerFor(plain.placed, whole)]);
+    expect(drives(kept.placed)).toHaveLength(drives(plain.placed).length); // EVT-08 never splits a trip an accepted road distance fits whole
   });
 
   it('EVT-08-offer-in-split-drive: the second part of a drive SEG-07 split at a known place splits at the offer too (issue #252)', () => {

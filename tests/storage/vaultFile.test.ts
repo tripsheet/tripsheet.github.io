@@ -42,6 +42,19 @@ const doImport = (target: Database, text: string, now = NOW, replace = false) =>
 const state = (db: Database) => db.selectObjects('SELECT * FROM export_state');
 const dump = (db: Database) => ({ a: db.selectObjects('SELECT * FROM answer'), s: db.selectObjects('SELECT * FROM setting'), e: state(db) });
 
+describe('DIST-09 the roads answer shape (STO-06)', () => {
+  const ok = { start: 1, end: 2, from: pt, to: pt, gaps: [], meters: 5000, replaced: { meters: 4000, rules: ['DIST-04'] },
+    cacheKey: 'a'.repeat(64), fetchedAt: 0, confidence: 0.8, sent: 4, ignored: 1 };
+  it('accepts a bounded answer and refuses one out of bounds', () => {
+    expect(SHAPES.roads(ok)).toBe(true);
+    expect(SHAPES.roads({ ...ok, meters: 2_000_001 })).toBe(false);
+    expect(SHAPES.roads({ ...ok, cacheKey: 'xyz' })).toBe(false);
+    expect(SHAPES.roads({ ...ok, sent: 11 })).toBe(false);
+    expect(SHAPES.roads({ ...ok, replaced: { meters: 4000, rules: ['<b>'] } })).toBe(false);
+    expect(SHAPES.roads({ ...ok, extra: 1 })).toBe(false);
+  });
+});
+
 describe('REV-08 the kept answer shape (STO-06)', () => {
   const ok = { rule: 'SEG-07', start: 1, end: 2, position: pt };
   it('accepts a rule of KEPT_RULES with or without a position and keys it by the source facts', () => {
