@@ -1,6 +1,6 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readVaultInputs } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readVaultInputs, reserveServiceQuery, spendServiceBytes } from '../../src/storage/vault';
 import { readRawSources } from '../helpers/rawSources';
 import { memoryDb } from '../helpers/memoryDb';
 
@@ -15,7 +15,7 @@ describe('vault schema (STO-04)', () => {
   it('STO-04 from empty: migrates to the latest version, and a second run changes nothing', () => {
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
-    expect(tables(db)).toEqual(['answer', 'export_state', 'history_fact', 'raw_source', 'setting']);
+    expect(tables(db)).toEqual(['answer', 'export_state', 'history_fact', 'raw_source', 'service_budget', 'service_cache', 'setting']);
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
   });
@@ -40,6 +40,35 @@ describe('vault schema (STO-04)', () => {
     expect(() => migrateVault(db)).toThrow(/newer/);
     expect(version(db)).toBe(99);
     expect(tables(db)).toEqual([]);
+  });
+});
+
+describe('service cache and budget (NET-03, NET-04, design 0055)', () => {
+  beforeEach(() => migrateVault(db));
+
+  it('migration 6 adds the two tables with no STO-08 triggers, and a cache row does not make the vault changed', () => {
+    expect(VAULT_MIGRATIONS.length).toBe(6);
+    expect(db.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name LIKE '%cache%' OR name LIKE '%budget%')")).toEqual([]);
+    db.exec({ sql: "INSERT INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, 'osrm', '/r', 1, 'x')", bind: ['a'.repeat(64)] });
+    expect(db.selectValue('SELECT changed FROM export_state')).toBe(0);
+    expect(() => db.exec("INSERT INTO service_cache (key, service, request, fetched_at, answer) VALUES ('short', 'osrm', '/r', 1, 'x')")).toThrow();
+  });
+
+  it('reserve adds queries up to the limit and then refuses; a spent byte limit refuses with bytes', () => {
+    expect([1, 2, 3].map(() => reserveServiceQuery(db, 'overpass', '2026-12-19', 2, 100))).toEqual(['ok', 'ok', 'queries']);
+    expect(db.selectObjects('SELECT queries, bytes FROM service_budget')).toEqual([{ queries: 2, bytes: 0 }]);
+    spendServiceBytes(db, 'overpass', '2026-12-19', 100);
+    expect(reserveServiceQuery(db, 'overpass', '2026-12-19', 5, 100)).toBe('bytes');
+    expect(db.selectObjects('SELECT queries, bytes FROM service_budget')).toEqual([{ queries: 2, bytes: 100 }]);
+  });
+
+  it('reserve drops the service rows of other days and leaves other services alone', () => {
+    reserveServiceQuery(db, 'overpass', '2026-12-18', 2, 100);
+    reserveServiceQuery(db, 'other', '2026-12-18', 2, 100);
+    expect(reserveServiceQuery(db, 'overpass', '2026-12-19', 2, 100)).toBe('ok');
+    expect(db.selectObjects('SELECT service, day, queries FROM service_budget ORDER BY service')).toEqual([
+      { service: 'other', day: '2026-12-18', queries: 1 }, { service: 'overpass', day: '2026-12-19', queries: 1 },
+    ]);
   });
 });
 

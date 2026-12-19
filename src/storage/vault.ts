@@ -63,6 +63,22 @@ export const VAULT_MIGRATIONS: readonly string[] = [
    CREATE TRIGGER history_fact_changed_delete AFTER DELETE ON history_fact BEGIN UPDATE export_state SET changed = 1; END;`,
   // STO-15 (design 0051): the ranges a cleanup cut out of a row, JSON `[[from, to], ...]` in epoch ms; null when never range-cut.
   'ALTER TABLE raw_source ADD COLUMN cut_ranges TEXT;',
+  // NET-03, NET-04 (design 0055): the cache of service answers and the daily budget. Not exported (STO-05), no STO-08 triggers:
+  // a cached answer is not a user change.
+  `CREATE TABLE service_cache (
+     key        TEXT    PRIMARY KEY CHECK (length(key) = 64),
+     service    TEXT    NOT NULL,
+     request    TEXT    NOT NULL,
+     fetched_at INTEGER NOT NULL,
+     answer     TEXT    NOT NULL
+   ) STRICT;
+   CREATE TABLE service_budget (
+     service TEXT    NOT NULL,
+     day     TEXT    NOT NULL,
+     queries INTEGER NOT NULL,
+     bytes   INTEGER NOT NULL,
+     PRIMARY KEY (service, day)
+   ) STRICT;`,
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -76,6 +92,45 @@ export function migrateVault(db: Database, migrations: readonly string[] = VAULT
       db.exec(`PRAGMA user_version = ${i + 1}`);
     });
   }
+}
+
+// ---- NET-03, NET-04: service cache and budget (design 0055) ----
+export interface ServiceCacheEntry { key: string; service: string; request: string; fetchedAt: number; answer: string }
+
+/** NET-04: the cached answer for a key, or null. */
+export function getServiceCache(db: Database, key: string): { answer: string; fetchedAt: number } | null {
+  const r = db.selectObject('SELECT answer, fetched_at FROM service_cache WHERE key = ?', [key]);
+  return r === undefined ? null : { answer: r.answer as string, fetchedAt: r.fetched_at as number };
+}
+
+/** NET-04: store (or replace) one successful answer. */
+export function putServiceCache(db: Database, e: ServiceCacheEntry): void {
+  db.exec({ sql: 'INSERT OR REPLACE INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, ?, ?, ?, ?)', bind: [e.key, e.service, e.request, e.fetchedAt, e.answer] });
+}
+
+/**
+ * NET-03: add one query for `day` only while both counts are under the limits, and drop the service's rows of other days.
+ * Returns `ok`, or which limit is used up.
+ */
+export function reserveServiceQuery(db: Database, service: string, day: string, maxQueries: number, maxBytes: number): 'ok' | 'queries' | 'bytes' {
+  let verdict: 'ok' | 'queries' | 'bytes' = 'ok';
+  db.transaction(() => {
+    db.exec({ sql: 'DELETE FROM service_budget WHERE service = ? AND day <> ?', bind: [service, day] });
+    db.exec({
+      sql: `INSERT INTO service_budget (service, day, queries, bytes) SELECT ?1, ?2, 1, 0 WHERE ?3 > 0 AND ?4 > 0
+            ON CONFLICT (service, day) DO UPDATE SET queries = queries + 1 WHERE queries < ?3 AND bytes < ?4`,
+      bind: [service, day, maxQueries, maxBytes],
+    });
+    if (db.changes() === 1) return;
+    const r = db.selectObject('SELECT queries, bytes FROM service_budget WHERE service = ? AND day = ?', [service, day]);
+    verdict = r !== undefined && (r.queries as number) < maxQueries && (r.bytes as number) >= maxBytes ? 'bytes' : 'queries';
+  });
+  return verdict;
+}
+
+/** NET-03: add the bytes received by a reserved query. */
+export function spendServiceBytes(db: Database, service: string, day: string, bytes: number): void {
+  db.exec({ sql: 'UPDATE service_budget SET bytes = bytes + ? WHERE service = ? AND day = ?', bind: [bytes, service, day] });
 }
 
 // ---- STO-01: raw sources ----
