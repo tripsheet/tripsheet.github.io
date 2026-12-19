@@ -12,7 +12,7 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus, recompute } from './recompute';
 
@@ -314,7 +314,6 @@ export function stopExclusions(items: readonly Item[], stored: readonly StoredRo
 const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
-const MAX_NAME_CHARS = 200;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**

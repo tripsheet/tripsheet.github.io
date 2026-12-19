@@ -5,7 +5,7 @@ import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import type { Item } from '../../src/core/segment';
 import { migrateVault, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
-import { placeRows, placeStore, readWorkDay } from '../../src/worker/days';
+import { MAX_NAME_CHARS, placeRows, placeStore, readWorkDay } from '../../src/worker/days';
 import { MSG_CHANGED } from '../../src/worker/protocol';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { memoryDb } from '../helpers/memoryDb';
@@ -50,6 +50,9 @@ describe('VEN-07 which stops offer placing (design 0055, 5.3 and 5.4)', () => {
     expect(items().map(placeStore)).toEqual([null, null, 'Taco', null, null, null, null, null, null, null, null]);
     expect(placeStore(split(2, 'interpolated', [pickup('')], false))).toBeNull(); // an empty name
     expect(placeStore(split(2, 'interpolated', [pickup('Taco', 1), pickup('Taco', 2)], false))).toBe('Taco'); // two orders, one store
+    expect(placeStore(split(2, 'interpolated', [pickup('Taco', 1), pickup('', 2)], false))).toBe('Taco'); // VEN-03: one named and one unnamed pickup name one store
+    expect(placeStore(split(2, 'interpolated', [pickup('Pizza'.padEnd(MAX_NAME_CHARS, 'x'))], false))).not.toBeNull(); // at the limit
+    expect(placeStore(split(2, 'interpolated', [pickup('Pizza'.padEnd(MAX_NAME_CHARS + 1, 'x'))], false))).toBeNull(); // over the limit: save would refuse it, so no button
   });
 
   it('placeRows carries the store and the stored row; QueueItem.place is set only on the qualifying EVT-02 item', () => {

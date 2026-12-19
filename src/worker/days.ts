@@ -353,15 +353,19 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   return out;
 }
 
+/** The longest name the worker accepts in an answer or offers to place by hand (a longer one is refused on save). */
+export const MAX_NAME_CHARS = 200;
+
 /**
  * VEN-07, EVT-02 (design 0055): the store a stop can be placed for: its position is interpolated and its pickups name exactly one
- * non-empty store. Two stores, a delivery-only stop, an EVT-07 split (event_fix) or an empty name give null.
+ * non-empty store of at most MAX_NAME_CHARS. Two stores, a delivery-only stop, an EVT-07 split (event_fix) or an empty name give null.
  */
 export function placeStore(it: Item): string | null {
   if (it.kind !== 'stop' || it.position.source !== 'interpolated') return null;
-  const stores = new Set(it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)));
+  // VEN-03: an unnamed pickup is no store, so it does not make a second one.
+  const stores = new Set(it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)).filter((n) => n !== ''));
   const [one] = stores;
-  return stores.size === 1 && one !== undefined && one !== '' ? one : null;
+  return stores.size === 1 && one !== undefined && one.length <= MAX_NAME_CHARS ? one : null;
 }
 
 /** VEN-07 (design 0055): seq of each placeable stop to its store and the stored `venues` row of that store (Move and Undo). */
