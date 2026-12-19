@@ -1,3 +1,4 @@
+import type { RoadPlan } from '../../src/core/road';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
@@ -141,8 +142,14 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
     for (const rule of ['DIST-06', 'SEG-03']) {
       expect(by(rule)).toMatchObject({ offers: [], undo: [] });
-      expect(by(rule).noAnswer).toMatch(/until it measures road distance \(issue #19\).*stays out of the IRS log/);
+      expect(by(rule).noAnswer).toMatch(/cannot check this trip's distance on roads.*stays out of the IRS log/);
+      expect(by(rule).road).toBeNull();
     }
+    // DIST-09, D-32: with a stored plan the distance item carries the Road distance button and needs no explanation; SEG-03 does not.
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map(), new Map([[1, {} as RoadPlan], [9, {} as RoadPlan]]));
+    const q2 = readQueue(vault, work);
+    expect(q2.items.find((i) => i.rule === 'DIST-06')).toMatchObject({ road: 1, noAnswer: null });
+    expect(q2.items.find((i) => i.rule === 'SEG-03')).toMatchObject({ road: null });
     expect(by('SEG-09').noAnswer).toMatch(/cannot tell whether this was a drive/);
     expect(by('CLS-13')).toMatchObject({ offers: [], noAnswer: null }); // Undo only
     expect(by('CLS-13').undo).toHaveLength(1);

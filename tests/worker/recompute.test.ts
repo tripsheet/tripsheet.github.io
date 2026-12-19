@@ -156,7 +156,7 @@ describe('recompute (STO-01 to STO-03)', () => {
     expect(() => writeWork(work, bad, [], PIPELINE_VERSION, 2000, [], new Map())).toThrow();
     expect(meta('computed_at')).toBe('1000');
     expect(storedItems()).toEqual(before);
-    expect(work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).toEqual(['item', 'meta', 'output', 'track']);
+    expect(work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).toEqual(['item', 'meta', 'output', 'road', 'track']);
   });
 
   it('STO-01 not UTF-8: a file that does not decode is listed with a fixed reason and the rest run', async () => {

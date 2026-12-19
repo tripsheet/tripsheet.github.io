@@ -11,7 +11,7 @@ import { timelineKeepFrom } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
 import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, resetHistoryCutoff, type HistoryCutoff, type SourceKind } from '../storage/vault';
 import { readComputedSources, readComputedVersion, runCutOff, writeWork } from '../storage/work';
-import { buildTracks, computedAt, outputOf, readItems, reportInputOf, workDays } from './days';
+import { buildRoadPlans, buildTracks, computedAt, outputOf, readItems, reportInputOf, workDays } from './days';
 import type { HistoryChoice, HistoryPlan, HistoryResult, StorageStatus } from './protocol';
 import { guarded, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, type ParsedFile } from './recompute';
 
@@ -178,7 +178,7 @@ export async function removeHistory(vault: Database, work: Database, now: number
     // 6. The working DB first, then one vault transaction (a failed one leaves the vault as it was; the next start recomputes, STO-03).
     const sizes = new Map(rows.map((r) => [r.sha256, r.size]));
     const records = [...l.stored.values()].filter((s) => !removed.includes(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
-    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut));
+    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut));
     commitHistoryRemoval(vault, { removed, cut: rows.map((r) => ({ ...r, cutBefore: at })), cutoff: { date: k.date, at, removedAt: now }, facts });
     return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
   });

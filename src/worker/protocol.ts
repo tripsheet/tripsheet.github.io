@@ -6,6 +6,7 @@ import type { Category } from '../core/golden';
 import type { LatLng } from '../core/geo';
 import type { Log } from '../core/log';
 import type { Figure, Interval, YearReport } from '../core/report';
+import type { RoadPlan } from '../core/road';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
 import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
 import type { DayRange } from '../core/timeline';
@@ -72,6 +73,8 @@ export type StorageRequest = { id: number } & (
   | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' }
   /** Design 0051 (STO-15): the check of an advanced cleanup (read-only), and its commit with the changes the check showed. */
   | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup }
+  /** Design 0004 (DIST-09): a trip's road request plan; accepting its routed distance; D-78: clearing the saved map answers. */
+  | { type: 'roadPlan'; computedAt: number; seq: number } | { type: 'acceptRoad'; computedAt: number; seq: number } | { type: 'clearServiceCache' }
   /** Design 0055 (NET-03, NET-04): the shared service client's cache and budget in the vault. */
   | ServiceCall);
 
@@ -190,6 +193,8 @@ export interface WorkDayDetail {
   stopAnswerRows: Record<number, StopAnswers>;
   /** VEN-07 (design 0055): seq of a stop that can be placed by hand (interpolated, pickups name one store) to the store and its stored `venues` row. */
   placeRows: Record<number, { store: string; placed: StoredAnswer | null }>;
+  /** DIST-09 (design 0004): seq of a drive trip that offers Road distance (`plan`) or follows an accepted one (`answer`, with Undo). */
+  roadRows: Record<number, { plan: boolean; answer: StoredAnswer | null }>;
 }
 /** CAN-07 (design 0050): the answers a stop's row offers and the stored ones it follows. */
 export interface StopAnswers { offers: Offer[]; answers: StoredAnswer[] }
@@ -233,6 +238,8 @@ export interface QueueItem {
   noAnswer: string | null;
   /** VEN-07 (design 0055): the store of an EVT-02 item whose stop can be placed by hand; else null. */
   place: string | null;
+  /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers Road distance; else null. */
+  road: number | null;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;
 }
@@ -310,6 +317,10 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; cleanup: CleanupCheck }
   | { id: number; ok: true; status: StorageStatus; menu: CleanupMenu }
   | { id: number; ok: true; status: StorageStatus; service: ServiceReply }
+  /** DIST-09: null when the trip has no plan now. */
+  | { id: number; ok: true; status: StorageStatus; road: RoadPlan | null }
+  /** D-78: how many saved map answers were cleared. */
+  | { id: number; ok: true; status: StorageStatus; cleared: number }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

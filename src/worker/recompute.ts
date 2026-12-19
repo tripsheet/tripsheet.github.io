@@ -10,9 +10,9 @@ import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
-import { cutoffMs, listRawSources, migrateVault, readExportState, readRawSource, readRawSourceById, refillRawSource, supersedeRawSources, readVaultInputs, type RawSourceInfo, type SourceKind } from '../storage/vault';
+import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readRawSource, readRawSourceById, refillRawSource, supersedeRawSources, readVaultInputs, type RawSourceInfo, type SourceKind } from '../storage/vault';
 import { endRun, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeWork, type RejectedSource } from '../storage/work';
-import { buildTracks } from './days';
+import { buildRoadPlans, buildTracks } from './days';
 import type { StorageStatus } from './protocol';
 
 export function readStatus(vault: Database, work: Database): StorageStatus {
@@ -119,8 +119,18 @@ export async function guarded<T>(work: Database, now: number, run: () => Promise
 async function runRecompute(vault: Database, work: Database, now: number): Promise<StorageStatus> {
   const l = await load(vault);
   const result = runPipeline({ ...l.files, given: l.given, answers: l.answers });
-  writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(result));
+  writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(result), buildRoadPlans(result));
+  dropObsoleteRoads(vault, result);
   return readStatus(vault, work);
+}
+
+/**
+ * DIST-09, D-47 (4): delete the road answers whose every overlapping drive trip the dashcam now covers. They already change
+ * nothing; a failed delete is retried by the next run.
+ */
+function dropObsoleteRoads(vault: Database, result: PipelineResult): void {
+  if (result.obsoleteRoads.length === 0) return;
+  try { vault.transaction(() => { for (const a of result.obsoleteRoads) deleteAnswer(vault, 'roads', answerKey('roads', a)); }); } catch { /* kept until the next run */ }
 }
 
 export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt: number }
@@ -206,13 +216,13 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (proof === null) {
-    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, recordsOf(new Set(), new Map()), buildTracks(full));
+    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, recordsOf(new Set(), new Map()), buildTracks(full), buildRoadPlans(full));
     try { supersedeRawSources(vault, [], [], atCutoff); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff: { cut: [], removed: [] } }; }
     return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff };
   }
   // STO-03: without the removed files and with the trimmed files' new byte lengths.
   const records = recordsOf(remove, cut);
-  writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof));
+  writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof), buildRoadPlans(proof));
   const byTime = (ids: Iterable<string>): StoredSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   const summary = (r: StoredSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
   const replaced = byTime(remove), trimmed = byTime(cut.keys());

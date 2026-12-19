@@ -7,6 +7,7 @@ import { CATEGORIES, type Category } from '../core/golden';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
+import { roadPlan, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
 import type { PreservedFacts } from '../core/history';
@@ -16,7 +17,7 @@ import type { Item, Review, Stop, Trip } from '../core/segment';
 import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
-import type { TrackPiece } from '../storage/work';
+import { roadSeqs, type TrackPiece } from '../storage/work';
 import type { DayText, Offer, StopAnswers, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
@@ -183,6 +184,16 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
   return out;
 }
 
+/** DIST-09 (design 0004): the road request plan of each eligible drive trip, keyed by its seq. */
+export function buildRoadPlans(result: PipelineResult): Map<number, RoadPlan> {
+  const out = new Map<number, RoadPlan>();
+  result.items.forEach((it, seq) => {
+    const plan = roadPlan(it, result.items[seq - 1], result.items[seq + 1], result.facts.track, result.dashcam.periods);
+    if (plan !== null) out.set(seq, plan);
+  });
+  return out;
+}
+
 // ---- Requests ----
 export const outputOf = <T>(work: Database, name: string): T | undefined => {
   const j = work.selectValue('SELECT json FROM output WHERE name = ?', [name]) as string | undefined;
@@ -197,6 +208,7 @@ export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<HomeResult>(work, 'home')?.reviews ?? []),
   ...(outputOf<Review[]>(work, 'vehicleReviews') ?? []), // VEH-04 b
   ...(outputOf<Review[]>(work, 'clockReviews') ?? []), // SRC-06 e
+  ...(outputOf<Review[]>(work, 'roadReviews') ?? []), // DIST-09: stale answers over no drive trip
 ];
 
 /** FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these. */
@@ -352,6 +364,22 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   return out;
 }
 
+/**
+ * DIST-09 (design 0004): each drive trip that offers Road distance (a plan is stored) or follows an accepted answer, keyed by seq.
+ * A trip with a road distance follows the stored answer that overlaps it with the nearest start (the one the pipeline applied).
+ */
+export function roadRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, plans: readonly number[], timeZone: string): Record<number, { plan: boolean; answer: StoredAnswer | null }> {
+  const out: Record<number, { plan: boolean; answer: StoredAnswer | null }> = {};
+  for (const seq of plans) out[seq] = { plan: true, answer: null };
+  items.forEach((it, i) => {
+    if (it.kind !== 'trip' || it.distance?.source !== 'road') return;
+    const best = stored.filter((s) => s.kind === 'roads').map((s) => ({ s, v: s.value as { start: number; end: number } }))
+      .filter(({ v }) => v.start < it.end && v.end > it.start).sort((a, b) => Math.abs(a.v.start - it.start) - Math.abs(b.v.start - it.start))[0];
+    if (best) out[first + i] = { plan: false, answer: { kind: best.s.kind, key: best.s.key, value: best.s.value, day: localDate(best.v.start, timeZone) } };
+  });
+  return out;
+}
+
 /** The longest name the worker accepts in an answer or offers to place by hand (a longer one is refused on save). */
 export const MAX_NAME_CHARS = 200;
 
@@ -460,7 +488,8 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
-    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone) };
+    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone),
+    roadRows: roadRows(readAnswers(vault, ['roads']), items, req.first, roadSeqs(work, req.first, req.last), timeZone) };
 }
 
 const HOME_RADIUS_METERS = 150; // OUT-12, LOC-01
