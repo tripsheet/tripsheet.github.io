@@ -498,8 +498,29 @@ describe('DIST-05, DIST-02: a path anchored at the stops, not at Google\'s displ
     const t = trips(run('DIST-02-round-trip-bug', 'DIST-02 anchored at the stops').items)[0]!;
     expect(Math.abs(t.distance!.value - pathMeters([plane(0, 0), ...facts.points, plane(3000, 0)]))).toBeLessThan(1);
     const notes = t.distance!.evidence.map((e) => e.note);
-    expect(notes.find((n) => n.startsWith('DIST-01') || n.includes('DIST-02)'))).toBeDefined();
     expect(notes.some((n) => /Google's distance/.test(n) && n.includes('far under'))).toBe(true);
-    expect(t.distance!.evidence.find((e) => e.rule === 'DIST-01')!.note).not.toContain("Google's distance");
+    expect(t.distance!.evidence.find((e) => e.rule === 'DIST-01')!.note).toContain('the waypoint path between the stops (DIST-02)');
+  });
+});
+
+describe('DIST-06 with a DIST-02 activity: the stops join the first and last waypoint (issue #269)', () => {
+  // A loop: out along x and back, so the straight line between the stops (0 m) cannot hide a lost join.
+  const A = plane(0, 0), B = plane(0, 0);
+  const wp = [[500, 0], [1000, 0], [1500, 0], [2000, 0], [1500, 300], [1000, 0], [500, 0]] as const;
+  const measure = (trip: [number, number], act: [number, number], wpMinutes: number[]) => {
+    const { facts } = expandDay({
+      google: [{ drive: act, from: [1000, 0], to: [1000, 0], meters: 10, points: false }],
+      points: wpMinutes.map((m, i) => [m, wp[i]![0], wp[i]![1]] as [number, number, number]),
+    });
+    const t = { ...fakeTrip({ start: at(trip[0]), end: at(trip[1]), parts: [{ source: 'timeline', start: at(trip[0]), end: at(trip[1]) }], from: A, to: B }), activities: [0], route: 'DIST-06' } as WTrip;
+    return { got: measureTrip(t, stopAt(A), stopAt(B), ctxOf({ facts })).distance.value, wps: facts.points.map((p) => p as { lat: number; lng: number }) };
+  };
+  it('an activity strictly inside the trip: stop, waypoints, stop', () => {
+    const { got, wps } = measure([0, 40], [10, 30], [12, 14, 16, 18, 20, 22, 24]);
+    expect(Math.abs(got - pathMeters([A, ...wps, B]))).toBeLessThan(1);
+  });
+  it('an activity flush with both trip edges: the joins are not lost', () => {
+    const { got, wps } = measure([10, 30], [10, 30], [12, 14, 16, 18, 20, 22, 24]);
+    expect(Math.abs(got - pathMeters([A, ...wps, B]))).toBeLessThan(1);
   });
 });
