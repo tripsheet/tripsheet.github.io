@@ -161,6 +161,11 @@ export function addStanding(whole: NonNullable<WTrip['whole']>, ...ranges: reado
   if (add.length > 0) whole.standing = [...(whole.standing ?? []), ...add];
 }
 
+/** DIST-05, VEN-03: records a split stop moved to a store center, so the parent's share runs through it. Shared like `standing`; keeps time order. */
+export function addVia(whole: NonNullable<WTrip['whole']>, v: { time: number; p: LatLng }): void {
+  whole.via = [...(whole.via ?? []), v].sort((a, b) => a.time - b.time);
+}
+
 const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: number): P | null =>
   Math.min(p.end, e) > Math.max(p.start, s) || (p.start === p.end && p.start >= s && p.start <= e) ? { ...p, start: Math.max(p.start, s), end: Math.min(p.end, e) } : null;
 

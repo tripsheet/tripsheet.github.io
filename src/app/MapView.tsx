@@ -1,7 +1,7 @@
 // The MapLibre shell shared by the golden screen and the day view (designs 0003, 0026). Loaded lazily;
 // maplibre-gl is imported dynamically. Rule 7: the map shows no file text. The only label is a row id.
 import { useEffect, useRef, useState } from 'react';
-import type { Map as MapLibreMap, GeoJSONSource, LngLatBoundsLike } from 'maplibre-gl';
+import type { Map as MapLibreMap, Marker, GeoJSONSource, LngLatBoundsLike } from 'maplibre-gl';
 
 export type Pos = [number, number]; // lng, lat
 interface Feature { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }
@@ -12,7 +12,9 @@ export interface Collection { type: 'FeatureCollection'; features: Feature[] }
  * design 0037) with its own `label` shown in place of the id.
  */
 export interface MapData { lines: Collection; stops: Collection }
-interface Props { data: MapData; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
+/** VEN-07 (design 0055): pick mode. A draggable pin with no label at `at`; a tap on the map moves it instead of selecting a row. */
+export interface PinPick { at: { lat: number; lng: number }; onMove: (p: { lat: number; lng: number }) => void; onFailed: () => void; /** The pin is on the map (Save waits for it). */ onShown: () => void }
+interface Props { data: MapData; pick?: PinPick; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
 
 const EMPTY: Collection = { type: 'FeatureCollection', features: [] };
 
@@ -26,12 +28,16 @@ function bounds(features: Feature[]): LngLatBoundsLike | null {
   return b ? [[b[0], b[1]], [b[2], b[3]]] : null;
 }
 
-export default function MapView({ data, scope, onSelect }: Props) {
+export default function MapView({ data, scope, onSelect, pick }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const ready = useRef(false);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  const lib = useRef<typeof import('maplibre-gl') | null>(null);
+  const marker = useRef<Marker | null>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0); // bumps when the map becomes ready, to push data
 
@@ -45,6 +51,7 @@ export default function MapView({ data, scope, onSelect }: Props) {
           import('maplibre-gl/dist/maplibre-gl.css'),
         ]);
         maplibregl.setWorkerUrl(workerUrl);
+        lib.current = maplibregl;
         if (dead || !el.current) return;
         const m = new maplibregl.Map({ container: el.current, style: 'https://tiles.openfreemap.org/styles/liberty', center: [0, 0], zoom: 1 });
         map.current = m;
@@ -63,6 +70,8 @@ export default function MapView({ data, scope, onSelect }: Props) {
           } });
           m.addLayer({ id: 'stop-ids', type: 'symbol', source: 'stops', filter: ['!', ['has', 'dot']], layout: { 'text-field': ['coalesce', ['get', 'label'], ['get', 'id']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': ['case', ['has', 'text'], ['literal', [0, -1.4]], ['literal', [0, 1.4]]] as never, 'text-allow-overlap': true }, paint: { 'text-halo-color': '#fff', 'text-halo-width': 2 } });
           m.on('click', (e) => {
+            const p = pickRef.current;
+            if (p) { const at = e.lngLat.wrap(); p.onMove({ lat: at.lat, lng: at.lng }); return; } // VEN-07: a tap places the pin
             const box: [[number, number], [number, number]] = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
             const hit = m.queryRenderedFeatures(box, { layers: ['stops', 'lines', 'lines-dashed'] })[0];
             const id = hit?.properties?.id;
@@ -81,6 +90,20 @@ export default function MapView({ data, scope, onSelect }: Props) {
     return () => { dead = true; ready.current = false; map.current?.remove(); map.current = null; };
   }, []);
 
+  // VEN-07 (design 0055): the pin lives while pick mode does; no label, so no file text reaches the map (rule 7).
+  const picking = pick !== undefined;
+  useEffect(() => {
+    const m = map.current, at = pickRef.current?.at;
+    if (!picking || !m || !ready.current || !lib.current || !at) return;
+    const pin = new lib.current.Marker({ draggable: true }).setLngLat([at.lng, at.lat]).addTo(m);
+    pin.on('dragend', () => { const p = pin.getLngLat().wrap(); pickRef.current?.onMove({ lat: p.lat, lng: p.lng }); });
+    marker.current = pin;
+    pickRef.current?.onShown();
+    return () => { pin.remove(); marker.current = null; };
+  }, [picking, tick]);
+  useEffect(() => { if (pick) marker.current?.setLngLat([pick.at.lng, pick.at.lat]); }, [pick?.at.lat, pick?.at.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (failed) pickRef.current?.onFailed(); }, [failed, picking]);
+
   const prevScope = useRef<string>('');
   useEffect(() => {
     const m = map.current;
@@ -89,11 +112,13 @@ export default function MapView({ data, scope, onSelect }: Props) {
     (m.getSource('stops') as GeoJSONSource).setData(data.stops as never);
     const all = [...data.lines.features, ...data.stops.features];
     const sel = all.filter((f) => f.properties.selected === true);
-    const target = scope !== prevScope.current || sel.length === 0 ? all : sel;
+    const at = pickRef.current?.at; // pick mode: the map fits the selected row and the pin
+    const pin: Feature[] = at ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [at.lng, at.lat] } }] : [];
+    const target = at ? [...sel, ...pin] : scope !== prevScope.current || sel.length === 0 ? all : sel;
     prevScope.current = scope;
     const b = bounds(target);
     if (b) m.fitBounds(b, { padding: 40, maxZoom: 16, duration: 300 });
-  }, [data, scope, tick]);
+  }, [data, scope, tick, picking]);
 
   return failed ? <p className="warn">The map could not load. It needs a network connection; the list still works.</p> : <div ref={el} />;
 }

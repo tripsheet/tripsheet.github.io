@@ -6,8 +6,8 @@ import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
-import { attachEvents } from './segment-events';
-import { absorbs, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { attachEvents, INTERPOLATED_CONFIDENCE } from './segment-events';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -219,6 +219,8 @@ export interface WTrip extends Trip {
    */
   whole?: {
     start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[];
+    /** DIST-05, VEN-03: the split stops moved to a store center, in time order; the share runs along the path through them. Mutated in place like `standing`. */
+    via?: { time: number; p: LatLng }[];
     /**
      * EVT-08 b (issue #252): a finished trip whose Google activity reaches outside it is split again as a parent of its
      * own; its trusted total is its own Google share (DIST-05), less what SEG-05 carried into it.
@@ -1129,7 +1131,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       const c = store === '' ? null : learnedCenter(registry, store);
       if (c) centers.set(store, c);
       const n = store === '' ? 0 : siteCount(registry, store);
-      if (n > 1) several.set(store, n);
+      if (n > 1 && !c) several.set(store, n); // VEN-03: only a store with no center says why it stays interpolated
     }
     // VEN-03 (D-51 amended): a store with several sites offers no single center; say why the stop stays interpolated.
     for (const [store, n] of several) {
@@ -1140,6 +1142,21 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     s.position = { value: c.value, confidence: c.confidence, evidence: [...c.evidence, evidence('VEN-03', `the learned center of ${store}`)], source: 'interpolated' };
     // The EVT-02 question keeps its place but names the new position.
     for (const r of s.reviews) if (r.rule === 'EVT-02') r.key = { ...r.key, position: c.value };
+    // DIST-05 (Q4 a): the parent's trusted total is shared along the path through this position.
+    const k = items.indexOf(s);
+    const [before, after] = [items[k - 1], items[k + 1]];
+    if (before?.kind === 'trip' && after?.kind === 'trip' && before.whole !== undefined && before.whole === after.whole) addVia(before.whole, { time: s.start, p: c.value });
+    // VEN-07 (D-77, Q1 a): a store placed by hand answers the EVT-02 question of every stop it moved; a learned center keeps the item.
+    if (registry.venues.some((v) => v.store === store && v.source === 'manual')) {
+      s.reviews = s.reviews.filter((r) => r.rule !== 'EVT-02');
+      for (const e of s.events) {
+        if (e.rule !== 'EVT-02') continue;
+        e.confidence = INTERPOLATED_CONFIDENCE;
+        e.evidence.push(evidence('VEN-07', `${store} placed by hand; the stop is at the pin`));
+      }
+      s.evidence.push(evidence('VEN-07', 'placed by hand by your answer; the EVT-02 question is answered'));
+      if (s.reviews.length === 0) s.confidence = Math.max(s.confidence, INTERPOLATED_CONFIDENCE);
+    }
   }
   for (const s of stops) {
     const v = visitOf(s);

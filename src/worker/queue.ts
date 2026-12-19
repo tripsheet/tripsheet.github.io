@@ -3,6 +3,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches, answerTargets } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
+import { storeOf } from '../core/doordash';
 import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
@@ -11,12 +12,12 @@ import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { categoryOffers, computedAt, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus, recompute } from './recompute';
 
 /** The kinds this screen writes (design 0027, section 5). */
-const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals', 'gas']; // 'gas': CAN-07 "Refueling" (design 0050)
+const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals', 'gas', 'venues']; // 'gas': CAN-07 "Refueling" (design 0050)
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
@@ -237,7 +238,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
-      ...answers, undo, noAnswer: answerless ? noAnswerText(r.rule) : null, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
+      ...answers, undo, noAnswer: answerless ? noAnswerText(r.rule) : null,
+      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
   items.forEach((it, seq) => {
     for (const r of it.reviews) {
@@ -312,7 +314,6 @@ export function stopExclusions(items: readonly Item[], stored: readonly StoredRo
 const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
-const MAX_NAME_CHARS = 200;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
@@ -334,6 +335,12 @@ export async function applyAnswer(
     if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
     return { kind: p.kind, value };
   });
+  // STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is non-empty and bounded. Checked before any write.
+  const placed = put.filter((p) => p.kind === 'venues').map((p) => (p.value as { store: string }).store);
+  if (placed.length > 0) {
+    const named = new Set(readItems(work).flatMap((it) => (it.kind === 'stop' ? it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)) : [])));
+    if (placed.some((s) => s === '' || s.length > MAX_NAME_CHARS || !named.has(s))) throw new Error('This store is not on any stop now. Reload the list.');
+  }
   const remove = req.remove.map((r: unknown): { kind: AnswerKind; key: string } => {
     if (!isObject(r) || !written(r.kind) || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
     return { kind: r.kind, key: r.key };

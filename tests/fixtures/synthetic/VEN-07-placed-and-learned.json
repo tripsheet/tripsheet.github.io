@@ -1,5 +1,5 @@
 {
-  "rule": "VEN-04",
+  "rule": "VEN-07",
   "manual": {
     "store": "Taco",
     "at": [
@@ -9,7 +9,7 @@
   },
   "cases": [
     {
-      "name": "real stop 500 m away: review",
+      "name": "real stop 500 m away",
       "obs": [
         {
           "store": "Taco",
@@ -20,11 +20,10 @@
           ],
           "from": 0
         }
-      ],
-      "expectReviews": 1
+      ]
     },
     {
-      "name": "real stop 300 m away: none",
+      "name": "real stop 300 m away",
       "obs": [
         {
           "store": "Taco",
@@ -35,11 +34,10 @@
           ],
           "from": 0
         }
-      ],
-      "expectReviews": 0
+      ]
     },
     {
-      "name": "an EVT-03 pickup 500 m away is still checked",
+      "name": "an EVT-03 pickup 500 m away still sits at the pin",
       "obs": [
         {
           "store": "Taco",
@@ -51,8 +49,7 @@
           "from": 0,
           "attach": "EVT-03"
         }
-      ],
-      "expectReviews": 1
+      ]
     }
   ]
 }

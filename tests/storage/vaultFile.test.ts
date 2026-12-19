@@ -47,6 +47,7 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
   it('accepts a rule of KEPT_RULES with or without a position and keys it by the source facts', () => {
     expect(SHAPES.kept(ok)).toBe(true);
     expect(SHAPES.kept({ rule: 'FLX-02', start: 1, end: 1 })).toBe(true);
+    expect(SHAPES.kept({ rule: 'VEN-04', start: 1, end: 2, position: pt })).toBe(true); // old vaults keep importing
     putAnswer(vault, 'kept', { rule: 'SEG-07', start: 1, end: 2, position: pt });
     putAnswer(vault, 'kept', { rule: 'CAN-05', start: 1, end: 2 });
     expect(vault.selectObjects('SELECT key FROM answer ORDER BY seq').map((r) => r.key)).toEqual(['SEG-07/1/2/40.7/-74', 'CAN-05/1/2']);

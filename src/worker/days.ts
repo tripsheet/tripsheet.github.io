@@ -195,7 +195,6 @@ export const computedAt = (work: Database): number | null => {
 };
 export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<HomeResult>(work, 'home')?.reviews ?? []),
-  ...(outputOf<{ registry: { reviews: Review[] } }>(work, 'timeline')?.registry.reviews ?? []),
   ...(outputOf<Review[]>(work, 'vehicleReviews') ?? []), // VEH-04 b
   ...(outputOf<Review[]>(work, 'clockReviews') ?? []), // SRC-06 e
 ];
@@ -353,6 +352,33 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   return out;
 }
 
+/** The longest name the worker accepts in an answer or offers to place by hand (a longer one is refused on save). */
+export const MAX_NAME_CHARS = 200;
+
+/**
+ * VEN-07, EVT-02 (design 0055): the store a stop can be placed for: its position is interpolated and its pickups name exactly one
+ * non-empty store of at most MAX_NAME_CHARS. Two stores, a delivery-only stop, an EVT-07 split (event_fix) or an empty name give null.
+ */
+export function placeStore(it: Item): string | null {
+  if (it.kind !== 'stop' || it.position.source !== 'interpolated') return null;
+  // VEN-03: an unnamed pickup is no store, so it does not make a second one.
+  const stores = new Set(it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)).filter((n) => n !== ''));
+  const [one] = stores;
+  return stores.size === 1 && one !== undefined && one.length <= MAX_NAME_CHARS ? one : null;
+}
+
+/** VEN-07 (design 0055): seq of each placeable stop to its store and the stored `venues` row of that store (Move and Undo). */
+export function placeRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number): Record<number, { store: string; placed: StoredAnswer | null }> {
+  const out: Record<number, { store: string; placed: StoredAnswer | null }> = {};
+  items.forEach((it, i) => {
+    const store = placeStore(it);
+    if (store === null) return;
+    const row = stored.find((s) => s.kind === 'venues' && (s.value as { store: string }).store === store);
+    out[first + i] = { store, placed: row ? { kind: row.kind, key: row.key, value: row.value, day: null } : null };
+  });
+  return out;
+}
+
 /**
  * EVT-08 d, CAN-06 (design 0037): the texts whose time `inDay` holds, from the stored offers, information texts and markers.
  * A marker belongs to the text with the same time, store and kind; `items` start at `first`.
@@ -433,7 +459,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
-    undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone),
+    undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone) };
 }
 

@@ -177,13 +177,13 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.80 | Manually inserted stops skipped detour analysis | Not applicable: an answer triggers a full recomputation (D-12) |
 | T6.81 | Missing user-lock guard in one update | Dropped: answers win by CLS-13 |
 | T6.82 | Work/home suppression of cancelled orders keyed to the session, not to nearby orders | CAN-03 |
-| T6.83 | Manual store placement | VEN-07 |
+| T6.83 | Manual store placement | VEN-07; placing from the day view and review, design 0055 |
 | T6.84 | A home visit splits the session | SES-02 |
 | T6.85 | Always fold in honest observations | VEN-01 |
 | T6.86 | Review screen Save and Approve buttons | Not applicable: v1 review UI (REV-05, REV-06) |
 | T6.87 | Naming a merged overlapping visit by distance to each store | VEN-06 |
 | T6.88 | Distance shorter than the straight line | DIST-03 |
-| T6.89 | Store-mismatch: never for real visits, only beyond half a mile for interpolated stops | VEN-04 |
+| T6.89 | Store-mismatch: never for real visits, only beyond half a mile for interpolated stops | VEN-04; the check against a placed store is gone too (D-77, design 0055) |
 | T6.90 | One order event claimed by two trips | EVT-01, EVT-04 |
 | T6.91 | Strict matching of events to stop time windows | EVT-01 |
 | T6.92 | Detour analysis skips only `to_pickup` and `delivery` trips linked to their order | CAN-04 |

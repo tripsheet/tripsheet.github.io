@@ -3,9 +3,9 @@
 import { useMemo } from 'react';
 import type { WorkDayDetail } from '../worker/protocol';
 import { textLabel } from './dayTexts';
-import MapView, { type MapData, type Pos } from './MapView';
+import MapView, { type MapData, type PinPick, type Pos } from './MapView';
 
-interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void }
+interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick }
 
 const DOT_OFFSET = 0.00008; // degrees (about 9 m): pickup and delivery dots sit around their stop
 
@@ -43,7 +43,7 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
   return { lines: { type: 'FeatureCollection', features: lines }, stops: { type: 'FeatureCollection', features: stops } };
 }
 
-export default function WorkDayMap({ detail, first, scope, selected, onSelect }: Props) {
+export default function WorkDayMap({ detail, first, scope, selected, onSelect, pick }: Props) {
   const data = useMemo(() => build(detail, first, selected), [detail, first, selected]);
-  return <MapView data={data} scope={scope} onSelect={(id) => { const seq = Number(id); if (Number.isInteger(seq)) onSelect(seq); }} />;
+  return <MapView data={data} scope={scope} {...(pick ? { pick } : {})} onSelect={(id) => { const seq = Number(id); if (Number.isInteger(seq)) onSelect(seq); }} />;
 }

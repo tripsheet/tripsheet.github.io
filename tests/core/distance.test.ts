@@ -127,6 +127,66 @@ describe('DIST-03: the straight-line floor', () => {
   });
 });
 
+describe('DIST-05: the share runs along the path through a stop VEN-03 moved (D-77 Q4 a)', () => {
+  // The drive 70 to 110 min runs (0,0) to (12000,0) on 13000 m of Google distance, with two waypoints (min 72 at 1000 m,
+  // min 80 at 7000 m) and a pickup at min 75. Interpolation puts the pickup stop at 3250 m, far from the store at 6000 m.
+  const parts = (name: string) => { const ts = trips(run('DIST-05-moved-split-stop', name).items); return ts.slice(-2) as [Trip, Trip]; };
+  const rulesOf = (t: Trip) => t.distance!.evidence.map((e) => e.rule);
+  const total = 13000;
+  it('learned center (3 visits, one site): each part is its path fraction through the store; the parts add up to Google', () => {
+    const [a, b] = parts('three visits');
+    // Path (0,0) > (1000,0) > store (6000,0) > (7000,0) > (12000,0): 12000 m, the store at 6000 m, so one half each.
+    expectDistance(a, total * 6000 / 12000, 'activity', 0.8);
+    expectDistance(b, total * 6000 / 12000, 'activity', 0.8);
+    expect(a.distance!.value + b.distance!.value).toBeCloseTo(total, 0);
+    expect(rulesOf(a)).not.toContain('DIST-03');
+    expect(a.distance!.evidence.map((e) => e.note).join(' ')).toContain('along the path through 1 stop moved to a store center (VEN-03)');
+    expect(checkTimeline(run('DIST-05-moved-split-stop', 'three visits').items)).toEqual([]);
+  });
+  it('a store placed by hand: the same, through the pin', () => {
+    const [a, b] = parts('two visits and a store placed');
+    expectDistance(a, total / 2, 'activity', 0.8);
+    expectDistance(b, total / 2, 'activity', 0.8);
+    expect(rulesOf(a)).not.toContain('DIST-03');
+    expect(checkTimeline(run('DIST-05-moved-split-stop', 'two visits and a store placed').items)).toEqual([]);
+  });
+  it('failure path: a 2-visit store has no center; the stop stays where interpolation put it and the share follows the path at that time (as before)', () => {
+    const [a, b] = parts('two visits: no center');
+    // At min 75 the path is 1000 + 3/8 * 6000 = 3250 m of 12000 m.
+    expectDistance(a, total * 3250 / 12000, 'activity', 0.8);
+    expect(a.distance!.value + b.distance!.value).toBeCloseTo(total, 0);
+    expect(a.distance!.evidence.map((e) => e.note).join(' ')).not.toContain('moved to a store center');
+    expect(checkTimeline(run('DIST-05-moved-split-stop', 'two visits: no center').items)).toEqual([]);
+  });
+  it('a waypoint at the pickup\'s own minute does not take the stop\'s place: the share goes to the stop\'s vertex', () => {
+    // Parent (0,0) to (10000,0), Google 11000 m (10000 m would put the second part under its straight line, DIST-03: the
+    // two lines from the stop already add up to 10050 m); waypoints (2000,0) at min 30, (5000,0) at min 60, (8000,0) at
+    // min 90; the store is at (5000,500) and the pickup is at min 60, the waypoint's minute. Path: 2000 + 3000 + 500 (to
+    // the store) + sqrt(3000^2 + 500^2) = 3041.381 (to the waypoint at 8000) + 2000 = 10541.381 m. The stop is the vertex at
+    // 5500 m: before = 11000 * 5500 / 10541.381 = 5739.3 m, after = 11000 * 5041.381 / 10541.381 = 5260.7 m.
+    // (Reading the waypoint instead gave 11000 * 5000 / 10541.381 = 5217.5 m before.)
+    const [a, b] = parts('a waypoint at the pickup');
+    expectDistance(a, 5739.3, 'activity', 0.8);
+    expectDistance(b, 5260.7, 'activity', 0.8);
+    expect(a.distance!.value + b.distance!.value).toBeCloseTo(11000, 0);
+    expect(rulesOf(a)).not.toContain('DIST-03');
+    expect(rulesOf(b)).not.toContain('DIST-03');
+  });
+  it('two moved stops in one parent: three parts that add up to Google', () => {
+    // Google 11000 m. Waypoints (2000,0) min 30, (5000,0) min 60, (8000,0) min 90; Taco at (3000,400), pickup min 40;
+    // Burger at (7000,-400), pickup min 70. Legs: 2000; sqrt(1000^2 + 400^2) = 1077.033 (to Taco); sqrt(2000^2 + 400^2) =
+    // 2039.608 (to the waypoint at 5000); 2039.608 (to Burger); 1077.033 (to the waypoint at 8000); 2000. Total 10233.282 m;
+    // Taco at 3077.033, Burger at 7156.249. Shares of 11000 m: 3077.033 -> 3307.6; 4079.216 -> 4384.8; 3077.033 -> 3307.6.
+    const ts = trips(run('DIST-05-moved-split-stop', 'two moved stops').items).slice(-3);
+    expect(ts).toHaveLength(3);
+    expectDistance(ts[0]!, 3307.6, 'activity', 0.8);
+    expectDistance(ts[1]!, 4384.8, 'activity', 0.8);
+    expectDistance(ts[2]!, 3307.6, 'activity', 0.8);
+    expect(ts.reduce((sum, t) => sum + t.distance!.value, 0)).toBeCloseTo(11000, 0);
+    expect(checkTimeline(run('DIST-05-moved-split-stop', 'two moved stops').items)).toEqual([]);
+  });
+});
+
 describe('DIST-05: a split trip is measured per part', () => {
   it('a 20 min Google drive split by a delivery: equal shares that sum to the total', () => {
     const ts = trips(run('DIST-05-split-per-part', 'a 20 min').items);

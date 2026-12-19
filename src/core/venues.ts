@@ -1,7 +1,7 @@
 // Venue registry from pickup observations and manual venues (design 0012; rules VEN-01 to VEN-05, VEN-07).
 // Pure: no DOM, network, storage, clock or randomness. Recomputed from all observations on every build.
 import { clusterWithin, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
-import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource, Review } from './segment';
+import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource } from './segment';
 import type { TimeRange } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----
@@ -35,7 +35,7 @@ export interface PickupObservation {
 }
 /** A venue the user placed by hand (VEN-07); lives in the vault. */
 export interface ManualVenue { store: string; position: LatLng }
-/** One place of a store (VEN-01); `place` and `site` are indexes within the store, 0 = first seen. */
+/** One place of a store (VEN-01); `place` and `site` are indexes within the store, 0 = first seen. For a manual venue (VEN-07) they mean nothing; site counts read learned venues only. */
 export interface Venue {
   store: string; place: number; site: number; center: LatLng; radius: number; source: 'learned' | 'manual';
   folded: string[];
@@ -51,7 +51,6 @@ export interface Registry {
   observations: PickupObservation[];
   venues: Venue[];
   pins: PinCircle[];
-  reviews: Review[];
   skipped: { order: string; reason: string }[];
 }
 
@@ -84,11 +83,8 @@ export function buildRegistry(
   fromHistory: ReadonlySet<string> = new Set(),
 ): Registry {
   const skipped: Registry['skipped'] = [];
-  const reviews: Review[] = [];
   const skip = (o: PickupObservation, reason: string): void => { skipped.push({ order: o.order, reason }); };
 
-  // VEN-04: pickups at a real stop (SEG-14 a to c), whatever the attachment except EVT-07.
-  const atRealStop = obs.filter((o) => o.store !== '' && o.attach !== 'EVT-07' && REAL_SOURCES.includes(o.source));
   // VEN-01, VEN-02, VEN-05: which pickups are observations.
   const kept: PickupObservation[] = [];
   for (const o of [...obs].sort((a, b) => byText(a.order, b.order))) {
@@ -108,30 +104,6 @@ export function buildRegistry(
   for (const store of stores) {
     const mine = kept.filter((o) => o.store === store).sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order));
     const pinned = manual.find((m) => m.store === store);
-
-    if (pinned) {
-      // VEN-07: the manual position wins, radius 0; none of the observations build a circle.
-      const venue: Venue = {
-        store, place: 0, site: 0, center: pinned.position, radius: 0, source: 'manual',
-        folded: [],
-        confidence: MANUAL_CONFIDENCE,
-        evidence: [evidence('VEN-07', `placed by hand; ${mine.length} observations kept for audit (${mine.map((o) => o.order).join(', ')}), none move it`)],
-      };
-      // VEN-04: any pickup of this store at a real stop (not only those that are observations) farther
-      // than the store match distance may be another branch.
-      const limit = storeMatchMeters(venue);
-      for (const o of atRealStop.filter((x) => x.store === store).sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order))) {
-        const m = haversineMeters(pinned.position, o.position);
-        if (m <= limit) continue;
-        reviews.push({
-          rule: 'VEN-04',
-          question: `A different branch of ${store}? This pickup stop is ${distanceText(m)} from where you placed the store.`,
-          key: { ...o.stop, position: o.position },
-        });
-      }
-      venues.push(venue);
-      continue;
-    }
 
     // VEN-01 (D-51 amended, design 0024): the dashcam wins; a Google visit within 1 km of a dashcam observation of the store is not used.
     const cams = mine.filter((o) => DASHCAM_SOURCES.includes(o.source));
@@ -177,13 +149,21 @@ export function buildRegistry(
         folded: g.map((i) => used[i]!.order), confidence: LEARNED_CONFIDENCE, evidence: ev,
       });
     });
+    // VEN-07 (D-77, design 0055): the placed point is one more venue of the store: its center for VEN-03 (EVT-02 stops);
+    // the learned places above stay for matching (venuesNear), so a real stop at another branch still matches the store.
+    if (pinned) {
+      venues.push({
+        store, place: 0, site: 0, center: pinned.position, radius: 0, source: 'manual', folded: [], confidence: MANUAL_CONFIDENCE,
+        evidence: [evidence('VEN-07', `placed by hand; the center for EVT-02 stops; ${venues.filter((v) => v.store === store).length} learned places kept for matching`)],
+      });
+    }
   }
-  return { observations: [...obs].sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order) || byText(a.store, b.store)), venues, pins, reviews, skipped };
+  return { observations: [...obs].sort((a, b) => a.stop.start - b.stop.start || byText(a.order, b.order) || byText(a.store, b.store)), venues, pins, skipped };
 }
 
-/** VEN-03: how many sites the store has (0 when it has no venue). */
+/** VEN-03: how many sites the store has (0 when it has no learned venue; a placed point is no site, VEN-07). */
 export function siteCount(reg: Registry, store: string): number {
-  return new Set(reg.venues.filter((x) => x.store === store).map((x) => x.site)).size;
+  return new Set(reg.venues.filter((x) => x.store === store && x.source === 'learned').map((x) => x.site)).size;
 }
 
 /** VEN-03: the store's main place: most observations, tie the first seen; undefined when it has no venue. */
@@ -199,10 +179,11 @@ function mainPlace(mine: readonly Venue[]): Venue | undefined {
  * or more (D-51 amended, design 0024); the center is that place's.
  */
 export function learnedCenter(reg: Registry, store: string): Inferred<LatLng> | null {
+  // VEN-07: a placed point is the center wherever it stands in the list, with any number of learned sites.
+  const manual = reg.venues.find((x) => x.store === store && x.source === 'manual');
+  if (manual) return { value: manual.center, confidence: manual.confidence, evidence: [evidence('VEN-07', 'placed by hand')] };
   const mine = reg.venues.filter((x) => x.store === store);
-  const first = mine[0];
-  if (!first) return null;
-  if (first.source === 'manual') return { value: first.center, confidence: first.confidence, evidence: [evidence('VEN-07', 'placed by hand')] };
+  if (mine.length === 0) return null;
   const v = mainPlace(mine)!;
   if (siteCount(reg, store) !== 1 || v.folded.length < CENTER_MIN_FOLDED) return null;
   return { value: v.center, confidence: v.confidence, evidence: [evidence('VEN-03', `${v.folded.length} observations at the main place of 1 site`)] };

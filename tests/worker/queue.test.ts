@@ -58,7 +58,7 @@ function synthetic(): Item[] {
 function writeSynthetic(others: unknown[] = []): Item[] {
   const items = synthetic();
   const home = { homes: [{ id: 'home-1', name: 'Home', source: 'night_visits', evidence: [{ rule: 'LOC-01', note: 'night' }] }], warnings: [], reviews: others };
-  writeWork(work, { items, home, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+  writeWork(work, { items, home, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
   return items;
 }
 
@@ -136,7 +136,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     items[9] = trip(at(5, 12), at(5, 13), { rules: ['SEG-03'] }); // replaces the SEG-12 trip
     items[11] = { ...trip(at(5, 13), at(5, 14), { rules: ['CLS-13'] }), mode: 'walk' } as Item; // no drive to answer: only the lost answer's Undo
     putAnswer(vault, 'categories', { start: at(5, 13), end: at(5, 14), category: 'delivery' });
-    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
     const q = readQueue(vault, work);
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
     for (const rule of ['DIST-06', 'SEG-03']) {
@@ -259,7 +259,7 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     await bad({ computedAt: 999, put: [{ kind: o.kind, value: o.value }], remove: [] }, new RegExp(MSG_CHANGED.replace('.', '\\.')));
     await bad({ computedAt: 1000, put: [{ kind: 'categories', value: { start: 1, end: 2, category: 'nonsense' } }], remove: [] }, /wrong shape/);
     await bad({ computedAt: 1000, put: [{ kind: 'categories', value: { ...(o.value as object), extra: 1 } }], remove: [] }, /wrong shape/);
-    await bad({ computedAt: 1000, put: [{ kind: 'venues', value: {} }], remove: [] }, /not one this screen/);
+    await bad({ computedAt: 1000, put: [{ kind: 'halts', value: {} }], remove: [] }, /not one this screen/); // design 0055: venues is written now, so a kind this screen still refuses stands in
     await bad({ computedAt: 1000, put: [o, { kind: 'drives', value: 5 }], remove: [] }, /not one this screen/);
     await bad({ computedAt: 1000, put: [], remove: [{ kind: 'categories', key: 5 }] }, /can remove/);
     await bad({ computedAt: 1000, put: [{ kind: 'labels', value: { kind: 'home', name: 'x'.repeat(201), center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] }, /wrong shape/);
@@ -338,7 +338,7 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
   const writeWithClock = (reviews: unknown[]): void => {
     const items = synthetic();
     const home = { homes: [{ id: 'home-1', name: 'Home', source: 'night_visits', evidence: [] }], warnings: [], reviews: [] };
-    writeWork(work, { items, home, timeline: { registry: { reviews: [] }, unattached: [] }, clockReviews: reviews } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+    writeWork(work, { items, home, timeline: { unattached: [] }, clockReviews: reviews } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
   };
 
   it('is listed with its day and week, offers the proposal, and is never approved in bulk', () => {
@@ -407,7 +407,7 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     const drive = { ...trip(at(5, 9), at(5, 10)), distance: { value: 100 * MI, confidence: 1, evidence: [], source: 'line' }, vehicle: { value: 'car', confidence: 1, evidence: [] } } as unknown as Item;
     const items = [stop(at(5, 0), at(5, 9), true), drive, stop(at(5, 10), at(5, 12), true)];
     const home = { homes: [{ id: 'home-1', name: 'Home', source: 'night_visits', evidence: [] }], warnings: [], reviews: [] };
-    writeWork(work, { items, home, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+    writeWork(work, { items, home, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
     putAnswer(vault, 'vehicles', car);
     putAnswer(vault, 'odometer', r1);
     putAnswer(vault, 'odometer', r2);

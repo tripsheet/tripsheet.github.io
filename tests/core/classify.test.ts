@@ -227,7 +227,7 @@ describe('CAN-07 and CAN-01 with a store of several places (VEN-01, D-51, issue 
     const input = expandDay({ ...c, venues: [] });
     const tl = buildTimeline(input);
     const sessions = buildSessions(input.orders, tl.items, input.places, []);
-    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, reviews: [], skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
+    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
     const stops = items.filter((i): i is Stop => i.kind === 'stop');
     expect(stops.flatMap((i) => i.reviews)).toEqual([]); // a short window is passed through (Q1 b); never CAN-01 or CAN-02
     return stops.flatMap((i) => i.evidence).find((e) => e.rule === 'CAN-07' && e.note.startsWith('venues near the stop: '))?.note.slice('venues near the stop: '.length) ?? null;

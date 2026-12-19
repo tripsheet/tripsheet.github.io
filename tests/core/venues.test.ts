@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
-import { buildRegistry, learnedCenter, storeMatchMeters, type PickupObservation } from '../../src/core/venues';
+import { buildRegistry, learnedCenter, siteCount, storeMatchMeters, venuesNear, type PickupObservation } from '../../src/core/venues';
 import { plane } from '../helpers/dayScenario';
 
 type XY = [number, number];
@@ -51,7 +51,6 @@ describe('buildRegistry: places of one store (VEN-01, D-51)', () => {
       const reg = buildRegistry(c.obs.map(obsOf), [], []);
       expect(reg.venues.map((v) => v.folded.length)).toEqual(c.expectPlaces);
       expect(reg.venues.map((v) => v.place)).toEqual(c.expectPlaces.map((_: number, i: number) => i));
-      expect(reg.reviews).toEqual([]);
       const main = reg.venues[0]!;
       expect(meters(main.center, c.mainAt)).toBeLessThan(10);
       expect(main.radius).toBeLessThanOrEqual(c.maxRadius);
@@ -98,23 +97,36 @@ describe('learnedCenter: one site only (VEN-03, D-51 amended)', () => {
   }
 });
 
-describe('buildRegistry: manual venues (VEN-04, VEN-07)', () => {
-  const f = fixture('VEN-04-manual-branch');
+describe('buildRegistry: manual venues (VEN-07, D-77)', () => {
+  const f = fixture('VEN-07-placed-and-learned');
   const manual = [{ store: f.manual.store, position: plane(...(f.manual.at as XY)) }];
   for (const c of f.cases) {
-    it(c.name, () => {
+    it(`${c.name}: the pin is a venue and the center, no review (VEN-04 is gone)`, () => {
       const reg = buildRegistry(c.obs.map(obsOf), manual, []);
-      expect(reg.reviews).toHaveLength(c.expectReviews);
-      if (c.expectReviews) expect(reg.reviews[0]).toMatchObject({ rule: 'VEN-04' });
-      const v = reg.venues[0]!;
-      expect(v).toMatchObject({ source: 'manual', radius: 0, confidence: 1, folded: [] });
+      expect('reviews' in reg).toBe(false);
+      const v = reg.venues.find((x) => x.source === 'manual')!;
+      expect(v).toMatchObject({ radius: 0, confidence: 1, folded: [] });
       expect(meters(v.center, f.manual.at)).toBeLessThan(0.01); // observations never move it
       expect(storeMatchMeters(v)).toBe(350);
       expect(learnedCenter(reg, 'Taco')).toMatchObject({ confidence: 1 });
+      expect(meters(learnedCenter(reg, 'Taco')!.value, f.manual.at)).toBeLessThan(0.01);
     });
   }
   it('a manual venue with no observations is still a venue', () => {
     expect(buildRegistry([], manual, []).venues.map((v) => v.store)).toEqual(['Taco']);
+  });
+  it('a real stop 500 m from the pin forms a learned place and venuesNear names the store there', () => {
+    const reg = buildRegistry([obsOf({ store: 'Taco', order: 'o1', at: [500, 0], from: 0 })], manual, []);
+    expect(reg.venues.map((v) => v.source).sort()).toEqual(['learned', 'manual']);
+    expect(venuesNear(reg, plane(500, 0)).map((x) => x.store)).toEqual(['Taco']);
+    expect(venuesNear(reg, plane(0, 0)).map((x) => x.store)).toEqual(['Taco']);
+  });
+  it('a two-site store with a pin: the center is the pin and siteCount ignores it', () => {
+    const obs = [obsOf({ store: 'Taco', order: 'o1', at: [500, 0], from: 0 }), obsOf({ store: 'Taco', order: 'o2', at: [5000, 0], from: 30 })];
+    const reg = buildRegistry(obs, manual, []);
+    expect(siteCount(reg, 'Taco')).toBe(2);
+    expect(learnedCenter(buildRegistry(obs, [], []), 'Taco')).toBeNull(); // no pin: no single center
+    expect(meters(learnedCenter(reg, 'Taco')!.value, f.manual.at)).toBeLessThan(0.01);
   });
 });
 
@@ -122,7 +134,6 @@ describe('buildRegistry: store names (VEN-05)', () => {
   it('keeps two branch names as two venues', () => {
     const reg = buildRegistry(fixture('VEN-05-store-names').obs.map(obsOf), [], []);
     expect(reg.venues.map((v) => v.store)).toEqual(['Taco Place (Main St)', 'Taco Place (Oak Ave)']);
-    expect(reg.reviews).toEqual([]);
   });
 });
 
