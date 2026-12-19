@@ -67,14 +67,15 @@ the IRS log during the gate's full-cycle check.
 **Gate:** Kirill runs the full cycle on his own data in the browser. Passed 2026-12-17: all nine tasks above
 are merged, and Kirill ran the full cycle on his phone. His findings are filed as #228 (missed home stops, P1),
 #229 and #230 (P2) and #231 (placing a store by hand, moved to phase 4); #203, #205 and #212 stayed open and
-were merged 2026-12-18. #257 (Undo of gap and file-choice answers on day-view rows) is a phase 3 follow-up
-that does not block phase 4.
+were closed by PRs #248, #254 and #255 on 2026-12-18. #257 (Undo of gap and file-choice answers on day-view
+rows) is a phase 3 follow-up that does not block phase 4.
 
 ## Phase 4 — Maps and AI
 
 Started 2026-12-19 (Kirill).
 
-- [ ] Shared external-service client with rate limits and cache (#261), first: every item below needs it
+- [ ] Shared external-service client with rate limits and cache (#261), first: road distance, geocoding,
+      venue lookup and the assistant depend on it
 - [ ] Road distance on request (#19; design 0004, D-32), deferred here: it needs the shared client
 - [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33)
 - [ ] Candidate venues for unexplained stops; venue lookup
