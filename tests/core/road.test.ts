@@ -59,10 +59,10 @@ describe('DIST-09 request: thinning and timestamps', () => {
   const points = line(400, 0, 100, 40_000);
   const plan = roadPlan(t, from, to, points, [])!;
 
-  it('400 points on a whole trip: at most 100 coordinates, both stops kept, spacing at least 100 m', () => {
+  it('400 points on a whole trip: at most MAX_COORDINATES, both stops kept, spacing at least 100 m', () => {
     expect(plan.path).not.toBeNull();
     expect(plan.coordinates).toBeLessThanOrEqual(MAX_COORDINATES);
-    expect(plan.coordinates).toBeGreaterThan(50);
+    expect(plan.coordinates).toBeGreaterThanOrEqual(MAX_COORDINATES - 2);
     expect(plan.pieces).toEqual([expect.objectContaining({ first: 0, last: plan.coordinates - 1, points: 400 })]);
     expect(plan.gaps).toEqual([]);
     const coords = plan.path!.split('?')[0]!.replace('/match/v1/driving/', '').split(';');
@@ -73,7 +73,7 @@ describe('DIST-09 request: thinning and timestamps', () => {
     expect(q.get('tidy')).toBe('false');
     expect(q.get('geometries')).toBe('polyline6');
     const radiuses = q.get('radiuses')!.split(';');
-    expect([radiuses[0], radiuses.at(-1), radiuses[1]]).toEqual(['100', '100', '50']);
+    expect([radiuses[0], radiuses.at(-1), radiuses[1]]).toEqual(['40', '40', '40']);
     expect(plan.path!.length).toBeLessThan(8000);
   });
   it('timestamps are seconds since the first coordinate and strictly increase', () => {
@@ -132,15 +132,15 @@ describe('DIST-09 request: a partly covered trip routes only its gaps (DIST-07 d
 
 describe('DIST-09 reading the answer (5.4)', () => {
   const from = stop(0, 0, 0), to = stop(30, 10_000, 40);
-  const plan = roadPlan(trip(0, 30, 8000), from, to, line(9, 0, 30, 10_000), [])!;
+  const plan = roadPlan(trip(0, 30, 8000), from, to, line(6, 0, 30, 10_000), [])!;
 
   it('Ok: the sum of the legs between the anchors, the confidence, ignored points counted', () => {
-    expect(plan.coordinates).toBe(11);
-    const text = answer(plan, 1200, [3]);
+    expect(plan.coordinates).toBe(8);
+    const text = answer(plan, 2000, [3]);
     expect(validMatch(plan)(text)).toBe(true);
     const r = readMatch(plan, text);
-    expect(r).toMatchObject({ ok: true, confidence: 0.8, sent: 11, ignored: 1 });
-    if (r.ok) expect(r.meters).toBe(9 * 1200); // 10 matched coordinates, 9 legs
+    expect(r).toMatchObject({ ok: true, confidence: 0.8, sent: 8, ignored: 1 });
+    if (r.ok) expect(r.meters).toBe(6 * 2000); // 7 matched coordinates, 6 legs, over the 10 km line
     expect(r.routes[0]!.length).toBe(2);
   });
   it('never less than the straight line between the stops', () => {
@@ -148,13 +148,13 @@ describe('DIST-09 reading the answer (5.4)', () => {
     if (r.ok) expect(r.meters).toBeCloseTo(plan.line, 6);
   });
   it('a split inside the piece, a null anchor or a shape error gives no distance (critical failure path)', () => {
-    expect(readMatch(plan, answer(plan, 1000, [], 5))).toMatchObject({ ok: false, reason: MSG_NOT_FOLLOWED });
+    expect(readMatch(plan, answer(plan, 1000, [], 4))).toMatchObject({ ok: false, reason: MSG_NOT_FOLLOWED });
     expect(readMatch(plan, answer(plan, 1000, [0])).ok).toBe(false);
-    expect(readMatch(plan, answer(plan, 1000, [10])).ok).toBe(false);
+    expect(readMatch(plan, answer(plan, 1000, [7])).ok).toBe(false);
     expect(readMatch(plan, '{"code":"NoMatch"}').ok).toBe(false);
     expect(validMatch(plan)('{"code":"NoMatch"}')).toBe(false);
     expect(validMatch(plan)('not json')).toBe(false);
-    expect(validMatch({ coordinates: 12 })(answer(plan, 1))).toBe(false);
+    expect(validMatch({ coordinates: 9 })(answer(plan, 1))).toBe(false);
   });
   it('polyline6 decodes what it encodes', () => {
     const pts: [number, number][] = [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]];

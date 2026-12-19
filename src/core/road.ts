@@ -9,12 +9,13 @@ import { pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 /** NET-01: the policy id of the routing service (src/services/policies.ts). */
 export const ROAD_SERVICE = 'osrm';
 // ---- Numbers (design 0004, 5.2, 5.3 and 5.6) ----
-/** `osrm-routed`'s default `--max-matching-size`. */
-export const MAX_COORDINATES = 100;
+/** The demo server's limit per map-matching request, checked 2026-12-19 (11 coordinates: TooBig; docs/ARCHITECTURE.md). */
+export const MAX_COORDINATES = 10;
 const MIN_SPACING_M = 100;
 /** DIST-07 a: a join longer than this is a gap, and is routed; a shorter one keeps its straight connector. */
 const GAP_MS = 60_000;
-const RADIUS_M = { stop: 100, point: 50, fix: 25 } as const;
+/** Design 0004 asked 100, 50 and 25 m; the demo server refuses a radius over 40 m (checked 2026-12-19), so stops and points take 40. */
+const RADIUS_M = { stop: 40, point: 40, fix: 25 } as const;
 /** DIST-09: an answer matches a trip with each boundary within this, and each stop within MATCH_M. */
 const MATCH_MS = 2 * 60_000;
 const MATCH_M = 200;
