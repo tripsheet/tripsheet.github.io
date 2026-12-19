@@ -7,7 +7,7 @@ const miles = (m: number): string => (m / 1609.344).toFixed(1);
 export function roadLines(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>): string[] {
   const diff = r.meters - plan.current.meters;
   const pct = plan.current.meters > 0 ? ` (${diff >= 0 ? '+' : ''}${(diff / plan.current.meters * 100).toFixed(1)}%)` : '';
-  // DIST-09 (issue #269): M counts recorded points only; the stops sent as anchors are left out.
+  // DIST-09 (issue #269): M counts recorded points only; the stops and fixes sent as anchors are left out.
   const recorded = plan.coordinates - new Set(plan.pieces.flatMap((p) => [p.first, p.last])).size;
   const ignoredText = recorded > 0 ? `${r.ignored} of ${recorded} points ignored as off the road` : 'matched on the stops alone';
   const lines = [
