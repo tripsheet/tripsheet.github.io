@@ -4,7 +4,6 @@ import { parseDoorDash } from '../../src/core/doordash';
 import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline, type Stop } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
-import { buildRegistry } from '../../src/core/venues';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import { expand } from '../helpers/dashcamScenario';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
