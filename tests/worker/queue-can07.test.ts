@@ -25,7 +25,7 @@ const items = (open: boolean): Item[] => [stop(at(8), at(9)), trip(at(9), at(10)
 let vault: Database, work: Database;
 const write = (open: boolean, computedAt = 1000): void => {
   const home = { homes: [], warnings: [], reviews: [] };
-  writeWork(work, { items: items(open), home, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, computedAt, [], new Map());
+  writeWork(work, { items: items(open), home, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, computedAt, [], new Map());
 };
 beforeEach(async () => {
   vault = await memoryDb(); work = await memoryDb();

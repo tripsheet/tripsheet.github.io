@@ -287,7 +287,7 @@ describe('day view requests (STO-03, worker glue)', () => {
     const items = chain([[at(4, 22), at(5, 8), true], [at(5, 9), at(5, 12)], [at(5, 21), at(6, 8), true], [at(6, 9), at(6, 10)]]);
     const station = items[2] as unknown as { reviews: unknown[] };
     station.reviews = [{ rule: 'FLX-02', question: 'q', key: { start: at(5, 9), end: at(5, 11) } }];
-    writeWork(work, { items, home: { homes: [{ id: 'home-1', name: 'Home A' }], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    writeWork(work, { items, home: { homes: [{ id: 'home-1', name: 'Home A' }], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
     const mark = (start: number, end: number): void => { vault.exec({ sql: "INSERT INTO answer (kind, key, json) VALUES ('flexMarks', ?, ?)", bind: [`${start}/${end}`, JSON.stringify({ start, end })] }); };
     mark(at(5, 9), at(5, 11)); // inside day 1
     mark(at(6, 9), at(6, 10)); // inside day 2 only
@@ -314,17 +314,17 @@ describe('day view requests (STO-03, worker glue)', () => {
     const result = {
       items,
       home: { homes: [{ id: 'home-1', name: 'Home A' }], warnings: [], reviews: [review(at(5, 9)), review(at(6, 9))] },
-      timeline: { registry: { reviews: [review(at(5, 10))] }, unattached: [{ time: at(5, 10), kind: 'delivery', order: '3|4|Other' }, { time: at(6, 9), kind: 'delivery', order: '5|6|Later' }] },
+      timeline: { unattached: [{ time: at(5, 10), kind: 'delivery', order: '3|4|Other' }, { time: at(6, 9), kind: 'delivery', order: '5|6|Later' }] },
     } as unknown as PipelineResult;
     writeWork(work, result, [], PIPELINE_VERSION, 5000, [], new Map());
     const idx = readWorkDays(vault, work);
-    expect(idx.days.map((d) => [d.first, d.last, d.reviews])).toEqual([[0, 3, 2], [4, 6, 1]]);
+    expect(idx.days.map((d) => [d.first, d.last, d.reviews])).toEqual([[0, 3, 1], [4, 6, 1]]);
     const d = readWorkDay(vault, work, { computedAt: 5000, first: 0, last: 3 })!;
     expect(d.names).toEqual({ 'home-1': 'Home A', 'lab-1': 'Gym' });
     expect(d.stores).toEqual({ '1|2|Store X': 'Store X', '3|4|Other': 'Other' });
     expect(d.unattached.map((e) => e.order)).toEqual(['3|4|Other']);
     // REV-05 (design 0045): the day's other review items are the queue's items of this day with no row.
-    expect(readQueue(vault, work).items.filter((i) => i.day === idx.days[0]!.key && i.seq === null).map((i) => i.key.start)).toEqual([at(5, 9), at(5, 10)]);
+    expect(readQueue(vault, work).items.filter((i) => i.day === idx.days[0]!.key && i.seq === null).map((i) => i.key.start)).toEqual([at(5, 9)]);
     expect(d.next?.start).toBe(at(5, 21));
     expect(d.items).toHaveLength(4);
   });
@@ -334,7 +334,7 @@ describe('day view requests (STO-03, worker glue)', () => {
     const text = (kind: string, time: number, store: string | null, others = 0): unknown => ({ kind, time, store, others, origin: { fileId: 'f', index: 0 } });
     const P = { lat: 41, lng: -91 };
     const result = {
-      items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] },
+      items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] },
       offers: [{ order: '1|2|Pizza Place', text: text('offer', at(5, 8, 50), 'Pizza Place'), confidence: 0.9, evidence: [] }],
       info: [text('removed', at(5, 11), null), text('offer', at(5, 10), 'Cafe', 1), text('cancel', at(5, 10), 'Cafe'), text('cancel', at(6, 9, 30), 'Late')],
       markers: [
@@ -362,7 +362,7 @@ describe('day view requests (STO-03, worker glue)', () => {
     (items[2] as unknown as { offer: unknown; offerPoint: boolean }).offer = { order: '1|2|Pizza Place', text: offered, confidence: 0.9, evidence: [] };
     (items[2] as unknown as { offerPoint: boolean }).offerPoint = true;
     const result = {
-      items, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] },
+      items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] },
       offers: [{ order: '1|2|Pizza Place', text: offered, confidence: 0.9, evidence: [] }],
       info: [text('cancel', at(5, 9), 'Cafe')], markers: [],
     } as unknown as PipelineResult;
@@ -396,7 +396,7 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
     return { idx, detail: readWorkDay(vault, work, { computedAt: idx.computedAt, first: d.first, last: d.last })! };
   };
   const write = (its: Item[]): void => {
-    writeWork(work, { items: its, home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    writeWork(work, { items: its, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
   };
 
   it('main path: a drive not in review offers every category but unknown over its range; a put makes it CLS-13 and shows the answer; Undo restores', async () => {

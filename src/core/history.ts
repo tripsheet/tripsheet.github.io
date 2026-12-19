@@ -284,7 +284,7 @@ function withOrigins(r: PipelineResult, at: number): unknown[] {
 }
 
 const reviewsOf = (r: PipelineResult, at: number): unknown[] =>
-  [...r.items.flatMap((i) => i.reviews), ...r.timeline.registry.reviews, ...r.home.reviews, ...r.vehicleReviews, ...r.clockReviews]
+  [...r.items.flatMap((i) => i.reviews), ...r.home.reviews, ...r.vehicleReviews, ...r.clockReviews]
     .filter((x) => x.key.end >= at)
     .map((x) => JSON.stringify(plain(x))).sort();
 

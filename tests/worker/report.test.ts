@@ -43,7 +43,7 @@ beforeEach(async () => {
   vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
   addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'a'.repeat(64), importedAt: 1, bytes: new TextEncoder().encode(day) });
   await recompute(vault, work, 1000);
-  output('timeline', { registry: { reviews: [] }, unattached: [] });
+  output('timeline', { unattached: [] });
   output('vehicleReviews', []);
   homes([]);
 });

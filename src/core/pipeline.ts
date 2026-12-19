@@ -132,7 +132,6 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     return { ...it, reviews: it.reviews.filter((r) => !gone.includes(r)), closed: [...(it.closed ?? []), ...gone.map((r) => ({ rule: r.rule, key: r.key }))],
       evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
   });
-  const registry = { ...rest.registry, reviews: rest.registry.reviews.filter((r) => !isKept(r, answers.kept)) }; // VEN-04
-  return { items, timeline: { ...rest, registry }, home, sessions, blocks: placed.blocks, dashcam, facts,
+  return { items, timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
     positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam) };
 }

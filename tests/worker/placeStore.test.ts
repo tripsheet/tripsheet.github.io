@@ -35,7 +35,7 @@ const items = (): Item[] => [plain(T0, T0 + H), trip(T0 + H, T0 + 2 * H), split(
   trip(T0 + 6 * H, T0 + 8 * H), split(8, 'interpolated', [delivery]), trip(T0 + 8 * H, T0 + 10 * H), plain(T0 + 10 * H, T0 + 11 * H)];
 
 let vault: Database, work: Database;
-const writeSteps = (): void => writeWork(work, { items: items(), home: { homes: [], warnings: [], reviews: [] }, timeline: { registry: { reviews: [] }, unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+const writeSteps = (): void => writeWork(work, { items: items(), home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
 beforeEach(async () => {
   vault = await memoryDb(); work = await memoryDb();
   migrateVault(vault);
