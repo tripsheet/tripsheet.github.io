@@ -1,0 +1,69 @@
+// DIST-09 (design 0004; D-22, D-32): the Road distance button of one drive trip, on its day-view row and in its distance review items.
+// One press sends one map-matching request through the shared client (NET-01); nothing is sent automatically. The worker computes
+// the accepted distance from the saved answer, so this screen never supplies a number. Rule 7: no service text is rendered as HTML.
+import { useState } from 'react';
+import { MSG_NOT_FOLLOWED, readMatch, ROAD_SERVICE, validMatch, type RoadPlan, type RoadResult } from '../core/road';
+import { services } from '../services';
+import { acceptRoad, getRoadPlan } from '../worker/client';
+import { MSG_CHANGED } from '../worker/protocol';
+import { roadLines } from './roadText';
+
+type Phase = { kind: 'idle' } | { kind: 'working'; text: string } | { kind: 'failed'; text: string } | { kind: 'shown'; plan: RoadPlan; result: Extract<RoadResult, { ok: true }> };
+
+export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged }: {
+  computedAt: number; seq: number; busy: boolean;
+  /** The matched route for the map (lat, lng), or null to clear it. */
+  onRoutes: (seq: number, routes: [number, number][][] | null) => void;
+  /** After an accept: the results were computed again. A refusal's text comes as `notice`. */
+  onChanged: (notice: string | null) => void;
+}) {
+  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const working = phase.kind === 'working';
+  const press = async (): Promise<void> => {
+    setPhase({ kind: 'working', text: 'Asking the routing service...' });
+    onRoutes(seq, null);
+    let plan: RoadPlan | null;
+    try { plan = await getRoadPlan(computedAt, seq); } catch (e) { setPhase({ kind: 'failed', text: e instanceof Error && e.message !== MSG_CHANGED ? e.message : 'The data changed; reload the day.' }); return; }
+    if (plan === null) { setPhase({ kind: 'failed', text: 'Road distance is not offered for this trip now.' }); return; }
+    if (plan.path === null) { setPhase({ kind: 'failed', text: 'Too many gaps to route in one request. Nothing was sent.' }); return; }
+    const res = await services.request({ service: ROAD_SERVICE, path: plan.path, valid: validMatch(plan), onWait: () => setPhase({ kind: 'working', text: 'Waiting for the routing service (one request per second)...' }) });
+    if (!res.ok) {
+      // OSRM answers NoMatch and NoSegment with HTTP 400.
+      const f = res.failure;
+      setPhase({ kind: 'failed', text: f.kind === 'http' && f.status === 400 ? MSG_NOT_FOLLOWED : f.kind === 'network' ? 'Routing service not available. Nothing was changed.' : `${f.message} Nothing was changed.` });
+      return;
+    }
+    const r = readMatch(plan, res.text);
+    onRoutes(seq, r.routes.length > 0 ? r.routes : null);
+    setPhase(r.ok ? { kind: 'shown', plan, result: r } : { kind: 'failed', text: r.reason });
+  };
+  const accept = (): void => {
+    setPhase({ kind: 'working', text: 'Saving...' });
+    acceptRoad(computedAt, seq).then(() => { onRoutes(seq, null); onChanged(null); }, (e: unknown) => {
+      const msg = e instanceof Error ? e.message : String(e);
+      setPhase({ kind: 'failed', text: msg === MSG_CHANGED ? 'The data changed; reload the day.' : msg });
+      onChanged(null);
+    });
+  };
+  return (
+    <div className="road">
+      {phase.kind !== 'shown' ? (
+        <p>
+          <button type="button" disabled={busy || working} onClick={() => { void press(); }}>Road distance</button>{' '}
+          <small>Sends this trip's recorded points to the OSRM demo server.</small>
+        </p>
+      ) : null}
+      {phase.kind === 'working' || phase.kind === 'failed' ? <p className={phase.kind === 'failed' ? 'err' : ''}>{phase.text}</p> : null}
+      {phase.kind === 'shown' ? (
+        <>
+          <ul>{roadLines(phase.plan, phase.result).map((t, k) => <li key={k}>{t}</li>)}</ul>
+          <p>
+            <button type="button" disabled={busy} onClick={accept}>Use the road distance for this trip</button>{' '}
+            <button type="button" onClick={() => { setPhase({ kind: 'idle' }); onRoutes(seq, null); }}>Keep the current distance</button>
+          </p>
+          <p><small>Route by OSRM; road data © OpenStreetMap contributors. You can undo this later.</small></p>
+        </>
+      ) : null}
+    </div>
+  );
+}

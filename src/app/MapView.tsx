@@ -7,7 +7,7 @@ export type Pos = [number, number]; // lng, lat
 interface Feature { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }
 export interface Collection { type: 'FeatureCollection'; features: Feature[] }
 /**
- * Lines carry `id`, `selected`, `dashed`; stop points carry `id`, `selected`, and optionally `home` (darker circle), `grey` (the next work day's opening stop) or
+ * Lines carry `id`, `selected`, `dashed`, and `route` for DIST-09's matched road route (green, drawn under the tracks); stop points carry `id`, `selected`, and optionally `home` (darker circle), `grey` (the next work day's opening stop) or
  * `dot` ('pickup' | 'delivery': a small dot that has no label), or `text` ('offered' | 'info': a DoorDash text marker, filled or hollow,
  * design 0037) with its own `label` shown in place of the id.
  */
@@ -60,7 +60,8 @@ export default function MapView({ data, scope, onSelect, pick }: Props) {
           m.addSource('stops', { type: 'geojson', data: EMPTY as never });
           const sel = ['case', ['get', 'selected'], '#e65100', '#1565c0'] as never;
           const dot = ['case', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'grey'], true], '#9e9e9e', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
-          m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['!', ['get', 'dashed']], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
+          m.addLayer({ id: 'routes', type: 'line', source: 'tracks', filter: ['==', ['get', 'route'], true], paint: { 'line-color': '#2e7d32', 'line-width': 5, 'line-opacity': 0.8 } }); // DIST-09
+          m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['all', ['!', ['get', 'dashed']], ['!=', ['get', 'route'], true]], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
           m.addLayer({ id: 'lines-dashed', type: 'line', source: 'tracks', filter: ['get', 'dashed'], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3], 'line-dasharray': [2, 2] } });
           const isText = ['has', 'text'] as never;
           m.addLayer({ id: 'stops', type: 'circle', source: 'stops', paint: {

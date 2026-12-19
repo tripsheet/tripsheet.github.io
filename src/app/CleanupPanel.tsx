@@ -3,7 +3,7 @@
 // File names and every other text from the data are rendered as React text only (CLAUDE.md rule 7).
 import { useState } from 'react';
 import type { CleanupAction, CleanupCheck, CleanupMenu } from '../worker/cleanup';
-import { checkAdvancedCleanup, downloadBackup, getCleanupMenu, runAdvancedCleanup } from '../worker/client';
+import { checkAdvancedCleanup, clearMapAnswers, downloadBackup, getCleanupMenu, runAdvancedCleanup } from '../worker/client';
 import { bytesText, cleanupDone, cleanupParagraphs } from './cleanupText';
 
 const button = { minHeight: 44, padding: '0 1rem' } as const;
@@ -76,6 +76,10 @@ export function CleanupPanel({ disabled, onRunning }: { disabled: boolean; onRun
           <p>What stands in for the history you removed before. Removing it can change your results.</p>
           {menu.cutoff !== null ? <p>Reset the history cutoff first.</p> : menu.facts === 0 ? <p>No kept history facts are stored.</p> : null}
           <p><button type="button" disabled={off || !menu.current || menu.cutoff !== null || menu.facts === 0} style={button} onClick={() => check({ facts: true })}>Remove kept facts…</button></p>
+          {/* D-78 (issue #19): the saved answers of map services hold positions; removing history leaves them, this clears them all. */}
+          <h4>Saved map answers</h4>
+          <p>Answers from map services (road distances you asked for) are saved so the same question is not sent twice. They hold positions of your trips. Clearing them changes no result: a distance you accepted stays, and asking again sends a new request.</p>
+          <p><button type="button" disabled={off} style={button} onClick={() => job(async () => { const n = await clearMapAnswers(); setMessage(n === 0 ? 'No saved map answers.' : `Cleared ${n} saved map answer${n === 1 ? '' : 's'}.`); })}>Clear saved map answers</button></p>
         </>
       ) : null}
       {checked !== null ? (

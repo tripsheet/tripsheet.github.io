@@ -5,11 +5,11 @@ import type { WorkDayDetail } from '../worker/protocol';
 import { textLabel } from './dayTexts';
 import MapView, { type MapData, type PinPick, type Pos } from './MapView';
 
-interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick }
+interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick; /** DIST-09: a matched road route, [lat, lng] lines. */ routes?: [number, number][][] | null }
 
 const DOT_OFFSET = 0.00008; // degrees (about 9 m): pickup and delivery dots sit around their stop
 
-function build(detail: WorkDayDetail, first: number, selected: number | null): MapData {
+function build(detail: WorkDayDetail, first: number, selected: number | null, routes: [number, number][][] | null): MapData {
   const lines: MapData['lines']['features'] = [];
   const stops: MapData['stops']['features'] = [];
   detail.items.forEach((it, i) => {
@@ -36,6 +36,8 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
     if (!t.position) return;
     stops.push({ type: 'Feature', properties: { id: String(t.seq), label: textLabel(k + 1), selected: t.seq === selected, text: t.kind === 'offered' ? 'offered' : 'info' }, geometry: { type: 'Point', coordinates: [t.position.lng, t.position.lat] } });
   });
+  // DIST-09 (design 0004, 5.4): the routing service's matched route, in its own colour; selecting it selects nothing.
+  for (const r of routes ?? []) lines.push({ type: 'Feature', properties: { id: 'route', selected: false, dashed: false, route: true }, geometry: { type: 'LineString', coordinates: r.map(([lat, lng]) => [lng, lat]) } });
   if (detail.next) { // the next day's opening stop, greyed, and part of the fit; its label is "next"
     const { lat, lng } = detail.next.position.value;
     stops.push({ type: 'Feature', properties: { id: 'next', selected: false, grey: true }, geometry: { type: 'Point', coordinates: [lng, lat] } });
@@ -43,7 +45,7 @@ function build(detail: WorkDayDetail, first: number, selected: number | null): M
   return { lines: { type: 'FeatureCollection', features: lines }, stops: { type: 'FeatureCollection', features: stops } };
 }
 
-export default function WorkDayMap({ detail, first, scope, selected, onSelect, pick }: Props) {
-  const data = useMemo(() => build(detail, first, selected), [detail, first, selected]);
+export default function WorkDayMap({ detail, first, scope, selected, onSelect, pick, routes = null }: Props) {
+  const data = useMemo(() => build(detail, first, selected, routes), [detail, first, selected, routes]);
   return <MapView data={data} scope={scope} {...(pick ? { pick } : {})} onSelect={(id) => { const seq = Number(id); if (Number.isInteger(seq)) onSelect(seq); }} />;
 }
