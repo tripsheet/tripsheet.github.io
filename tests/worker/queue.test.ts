@@ -259,7 +259,7 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     await bad({ computedAt: 999, put: [{ kind: o.kind, value: o.value }], remove: [] }, new RegExp(MSG_CHANGED.replace('.', '\\.')));
     await bad({ computedAt: 1000, put: [{ kind: 'categories', value: { start: 1, end: 2, category: 'nonsense' } }], remove: [] }, /wrong shape/);
     await bad({ computedAt: 1000, put: [{ kind: 'categories', value: { ...(o.value as object), extra: 1 } }], remove: [] }, /wrong shape/);
-    await bad({ computedAt: 1000, put: [{ kind: 'venues', value: {} }], remove: [] }, /not one this screen/);
+    await bad({ computedAt: 1000, put: [{ kind: 'halts', value: {} }], remove: [] }, /not one this screen/); // design 0055: venues is written now, so a kind this screen still refuses stands in
     await bad({ computedAt: 1000, put: [o, { kind: 'drives', value: 5 }], remove: [] }, /not one this screen/);
     await bad({ computedAt: 1000, put: [], remove: [{ kind: 'categories', key: 5 }] }, /can remove/);
     await bad({ computedAt: 1000, put: [{ kind: 'labels', value: { kind: 'home', name: 'x'.repeat(201), center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] }, /wrong shape/);
