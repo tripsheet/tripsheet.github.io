@@ -86,6 +86,7 @@ export function ReviewQueue() {
                 </details>
                 <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o], [])} onRemove={(u) => run([], [{ kind: u.kind, key: u.key }])}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
+                  {i.place !== null && i.day !== null && i.seq !== null ? <a href={`#days/${encodeURIComponent(i.day)}/${i.seq}/place`}>Place {i.place} on the map</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
                 </ItemAnswers>
               </li>

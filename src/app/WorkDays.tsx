@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type QueueIndex, type QueueItem, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
 import { getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { dayHash } from './dayHash';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
 import { ItemAnswers } from './ItemAnswers';
@@ -18,16 +19,11 @@ const OPENED: Record<Opened, string> = {
   calendar: 'Calendar date: no home known',
   start: 'Start of your data',
 };
-/** `#days/<key>` or `#days/<key>/<seq>` (the review queue's "Open day" link selects that row). */
-const keyFromHash = (): string | null => {
-  const m = /^#days\/([^/]+)(?:\/\d+)?$/.exec(window.location.hash);
-  if (!m) return null;
-  try { return decodeURIComponent(m[1]!); } catch { return null; } // a malformed link falls back to the first day
-};
-const seqFromHash = (): number | null => {
-  const m = /^#days\/[^/]+\/(\d+)$/.exec(window.location.hash);
-  return m ? Number(m[1]) : null;
-};
+const keyFromHash = (): string | null => dayHash(window.location.hash)?.key ?? null;
+const seqFromHash = (): number | null => dayHash(window.location.hash)?.seq ?? null;
+const placeFromHash = (): boolean => dayHash(window.location.hash)?.place === true;
+/** Pick mode (VEN-07, design 0055): the row being placed and the pin. */
+interface Placing { seq: number; store: string; at: { lat: number; lng: number } }
 
 /** FLX-01 (design 0036): the mark's times; the full date and time when it reaches outside the shown day. */
 function markText(m: StoredAnswer, items: WorkDayDetail['items'], timeZone: string): string {
@@ -66,6 +62,8 @@ export function WorkDays() {
 
   // FLX-01 (design 0036): marking mode. `old` is the key of the mark being edited.
   const [marking, setMarking] = useState<{ a: number | null; b: number | null; old: string | null } | null>(null);
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const [wantPlace, setWantPlace] = useState(placeFromHash); // the Review page's link: start pick mode once the day has loaded
   const [busy, setBusy] = useState(false);
   // A save's refusal stays on screen after the reload that follows it.
   const [notice, setNotice] = useState<string | null>(null);
@@ -73,7 +71,7 @@ export function WorkDays() {
   useEffect(() => watchStorage(setState), []);
   useEffect(() => {
     const on = (): void => {
-      setHashKey(keyFromHash()); setSelected(seqFromHash());
+      setHashKey(keyFromHash()); setSelected(seqFromHash()); setWantPlace(placeFromHash());
       if (window.location.hash !== ownHash.current) setCursor(null);
       ownHash.current = null;
     };
@@ -104,7 +102,20 @@ export function WorkDays() {
   }, [index, day, reload]);
 
   // The marking and its rows belong to one day.
-  useEffect(() => { setMarking(null); }, [hashKey, detail]);
+  useEffect(() => { setMarking(null); setPlacing(null); }, [hashKey, detail]); // a day change or a new recompute leaves both modes
+  const startPlace = (seq: number): void => {
+    const row = detail?.data.placeRows[seq], it = detail?.data.items[seq - detail.first];
+    if (!row || it?.kind !== 'stop') return;
+    setCursor(null); setSelected(seq); setMarking(null);
+    setPlacing({ seq, store: row.store, at: it.position.value }); // for a placed store the stop already sits at the placed point
+  };
+  useEffect(() => { // after the clearing effect above, so the link wins
+    if (!wantPlace || !detail || detail.key !== day?.key) return;
+    setWantPlace(false);
+    const seq = seqFromHash();
+    if (seq !== null) startPlace(seq);
+    window.history.replaceState(null, '', window.location.hash.replace(/\/place$/, '')); // a later reload must not restart pick mode
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (seq: number): void => setMarking((m) => (m === null ? m : m.a === null || m.b !== null ? { ...m, a: seq, b: null } : { ...m, b: seq }));
   /** FLX-01, FLX-02: one answer request with the shown day's `computedAt`; a refusal reloads the day. */
   const send = (put: { kind: Offer['kind']; value: unknown }[], remove: { kind: Offer['kind']; key: string }[]): void => {
@@ -112,7 +123,7 @@ export function WorkDays() {
     setBusy(true);
     setNotice(null);
     sendAnswers(detail.computedAt, put, remove)
-      .then(() => setMarking(null))
+      .then(() => { setMarking(null); setPlacing(null); })
       .catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         setNotice(msg === MSG_CHANGED ? 'The data changed; try again' : msg);
@@ -207,7 +218,7 @@ export function WorkDays() {
                   {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
                 </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>
                     <h2>Other review items</h2>
@@ -239,7 +250,15 @@ export function WorkDays() {
                 ) : null}
               </div>
               <div className="map">
-                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} />
+                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select}
+                  {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at })), onFailed: () => setPlacing(null) } } : {})} />
+                {placing ? (
+                  <div className="marks">
+                    <p>Placing {placing.store}. Drag the pin or tap the map where the store is. Every guessed pickup stop of {placing.store}, on any date, moves here.</p>
+                    <button type="button" disabled={busy} onClick={() => send([{ kind: 'venues', value: { store: placing.store, position: placing.at } }], [])}>Save</button>
+                    <button type="button" onClick={() => setPlacing(null)}>Cancel</button>
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : <p>Loading the day...</p>}

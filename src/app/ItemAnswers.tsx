@@ -11,7 +11,7 @@ const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(
 export const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
-export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; lat?: number; lng?: number }
+export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number }
 export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
   const v = a.value as Value;
   const span = typeof v.start === 'number' && typeof v.end === 'number' ? `${when(v.start, timeZone)} to ${when(v.end, timeZone)}` : '';
@@ -37,6 +37,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       const who = vehicles.find((x) => x.id === w.vehicle)?.name ?? 'a deleted vehicle';
       return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? 'not explained, computed factor kept' : 'explained'}`;
     }
+    case 'venues': return `Store placed by hand: ${v.store ?? ''}`; // VEN-07 (design 0055): the store name is the file's text, shown as text
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
   }

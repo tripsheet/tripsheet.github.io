@@ -46,6 +46,8 @@ interface Props {
   vehicles: readonly { id: string; name: string }[];
   /** SRC-06 (e): a typed clock offset. */
   onClock: (item: QueueItem, offsetMs: number) => void;
+  /** VEN-07 (design 0055): Place or Move on a stop's row starts pick mode; `placing` is the row being placed, else null. */
+  onPlace: (seq: number) => void; placing: number | null;
 }
 
 /**
@@ -105,7 +107,7 @@ function TripRow({ it }: { it: Trip }) {
 /** The queue item is the review: the same rule and key range. */
 const same = (q: QueueItem, r: { rule: string; key: { start: number; end: number } }): boolean => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end;
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, vehicles, onClock }: Props) {
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, vehicles, onClock, onPlace, placing }: Props) {
   const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
   const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
@@ -181,6 +183,16 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 )}
               </div>
             ) : null}
+            {/* VEN-07, EVT-02 (design 0055): an interpolated pickup stop of one store; the store name is the file's text, shown as text. */}
+            {it.kind === 'stop' && detail.placeRows[seq] ? (() => {
+              const row = detail.placeRows[seq]!;
+              return (
+                <p className="reviewitem">
+                  {row.placed ? <>{row.store}: placed by hand{' '}<button type="button" disabled={busy || placing !== null} onClick={() => onPlace(seq)}>Move</button>{' '}<button type="button" disabled={busy || placing !== null} onClick={() => onRemove(row.placed!)}>Undo</button></>
+                    : <button type="button" disabled={busy || placing !== null} onClick={() => onPlace(seq)}>Place {row.store} on the map</button>}
+                </p>
+              );
+            })() : null}
             {/* REV-05 (designs 0048, 0052): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone). */}
             {(detail.undoRows[seq] ?? []).map((a) => (
               <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
