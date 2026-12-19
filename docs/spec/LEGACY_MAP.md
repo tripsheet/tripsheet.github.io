@@ -177,7 +177,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.80 | Manually inserted stops skipped detour analysis | Not applicable: an answer triggers a full recomputation (D-12) |
 | T6.81 | Missing user-lock guard in one update | Dropped: answers win by CLS-13 |
 | T6.82 | Work/home suppression of cancelled orders keyed to the session, not to nearby orders | CAN-03 |
-| T6.83 | Manual store placement | VEN-07 |
+| T6.83 | Manual store placement | VEN-07; placing from the day view and review, design 0055 |
 | T6.84 | A home visit splits the session | SES-02 |
 | T6.85 | Always fold in honest observations | VEN-01 |
 | T6.86 | Review screen Save and Approve buttons | Not applicable: v1 review UI (REV-05, REV-06) |
