@@ -220,6 +220,24 @@ export function decodePolyline6(s: string): [number, number][] {
   return out;
 }
 
+/** Design 0004, 5.4: at most this many route points are drawn from one saved answer. */
+const MAX_ROUTE_POINTS = 20_000;
+
+/** DIST-09 (issue #266): the matched route of a saved answer, [lat, lng] lines, for the day map; [] when the text does not read. */
+export function matchRoutes(text: string, coordinates: number): [number, number][][] {
+  const a = parseMatch(text, coordinates);
+  if (a === null) return [];
+  let left = MAX_ROUTE_POINTS;
+  const out: [number, number][][] = [];
+  for (const m of a.matchings) {
+    const r = decodePolyline6(m.geometry).slice(0, left);
+    if (r.length < 2) continue;
+    out.push(r);
+    left -= r.length;
+  }
+  return out;
+}
+
 export type RoadResult =
   | { ok: true; meters: number; confidence: number; sent: number; ignored: number; empty: number; routes: [number, number][][] }
   | { ok: false; reason: string; routes: [number, number][][] };

@@ -60,7 +60,7 @@ export default function MapView({ data, scope, onSelect, pick }: Props) {
           m.addSource('stops', { type: 'geojson', data: EMPTY as never });
           const sel = ['case', ['get', 'selected'], '#e65100', '#1565c0'] as never;
           const dot = ['case', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'grey'], true], '#9e9e9e', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
-          m.addLayer({ id: 'routes', type: 'line', source: 'tracks', filter: ['==', ['get', 'route'], true], paint: { 'line-color': '#2e7d32', 'line-width': 5, 'line-opacity': 0.8 } }); // DIST-09
+          m.addLayer({ id: 'routes', type: 'line', source: 'tracks', filter: ['==', ['get', 'route'], true], paint: { 'line-color': '#2e7d32', 'line-width': ['case', ['get', 'selected'], 8, 5], 'line-opacity': 0.8 } }); // DIST-09
           m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['all', ['!', ['get', 'dashed']], ['!=', ['get', 'route'], true]], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
           m.addLayer({ id: 'lines-dashed', type: 'line', source: 'tracks', filter: ['get', 'dashed'], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3], 'line-dasharray': [2, 2] } });
           const isText = ['has', 'text'] as never;
@@ -74,7 +74,7 @@ export default function MapView({ data, scope, onSelect, pick }: Props) {
             const p = pickRef.current;
             if (p) { const at = e.lngLat.wrap(); p.onMove({ lat: at.lat, lng: at.lng }); return; } // VEN-07: a tap places the pin
             const box: [[number, number], [number, number]] = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
-            const hit = m.queryRenderedFeatures(box, { layers: ['stops', 'lines', 'lines-dashed'] })[0];
+            const hit = m.queryRenderedFeatures(box, { layers: ['stops', 'lines', 'lines-dashed', 'routes'] })[0];
             const id = hit?.properties?.id;
             if (typeof id === 'string') onSelectRef.current(id);
           });
