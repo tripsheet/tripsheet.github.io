@@ -77,12 +77,17 @@ function denselyTracked(points: readonly TimedPoint[], start: number, end: numbe
  */
 function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly TimedPoint[], standing: readonly { start: number; end: number }[] = []): number {
   const inside = pointsIn(points, w.start, w.end);
-  const verts: { p: LatLng; time: number }[] = [{ p: w.from, time: w.start }, ...inside.map((p) => ({ p: p as LatLng, time: p.time })), { p: w.to, time: w.end }];
+  // DIST-05 (D-77, Q4 a): the split stops VEN-03 moved are vertices of the path, in time order; at one time a via goes after the waypoint.
+  const way = inside.map((p) => ({ p: p as LatLng, time: p.time }));
+  const via = (w.via ?? []).filter((v) => v.time > w.start && v.time < w.end);
+  const mid = [...way]; // stable insertion: a via goes after every waypoint at or before its time
+  for (const v of via) mid.splice(mid.findIndex((x) => x.time > v.time) < 0 ? mid.length : mid.findIndex((x) => x.time > v.time), 0, { p: v.p, time: v.time });
+  const verts: { p: LatLng; time: number }[] = [{ p: w.from, time: w.start }, ...mid, { p: w.to, time: w.end }];
   const cum = [0];
   for (let i = 1; i < verts.length; i++) cum.push(cum[i - 1]! + haversineMeters(verts[i - 1]!.p, verts[i]!.p));
   const total = cum[cum.length - 1]!;
   // DIST-05: too sparse a path (fewer than 2 waypoints, or under 1 m) divides by time.
-  if (inside.length < 2 || total < 1) {
+  if ((inside.length < 2 && via.length === 0) || total < 1) {
     const span = w.end - w.start - standing.reduce((sum, r) => sum + (r.end - r.start), 0);
     return span > 0 ? (t.end - t.start) / span : 1;
   }
@@ -277,7 +282,8 @@ function fromActivities(
     substituted = legs.some(({ m }) => m.dist02);
     const bugged = legs.filter(({ m }) => m.dist02);
     rejected = `Google's distance for ${bugged.length < legs.length ? 'part of this drive' : 'this drive'} (${distanceText(bugged.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0))}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
-    const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${standing.length > 0 ? ' of the drive without the standing at its stops' : ''}`;
+    const moved = w.via?.length ?? 0; // DIST-05: stops VEN-03 moved to a store center
+    const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${standing.length > 0 ? ' of the drive without the standing at its stops' : ''}${moved > 0 ? `, along the path through ${moved} stop${moved === 1 ? '' : 's'} moved to a store center (VEN-03)` : ''}`;
     evidence.push(w.total === undefined
       ? ev('DIST-01', `Google's distance ${distanceText(total)}${share}`)
       : ev('DIST-05', `this drive's share of Google's distance before the offer split it, ${distanceText(total)}${share}`));

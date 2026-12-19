@@ -133,5 +133,272 @@
   "expect": "S T S T S T S T S T S",
   "reviews": [],
   "name": "2 visits: the store has no learned center, the mid-drive pickup is interpolated"
+ },
+ "sparse": {
+  "google": [
+   {
+    "visit": [
+     0,
+     10
+    ],
+    "at": [
+     1000,
+     0
+    ]
+   },
+   {
+    "drive": [
+     10,
+     20
+    ],
+    "from": [
+     1000,
+     0
+    ],
+    "to": [
+     1000,
+     3000
+    ]
+   },
+   {
+    "visit": [
+     20,
+     30
+    ],
+    "at": [
+     1000,
+     3000
+    ]
+   },
+   {
+    "drive": [
+     30,
+     40
+    ],
+    "from": [
+     1000,
+     3000
+    ],
+    "to": [
+     1020,
+     0
+    ]
+   },
+   {
+    "visit": [
+     40,
+     50
+    ],
+    "at": [
+     1020,
+     0
+    ]
+   },
+   {
+    "drive": [
+     50,
+     60
+    ],
+    "from": [
+     1020,
+     0
+    ],
+    "to": [
+     1020,
+     3000
+    ]
+   },
+   {
+    "visit": [
+     60,
+     70
+    ],
+    "at": [
+     1020,
+     3000
+    ]
+   },
+   {
+    "drive": [
+     70,
+     90
+    ],
+    "from": [
+     1020,
+     3000
+    ],
+    "to": [
+     5000,
+     5000
+    ],
+    "points": false
+   },
+   {
+    "visit": [
+     90,
+     110
+    ],
+    "at": [
+     5000,
+     5000
+    ]
+   }
+  ],
+  "orders": [
+   {
+    "pickup": 5,
+    "delivery": 100,
+    "store": "Taco"
+   },
+   {
+    "pickup": 45,
+    "delivery": 100,
+    "store": "Taco"
+   },
+   {
+    "pickup": 80,
+    "delivery": 100,
+    "store": "Taco"
+   }
+  ],
+  "expect": "S T S T S T S T S T S",
+  "reviews": [],
+  "name": "sparse points around the mid-drive pickup: EVT-02 asks where it happened"
+ },
+ "learned": {
+  "google": [
+   {
+    "visit": [
+     0,
+     10
+    ],
+    "at": [
+     1000,
+     0
+    ]
+   },
+   {
+    "drive": [
+     10,
+     20
+    ],
+    "from": [
+     1000,
+     0
+    ],
+    "to": [
+     1000,
+     3000
+    ]
+   },
+   {
+    "visit": [
+     20,
+     30
+    ],
+    "at": [
+     1000,
+     3000
+    ]
+   },
+   {
+    "drive": [
+     30,
+     40
+    ],
+    "from": [
+     1000,
+     3000
+    ],
+    "to": [
+     1020,
+     0
+    ]
+   },
+   {
+    "visit": [
+     40,
+     50
+    ],
+    "at": [
+     1020,
+     0
+    ]
+   },
+   {
+    "drive": [
+     50,
+     60
+    ],
+    "from": [
+     1020,
+     0
+    ],
+    "to": [
+     1010,
+     200
+    ]
+   },
+   {
+    "visit": [
+     60,
+     70
+    ],
+    "at": [
+     1010,
+     200
+    ]
+   },
+   {
+    "drive": [
+     70,
+     90
+    ],
+    "from": [
+     1010,
+     200
+    ],
+    "to": [
+     5000,
+     5000
+    ],
+    "points": false
+   },
+   {
+    "visit": [
+     90,
+     110
+    ],
+    "at": [
+     5000,
+     5000
+    ]
+   }
+  ],
+  "orders": [
+   {
+    "pickup": 5,
+    "delivery": 100,
+    "store": "Taco"
+   },
+   {
+    "pickup": 45,
+    "delivery": 100,
+    "store": "Taco"
+   },
+   {
+    "pickup": 80,
+    "delivery": 100,
+    "store": "Taco"
+   },
+   {
+    "pickup": 65,
+    "delivery": 100,
+    "store": "Taco"
+   }
+  ],
+  "expect": "S T S T S T S T S T S",
+  "reviews": [],
+  "name": "3 visits at one site: a learned center moves the stop; the EVT-02 item stays"
  }
 }
