@@ -78,11 +78,11 @@ function denselyTracked(points: readonly TimedPoint[], start: number, end: numbe
 function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly TimedPoint[], standing: readonly { start: number; end: number }[] = []): number {
   const inside = pointsIn(points, w.start, w.end);
   // DIST-05 (D-77, Q4 a): the split stops VEN-03 moved are vertices of the path, in time order; at one time a via goes after the waypoint.
-  const way = inside.map((p) => ({ p: p as LatLng, time: p.time }));
+  const way: { p: LatLng; time: number; via?: true }[] = inside.map((p) => ({ p: p as LatLng, time: p.time }));
   const via = (w.via ?? []).filter((v) => v.time > w.start && v.time < w.end);
   const mid = [...way]; // stable insertion: a via goes after every waypoint at or before its time
-  for (const v of via) mid.splice(mid.findIndex((x) => x.time > v.time) < 0 ? mid.length : mid.findIndex((x) => x.time > v.time), 0, { p: v.p, time: v.time });
-  const verts: { p: LatLng; time: number }[] = [{ p: w.from, time: w.start }, ...mid, { p: w.to, time: w.end }];
+  for (const v of via) mid.splice(mid.findIndex((x) => x.time > v.time) < 0 ? mid.length : mid.findIndex((x) => x.time > v.time), 0, { p: v.p, time: v.time, via: true });
+  const verts: { p: LatLng; time: number; via?: true }[] = [{ p: w.from, time: w.start }, ...mid, { p: w.to, time: w.end }];
   const cum = [0];
   for (let i = 1; i < verts.length; i++) cum.push(cum[i - 1]! + haversineMeters(verts[i - 1]!.p, verts[i]!.p));
   const total = cum[cum.length - 1]!;
@@ -98,6 +98,9 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   const moving = (s: number, e: number): number => e - s - still.reduce((sum, r) => sum + Math.max(0, Math.min(e, r.end) - Math.max(s, r.start)), 0);
   const at = (time: number): number => {
     if (time <= w.start) return 0;
+    // DIST-05: at a moved stop's own time the position is the stop's vertex, not a waypoint sharing that time.
+    const vi = verts.findIndex((v) => v.via && v.time === time);
+    if (vi >= 0) return cum[vi]!;
     for (let i = 1; i < verts.length; i++) {
       const a = verts[i - 1]!, b = verts[i]!;
       if (time > b.time) continue;
