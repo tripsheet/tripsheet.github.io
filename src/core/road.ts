@@ -197,7 +197,7 @@ function parseMatch(text: string, coordinates: number): MatchAnswer | null {
 export const validMatch = (plan: Pick<RoadPlan, 'coordinates'>) => (text: string): boolean => parseMatch(text, plan.coordinates) !== null;
 
 /** Decodes a polyline with 6 decimals (OSRM `geometries=polyline6`) into [lat, lng] pairs; stops at the first malformed character. */
-export function decodePolyline6(s: string): [number, number][] {
+export function decodePolyline6(s: string, max = Infinity): [number, number][] {
   const out: [number, number][] = [];
   let i = 0, lat = 0, lng = 0;
   const next = (): number | null => {
@@ -211,7 +211,7 @@ export function decodePolyline6(s: string): [number, number][] {
     } while (b >= 0x20);
     return result & 1 ? ~(result >> 1) : result >> 1;
   };
-  while (i < s.length) {
+  while (i < s.length && out.length < max) {
     const dLat = next(), dLng = next();
     if (dLat === null || dLng === null) break;
     lat += dLat; lng += dLng;
@@ -220,7 +220,7 @@ export function decodePolyline6(s: string): [number, number][] {
   return out;
 }
 
-/** Design 0004, 5.4: at most this many route points are drawn from one saved answer. */
+/** Issue #266: at most this many route points are drawn from one saved answer (RULES.md DIST-09 readings). */
 const MAX_ROUTE_POINTS = 20_000;
 
 /** DIST-09 (issue #266): the matched route of a saved answer, [lat, lng] lines, for the day map; [] when the text does not read. */
@@ -230,8 +230,10 @@ export function matchRoutes(text: string, coordinates: number): [number, number]
   let left = MAX_ROUTE_POINTS;
   const out: [number, number][][] = [];
   for (const m of a.matchings) {
-    const r = decodePolyline6(m.geometry).slice(0, left);
-    if (r.length < 2) continue;
+    if (left <= 0) break;
+    const r = decodePolyline6(m.geometry, left);
+    // A point off the globe would break the map's fit every time the day opens: such a route is not drawn.
+    if (r.length < 2 || r.some(([lat, lng]) => !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))) continue;
     out.push(r);
     left -= r.length;
   }

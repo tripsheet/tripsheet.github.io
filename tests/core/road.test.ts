@@ -1,6 +1,6 @@
 // DIST-09 (design 0004, section 7): the request, the reading of the answer and the accepted answers. Invented data only.
 import { describe, expect, it } from 'vitest';
-import { applyRoadAnswers, decodePolyline6, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
+import { applyRoadAnswers, decodePolyline6, matchRoutes, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
 import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { TimedPoint } from '../../src/core/track';
 import { expandDay, plane } from '../helpers/dayScenario';
@@ -210,5 +210,19 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   it('the latest of two answers on one trip wins', () => {
     const newer = { ...a, meters: 12_000 };
     expect((applyRoadAnswers(items, [a, newer], pts([]), []).items[1] as Trip).distance!.value).toBe(12_000);
+  });
+});
+
+describe('DIST-09 the drawn route of a saved answer (issue #266)', () => {
+  const answer = (geometry: string) => JSON.stringify({ code: 'Ok', matchings: [{ confidence: 1, distance: 1, geometry, legs: [{ distance: 1 }] }],
+    tracepoints: [{ matchings_index: 0, waypoint_index: 0 }, { matchings_index: 0, waypoint_index: 1 }] });
+  it('reads the matchings, and gives nothing for unreadable text or a point off the globe', () => {
+    expect(matchRoutes(answer('_c`|@_c`|@_ibE_ibE'), 2)).toHaveLength(1);
+    expect(matchRoutes('not json', 2)).toEqual([]);
+    expect(matchRoutes(answer('_c`|@_c`|@_ibE_ibE'), 3)).toEqual([]);
+    expect(matchRoutes(answer('_oov}D?_ibE_ibE'), 2)).toEqual([]); // latitude 100
+  });
+  it('decodes no more points than asked', () => {
+    expect(decodePolyline6('_c`|@_c`|@_ibE_ibE_ibE_ibE', 2)).toHaveLength(2);
   });
 });
