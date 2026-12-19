@@ -336,11 +336,11 @@ export async function applyAnswer(
     if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
     return { kind: p.kind, value };
   });
-  // STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is bounded. Checked before any write.
+  // STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is non-empty and bounded. Checked before any write.
   const placed = put.filter((p) => p.kind === 'venues').map((p) => (p.value as { store: string }).store);
   if (placed.length > 0) {
     const named = new Set(readItems(work).flatMap((it) => (it.kind === 'stop' ? it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)) : [])));
-    if (placed.some((s) => s.length > MAX_NAME_CHARS || !named.has(s))) throw new Error('This store is not on any stop now. Reload the list.');
+    if (placed.some((s) => s === '' || s.length > MAX_NAME_CHARS || !named.has(s))) throw new Error('This store is not on any stop now. Reload the list.');
   }
   const remove = req.remove.map((r: unknown): { kind: AnswerKind; key: string } => {
     if (!isObject(r) || !written(r.kind) || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');

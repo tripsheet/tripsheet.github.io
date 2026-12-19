@@ -75,6 +75,7 @@ describe('VEN-07, STO-02 saving a placed store (design 0055, 5.1 and 5.2)', () =
   it('failure path: an unknown store, a long name, a bad position and a stale computedAt write nothing', async () => {
     await expect(save({ store: 'Nowhere', position: pin })).rejects.toThrow(/not on any stop/);
     await expect(save({ store: 'Pizza'.padEnd(201, 'x'), position: pin })).rejects.toThrow(/not on any stop/);
+    await expect(save({ store: '', position: pin })).rejects.toThrow(/not on any stop/);
     await expect(save({ store: 'Taco', position: { lat: 99, lng: 0 } })).rejects.toThrow(/wrong shape/);
     await expect(save({ store: 'Taco', position: pin, extra: 1 })).rejects.toThrow(/wrong shape/);
     await expect(save({ store: 'Taco', position: pin }, 4999)).rejects.toThrow(new RegExp(MSG_CHANGED.replace('.', '\\.')));
