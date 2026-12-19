@@ -1,6 +1,7 @@
 // The working DB (design 0020; STO-03): disposable, rebuilt whole, no migrations.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { PipelineResult } from '../core/pipeline';
+import type { RoadPlan } from '../core/road';
 
 /** STO-01: a stored file the current parser rejected, left out of the run. */
 export interface RejectedSource { sha256: string; fileName: string; reason: string }
@@ -13,13 +14,14 @@ const WORK_SCHEMA = `
   CREATE TABLE item   (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL,
                        start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, json TEXT NOT NULL) STRICT;
   CREATE TABLE output (name TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;
-  CREATE TABLE track  (seq INTEGER PRIMARY KEY, json TEXT NOT NULL) STRICT;`; // seq of a trip item (STO-03)
+  CREATE TABLE track  (seq INTEGER PRIMARY KEY, json TEXT NOT NULL) STRICT;
+  CREATE TABLE road   (seq INTEGER PRIMARY KEY, json TEXT NOT NULL) STRICT;`; // seq of a trip item (STO-03); road: its DIST-09 plan
 
 /**
  * STO-03: drop every table, create the schema, write the result, and the version and time last, all in
  * one transaction, with the SHA-256s of the raw sources the run read (STO-03, import order); a throw (or a killed tab) leaves the previous run.
  */
-export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number, sources: readonly string[], tracks: ReadonlyMap<number, TrackPiece[]>): void {
+export function writeWork(work: Database, result: PipelineResult, rejected: readonly RejectedSource[], version: number, now: number, sources: readonly string[], tracks: ReadonlyMap<number, TrackPiece[]>, roads: ReadonlyMap<number, RoadPlan> = new Map()): void {
   // STO-03, DIST-11: `facts.track` is derived from `points` and `positions`; storing it would double the stored points.
   // `positions` and `droppedPositions` grow with every monthly export and are rebuilt from the vault; nothing reads them back.
   const { items, ...rest } = result;
@@ -36,6 +38,9 @@ export function writeWork(work: Database, result: PipelineResult, rejected: read
     });
     for (const [seq, pieces] of tracks) {
       work.exec({ sql: 'INSERT INTO track (seq, json) VALUES (?, ?)', bind: [seq, JSON.stringify(pieces)] });
+    }
+    for (const [seq, plan] of roads) {
+      work.exec({ sql: 'INSERT INTO road (seq, json) VALUES (?, ?)', bind: [seq, JSON.stringify(plan)] });
     }
     for (const [name, value] of Object.entries({ ...outputs, rejected })) {
       work.exec({ sql: 'INSERT INTO output (name, json) VALUES (?, ?)', bind: [name, JSON.stringify(value)] });
@@ -68,6 +73,19 @@ export function readWorkStatus(work: Database): WorkStatus {
     computedVersion: meta('pipeline_version'), computedAt: meta('computed_at'),
     stops: count('stop'), trips: count('trip'), rejected: rejected === undefined ? 0 : (JSON.parse(rejected) as unknown[]).length,
   };
+}
+
+/** DIST-09: the stored plan of a trip item, or null (not eligible, or a working DB from before plans). */
+export function readRoadPlan(work: Database, seq: number): RoadPlan | null {
+  if (work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'road'") !== 1) return null;
+  const j = work.selectValue('SELECT json FROM road WHERE seq = ?', [seq]) as string | undefined;
+  return j === undefined ? null : (JSON.parse(j) as RoadPlan);
+}
+
+/** DIST-09: the seqs in [first, last] that have a plan. */
+export function roadSeqs(work: Database, first: number, last: number): number[] {
+  if (work.selectValue("SELECT count(*) FROM sqlite_master WHERE name = 'road'") !== 1) return [];
+  return work.selectValues('SELECT seq FROM road WHERE seq BETWEEN ? AND ? ORDER BY seq', [first, last]) as number[];
 }
 
 /** STO-03: forget the recorded raw sources, so the working DB counts as stale and the next start recomputes it (a vault commit failed after the working DB was written). */

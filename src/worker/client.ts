@@ -4,6 +4,7 @@ import type { AnswerKind } from '../storage/vault';
 import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { ServiceStore } from '../services/client';
+import type { RoadPlan } from '../core/road';
 import type { ServiceReply } from './service';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
@@ -22,7 +23,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu; service?: ServiceReply }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu; service?: ServiceReply; road?: RoadPlan | null; cleared?: number }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number, checking: boolean) => void>();
 /** STO-10, SRC-12: who wants to know which file inside an archive is read. */
@@ -51,7 +52,7 @@ function start(): void {
     entryOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('sources' in m ? { sources: m.sources } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}), ...('service' in m ? { service: m.service } : {}) });
+    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('sources' in m ? { sources: m.sources } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}), ...('service' in m ? { service: m.service } : {}), ...('road' in m ? { road: m.road } : {}), ...('cleared' in m ? { cleared: m.cleared } : {}) });
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
@@ -131,6 +132,10 @@ export const serviceStore: ServiceStore = {
   async spend(service, day, bytes) { await serviceReply({ type: 'serviceSpend', service, day, bytes }); },
 };
 
+/** DIST-09 (design 0004): a trip's road request plan (null: none now), accepting its routed distance, and D-78's clear. */
+export const getRoadPlan = (computedAt: number, seq: number): Promise<RoadPlan | null> => request({ type: 'roadPlan', computedAt, seq }).then((r) => r.road ?? null);
+export const acceptRoad = (computedAt: number, seq: number): Promise<StorageStatus> => request({ type: 'acceptRoad', computedAt, seq }).then((r) => r.status);
+export const clearMapAnswers = (): Promise<number> => request({ type: 'clearServiceCache' }).then((r) => r.cleared ?? 0);
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
 /** OUT-11: the work days and weeks of the working DB. */
 export const getWorkDays = (): Promise<WorkDayIndex> => request({ type: 'workDays' }).then((r) => {

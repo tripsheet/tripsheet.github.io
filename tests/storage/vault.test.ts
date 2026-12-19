@@ -108,7 +108,7 @@ describe('raw sources and answers (STO-01, STO-02)', () => {
     putAnswer(db, 'notHome', { lat: 1, lng: 2 });
     const inputs = readVaultInputs(db);
     expect(inputs.answers.notHome).toEqual([{ lat: 1, lng: 2 }]);
-    expect(Object.keys(inputs.answers).sort()).toEqual(['categories', 'clock', 'drives', 'gas', 'halts', 'kept', 'notHome', 'stretches', 'tripVehicles', 'venues']);
+    expect(Object.keys(inputs.answers).sort()).toEqual(['categories', 'clock', 'drives', 'gas', 'halts', 'kept', 'notHome', 'roads', 'stretches', 'tripVehicles', 'venues']);
   });
 });
 

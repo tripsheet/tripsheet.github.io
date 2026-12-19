@@ -68,6 +68,8 @@ export function WorkDays() {
   const [busy, setBusy] = useState(false);
   // A save's refusal stays on screen after the reload that follows it.
   const [notice, setNotice] = useState<string | null>(null);
+  // DIST-09 (design 0004): the matched route of the trip whose Road distance was asked, drawn on the map.
+  const [route, setRoute] = useState<{ seq: number; routes: [number, number][][] } | null>(null);
 
   useEffect(() => watchStorage(setState), []);
   useEffect(() => {
@@ -103,7 +105,7 @@ export function WorkDays() {
   }, [index, day, reload]);
 
   // The marking and its rows belong to one day.
-  useEffect(() => { setMarking(null); setPlacing(null); }, [hashKey, detail]); // a day change or a new recompute leaves both modes
+  useEffect(() => { setMarking(null); setPlacing(null); setRoute(null); }, [hashKey, detail]); // a day change or a new recompute leaves both modes
   const startPlace = (seq: number): void => {
     const row = detail?.data.placeRows[seq], it = detail?.data.items[seq - detail.first];
     if (!row || it?.kind !== 'stop') return;
@@ -219,7 +221,8 @@ export function WorkDays() {
                   {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
                 </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null}
+                  road={{ computedAt: detail.computedAt, onRoutes: (seq, routes) => setRoute(routes === null ? null : { seq, routes }), onChanged: (n) => { setNotice(n); reload(); } }} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>
                     <h2>Other review items</h2>
@@ -251,7 +254,7 @@ export function WorkDays() {
                 ) : null}
               </div>
               <div className="map">
-                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select}
+                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} routes={route?.routes ?? null}
                   {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at, moved: true })), onShown: () => setPlacing((p) => (p === null ? p : { ...p, shown: true })), onFailed: () => setPlacing(null) } } : {})} />
                 {placing ? (
                   <div className="marks">

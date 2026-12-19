@@ -3,6 +3,7 @@ import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES } from '../core/pipeline';
 import { MAX_OFFSET_MS } from '../core/dashcam';
+import { MAX_COORDINATES, MAX_ROAD_METERS } from '../core/road';
 import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, RESERVED_VEHICLE_WORDS, checkMiles, isId, isReadingInstant, isRealDate, isSettingYear, readingsConflict } from '../core/vehicles';
 import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
@@ -72,6 +73,7 @@ const str = (v: unknown): v is string => typeof v === 'string';
 const pos = (v: unknown): boolean =>
   isObject(v) && sameKeys(v, ['lat', 'lng']) && num(v.lat) && v.lat >= -90 && v.lat <= 90 && num(v.lng) && v.lng >= -180 && v.lng <= 180;
 const range = (a: Json): boolean => int(a.start) && int(a.end) && (a.start as number) <= (a.end as number);
+const meters = (v: unknown): boolean => num(v) && v >= 0 && v <= MAX_ROAD_METERS;
 const oneOf = (v: unknown, list: readonly string[]): boolean => typeof v === 'string' && list.includes(v);
 
 /** REV-07: kept facts are absent, or at most MAX_KEPT_FACTS distinct strings of the answer's fact kind. */
@@ -110,6 +112,14 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   // Design 0040, VEH-09: `vehicle` and the times may match no reading of the file (a stale answer round-trips).
   odometerIntervals: (a) => sameKeys(a, ['vehicle', 'from', 'to', 'answer']) && isId(a.vehicle) && isReadingInstant(a.from) && isReadingInstant(a.to)
     && (a.from as number) < (a.to as number) && oneOf(a.answer, ['explained', 'computed']),
+  // Design 0004, DIST-09: bounded, so a crafted file cannot put an implausible distance into the log.
+  roads: (a) => sameKeys(a, ['start', 'end', 'from', 'to', 'gaps', 'meters', 'replaced', 'cacheKey', 'fetchedAt', 'confidence', 'sent', 'ignored'])
+    && range(a) && pos(a.from) && pos(a.to) && Array.isArray(a.gaps) && a.gaps.length < MAX_COORDINATES && a.gaps.every((g: unknown) => isObject(g) && sameKeys(g, ['start', 'end']) && range(g))
+    && meters(a.meters) && isObject(a.replaced) && sameKeys(a.replaced, ['meters', 'rules']) && meters(a.replaced.meters)
+    && Array.isArray(a.replaced.rules) && a.replaced.rules.length <= 50 && a.replaced.rules.every((r: unknown) => typeof r === 'string' && /^[A-Z]{2,4}-\d{2}$/.test(r))
+    && typeof a.cacheKey === 'string' && /^[0-9a-f]{64}$/.test(a.cacheKey) && int(a.fetchedAt) && a.fetchedAt >= 0
+    && num(a.confidence) && a.confidence >= 0 && a.confidence <= 1
+    && int(a.sent) && a.sent >= 2 && a.sent <= MAX_COORDINATES && int(a.ignored) && a.ignored >= 0 && a.ignored <= a.sent,
   odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };

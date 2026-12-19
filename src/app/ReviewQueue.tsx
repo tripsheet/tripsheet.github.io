@@ -6,6 +6,7 @@ import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
 import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { dayText } from './WorkDayList';
+import { RoadDistance } from './RoadDistance';
 import { DRIVE_CHOICES, ItemAnswers, describe, keptNote, words, type Value } from './ItemAnswers';
 import './golden.css';
 import './days.css';
@@ -86,6 +87,8 @@ export function ReviewQueue() {
                 </details>
                 <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o], [])} onRemove={(u) => run([], [{ kind: u.kind, key: u.key }])}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
+                  {/* DIST-09, D-32: the Road distance button inside the trip's distance items (and Route again on a stale answer's). */}
+                  {i.road !== null ? <RoadDistance computedAt={queue.computedAt} seq={i.road} again={i.rule === 'DIST-09'} busy={busy} onRoutes={() => {}} onChanged={(notice) => { if (notice !== null) setError(notice); reload(); }} /> : null}
                   {i.place !== null && i.day !== null && i.seq !== null ? <a href={`#days/${encodeURIComponent(i.day)}/${i.seq}/place`}>Place {i.place} on the map</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
                 </ItemAnswers>

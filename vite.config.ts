@@ -18,7 +18,9 @@ const csp = [
   "img-src 'self' data: blob:",
   // OpenFreeMap (D-14): the day review map fetches its style JSON, vector tiles, glyphs and sprites
   // from this host. Sprite images are decoded to blobs, which img-src already allows.
-  "connect-src 'self' https://tiles.openfreemap.org",
+  // OSRM demo server (DIST-09, issue #19): one map-matching request per press of Road distance, through the
+  // shared client (src/services/policies.ts); its usage policy is in docs/ARCHITECTURE.md.
+  "connect-src 'self' https://tiles.openfreemap.org https://router.project-osrm.org",
   // A page's meta CSP does not bind workers and Pages sends no headers, so this is advisory. The storage
   // worker must never do network I/O. If SQLite moves to the main thread or a blob: worker, script-src
   // needs 'wasm-unsafe-eval' and worker-src needs blob: (docs/ARCHITECTURE.md, Security).

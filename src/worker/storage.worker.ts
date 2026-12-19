@@ -13,6 +13,7 @@ import { applySetup, readSetup } from './setup';
 import { readLog, readReport, readTrace } from './report';
 import { checkCleanup, readAction, readCleanupMenu, runCleanup } from './cleanup';
 import { runServiceCall } from './service';
+import { acceptRoad, clearServiceCache, readRoad } from './road';
 import { planHistory, removeHistory, resetHistory } from './history';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
@@ -152,6 +153,15 @@ async function main(): Promise<void> {
         }
         case 'serviceCacheGet': case 'serviceCachePut': case 'serviceReserve': case 'serviceSpend':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), service: runServiceCall(vault, req) }); // NET-03, NET-04
+          break;
+        case 'roadPlan':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), road: readRoad(work, req) });
+          break;
+        case 'acceptRoad':
+          scope.postMessage({ id, ok: true, status: await acceptRoad(vault, work, now, req) });
+          break;
+        case 'clearServiceCache':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), cleared: clearServiceCache(vault) });
           break;
         case 'setupWrite':
           scope.postMessage({ id, ok: true, ...(await applySetup(vault, work, now, () => crypto.randomUUID(), req)) });

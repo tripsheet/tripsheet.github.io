@@ -6,6 +6,7 @@ import type { ClockAnswer } from '../core/dashcam';
 import type { LatLng } from '../core/geo';
 import type { KeptAnswer, PipelineAnswers } from '../core/pipeline';
 import type { GasYes, PlaceLabel } from '../core/places';
+import type { RoadAnswer } from '../core/road';
 import { localYearStart } from '../core/timelineCompact';
 import { factRows, factsOf, type HistoryFactRow, type PreservedFacts } from '../core/history';
 import type { DriveAnswer, HaltAnswer } from '../core/segment';
@@ -290,18 +291,20 @@ export interface AnswerTypes {
   tripVehicles: TripVehicleAnswer;
   // Design 0040: VEH-09, keyed by the vehicle and both reading times.
   odometerIntervals: IntervalAnswer;
+  // Design 0004: DIST-09, keyed by the range of the trip it was accepted for.
+  roads: RoadAnswer;
 }
 export type AnswerKind = keyof AnswerTypes;
 export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels', 'kept',
-  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles', 'odometerIntervals',
+  'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles', 'odometerIntervals', 'roads',
 ]);
 
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
 export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): string {
   const parts = ((): (string | number)[] => {
     switch (kind) {
-      case 'categories': case 'drives': case 'halts': case 'stretches': case 'gas': case 'flexMarks': case 'tripVehicles': {
+      case 'categories': case 'drives': case 'halts': case 'stretches': case 'gas': case 'flexMarks': case 'tripVehicles': case 'roads': {
         const r = a as TimeRange; return [r.start, r.end];
       }
       case 'clock': { const c = a as ClockAnswer; return [c.epoch, c.lat, c.lng]; }
@@ -382,7 +385,7 @@ export function readVaultInputs(db: Database): VaultInputs {
   return {
     answers: {
       clock: of('clock'), stretches: of('stretches'), notHome: of('notHome'), drives: of('drives'),
-      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'), kept: of('kept'), tripVehicles: of('tripVehicles'),
+      halts: of('halts'), venues: of('venues'), gas: of('gas'), categories: of('categories'), kept: of('kept'), tripVehicles: of('tripVehicles'), roads: of('roads'),
     },
     labels: of('labels'), flexMarks: of('flexMarks'),
     vehicles: { vehicles: of('vehicles'), periods: of('vehiclePeriods'), defaults: of('overlapDefaults') },

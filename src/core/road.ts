@@ -1,0 +1,342 @@
+// DIST-09: road distance on request (design 0004; D-22, D-32). Pure: no DOM, network, storage, clock or randomness.
+// Builds the map-matching request of one drive trip, reads the routing service's answer, and applies the answers
+// the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
+import { distanceText, haversineMeters, type LatLng } from './geo';
+import type { Distance, Evidence, Item, Review, Stop, Trip } from './segment';
+import type { TimeRange } from './timeline';
+import { pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+
+/** NET-01: the policy id of the routing service (src/services/policies.ts). */
+export const ROAD_SERVICE = 'osrm';
+// ---- Numbers (design 0004, 5.2, 5.3 and 5.6) ----
+/** The demo server's limit per map-matching request, checked 2026-12-19 (11 coordinates: TooBig; docs/ARCHITECTURE.md). */
+export const MAX_COORDINATES = 10;
+const MIN_SPACING_M = 100;
+/** DIST-07 a: a join longer than this is a gap, and is routed; a shorter one keeps its straight connector. */
+const GAP_MS = 60_000;
+/** Design 0004 asked 100, 50 and 25 m; the demo server refuses a radius over 40 m (checked 2026-12-19), so stops and points take 40. */
+const RADIUS_M = { stop: 40, point: 40, fix: 25 } as const;
+/** DIST-09: an answer matches a trip with each boundary within this, and each stop within MATCH_M. */
+const MATCH_MS = 2 * 60_000;
+const MATCH_M = 200;
+/** The review items about the trip's distance that an accepted road distance resolves (DIST-09; SEG-13 is its d item). */
+export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13'] as const;
+/** Plausibility caps on an accepted answer: no drive is longer than this, and the service never measures more points. */
+export const MAX_ROAD_METERS = 2_000_000;
+
+type Kind = 'stop' | 'point' | 'fix';
+interface Vertex { p: LatLng; time: number; kind: Kind }
+interface RawPiece { a: Vertex; b: Vertex; points: TimedPoint[]; meters: number }
+
+/** DIST-09: one routed piece: its time range, the indices of its two anchors in the request and what it replaces. */
+export interface RoadPiece {
+  start: number; end: number;
+  first: number; last: number;
+  /** The waypoint path the piece replaces (DIST-07 d's join, or the whole trip's path). */
+  meters: number;
+  /** Recorded points between the anchors before thinning; 0: matched on the anchors alone. */
+  points: number;
+}
+/** DIST-09: everything the page needs to send one trip's request and read its answer. Plain data, kept in the working DB. */
+export interface RoadPlan {
+  start: number; end: number; from: LatLng; to: LatLng;
+  /** The routed gaps of a partly covered trip (DIST-07 d); empty for a whole trip. */
+  gaps: TimeRange[];
+  pieces: RoadPiece[];
+  /** Meters that stay as measured: DIST-07 d's track and its short connectors; 0 for a whole trip. */
+  kept: number;
+  /** DIST-07 b: the dashcam track meters in `kept` (VEH-09). */
+  track: number;
+  /** The straight line between the stops (the floor) and SEG-05's carried meters (added on top). */
+  line: number; carry: number;
+  /** The path and query to send; null when the trip has too many gaps to route in one request. */
+  path: string | null;
+  /** Coordinates in the request. */
+  coordinates: number;
+  /** The trip's distance now and its rules. */
+  current: { meters: number; rules: string[] };
+}
+
+/** VEH-09, DIST-09: the vault answer: the road distance the user accepted for one trip (STO-02, kind `roads`). */
+export interface RoadAnswer extends TimeRange {
+  from: LatLng; to: LatLng; gaps: TimeRange[];
+  meters: number;
+  /** The distance shown as current when the user accepted, and its rules. */
+  replaced: { meters: number; rules: string[] };
+  /** NET-04: the cache key of the service answer it came from. */
+  cacheKey: string; fetchedAt: number;
+  confidence: number; sent: number; ignored: number;
+}
+
+/** DIST-09, D-19: a drive trip with a distance that the dashcam does not cover whole. */
+export const roadEligible = (it: Item): it is Trip & { distance: Distance } =>
+  it.kind === 'trip' && it.mode === 'drive' && it.distance !== null && it.distance.source !== 'track' && it.distance.source !== 'road';
+
+/** The Timeline's points: `points` (timelinePath, the waypoints DIST-09 sends, Conventions) and DIST-11's track (raw positions too, which DIST-07 d measures). */
+export interface RoadPoints { points: readonly TimedPoint[]; track: readonly TimedPoint[] }
+
+/** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
+function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
+  const A: Vertex = { p: from.position.value, time: t.start, kind: 'stop' };
+  const B: Vertex = { p: to.position.value, time: t.end, kind: 'stop' };
+  if (t.distance?.source !== 'track_gaps') {
+    // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.
+    return { pieces: [{ a: A, b: B, points: pointsIn(path, t.start, t.end), meters: pathMeters([A.p, ...pointsIn(track, t.start, t.end), B.p]) }], kept: 0, track: 0 };
+  }
+  // The walk of DIST-07 c, d (core/distance.ts, measureTrip): the dashcam parts' track, every other stretch a join.
+  const pieces: RawPiece[] = [];
+  // `pending`: the join's track points, as DIST-07 d measures it; `waypoints`: its path points, which a routed gap sends.
+  let cursor = A, pending: TimedPoint[] = [], waypoints: TimedPoint[] = [], kept = 0, trackLen = 0;
+  const join = (next: Vertex): void => {
+    const meters = pathMeters([cursor.p, ...pending, next.p]);
+    if (next.time - cursor.time > GAP_MS) pieces.push({ a: cursor, b: next, points: waypoints, meters });
+    else kept += meters;
+  };
+  for (const part of t.parts) {
+    const fixes = part.source === 'dashcam' ? pointsIn(periods[part.period]?.fixes ?? [], part.start, part.end) : [];
+    if (fixes.length === 0) { pending.push(...pointsIn(track, part.start, part.end)); waypoints.push(...pointsIn(path, part.start, part.end)); continue; }
+    join({ p: fixes[0]!, time: fixes[0]!.time, kind: 'fix' });
+    trackLen += trackMeters(fixes, part.start, part.end);
+    const last = fixes[fixes.length - 1]!;
+    cursor = { p: last, time: last.time, kind: 'fix' };
+    pending = []; waypoints = [];
+  }
+  join(B);
+  return { pieces, kept: kept + trackLen, track: trackLen };
+}
+
+const sameVertex = (x: Vertex, y: Vertex): boolean => x.time === y.time && x.p.lat === y.p.lat && x.p.lng === y.p.lng;
+const sec = (ms: number): number => Math.round(ms / 1000);
+
+/**
+ * DIST-09 (design 0004, 5.2, 5.3): the plan of one eligible drive trip between its two stops, or null for any other item.
+ * Anchors are listed once and never dropped; the other points are thinned to an even spacing so that at most
+ * MAX_COORDINATES go; timestamps are seconds since the first coordinate and strictly increase.
+ */
+export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadPlan | null {
+  if (!roadEligible(t) || from?.kind !== 'stop' || to?.kind !== 'stop') return null;
+  const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, pts, periods);
+  const line = haversineMeters(from.position.value, to.position.value);
+  const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
+  const base = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, kept, track: trackLen, line, carry: t.carryInMeters, current };
+  const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
+  // Anchors, each once: two gaps that share a fix share its index.
+  let anchors = 0;
+  raw.forEach((r, k) => { anchors += k > 0 && sameVertex(raw[k - 1]!.b, r.a) ? 1 : 2; });
+  const budget = MAX_COORDINATES - anchors;
+  if (raw.length === 0 || budget <= 0) return { ...base, gaps, pieces: [], path: null, coordinates: 0 };
+  // Points strictly between their anchors (to the second), so an anchor is never moved by a point at its own time.
+  const inner = raw.map((r) => r.points.filter((p) => sec(p.time - r.a.time) > 0 && sec(r.b.time - p.time) > 0));
+  const total = raw.reduce((sum, r, k) => sum + pathMeters([r.a.p, ...inner[k]!]), 0);
+  const spacing = Math.max(MIN_SPACING_M, total / budget);
+  const list: Vertex[] = [];
+  let thinned = 0;
+  const pieces: RoadPiece[] = raw.map((r, k) => {
+    if (!(k > 0 && sameVertex(raw[k - 1]!.b, r.a))) list.push(r.a);
+    const first = list.length - 1;
+    let since = 0, prev: LatLng = r.a.p;
+    for (const p of inner[k]!) {
+      since += haversineMeters(prev, p); prev = p;
+      // The spacing keeps at most `budget` points; the count guards against rounding.
+      if (since >= spacing && thinned < budget) { list.push({ p, time: p.time, kind: 'point' }); thinned++; since = 0; }
+    }
+    list.push(r.b);
+    return { start: r.a.time, end: r.b.time, first, last: list.length - 1, meters: r.meters, points: inner[k]!.length };
+  });
+  // Timestamps (5.2): a point not after the last kept second is dropped; an anchor there moves to that second plus one.
+  const t0 = list[0]!.time;
+  const coords: { v: Vertex; s: number }[] = [];
+  const remap: number[] = [];
+  for (const v of list) {
+    let s = sec(v.time - t0);
+    const lastS = coords.length > 0 ? coords[coords.length - 1]!.s : -1;
+    if (s <= lastS) {
+      if (v.kind === 'point') { remap.push(-1); continue; }
+      s = lastS + 1;
+    }
+    remap.push(coords.length);
+    coords.push({ v, s });
+  }
+  for (const p of pieces) { p.first = remap[p.first]!; p.last = remap[p.last]!; }
+  const c5 = (x: number): string => x.toFixed(5);
+  const path = `/match/v1/driving/${coords.map(({ v }) => `${c5(v.p.lng)},${c5(v.p.lat)}`).join(';')}`
+    + `?timestamps=${coords.map((c) => c.s).join(';')}&radiuses=${coords.map(({ v }) => RADIUS_M[v.kind]).join(';')}`
+    + '&gaps=ignore&tidy=false&overview=full&geometries=polyline6&steps=false&annotations=false';
+  return { ...base, gaps, pieces, path, coordinates: coords.length };
+}
+
+// ---- Reading the answer (design 0004, 5.4) ----
+interface MatchLeg { distance: number }
+interface Matching { confidence: number; distance: number; geometry: string; legs: MatchLeg[] }
+interface Tracepoint { matchings_index: number; waypoint_index: number }
+interface MatchAnswer { code: string; matchings: Matching[]; tracepoints: (Tracepoint | null)[] }
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+const nat = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+
+function parseMatch(text: string, coordinates: number): MatchAnswer | null {
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { return null; }
+  if (typeof j !== 'object' || j === null) return null;
+  const a = j as Record<string, unknown>;
+  if (a.code !== 'Ok' || !Array.isArray(a.matchings) || !Array.isArray(a.tracepoints) || a.tracepoints.length !== coordinates) return null;
+  const okMatching = (m: unknown): boolean => {
+    if (typeof m !== 'object' || m === null) return false;
+    const x = m as Record<string, unknown>;
+    return finite(x.confidence) && finite(x.distance) && typeof x.geometry === 'string' && Array.isArray(x.legs)
+      && x.legs.every((l: unknown) => typeof l === 'object' && l !== null && finite((l as Record<string, unknown>).distance) && (l as { distance: number }).distance >= 0);
+  };
+  if (!a.matchings.every(okMatching)) return null;
+  const okPoint = (t: unknown): boolean => t === null || (typeof t === 'object' && nat((t as Record<string, unknown>).matchings_index) && nat((t as Record<string, unknown>).waypoint_index)
+    && (t as Tracepoint).matchings_index < (a.matchings as unknown[]).length);
+  if (!a.tracepoints.every(okPoint)) return null;
+  return a as unknown as MatchAnswer;
+}
+
+/** NET-04: the shape check the shared client runs on the routing service's answer to a plan's request. */
+export const validMatch = (plan: Pick<RoadPlan, 'coordinates'>) => (text: string): boolean => parseMatch(text, plan.coordinates) !== null;
+
+/** Decodes a polyline with 6 decimals (OSRM `geometries=polyline6`) into [lat, lng] pairs; stops at the first malformed character. */
+export function decodePolyline6(s: string): [number, number][] {
+  const out: [number, number][] = [];
+  let i = 0, lat = 0, lng = 0;
+  const next = (): number | null => {
+    let result = 0, shift = 0, b: number;
+    do {
+      if (i >= s.length) return null;
+      b = s.charCodeAt(i++) - 63;
+      if (b < 0 || b > 63 || shift > 30) return null;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (i < s.length) {
+    const dLat = next(), dLng = next();
+    if (dLat === null || dLng === null) break;
+    lat += dLat; lng += dLng;
+    out.push([lat / 1e6, lng / 1e6]);
+  }
+  return out;
+}
+
+export type RoadResult =
+  | { ok: true; meters: number; confidence: number; sent: number; ignored: number; empty: number; routes: [number, number][][] }
+  | { ok: false; reason: string; routes: [number, number][][] };
+export const MSG_NOT_FOLLOWED = 'The routing service could not follow this trip on roads. Nothing was changed.';
+
+/**
+ * DIST-09 (design 0004, 5.4): the routed distance of a plan from the service's answer. A piece counts only when both its
+ * anchors are matched in the same matching; then its meters are the legs between them. Any failure gives no distance.
+ */
+export function readMatch(plan: RoadPlan, text: string): RoadResult {
+  const a = parseMatch(text, plan.coordinates);
+  if (a === null) return { ok: false, reason: 'The routing service gave an answer Tripsheet cannot use. Nothing was changed.', routes: [] };
+  const routes = a.matchings.map((m) => decodePolyline6(m.geometry)).filter((r) => r.length >= 2);
+  let routed = 0, confidence = 1, ignored = 0, empty = 0;
+  for (const p of plan.pieces) {
+    const ta = a.tracepoints[p.first], tb = a.tracepoints[p.last];
+    if (!ta || !tb || ta.matchings_index !== tb.matchings_index || tb.waypoint_index < ta.waypoint_index) return { ok: false, reason: MSG_NOT_FOLLOWED, routes };
+    const m = a.matchings[ta.matchings_index]!;
+    if (tb.waypoint_index > m.legs.length) return { ok: false, reason: MSG_NOT_FOLLOWED, routes };
+    for (let w = ta.waypoint_index; w < tb.waypoint_index; w++) routed += m.legs[w]!.distance;
+    confidence = Math.min(confidence, m.confidence);
+    for (let k = p.first + 1; k < p.last; k++) if (a.tracepoints[k] === null) ignored++;
+    if (p.points === 0) empty++;
+  }
+  const meters = Math.max(plan.kept + routed, plan.line) + plan.carry;
+  if (!(meters <= MAX_ROAD_METERS)) return { ok: false, reason: MSG_NOT_FOLLOWED, routes };
+  return { ok: true, meters, confidence, sent: plan.coordinates, ignored, empty, routes };
+}
+
+/** DIST-09: the vault answer for an accepted result. */
+export function roadAnswer(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>, cacheKey: string, fetchedAt: number): RoadAnswer {
+  return {
+    start: plan.start, end: plan.end, from: plan.from, to: plan.to, gaps: plan.gaps, meters: r.meters,
+    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored,
+  };
+}
+
+// ---- Applying the answers (design 0004, 5.5 and 5.6) ----
+const ev = (note: string): Evidence => ({ rule: 'DIST-09', note });
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= MATCH_MS;
+export const STALE_QUESTION = 'The road distance you accepted earlier no longer fits this trip. Route it again, or keep the current distance?';
+const NOT_USED = 'an earlier accepted road distance is not used: the dashcam covers this trip';
+
+/** DIST-09: whether an answer fits a trip with these stops and gaps (each boundary within 2 min, each stop within 200 m). */
+function fits(a: RoadAnswer, t: Trip, from: Stop, to: Stop, gaps: readonly TimeRange[]): boolean {
+  return near(a.start, t.start) && near(a.end, t.end)
+    && haversineMeters(a.from, from.position.value) <= MATCH_M && haversineMeters(a.to, to.position.value) <= MATCH_M
+    && a.gaps.length === gaps.length && a.gaps.every((g, k) => near(g.start, gaps[k]!.start) && near(g.end, gaps[k]!.end));
+}
+
+export interface RoadApplied {
+  items: Item[];
+  /** Stale answers that overlap no drive trip: the day shows their item. */
+  reviews: Review[];
+  /** Answers whose every overlapping drive trip the dashcam now covers: the vault deletes them (D-19, D-47 (4)). */
+  obsolete: RoadAnswer[];
+}
+
+/**
+ * DIST-09 (design 0004, 5.5, 5.6): the accepted answers applied to the drive trips they still fit; the latest answer wins
+ * a trip. A fitting trip takes the accepted meters with confidence 1, and its distance review items are resolved. A
+ * stale answer raises one review on each overlapping drive trip the dashcam does not cover.
+ */
+export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadAnswer[], pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadApplied {
+  const out = [...items];
+  const reviews: Review[] = [];
+  const obsolete: RoadAnswer[] = [];
+  if (answers.length === 0) return { items: out, reviews, obsolete };
+  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' && it.distance !== null ? [i] : []));
+  const gapsOf = new Map<number, { gaps: TimeRange[]; track: number }>();
+  const shape = (i: number): { gaps: TimeRange[]; track: number } => {
+    let g = gapsOf.get(i);
+    if (g === undefined) {
+      const t = items[i] as Trip;
+      const r = routePieces(t, items[i - 1] as Stop, items[i + 1] as Stop, pts, periods);
+      g = { gaps: t.distance?.source === 'track_gaps' ? r.pieces.map((p) => ({ start: p.a.time, end: p.b.time })) : [], track: r.track };
+      gapsOf.set(i, g);
+    }
+    return g;
+  };
+  const taken = new Set<number>();
+  const note = (i: number, e: Evidence): void => { const t = out[i] as Trip; if (!t.evidence.some((x) => x.rule === e.rule && x.note === e.note)) out[i] = { ...t, evidence: [...t.evidence, e] }; };
+  for (const a of [...answers].reverse()) { // save order, latest last: the latest answer chooses first
+    const overlapping = drives.filter((i) => items[i]!.start < a.end && items[i]!.end > a.start);
+    const covered = (i: number): boolean => (items[i] as Trip).distance!.source === 'track';
+    const fitting = drives.filter((i) => !taken.has(i) && !covered(i) && items[i - 1]?.kind === 'stop' && items[i + 1]?.kind === 'stop'
+      && fits(a, items[i] as Trip, items[i - 1] as Stop, items[i + 1] as Stop, shape(i).gaps))
+      .sort((x, y) => Math.abs(items[x]!.start - a.start) - Math.abs(items[y]!.start - a.start));
+    const hit = fitting[0];
+    if (hit !== undefined) {
+      taken.add(hit);
+      const t = out[hit] as Trip;
+      const pct = a.replaced.meters > 0 ? ` (${((a.meters - a.replaced.meters) / a.replaced.meters * 100).toFixed(1)}%)` : '';
+      const evidence = [
+        ev(`routed through recorded points, accepted by you: ${distanceText(a.meters)}; it was ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}${pct}`),
+        ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`),
+      ];
+      const gone = t.reviews.filter((r) => (ROAD_RESOLVES as readonly string[]).includes(r.rule));
+      const track = shape(hit).track;
+      out[hit] = {
+        ...t, distance: { value: a.meters, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
+        reviews: t.reviews.filter((r) => !gone.includes(r)),
+        evidence: [...t.evidence, ...gone.map((r) => ev(`resolved by your accepted road distance (${r.rule})`))],
+      };
+      continue;
+    }
+    for (const i of overlapping.filter(covered)) note(i, ev(NOT_USED));
+    const open = overlapping.filter((i) => !covered(i));
+    if (open.length === 0 && overlapping.length > 0) { obsolete.push(a); continue; }
+    const review: Review = { rule: 'DIST-09', question: STALE_QUESTION, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } };
+    if (open.length === 0) { reviews.push(review); continue; }
+    for (const i of open) {
+      if (taken.has(i)) continue; // a later answer fits this trip; the older one is replaced on the next accept
+      const t = out[i] as Trip;
+      out[i] = { ...t, reviews: [...t.reviews, review], confidence: Math.min(t.confidence, 0.5),
+        evidence: [...t.evidence, ev(`a road distance you accepted earlier, ${distanceText(a.meters)}, no longer fits this trip`)] };
+    }
+  }
+  return { items: out, reviews, obsolete };
+}

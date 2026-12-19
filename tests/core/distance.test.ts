@@ -116,7 +116,7 @@ describe('DIST-03: the straight-line floor', () => {
     const q = t.reviews[0]!.question;
     expect(q).toMatch(/^Google's distance \(0\.19 mi\) is shorter than the straight line between the drive's stops \(0\.62 mi\), so the app used the path through the \d+ recorded points between the stops instead: \d\.\d\d mi\. /);
     expect(q).toContain('it is 2.89 times as long as the straight line between the stops (0.62 mi)');
-    expect(q).toContain('check it against the distance on roads');
+    expect(q).toContain('Road distance can check it against the roads');
     expect(q).not.toMatch(/\d m\b/);
   });
   it('activityMeters plus DIST-03 is googleMeters', () => {

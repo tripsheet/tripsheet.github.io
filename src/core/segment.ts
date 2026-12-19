@@ -74,6 +74,8 @@ export interface Review {
   clock?: ClockQuestion;
   /** VEH-09 (design 0040): the answer "Explained" stores, with the interval's numbers; `interval` null for a stored answer no interval matches. */
   odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null };
+  /** DIST-09: the stored road answer (its time range, the answer's key) this stale item is about, and its accepted meters. */
+  road?: { start: number; end: number; meters: number };
 }
 
 /**
@@ -149,8 +151,10 @@ export type DistanceSource =
   | 'track_gaps'  // DIST-07 d: dashcam with gaps joined through Timeline points
   | 'activity'    // DIST-01/02: Google's activity distance, or its DIST-05 share
   | 'points'      // a path through Timeline points between the stops: DIST-07 g, SEG-03, DIST-03
-  | 'line';       // DIST-06: straight line, route unknown
-export type Distance = Inferred<number> & { source: DistanceSource };
+  | 'line'        // DIST-06: straight line, route unknown
+  | 'road';       // DIST-09: the road distance the user accepted
+/** `track`: DIST-09, VEH-09: of an accepted road distance, the meters of DIST-07 b track it kept (a partly covered trip). */
+export type Distance = Inferred<number> & { source: DistanceSource; track?: number };
 /** OUT-12: `straight`: anchors at both ends and only offer points inside; `homes`: ids of the homes (LOC-01) holding either end stop. */
 export interface TripChain { straight: boolean; homes: string[] }
 export interface Trip {

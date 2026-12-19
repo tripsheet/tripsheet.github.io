@@ -294,3 +294,38 @@ Needed first:
 All of DIST-09, its pure src/core parts included (thinning, request, reading the response,
 answer matching, distance assembly, the polyline6 decoder), is built in the task that adds the
 trip view, so no code waits unused.
+
+## 10. Implementation notes (issue #19, 2026-12-19)
+
+What the build settled or changed. RULES.md DIST-09 has the same readings.
+
+- **Server check (5.8).** From this session, router.project-osrm.org and routing.openstreetmap.de both
+  answer `/match` with `Access-Control-Allow-Origin: *`. Both refuse more than 10 coordinates
+  ("Too many trace coordinates") and any radius over 40 m, with HTTP 400 `TooBig`. So 5.3's limit is
+  10, not 100, and the radiuses are 40 m for stops and Timeline points, 25 m for fixes. A trip with
+  more than 4 separate gaps (10 anchors) says "Too many gaps to route in one request". With at most 8
+  thinned points the matcher works close to a route through via points, with its outlier handling;
+  whether a press may send several requests for one trip is a question for Kirill, not built.
+  The host stays router.project-osrm.org (policy `osrm`); its CSP entry is added.
+- **Cache (section 4).** The shared client (design 0055) keeps the whole answer text under the same
+  key, not the reduced record of section 4.
+- **Plans.** Recompute stores each eligible trip's plan (request path, pieces with anchor indices,
+  kept meters, track meters, straight line, SEG-05 carry, current distance) in a working DB table
+  `road`, keyed by seq, so the page can send a request without the raw points.
+- **Accept.** The page sends only the trip's seq. The storage worker reads the plan, looks up the
+  cached answer by the plan's key, reads it again with the core reader and stores the answer; the
+  page never supplies a distance. A road answer can be removed through the answer screen (Undo,
+  "Keep the current distance") but only stored this way. Vault import checks its shape with bounds
+  (meters at most 2,000 km, at most 10 points sent).
+- **Gaps.** A gap is a DIST-07 d join longer than 60 s (DIST-07 a). Gaps between fixes inside one
+  dashcam part stay as DIST-07 measures them (the part's track).
+- **Distance.** Routed = max(kept + routed pieces, straight line) + SEG-05 carry. An accepted distance
+  has source `road`, confidence 1, and records its DIST-07 b track meters (`track`) for VEH-09.
+- **Obsolete answers.** An answer whose every overlapping drive trip the dashcam covers is deleted by
+  the recompute that finds it (D-47 (4)).
+- **Map.** The view draws every matching's geometry in green, under the tracks.
+- **Saved map answers (D-78).** Advanced cleanup has "Clear saved map answers".
+- **Order with EVT-08.** Answers are applied after EVT-08's placement, because the day's plans are built from
+  the final items: an answer accepted on a part of a split meets that part again. EVT-08 never splits a trip
+  that a stored answer matches whole. Waypoints are `timelinePath` points only (Conventions); the track only
+  measures.

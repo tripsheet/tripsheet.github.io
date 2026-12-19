@@ -7,9 +7,10 @@ import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from 
 import { describe, ItemAnswers } from './ItemAnswers';
 import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
+import { RoadDistance } from './RoadDistance';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
-  track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line',
+  track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)',
 };
 export const miles = (meters: number): string => (meters / 1609.344).toFixed(1);
 const pct = (c: number): string => `${Math.round(c * 100)}%`;
@@ -48,6 +49,8 @@ interface Props {
   onClock: (item: QueueItem, offsetMs: number) => void;
   /** VEN-07 (design 0055): Place or Move on a stop's row starts pick mode; `placing` is the row being placed, else null. */
   onPlace: (seq: number) => void; placing: number | null;
+  /** DIST-09 (design 0004): the results' `computedAt` for the Road distance button, the route for the map, and the reload after an accept. */
+  road: { computedAt: number; onRoutes: (seq: number, routes: [number, number][][] | null) => void; onChanged: (notice: string | null) => void };
 }
 
 /**
@@ -107,7 +110,7 @@ function TripRow({ it }: { it: Trip }) {
 /** The queue item is the review: the same rule and key range. */
 const same = (q: QueueItem, r: { rule: string; key: { start: number; end: number } }): boolean => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end;
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, vehicles, onClock, onPlace, placing }: Props) {
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, vehicles, onClock, onPlace, placing, road }: Props) {
   const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
   const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
@@ -150,7 +153,10 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                   <strong>{q.rule}</strong> {q.question}
                   {q.rule === 'FLX-02' ? ` Suggested block ${timeText(q.key.start, timeZone)} - ${timeText(q.key.end, timeZone)}` : ''}
                 </p>
-                <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)} />
+                <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)}>
+                  {/* DIST-09, D-32: the button inside the first item of the row that doubts the distance. */}
+                  {q.road !== null && rowItems.find((x) => x.road !== null) === q ? <RoadDistance computedAt={road.computedAt} seq={q.road} again={q.rule === 'DIST-09'} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} /> : null}
+                </ItemAnswers>
               </div>
             )) : null}
             {queueItems !== null ? it.reviews.filter((r) => !rowItems.some((q) => same(q, r))).map((r, k) => {
@@ -164,6 +170,13 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               );
             }) : null}
             {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Not my car?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
+            {/* DIST-09 (design 0004): the accepted road distance with Undo, or the button when no item on the row carries it. */}
+            {it.kind === 'trip' && detail.roadRows[seq]?.answer ? (
+              <p className="reviewitem">{describe(detail.roadRows[seq].answer, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(detail.roadRows[seq]!.answer!)}>Undo</button></p>
+            ) : null}
+            {it.kind === 'trip' && detail.roadRows[seq]?.plan && !rowItems.some((q) => q.road !== null) ? (
+              <RoadDistance computedAt={road.computedAt} seq={seq} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} />
+            ) : null}
             {/* CLS-13 (design 0045): the category control; a category item on the row already has these buttons and its own Undo. */}
             {it.kind === 'trip' && detail.categoryRows[seq] ? (
               <TripAnswer row={detail.categoryRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Change category" yours="Your category"

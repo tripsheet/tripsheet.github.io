@@ -37,6 +37,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       const who = vehicles.find((x) => x.id === w.vehicle)?.name ?? 'a deleted vehicle';
       return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? 'not explained, computed factor kept' : 'explained'}`;
     }
+    case 'roads': return `Road distance you accepted, ${span}: ${(Number((a.value as { meters?: number }).meters ?? 0) / 1609.344).toFixed(1)} mi`; // DIST-09
     case 'venues': return `Store placed by hand: ${v.store ?? ''}`; // VEN-07 (design 0055): the store name is the file's text, shown as text
     case 'labels': return `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `Not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
@@ -58,7 +59,8 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
     <>
       <div className="bar">
         {item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
-        {item.undo.map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>Undo my old answer: {describe(u, zone, vehicles)}</button>)}
+        {/* DIST-09 (design 0004, 5.6): removing a stale road answer keeps the trip's current distance. */}
+        {item.undo.map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{u.kind === 'roads' ? 'Keep the current distance (removes ' : 'Undo my old answer: '}{describe(u, zone, vehicles)}{u.kind === 'roads' ? ')' : ''}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or an in-use period</a> : null}
         {children}
       </div>

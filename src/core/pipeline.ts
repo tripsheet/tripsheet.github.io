@@ -8,6 +8,7 @@ import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, typ
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
+import { applyRoadAnswers, type RoadAnswer } from './road';
 import { keptKeyMatches, type NoStop } from './segment-google';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
 import { assignVehicles, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
@@ -18,7 +19,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 21;
+export const PIPELINE_VERSION = 22;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -27,13 +28,15 @@ export interface PipelineAnswers {
   gas: readonly GasYes[]; categories: readonly CategoryAnswer[]; kept: readonly KeptAnswer[];
   /** VEH-03 (a): save order, latest last. */
   tripVehicles: readonly TripVehicleAnswer[];
+  /** DIST-09: the road distances the user accepted, save order. */
+  roads: readonly RoadAnswer[];
 }
 /** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050). */
 export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
 export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true }
 export const NO_ANSWERS: PipelineAnswers = {
-  clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [],
+  clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [], roads: [],
 };
 export interface PipelineInput {
   /** Import order, oldest first (SRC-07). */
@@ -60,6 +63,8 @@ export interface PipelineResult {
   vehicleReviews: Review[];
   /** SRC-06 (e): one item per dashcam clock period in review (design 0039). */
   clockReviews: Review[];
+  /** DIST-09: stale road answers over no drive trip (shown on the day), and answers the dashcam made obsolete (the vault deletes them). */
+  roadReviews: Review[]; obsoleteRoads: RoadAnswer[];
 }
 
 /** REV-08: a `kept` answer matches an item of its rule by start and end within 2 min and position within 200 m. */
@@ -118,10 +123,13 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 8b. DoorDash's texts: pair offers with orders and place the offer points (EVT-08); sessions never read them.
   const { offers, info } = pairOffers(orders, mergeSms(input.sms));
   const dist = { facts, periods: dashcam.periods, dashcamTime: rest.dashcamTime, silences: rest.silences };
-  const placed = placeOffers({ items: built, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives } });
+  const placed = placeOffers({ items: built, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives, roads: answers.roads } });
+  // 8c. DIST-09: the road distances the user accepted, on the trips they still fit; after EVT-08, so a part's answer meets that part
+  // (the day's road plans are built from the same final items), and EVT-08 never splits a trip an answer fits whole.
+  const roads = applyRoadAnswers(placed.items, answers.roads, facts, dashcam.periods);
   // 9. Categories and review items (CLS, FLX, CAN, REV).
   const classified = classify({
-    items: placed.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
+    items: roads.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
     answers: answers.categories, points: { facts, periods: dashcam.periods }, info, offers, kept: stopAnswers, breaks,
   });
   // 10. REV-08: the last step. Closed items leave; their stop or trip keeps its values and says why. Nothing after reads reviews.
@@ -133,5 +141,6 @@ export function runPipeline(input: PipelineInput): PipelineResult {
       evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
   });
   return { items, timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
-    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam) };
+    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam),
+    roadReviews: roads.reviews, obsoleteRoads: roads.obsolete };
 }
