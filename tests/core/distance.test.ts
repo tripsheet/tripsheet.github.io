@@ -476,3 +476,30 @@ describe('DIST-11: raw positions measure a covered drive (D-54, regression for m
     if (row === 'DIST-07 c/d join') expect(trackMeters(fixes, at(15), dashEnd)).toBeCloseTo(1000, 0); // the dashcam part is the same with or without positions
   });
 });
+
+describe('DIST-05, DIST-02: a path anchored at the stops, not at Google\'s displaced points (issue #269)', () => {
+  const split = () => run('DIST-05-dist02-split', 'a DIST-02 drive split');
+  it('both moving parts get a share; together they are the path from stop to stop', () => {
+    const ts = trips(split().items);
+    expect(ts).toHaveLength(2);
+    ts.forEach((t) => expect(t.distance!.value).toBeGreaterThan(0));
+    expect(Math.abs(ts[0]!.distance!.value - 1600)).toBeLessThan(1);
+    expect(ts[0]!.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-03');
+    const { facts } = expandDay(fixture('DIST-05-dist02-split', 'a DIST-02 drive split'));
+    const full = pathMeters([plane(0, 0), ...facts.points.filter((p) => p.time > at(0) && p.time < at(40)), plane(0, 100)]);
+    expect(Math.abs(ts[0]!.distance!.value + ts[1]!.distance!.value - full)).toBeLessThan(1);
+  });
+  it('no part has a 0.0% share (before the fix the first part had 0.0% and a DIST-03 line)', () => {
+    for (const t of trips(split().items)) expect(t.distance!.evidence.map((e) => e.note).join(' ')).not.toContain('share 0.0%');
+  });
+  it('an unsplit DIST-02 drive is the path stop, waypoints, stop; the evidence names the path', () => {
+    const c = fixture('DIST-02-round-trip-bug', 'DIST-02 anchored at the stops');
+    const { facts } = expandDay(c);
+    const t = trips(run('DIST-02-round-trip-bug', 'DIST-02 anchored at the stops').items)[0]!;
+    expect(Math.abs(t.distance!.value - pathMeters([plane(0, 0), ...facts.points, plane(3000, 0)]))).toBeLessThan(1);
+    const notes = t.distance!.evidence.map((e) => e.note);
+    expect(notes.find((n) => n.startsWith('DIST-01') || n.includes('DIST-02)'))).toBeDefined();
+    expect(notes.some((n) => /Google's distance/.test(n) && n.includes('far under'))).toBe(true);
+    expect(t.distance!.evidence.find((e) => e.rule === 'DIST-01')!.note).not.toContain("Google's distance");
+  });
+});

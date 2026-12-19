@@ -1,0 +1,86 @@
+{
+ "rule": "DIST-05",
+ "cases": [
+  {
+   "name": "a DIST-02 drive split by a SEG-07 stay at a displaced Google point: the part before it keeps a share",
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      40
+     ],
+     "from": [
+      1600,
+      0
+     ],
+     "to": [
+      1600,
+      0
+     ],
+     "meters": 50,
+     "points": false
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      0,
+      100
+     ]
+    }
+   ],
+   "points": [
+    [
+     4,
+     1600,
+     0
+    ],
+    [
+     11,
+     1600,
+     0
+    ],
+    [
+     20,
+     2500,
+     0
+    ],
+    [
+     28,
+     1200,
+     50
+    ],
+    [
+     35,
+     100,
+     100
+    ]
+   ],
+   "expect": "S T S T S",
+   "reviews": ["DIST-04","DIST-04","SEG-07"],
+   "places": [
+    {
+     "kind": "place",
+     "id": "depot",
+     "at": [
+      1600,
+      0
+     ],
+     "reach": 200
+    }
+   ]
+  }
+ ]
+}

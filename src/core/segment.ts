@@ -1168,6 +1168,14 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     // SEG-10 with EVT-01: the events inside the stop.
     s.type = typeOfStop(ctx, s);
   }
+  // DIST-05 (issue #269): a parent path runs from the stop before its first part to the stop after its last part, read once
+  // here when every position is final. This sets a value; it repairs nothing in the sequence.
+  const anchored = new Set<object>();
+  items.forEach((t, i) => {
+    if (t.kind !== 'trip' || t.whole === undefined) return;
+    if (!anchored.has(t.whole)) { anchored.add(t.whole); t.whole.from = (items[i - 1] as WStop).position.value; }
+    t.whole.to = (items[i + 1] as WStop).position.value;
+  });
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   items.forEach((t, i) => {
     if (t.kind !== 'trip') return;
