@@ -185,6 +185,8 @@ export interface WorkDayDetail {
   undoRows: Record<number, StoredAnswer[]>;
   /** CAN-07, REV-05 (design 0050): seq of an unexplained stop to its four answers and the stored ones it follows, each with Undo. */
   stopAnswerRows: Record<number, StopAnswers>;
+  /** VEN-07 (design 0055): seq of a stop that can be placed by hand (interpolated, pickups name one store) to the store and its stored `venues` row. */
+  placeRows: Record<number, { store: string; placed: StoredAnswer | null }>;
 }
 /** CAN-07 (design 0050): the answers a stop's row offers and the stored ones it follows. */
 export interface StopAnswers { offers: Offer[]; answers: StoredAnswer[] }
@@ -226,6 +228,8 @@ export interface QueueItem {
   undo: StoredAnswer[];
   /** REV-05 (design 0045, D-67): why the item has no answer yet, in plain words; null when it has one. */
   noAnswer: string | null;
+  /** VEN-07 (design 0055): the store of an EVT-02 item whose stop can be placed by hand; else null. */
+  place: string | null;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;
 }
