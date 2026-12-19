@@ -5,7 +5,11 @@ import { createServiceClient } from './client';
 
 export const services = createServiceClient({
   fetch: (input, init) => window.fetch(input, init),
-  clock: { now: () => Date.now(), sleep: (ms) => new Promise<void>((done) => setTimeout(done, ms)) },
+  clock: { now: () => Date.now(), sleep: (ms, signal) => new Promise<void>((done) => {
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener('abort', () => { clearTimeout(timer); done(); }, { once: true });
+    }),
+  },
   online: () => navigator.onLine,
   store: serviceStore,
 });

@@ -138,8 +138,8 @@ interface ServiceRequest {
   path: string;                         // path and query, appended to the policy's base URL
   body?: string;                        // POST services only
   headers?: Record<string, string>;     // only names the policy allows
-  valid?: (text: string) => boolean;    // the consumer's shape check; false = not an answer
-  onWait?: (ms: number) => void;        // told once when the request must queue
+  valid: (text: string) => boolean;     // the consumer's shape check; required when the service caches (optional for anthropic); runs on fetched, cached and shared answers
+  onWait?: (ms: number) => void;        // told once, before waiting, with a lower bound in ms (0 when unknown)
 }
 type ServiceResult =
   | { ok: true; text: string; cached: boolean; fetchedAt: number }
@@ -150,7 +150,7 @@ type ServiceFailure = { message: string } & (
   | { kind: 'offline' } | { kind: 'network' } | { kind: 'timeout' }
   | { kind: 'http'; status: number } | { kind: 'bad-answer' } | { kind: 'storage' });
 
-interface Clock { now(): number; sleep(ms: number): Promise<void> }
+interface Clock { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> }  // sleep ends quietly on abort, so the timeout timer is cleared
 interface ServiceStore {                // the vault, through the storage worker
   get(key: string): Promise<{ answer: string; fetchedAt: number } | null>;
   put(e: { key: string; service: string; request: string; fetchedAt: number; answer: string }): Promise<void>;
@@ -169,11 +169,14 @@ a fake fetch and a store over a `:memory:` vault: no real waits.
 
 ### 5.3 One request, in order
 
-1. Refuse (NET-01): no policy; path not starting with `/`, longer than 8,000 characters, or
-   resolving to another origin; a body on GET; a header not allowed.
+1. Refuse (NET-01): no policy; path not starting with `/` (or starting `//`, or holding a backslash), longer than
+   8,000 characters, or `base + path` with another origin or outside the base path (that URL is the one
+   fetched); no `valid` for a cached service; a body on GET; a header not allowed.
 2. Cache (GET services): key = SHA-256 hex of `<service> <path>` (design 0004's key). A row
-   younger than the lifetime is returned with `cached: true`: no wait, no budget, nothing sent.
-3. In flight: the same key already being fetched shares that request's result.
+   younger than the lifetime that passes the caller's `valid` is returned with `cached: true`: no wait,
+   no budget, nothing sent. A row that fails `valid` is a miss.
+3. In flight: the same key already being fetched shares that request's result; the joiner runs its own
+   `valid` on it and gets the same failure otherwise.
 4. `online()` false: `offline`, nothing counted.
 5. Budget (NET-03): `reserve` runs one vault statement that adds a query only while queries and
    bytes are under the limits, and drops the service's rows of other days. Refused:
@@ -182,12 +185,14 @@ a fake fetch and a store over a `:memory:` vault: no real waits.
    whatever the outcome.
 6. Rate limit (NET-02): each service has a queue. A request starts when the previous one of the
    same service has ended and at least the interval after its start. The first slot opens one
-   interval after the client was created, so a fast reload cannot double up. If it must wait,
-   `onWait(ms)` is called, then `clock.sleep`.
+   interval after the client was created, so a fast reload cannot double up. A request joining a busy
+   lane calls `onWait(ms)` at once with a lower bound; one that must sleep for the interval calls it
+   (once) before `clock.sleep`. Every service has a lane, Anthropic too.
 7. Send with the policy's options; abort at the timeout (raced against `clock.sleep`). A thrown
    fetch is `network` (no connection, CORS or CSP; the browser does not say which); the timeout
    is `timeout`.
-8. Read the body as bytes; `spend` adds their count (budget services). Then: not 2xx: `http`
+8. Read the body as a stream with a running count (a Content-Length over 4 MiB, or a stream past it, is
+   cancelled: `bad-answer`); `spend` adds the bytes received (budget services). Then: not 2xx: `http`
    with the status; over 4 MiB or `valid` false: `bad-answer`. Only now, for a cached service,
    `put` stores the answer.
 

@@ -1,6 +1,6 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cacheKey, createServiceClient, type Clock, type ServiceStore } from '../../src/services/client';
+import { cacheKey, createServiceClient, type Clock, type ServiceRequest, type ServiceStore } from '../../src/services/client';
 import { migrateVault } from '../../src/storage/vault';
 import { runServiceCall } from '../../src/worker/service';
 import { memoryDb } from '../helpers/memoryDb';
@@ -12,7 +12,14 @@ const DAY = 24 * 3600 * 1000;
 function fakeClock() {
   let t = T0;
   let timers: { at: number; wake: () => void }[] = [];
-  const clock: Clock = { now: () => t, sleep: (ms) => new Promise<void>((wake) => { timers.push({ at: t + ms, wake }); }) };
+  const clock: Clock = {
+    now: () => t,
+    sleep: (ms, signal) => new Promise<void>((wake) => {
+      const timer = { at: t + ms, wake };
+      timers.push(timer);
+      signal?.addEventListener('abort', () => { timers = timers.filter((x) => x !== timer); wake(); }, { once: true });
+    }),
+  };
   const tick = (ms: number): void => {
     t += ms;
     const due = timers.filter((x) => x.at <= t);
@@ -44,9 +51,11 @@ const budget = (): unknown[] => db.selectObjects('SELECT service, day, queries, 
 /** A client whose first slot is already open (NET-02 opens it one interval after creation). */
 function setup(fetchFn: typeof fetch, opts: { online?: boolean; store?: ServiceStore } = {}) {
   const fc = fakeClock();
-  const client = createServiceClient({ fetch: fetchFn, clock: fc.clock, online: () => opts.online ?? true, store: opts.store ?? storeOver(db) });
+  const raw = createServiceClient({ fetch: fetchFn, clock: fc.clock, online: () => opts.online ?? true, store: opts.store ?? storeOver(db) });
   fc.tick(5000);
-  return { ...fc, client };
+  // Tests that do not care about the shape check pass an accepting one (NET-04 makes it required for cached services).
+  const client = { request: (r: Omit<ServiceRequest, 'valid'> & { valid?: (t: string) => boolean }) => raw.request({ valid: () => true, ...r } as ServiceRequest) };
+  return { ...fc, client, raw };
 }
 
 describe('NET-04, NET-02 main path', () => {
@@ -81,7 +90,7 @@ describe('NET-04, NET-02 main path', () => {
     const fc = fakeClock();
     const client = createServiceClient({ fetch: f as unknown as typeof fetch, clock: fc.clock, online: () => true, store: storeOver(db) });
     const waits: number[] = [];
-    const p = client.request({ service: 'osrm', path: '/route/v1/driving/1,2;3,4', onWait: (ms) => waits.push(ms) });
+    const p = client.request({ service: 'osrm', path: '/route/v1/driving/1,2;3,4', valid: () => true, onWait: (ms) => waits.push(ms) });
     await settle();
     expect(waits).toEqual([1000]);
     expect(f).not.toHaveBeenCalled();
@@ -161,9 +170,8 @@ describe('NET-03 daily budget', () => {
 
   it('an expired Overpass row is not served, not even offline', async () => {
     const f = ok();
-    const { client, tick } = setup(f as unknown as typeof fetch);
+    const { client } = setup(f as unknown as typeof fetch);
     await client.request({ service: 'overpass', path: '/interpreter?data=a' });
-    tick(181 * DAY);
     const off = setup(f as unknown as typeof fetch, { online: false });
     off.tick(181 * DAY);
     expect(await off.client.request({ service: 'overpass', path: '/interpreter?data=a' })).toMatchObject({ ok: false, failure: { kind: 'offline' } });
@@ -235,5 +243,129 @@ describe('NET-01, NET-04 Anthropic', () => {
     const [, init] = f.mock.calls[0]!;
     expect(init).toMatchObject({ method: 'POST', body: '{"a":1}', headers: { 'x-api-key': 'k', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' } });
     expect(await client.request({ ...req, headers: { authorization: 'x' } })).toMatchObject({ ok: false, failure: { kind: 'refused' } });
+  });
+});
+
+describe('NET-02 lanes', () => {
+  it('a request waits for the previous one of its service to end, even when the interval has passed, and is told at once', async () => {
+    let finish!: () => void;
+    const slow = vi.fn((_u: unknown, _i?: RequestInit) => new Promise<Response>((done) => { finish = () => done(new Response('{}')); }));
+    const { client, tick } = setup(slow as unknown as typeof fetch);
+    const first = client.request({ service: 'nominatim', path: '/a' });
+    await settle();
+    const waits: number[] = [];
+    const second = client.request({ service: 'nominatim', path: '/b', onWait: (ms) => waits.push(ms) });
+    await settle();
+    expect(waits).toEqual([1000]); // told on joining a busy lane, with the least it must wait
+    tick(5000);
+    await settle();
+    expect(slow).toHaveBeenCalledTimes(1); // the first has not ended
+    finish();
+    await first;
+    await settle();
+    expect(slow).toHaveBeenCalledTimes(2);
+    finish();
+    expect((await second).ok).toBe(true);
+    expect(waits).toEqual([1000]); // told once
+  });
+
+  it('Anthropic requests are serialized too', async () => {
+    let finish!: () => void;
+    const slow = vi.fn((_u: unknown, _i?: RequestInit) => new Promise<Response>((done) => { finish = () => done(new Response('{}')); }));
+    const { client } = setup(slow as unknown as typeof fetch);
+    const req = { service: 'anthropic', path: '/v1/messages', body: '{}' };
+    const a = client.request(req);
+    await settle();
+    const b = client.request(req);
+    await settle();
+    expect(slow).toHaveBeenCalledTimes(1);
+    finish();
+    await a;
+    await settle();
+    expect(slow).toHaveBeenCalledTimes(2);
+    finish();
+    expect((await b).ok).toBe(true);
+  });
+});
+
+describe('NET-04 the caller\'s check', () => {
+  it('a cached row that fails the caller\'s check is a miss and is fetched again', async () => {
+    const f = ok('{"v":2}');
+    const { client, tick } = setup(f as unknown as typeof fetch);
+    runServiceCall(db, { type: 'serviceCachePut', key: cacheKey('nominatim', '/a'), service: 'nominatim', request: '/a', fetchedAt: T0, answer: '{"v":1}' });
+    const r = await client.request({ service: 'nominatim', path: '/a', valid: (t) => t.includes('"v":2') });
+    expect(r).toMatchObject({ ok: true, cached: false, text: '{"v":2}' });
+    expect(f).toHaveBeenCalledTimes(1);
+    tick(0);
+    expect(await client.request({ service: 'nominatim', path: '/a', valid: (t) => t.includes('"v":2') })).toMatchObject({ cached: true });
+  });
+
+  it('a joiner on a shared fetch gets its own check and the same failure', async () => {
+    const f = ok('{"v":1}');
+    const a = setup(f as unknown as typeof fetch);
+    const [x, y] = await Promise.all([
+      a.client.request({ service: 'nominatim', path: '/a' }),
+      a.client.request({ service: 'nominatim', path: '/a', valid: () => false }),
+    ]);
+    expect(x.ok).toBe(true);
+    expect(y).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
+    expect(f).toHaveBeenCalledTimes(1);
+    const g = vi.fn(async () => new Response('x', { status: 500 }));
+    const b = setup(g as unknown as typeof fetch);
+    const [p, q] = await Promise.all([b.client.request({ service: 'nominatim', path: '/z' }), b.client.request({ service: 'nominatim', path: '/z' })]);
+    expect([p, q].map((r) => (r.ok ? 'ok' : r.failure.kind))).toEqual(['http', 'http']);
+    expect(g).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cached service refuses a request with no check; Anthropic does not need one', async () => {
+    const f = ok();
+    const { raw } = setup(f as unknown as typeof fetch);
+    expect(await raw.request({ service: 'nominatim', path: '/a' } as ServiceRequest)).toMatchObject({ ok: false, failure: { kind: 'refused', reason: 'bad-request' } });
+    expect(f).not.toHaveBeenCalled();
+    expect((await raw.request({ service: 'anthropic', path: '/v1/messages', body: '{}' })).ok).toBe(true);
+  });
+});
+
+describe('NET-04 answer size and the timer', () => {
+  const streamOf = (chunks: Uint8Array[], headers: Record<string, string> = {}) => {
+    let read = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) { if (read < chunks.length) { c.enqueue(chunks[read++]!); } else c.close(); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 }); // pull only when the client reads
+    return { res: new Response(body, { status: 200, headers }), chunksRead: () => read, cancelled: () => cancelled };
+  };
+  const MIB = 1024 * 1024;
+
+  it('a stream past 4 MiB is cancelled early, is bad-answer, and only the bytes received are counted', async () => {
+    const s = streamOf([new Uint8Array(3 * MIB).fill(97), new Uint8Array(2 * MIB).fill(97), new Uint8Array(MIB).fill(97)]);
+    const f = vi.fn(async () => s.res);
+    const r = await setup(f as unknown as typeof fetch).client.request({ service: 'overpass', path: '/interpreter?data=big' });
+    expect(r).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
+    expect(s.cancelled()).toBe(true);
+    expect(s.chunksRead()).toBeLessThan(3);
+    expect(budget()).toEqual([{ service: 'overpass', day: '2026-12-19', queries: 1, bytes: 5 * MIB }]);
+    expect(cacheRows()).toBe(0);
+  });
+
+  it('Content-Length over the cap is refused without reading the body', async () => {
+    const s = streamOf([new Uint8Array(10)], { 'content-length': String(5 * MIB) });
+    const f = vi.fn(async () => s.res);
+    expect(await setup(f as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/big' })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
+    expect(s.chunksRead()).toBe(0);
+    expect(cacheRows()).toBe(0);
+  });
+
+  it('a normal streamed answer is joined and returned', async () => {
+    const s = streamOf([new TextEncoder().encode('{"a":'), new TextEncoder().encode('1}')]);
+    const f = vi.fn(async () => s.res);
+    expect(await setup(f as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/s' })).toMatchObject({ ok: true, text: '{"a":1}' });
+  });
+
+  it('the timeout timer is cleared once the fetch settles', async () => {
+    const fc = setup(ok() as unknown as typeof fetch);
+    await fc.client.request({ service: 'nominatim', path: '/a' });
+    expect(fc.pending()).toBe(0);
   });
 });

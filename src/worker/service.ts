@@ -1,10 +1,8 @@
 // NET-03, NET-04 (design 0055): the worker's side of the shared service client. It only reads and writes the two vault tables
 // and checks every field it is sent; the network stays on the main thread.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import { MAX_ANSWER_BYTES, MAX_REQUEST_PATH } from '../services/limits';
 import { getServiceCache, putServiceCache, reserveServiceQuery, spendServiceBytes } from '../storage/vault';
-
-export const MAX_SERVICE_REQUEST_CHARS = 8000;
-export const MAX_SERVICE_ANSWER_BYTES = 4 * 1024 * 1024;
 
 export type ServiceCall =
   | { type: 'serviceCacheGet'; key: string }
@@ -29,8 +27,8 @@ export function runServiceCall(vault: Database, req: ServiceCall): ServiceReply 
       if (!isKey(req.key)) throw bad('key');
       if (!isService(req.service)) throw bad('name');
       if (!nat(req.fetchedAt)) throw bad('time');
-      if (typeof req.request !== 'string' || req.request.length > MAX_SERVICE_REQUEST_CHARS) throw bad('request');
-      if (typeof req.answer !== 'string' || req.answer.length > MAX_SERVICE_ANSWER_BYTES) throw bad('answer');
+      if (typeof req.request !== 'string' || req.request.length > MAX_REQUEST_PATH) throw bad('request');
+      if (typeof req.answer !== 'string' || req.answer.length > MAX_ANSWER_BYTES) throw bad('answer');
       putServiceCache(vault, req);
       return { done: true };
     case 'serviceReserve':
