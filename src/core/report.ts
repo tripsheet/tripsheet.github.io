@@ -111,6 +111,10 @@ function lowerBound(sorted: readonly number[], x: number): number {
 }
 const addDays = (d: DateText, n: number): DateText => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)) + n)).toISOString().slice(0, 10);
 
+/** VEH-09, DIST-09: the dashcam miles of a counted trip of `miles`. */
+const dashcamMiles = (d: Distance, miles: number): number =>
+  d.source === 'track' || d.source === 'track_gaps' ? miles : d.source === 'road' ? Math.min(miles, (d.track ?? 0) / METERS_PER_MILE) : 0;
+
 /** One counted drive trip (OUT-01) with what the report decided about it. */
 interface Counted {
   seq: number; date: DateText; year: number; start: number; vehicle: string | null; miles: number;
@@ -118,8 +122,8 @@ interface Counted {
   /** OUT-02: business (line 30), commute (line 31) or neither; `rule` is the clause that counted a business trip. */
   kind: 'business' | 'commute' | null; rule: string; fromCommute: boolean;
   iv: Interval | null;
-  /** VEH-09: the distance comes from the dashcam (DIST-07 c or d). */
-  dashcam: boolean;
+  /** VEH-09: the miles of it that come from the dashcam: all of a DIST-07 c or d trip, only the kept track of an accepted road distance (DIST-09). */
+  dashcam: number;
 }
 interface VAcc { drive: Figure; line30: Figure; fromCommute: Figure; line31: Figure; inReview: Figure; alt30: Figure; alt31: Figure; /** OUT-09: a trip of it sits in an interval still in review. */ provisional: boolean }
 interface Acc {
@@ -145,7 +149,7 @@ export function buildReport(input: ReportInput): Report { return analyze(input).
 export function tripsToPreserve(input: ReportInput, at: number): PreservedTrip[] {
   return analyze(input).pool
     .filter((c) => c.vehicle !== null && c.start < at)
-    .map((c) => ({ vehicle: c.vehicle!, start: c.start, miles: c.miles, dashcam: c.dashcam, business: c.kind === 'business' }))
+    .map((c) => ({ vehicle: c.vehicle!, start: c.start, miles: c.miles, dashcam: c.miles > 0 && c.dashcam >= c.miles, business: c.kind === 'business' })) // STO-13 keeps a flag: a road trip's track part is not kept
     .sort((a, b) => (a.vehicle < b.vehicle ? -1 : a.vehicle > b.vehicle ? 1 : a.start - b.start));
 }
 
@@ -192,7 +196,7 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
     }
     if (it.distance === null) return;
     const vehicle = it.vehicle !== null && known.has(it.vehicle.value) ? it.vehicle.value : null;
-    counted.push({ seq, date: d, year: y, start: it.start, vehicle, miles, open: it.reviews[0]?.rule ?? null, category: it.category?.value ?? null, kind: null, rule: '', fromCommute: false, iv: null, dashcam: it.distance.source === 'track' || it.distance.source === 'track_gaps' });
+    counted.push({ seq, date: d, year: y, start: it.start, vehicle, miles, open: it.reviews[0]?.rule ?? null, category: it.category?.value ?? null, kind: null, rule: '', fromCommute: false, iv: null, dashcam: dashcamMiles(it.distance, miles) });
     const c = counted[counted.length - 1]!;
     if (c.open !== null || c.category === null) return;
     const s = settingsOf(y), cat = c.category;
@@ -218,7 +222,7 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
     for (const t of pre?.trips ?? []) {
       if (!known.has(t.vehicle)) continue;
       const d = date(t.start);
-      pool.push({ seq: -1, date: d, year: Number(d.slice(0, 4)), start: t.start, vehicle: t.vehicle, miles: t.miles, open: null, category: null, kind: t.business ? 'business' : null, rule: 'STO-13', fromCommute: false, iv: null, dashcam: t.dashcam });
+      pool.push({ seq: -1, date: d, year: Number(d.slice(0, 4)), start: t.start, vehicle: t.vehicle, miles: t.miles, open: null, category: null, kind: t.business ? 'business' : null, rule: 'STO-13', fromCommute: false, iv: null, dashcam: t.dashcam ? t.miles : 0 });
     }
     // The full run adds trips in item order (start order), and float sums depend on the order: so does this pool (the sort is stable).
     pool.sort((a, b) => a.start - b.start);
@@ -251,7 +255,7 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
     const iv = ivsOf.get(c.vehicle)![k]!;
     c.iv = iv;
     put(iv.drive, { seq: c.seq, rule: 'OUT-01', miles: c.miles });
-    if (c.dashcam) iv.dashcam += c.miles;
+    iv.dashcam += c.dashcam;
     if (c.kind === 'business') put(iv.business, { seq: c.seq, rule: c.rule, miles: c.miles });
   }
   for (const iv of intervals) {

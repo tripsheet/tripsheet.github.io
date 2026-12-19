@@ -213,7 +213,7 @@ const iso = (t: number): string => new Date(t).toISOString();
 export interface PlaceInput {
   items: readonly Item[]; orders: readonly Order[]; sessions: readonly Session[]; places: readonly KnownPlace[];
   blocks: readonly FlexBlock[]; offers: readonly Offer[]; ctx: DistCtx;
-  /** The user's answers: a trip they touch is never split (CLS-13, SEG-12; DIST-09 and VEH-03 are not in the code yet). */
+  /** The user's answers: a trip they touch is never split (CLS-13, SEG-12, DIST-09: an accepted road distance; VEH-03 is not in the code yet). */
   answers: { categories: readonly CategoryAnswer[]; drives: readonly DriveAnswer[] };
 }
 
@@ -271,7 +271,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
   items.forEach((it, i) => { if (it.kind === 'stop') for (const e of it.events) if (e.kind === 'pickup') pickupStop.set(e.order, i); });
   // An answer blocks a split only when it matches the whole trip as CLS-13 (categories) and SEG-12 (drives, by the trip or its activity) match it;
   // an answer on a part of an earlier split matches that part again after the next recompute.
-  const touched = (t: Trip): boolean => answers.categories.some((a) => answerMatches(a, t))
+  const touched = (t: Trip): boolean => t.distance?.source === 'road' || answers.categories.some((a) => answerMatches(a, t))
     || answers.drives.some((a) => answerMatches(a, t) || t.activities.some((i) => answerMatches(a, ctx.facts.activities[i]!)));
 
   interface Plan { P: number; chain: Chain; T: number; offer: Offer; first: Order }

@@ -1,0 +1,209 @@
+// DIST-09 (design 0004, section 7): the request, the reading of the answer and the accepted answers. Invented data only.
+import { describe, expect, it } from 'vitest';
+import { applyRoadAnswers, decodePolyline6, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
+import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import type { TimedPoint } from '../../src/core/track';
+import { expandDay, plane } from '../helpers/dayScenario';
+import * as partly from '../fixtures/synthetic/DIST-07-partly-covered.json';
+
+const T0 = Date.UTC(2026, 0, 5, 12, 0, 0);
+const MIN = 60_000;
+const stop = (minute: number, x: number, until: number): Stop => ({
+  kind: 'stop', start: T0 + minute * MIN, end: T0 + until * MIN, position: { value: plane(x, 0), confidence: 0.7, evidence: [], source: 'timeline_visit' },
+  type: { value: 'stop', confidence: 0.7, evidence: [], place: null }, visit: null, halt: null, carryMeters: 0, offer: null, offerPoint: false, personal: null,
+  events: [], confidence: 0.7, evidence: [], reviews: [],
+});
+/** A Google drive trip from minute `a` to `b`, measured at `meters` by `source`. */
+const trip = (a: number, b: number, meters: number, source: NonNullable<Trip['distance']>['source'] = 'activity', reviews: string[] = []): Trip => ({
+  kind: 'trip', start: T0 + a * MIN, end: T0 + b * MIN, mode: 'drive', parts: [{ source: 'timeline', start: T0 + a * MIN, end: T0 + b * MIN }], activities: [0],
+  route: null, awaiting: null, carryInMeters: 0, offerAt: null,
+  distance: { value: meters, source, confidence: 0.8, evidence: [{ rule: 'DIST-01', note: 'Google' }] },
+  category: null, chain: null, vehicle: null, confidence: 0.5, evidence: [],
+  reviews: reviews.map((rule) => ({ rule, question: '?', key: { start: T0 + a * MIN, end: T0 + b * MIN } })),
+});
+/** `n` points evenly along x from 0 to `meters`, strictly inside the minutes [a, b]. */
+const line = (n: number, a: number, b: number, meters: number): TimedPoint[] =>
+  Array.from({ length: n }, (_, k) => ({ ...plane(((k + 1) / (n + 1)) * meters, 0), time: Math.round(T0 + (a + ((k + 1) / (n + 1)) * (b - a)) * MIN) }));
+const params = (plan: RoadPlan) => new URLSearchParams(plan.path!.split('?')[1]);
+
+function encode6(points: [number, number][]): string {
+  let out = '', pLat = 0, pLng = 0;
+  const one = (v: number): void => {
+    let x = v < 0 ? ~(v << 1) : v << 1;
+    while (x >= 0x20) { out += String.fromCharCode((0x20 | (x & 0x1f)) + 63); x >>= 5; }
+    out += String.fromCharCode(x + 63);
+  };
+  for (const [lat, lng] of points) {
+    const a = Math.round(lat * 1e6), b = Math.round(lng * 1e6);
+    one(a - pLat); one(b - pLng); pLat = a; pLng = b;
+  }
+  return out;
+}
+/** An invented OSRM answer: one matching over every coordinate, each leg `leg` meters; `nulls` are unmatched coordinates. */
+function answer(plan: RoadPlan, leg: number, nulls: number[] = [], split?: number): string {
+  let w = 0, m = 0;
+  const tracepoints = Array.from({ length: plan.coordinates }, (_, k) => {
+    if (nulls.includes(k)) return null;
+    if (split !== undefined && k === split) { m = 1; w = 0; }
+    return { matchings_index: m, waypoint_index: w++, location: [0, 0], name: '' };
+  });
+  const count = (mi: number) => tracepoints.filter((t) => t?.matchings_index === mi).length;
+  const matching = (mi: number) => ({ confidence: 0.8 - mi * 0.1, distance: 1, duration: 1, weight: 1, weight_name: 'routability', geometry: encode6([[10, 20], [10.001, 20.001]]),
+    legs: Array.from({ length: Math.max(0, count(mi) - 1) }, () => ({ distance: leg, duration: 1, weight: 1, summary: '', steps: [] })) });
+  return JSON.stringify({ code: 'Ok', matchings: split === undefined ? [matching(0)] : [matching(0), matching(1)], tracepoints });
+}
+
+describe('DIST-09 request: thinning and timestamps', () => {
+  const from = stop(0, 0, 0), to = stop(100, 40_000, 110);
+  const t = trip(0, 100, 30_000);
+  const points = line(400, 0, 100, 40_000);
+  const plan = roadPlan(t, from, to, points, [])!;
+
+  it('400 points on a whole trip: at most 100 coordinates, both stops kept, spacing at least 100 m', () => {
+    expect(plan.path).not.toBeNull();
+    expect(plan.coordinates).toBeLessThanOrEqual(MAX_COORDINATES);
+    expect(plan.coordinates).toBeGreaterThan(50);
+    expect(plan.pieces).toEqual([expect.objectContaining({ first: 0, last: plan.coordinates - 1, points: 400 })]);
+    expect(plan.gaps).toEqual([]);
+    const coords = plan.path!.split('?')[0]!.replace('/match/v1/driving/', '').split(';');
+    expect(coords[0]).toBe(`${plane(0, 0).lng.toFixed(5)},${plane(0, 0).lat.toFixed(5)}`); // lng,lat, 5 decimals
+    expect(coords.at(-1)).toBe(`${plane(40_000, 0).lng.toFixed(5)},${plane(40_000, 0).lat.toFixed(5)}`);
+    const q = params(plan);
+    expect(q.get('gaps')).toBe('ignore');
+    expect(q.get('tidy')).toBe('false');
+    expect(q.get('geometries')).toBe('polyline6');
+    const radiuses = q.get('radiuses')!.split(';');
+    expect([radiuses[0], radiuses.at(-1), radiuses[1]]).toEqual(['100', '100', '50']);
+    expect(plan.path!.length).toBeLessThan(8000);
+  });
+  it('timestamps are seconds since the first coordinate and strictly increase', () => {
+    const ts = params(plan).get('timestamps')!.split(';').map(Number);
+    expect(ts[0]).toBe(0);
+    expect(ts.at(-1)).toBe(6000);
+    for (let i = 1; i < ts.length; i++) expect(ts[i]!).toBeGreaterThan(ts[i - 1]!);
+  });
+  it('a point in the same second as the end stop is dropped and the stop kept; of two points in one second the later goes', () => {
+    const two: TimedPoint[] = [{ ...plane(5000, 0), time: T0 + 10 * MIN }, { ...plane(5200, 0), time: T0 + 10 * MIN + 200 }, { ...plane(39_000, 0), time: T0 + 100 * MIN }];
+    const p = roadPlan(t, from, to, two, [])!;
+    expect(p.coordinates).toBe(3);
+    expect(params(p).get('timestamps')).toBe('0;600;6000');
+    expect(p.path).toContain(`${plane(5000, 0).lng.toFixed(5)}`);
+    expect(p.path).not.toContain(`${plane(5200, 0).lng.toFixed(5)},`);
+  });
+  it('a trip with no recorded points is matched on its two stops', () => {
+    const p = roadPlan(t, from, to, [], [])!;
+    expect(p.coordinates).toBe(2);
+    expect(p.pieces[0]!.points).toBe(0);
+  });
+  it('no plan for a trip the dashcam covers, a walk, or a trip without both stops (D-19)', () => {
+    expect(roadPlan(trip(0, 100, 1, 'track'), from, to, points, [])).toBeNull();
+    expect(roadPlan({ ...t, mode: 'walk' }, from, to, points, [])).toBeNull();
+    expect(roadPlan(t, undefined, to, points, [])).toBeNull();
+  });
+});
+
+describe('DIST-09 request: a partly covered trip routes only its gaps (DIST-07 d)', () => {
+  const sc = (partly as unknown as { cases: { name: string }[] }).cases.find((c) => c.name.startsWith('a 6 min'))!;
+  const input = expandDay(sc as Parameters<typeof expandDay>[0]);
+  const items = buildTimeline(input).items;
+  const i = items.findIndex((it) => it.kind === 'trip' && it.distance?.source === 'track_gaps');
+  const t = items[i] as Trip;
+  const plan = roadPlan(t, items[i - 1], items[i + 1], input.facts.track, input.periods)!;
+
+  it('one piece per gap between two fixes, anchored at fixes (radius 25 m), the track kept', () => {
+    expect(i).toBeGreaterThan(0);
+    expect(plan.gaps.length).toBe(1);
+    expect(plan.pieces.length).toBe(1);
+    expect(plan.track).toBeGreaterThan(0);
+    expect(plan.kept).toBeGreaterThanOrEqual(plan.track);
+    const r = params(plan).get('radiuses')!.split(';');
+    expect(r[plan.pieces[0]!.first]).toBe('25');
+    expect(r[plan.pieces[0]!.last]).toBe('25');
+    // Only the gap's points are sent: the gap is 6 min.
+    expect(plan.gaps[0]!.end - plan.gaps[0]!.start).toBeGreaterThan(5 * MIN);
+  });
+  it('reading: the routed gap replaces its waypoint path; the track stays', () => {
+    const r = readMatch(plan, answer(plan, 400));
+    expect(r.ok).toBe(true);
+    const legs = plan.pieces[0]!.last - plan.pieces[0]!.first;
+    if (r.ok) expect(r.meters).toBeCloseTo(Math.max(plan.kept + legs * 400, plan.line) + plan.carry, 6);
+  });
+});
+
+describe('DIST-09 reading the answer (5.4)', () => {
+  const from = stop(0, 0, 0), to = stop(30, 10_000, 40);
+  const plan = roadPlan(trip(0, 30, 8000), from, to, line(9, 0, 30, 10_000), [])!;
+
+  it('Ok: the sum of the legs between the anchors, the confidence, ignored points counted', () => {
+    expect(plan.coordinates).toBe(11);
+    const text = answer(plan, 1200, [3]);
+    expect(validMatch(plan)(text)).toBe(true);
+    const r = readMatch(plan, text);
+    expect(r).toMatchObject({ ok: true, confidence: 0.8, sent: 11, ignored: 1 });
+    if (r.ok) expect(r.meters).toBe(9 * 1200); // 10 matched coordinates, 9 legs
+    expect(r.routes[0]!.length).toBe(2);
+  });
+  it('never less than the straight line between the stops', () => {
+    const r = readMatch(plan, answer(plan, 1));
+    if (r.ok) expect(r.meters).toBeCloseTo(plan.line, 6);
+  });
+  it('a split inside the piece, a null anchor or a shape error gives no distance (critical failure path)', () => {
+    expect(readMatch(plan, answer(plan, 1000, [], 5))).toMatchObject({ ok: false, reason: MSG_NOT_FOLLOWED });
+    expect(readMatch(plan, answer(plan, 1000, [0])).ok).toBe(false);
+    expect(readMatch(plan, answer(plan, 1000, [10])).ok).toBe(false);
+    expect(readMatch(plan, '{"code":"NoMatch"}').ok).toBe(false);
+    expect(validMatch(plan)('{"code":"NoMatch"}')).toBe(false);
+    expect(validMatch(plan)('not json')).toBe(false);
+    expect(validMatch({ coordinates: 12 })(answer(plan, 1))).toBe(false);
+  });
+  it('polyline6 decodes what it encodes', () => {
+    const pts: [number, number][] = [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]];
+    expect(decodePolyline6(encode6(pts))).toEqual(pts);
+    expect(decodePolyline6('')).toEqual([]);
+  });
+});
+
+describe('DIST-09 accepted answers (5.5, 5.6)', () => {
+  const from = stop(0, 0, 0), to = stop(30, 10_000, 40);
+  const t = trip(0, 30, 8000, 'activity', ['DIST-04', 'DIST-08', 'SEG-12']);
+  const items: Item[] = [from, t, to];
+  const plan = roadPlan(t, from, to, [], [])!;
+  const ok = readMatch(plan, answer(plan, 11_000));
+  if (!ok.ok) throw new Error('fixture');
+  const a: RoadAnswer = roadAnswer(plan, ok, 'a'.repeat(64), T0);
+
+  it('a fitting answer sets the distance, confidence 1, and resolves the distance items only', () => {
+    const r = applyRoadAnswers(items, [a], [], []);
+    const got = r.items[1] as Trip;
+    expect(got.distance).toMatchObject({ value: 11_000, source: 'road', confidence: 1 });
+    expect(got.reviews.map((x) => x.rule)).toEqual(['SEG-12']);
+    expect(got.evidence.filter((e) => e.rule === 'DIST-09').length).toBe(2);
+    expect(r.reviews).toEqual([]);
+  });
+  it('within 2 min and 200 m it still applies; a boundary moved 3 min gives the stale review', () => {
+    const moved = { ...t, start: t.start + 90_000 };
+    expect((applyRoadAnswers([from, moved, to], [a], [], []).items[1] as Trip).distance!.source).toBe('road');
+    const stale = { ...t, end: t.end + 3 * MIN };
+    const r = applyRoadAnswers([from, stale, { ...to, start: to.start + 3 * MIN }], [a], [], []);
+    const got = r.items[1] as Trip;
+    expect(got.distance!.source).toBe('activity');
+    expect(got.reviews.map((x) => x.rule)).toContain('DIST-09');
+    expect(got.reviews.find((x) => x.rule === 'DIST-09')!.road).toEqual({ start: a.start, end: a.end, meters: 11_000 });
+  });
+  it('a trip the dashcam now covers: not applied, no review, and the answer is obsolete (D-19)', () => {
+    const covered = trip(0, 34, 9000, 'track');
+    const r = applyRoadAnswers([from, covered, { ...to, start: to.start + 4 * MIN }], [a], [], []);
+    expect((r.items[1] as Trip).reviews).toEqual([]);
+    expect((r.items[1] as Trip).evidence.map((e) => e.note).join()).toContain('dashcam covers this trip');
+    expect(r.obsolete).toEqual([a]);
+  });
+  it('an answer over no drive trip is a day-level review', () => {
+    const later = { ...a, start: a.start + 600 * MIN, end: a.end + 600 * MIN };
+    const r = applyRoadAnswers(items, [later], [], []);
+    expect(r.reviews.map((x) => x.rule)).toEqual(['DIST-09']);
+  });
+  it('the latest of two answers on one trip wins', () => {
+    const newer = { ...a, meters: 12_000 };
+    expect((applyRoadAnswers(items, [a, newer], [], []).items[1] as Trip).distance!.value).toBe(12_000);
+  });
+});

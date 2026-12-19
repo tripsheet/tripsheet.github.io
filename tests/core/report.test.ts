@@ -377,6 +377,13 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
     const r = buildReport({ items: its, timeZone: TZ, ...car, periods: [], readings, explained: [], settings: new Map(), homeUnconfirmed: false });
     expect(r.intervals[0]!.dashcam).toBeCloseTo(30, 6);
   });
+  it('DIST-09: an accepted road distance counts only its kept dashcam track', () => {
+    const t = tr({ day: '2026-01-10', mi: 12 }) as Trip;
+    const road = { ...t, distance: { ...t.distance!, source: 'road', track: 5 * 1609.344 } } as Item;
+    const whole = { ...t, distance: { ...t.distance!, source: 'road' } } as Item;
+    const r = buildReport({ items: [road, whole], timeZone: TZ, ...car, periods: [], readings, explained: [], settings: new Map(), homeUnconfirmed: false });
+    expect(r.intervals[0]!.dashcam).toBeCloseTo(5, 6);
+  });
 });
 
 describe('STO-13, VEH-09 an interval across the seam', () => {

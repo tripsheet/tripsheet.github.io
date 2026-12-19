@@ -1,5 +1,5 @@
 // Trip distances (design 0014; rules DIST-01 to DIST-08 and DIST-10's trip evidence). Pure: no DOM, network,
-// storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is not here.
+// storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is in core/road.ts.
 import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
@@ -315,11 +315,11 @@ function fromActivities(
       else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);
       const note = why.join('; ');
       evidence.push(ev('DIST-04', `not well supported: ${note}`));
-      // DIST-04, D-32: the road check (DIST-09, issue #19) is not built yet; the text says it will come.
+      // DIST-04, D-32: the item offers the road check (DIST-09) where the trip has a plan; the text names it.
       reviews.push({
         rule: 'DIST-04', key,
         question: `${rejected}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : `the path through the ${plural(inside.length, 'recorded point')} between the stops`} instead: ${distanceText(value)}. `
-          + `That distance is uncertain: ${note}. Later the app will be able to check it against the distance on roads. Is ${distanceText(value)} right?`,
+          + `That distance is uncertain: ${note}. Road distance can check it against the roads. Is ${distanceText(value)} right?`,
       });
     }
   }
