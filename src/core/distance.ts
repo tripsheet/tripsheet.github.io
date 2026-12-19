@@ -253,7 +253,8 @@ function fromActivities(
   t: WTrip, A: LatLng, B: LatLng, line: number, inside: readonly TimedPoint[], padded: number, ctx: DistCtx, key: Review['key'], reviews: Review[],
 ): Distance {
   const points = ctx.facts.points;
-  const w = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  // DIST-02, DIST-05 (issue #269): the parent's ends are the trip's stops, not the activity's displaced points.
+  const w = t.whole ?? { start: t.start, end: t.end, from: A, to: B };
   const legs = t.activities.map((i) => ctx.facts.activities[i]!).map((a) => ({ a, m: activityMeters(a, points) }));
   // DIST-05: a trusted total needs every activity to have a distance and to lie whole inside the parent; EVT-08 b's
   // parent that is itself a part brings its own share as the total (issue #252).
@@ -273,7 +274,17 @@ function fromActivities(
     value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${distanceText(padded)}`));
   } else {
-    const total = w.total ?? legs.reduce((sum, { m }) => sum + m.meters!, 0);
+    // DIST-02 (issue #269): one walk in time order; a DIST-02 leg is the path through its waypoints joined to where the drive
+    // is known to be (the stop, or the end of the leg before), never to Google's displaced points.
+    let at = w.from, open = false, total = 0;
+    if (w.total !== undefined) total = w.total;
+    else {
+      for (const { a, m } of [...legs].sort((x, y) => x.a.start - y.a.start)) {
+        if (m.dist02) { const wps = pointsIn(points, a.start, a.end); total += pathMeters([at, ...wps]); at = wps[wps.length - 1]!; open = true; }
+        else { if (open) total += haversineMeters(at, a.from); total += m.meters!; at = a.to; open = false; }
+      }
+      if (open) total += haversineMeters(at, w.to);
+    }
     // DIST-05 (issues #124, #126): Google's own distance (DIST-01) holds none of the standing the parent gave to its
     // stops, so that time leaves the whole; a DIST-02 path does hold its jitter, so the part under a DIST-02 activity stays.
     const d02 = legs.filter(({ m }) => m.dist02).map(({ a }) => a);
@@ -284,17 +295,21 @@ function fromActivities(
     value = total * f; source = 'activity';
     substituted = legs.some(({ m }) => m.dist02);
     const bugged = legs.filter(({ m }) => m.dist02);
-    rejected = `Google's distance for ${bugged.length < legs.length ? 'part of this drive' : 'this drive'} (${distanceText(bugged.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0))}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
+    const googleBugged = distanceText(bugged.reduce((sum, { a }) => sum + (a.distanceMeters ?? 0), 0));
+    rejected = `Google's distance for ${bugged.length < legs.length ? 'part of this drive' : 'this drive'} (${googleBugged}) is far shorter than the path through its own recorded points, a known Google error on drives that come back near their start`;
     const moved = w.via?.length ?? 0; // DIST-05: stops VEN-03 moved to a store center
     const share = t.whole === undefined ? '' : `, this part's share ${(f * 100).toFixed(1)}%${standing.length > 0 ? ' of the drive without the standing at its stops' : ''}${moved > 0 ? `, along the path through ${moved} stop${moved === 1 ? '' : 's'} moved to a store center (VEN-03)` : ''}`;
+    const bothKinds = bugged.length > 0 && bugged.length < legs.length;
     evidence.push(w.total === undefined
-      ? ev('DIST-01', `Google's distance ${distanceText(total)}${share}`)
-      : ev('DIST-05', `this drive's share of Google's distance before the offer split it, ${distanceText(total)}${share}`));
-    if (substituted) evidence.push(ev('DIST-02', `Google's distance is far under its waypoint path (round-trip displacement bug); the path is used${w.total === undefined ? `, ${distanceText(total)}` : ' in the share above'}`));
+      ? ev('DIST-01', bugged.length === 0 ? `Google's distance ${distanceText(total)}${share}`
+        : bothKinds ? `Google's distance and the waypoint path (DIST-02) together ${distanceText(total)}${share}`
+        : `distance ${distanceText(total)}, the waypoint path between the stops (DIST-02)${share}`)
+      : ev('DIST-05', `this drive's share of its distance before the offer split it, ${distanceText(total)}${share}`));
+    if (substituted) evidence.push(ev('DIST-02', `Google's distance ${googleBugged} is far under the path through its recorded points (round-trip displacement bug); that path, joined to the stops instead of Google's displaced end points, is used${w.total === undefined ? '' : ' in the share above'}`));
     // DIST-03: never shorter than the straight line between the stops.
     if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
       evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));
-      const whose = substituted ? 'The path through Google\'s points' : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
+      const whose = substituted ? (t.whole === undefined ? 'The path through the recorded points' : bothKinds ? 'This part\'s share of the drive\'s distance' : 'This part\'s share of the path through the recorded points') : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
       rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;
     }
@@ -336,6 +351,7 @@ function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Dist
   const acts = t.activities.map((i) => ctx.facts.activities[i]!).filter((a) => a.end > t.start && a.start < t.end).sort((x, y) => x.start - y.start);
   let cursorT = t.start, cursorP: LatLng = A;
   let sum = 0, stretches = 0, stretchMeters = 0;
+  let tail: LatLng | null = null;
   const stretch = (to: number, toP: LatLng) => {
     if (to <= cursorT) return;
     const m = pathMeters([cursorP, ...pointsIn(ctx.facts.track, cursorT, to), toP]);
@@ -344,13 +360,22 @@ function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Dist
   for (const a of acts) {
     const s = Math.max(a.start, t.start), e = Math.min(a.end, t.end);
     if (e <= s || e <= cursorT) continue;
-    stretch(s, a.start >= t.start ? a.from : A);
-    const { meters } = activityMeters(a, points);
-    const whole = { start: a.start, end: a.end, from: a.from, to: a.to };
+    // DIST-06 (issue #269): a DIST-02 activity's ends are its first and last waypoints; its share runs along them only.
+    const wps = pointsIn(points, a.start, a.end);
+    const { meters, dist02 } = activityMeters(a, points);
+    const aFrom: LatLng = dist02 ? wps[0]! : a.from, aTo: LatLng = dist02 ? wps[wps.length - 1]! : a.to;
+    stretch(s, a.start >= t.start ? aFrom : A);
+    // DIST-06 (issue #269): no stretch covers the join to a DIST-02 activity that begins where the walk stands: join it here.
+    if (dist02 && a.start >= t.start && s <= cursorT) { const j = haversineMeters(cursorP, aFrom); sum += j; stretchMeters += j; }
+    const whole = { start: a.start, end: a.end, from: aFrom, to: aTo };
     const f = s === a.start && e === a.end ? 1 : pathFraction({ ...t, start: s, end: e }, whole, points);
-    sum += meters === null ? pathMeters([a.from, ...pointsIn(points, a.start, a.end), a.to]) * f : meters * f;
-    cursorT = Math.max(cursorT, e); cursorP = a.end <= t.end ? a.to : B;
+    sum += dist02 ? pathMeters(wps) * f : meters === null ? pathMeters([a.from, ...wps, a.to]) * f : meters * f;
+    cursorT = Math.max(cursorT, e); cursorP = a.end <= t.end ? aTo : B;
+    // DIST-06 (issue #269): a DIST-02 activity reaching the trip's end leaves its last waypoint in the trip to be joined to B.
+    const inTrip = dist02 ? pointsIn(points, s, e) : [];
+    tail = dist02 && a.end >= t.end && inTrip.length > 0 ? inTrip[inTrip.length - 1]! : null;
   }
+  if (tail !== null && cursorT >= t.end) { const j = haversineMeters(tail, B); sum += j; stretchMeters += j; }
   stretch(t.end, B);
   return {
     value: Math.max(sum, line), source: 'points', confidence: REVIEW_CONFIDENCE,
