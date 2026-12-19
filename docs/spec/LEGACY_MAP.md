@@ -183,7 +183,7 @@ and (T6.99) CLAUDE.md (BACKLOG_STATUS.md ends at T6.90).
 | T6.86 | Review screen Save and Approve buttons | Not applicable: v1 review UI (REV-05, REV-06) |
 | T6.87 | Naming a merged overlapping visit by distance to each store | VEN-06 |
 | T6.88 | Distance shorter than the straight line | DIST-03 |
-| T6.89 | Store-mismatch: never for real visits, only beyond half a mile for interpolated stops | VEN-04 |
+| T6.89 | Store-mismatch: never for real visits, only beyond half a mile for interpolated stops | VEN-04; the check against a placed store is gone too (D-77, design 0055) |
 | T6.90 | One order event claimed by two trips | EVT-01, EVT-04 |
 | T6.91 | Strict matching of events to stop time windows | EVT-01 |
 | T6.92 | Detour analysis skips only `to_pickup` and `delivery` trips linked to their order | CAN-04 |
