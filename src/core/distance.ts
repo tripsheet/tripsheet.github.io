@@ -20,9 +20,8 @@ const TWO_MILES_M = 3218.688;
 const MOVED_M = 150;
 /** DIST-08: under 2 mph. */
 const SLOW_MPS = 0.89408;
-/** DIST-04 */
-const SUPPORT_POINTS_PER_MIN = 0.5;
-const SUPPORT_POINTS = 3;
+/** DIST-04 (D-79, issue #272): route points counting both stops; measured against the dashcam in design 0057. */
+const SUPPORT_ROUTE_POINTS = 6;
 const SUPPORT_RATIO = 1.8;
 /** An activity lies whole inside a trip when it reaches out by at most this long (EVT-03's edge). */
 const EDGE_MS = 60 * SECOND_MS;
@@ -317,14 +316,18 @@ function fromActivities(
   let confidence = source === 'activity' ? ACTIVITY_CONFIDENCE : POINTS_CONFIDENCE;
   if (substituted) {
     // DIST-04: a substituted distance needs support, or goes to review.
-    const mins = (t.end - t.start) / MINUTE_MS;
-    const supported = inside.length >= SUPPORT_POINTS && mins > 0 && inside.length / mins >= SUPPORT_POINTS_PER_MIN
+    // DIST-04 (D-79): the route's points are its two stops and the recorded points from its start to its end, both included.
+    const routePoints = inside.length + 2;
+    const enoughPoints = routePoints >= SUPPORT_ROUTE_POINTS;
+    const supported = enoughPoints
       && (!ratioChecked || (line > 0 && value / line <= SUPPORT_RATIO));
     confidence = supported ? SUBSTITUTED_CONFIDENCE : REVIEW_CONFIDENCE;
     if (!supported) {
       const why: string[] = [];
-      if (inside.length < SUPPORT_POINTS || !(mins > 0 && inside.length / mins >= SUPPORT_POINTS_PER_MIN)) {
-        why.push(inside.length === 0 ? `no recorded points in ${min1(t.end - t.start)}` : `only ${plural(inside.length, 'recorded point')} in ${min1(t.end - t.start)}`);
+      if (!enoughPoints) {
+        why.push(inside.length === 0
+          ? `its route has only the 2 stops, no recorded points between them (${SUPPORT_ROUTE_POINTS} route points needed)`
+          : `its route has only ${routePoints} points counting both stops (${SUPPORT_ROUTE_POINTS} needed)`);
       }
       if (ratioChecked && line <= 0) why.push('the drive ends where it started, so the path cannot be compared with a straight line');
       else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);

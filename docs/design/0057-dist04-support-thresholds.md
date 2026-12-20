@@ -3,8 +3,9 @@
 Issue #272 (spec). Rules: DIST-04 (and DIST-02, DIST-03 as the substitutions it checks).
 Related: D-40 (issue #72), design 0014 (where the constants come from), design 0056 Q1 (issue #269).
 
-**Status: proposed.** A measurement only. No rule or code changes until Kirill picks an option
-in section 5.
+**Status: accepted, option (b)** (Kirill, 2026-12-20, D-79). He asked that the rule count the
+route's points including both stops, so option (b) reads "at least 6 route points, counting both
+stops": the 2 stops plus at least 4 recorded points. The tables below count recorded points only.
 
 ## 1. Question
 
