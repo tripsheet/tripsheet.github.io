@@ -196,6 +196,8 @@ Review the golden diff for these three classes only.
 **Q1. Which points do DIST-04 and DIST-09 count?** (user-visible: may change which trips go to
 review)
 
+*Answered 2026-12-20: (a), D-80. A point at a stop's own time merges with the stop.*
+
 DIST-04 counts the recorded points from the trip's start to its end, both ends included
 (distance.ts:136, `inside`). It uses that count both in its text and in its support test
 (at least 3 points, 0.5 per minute). DIST-09 sends only points strictly between its anchors,

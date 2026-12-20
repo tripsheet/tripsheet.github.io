@@ -5,7 +5,8 @@ Related: D-40 (issue #72), design 0014 (where the constants come from), design 0
 
 **Status: accepted, option (b)** (Kirill, 2026-12-20, D-79). He asked that the rule count the
 route's points including both stops, so option (b) reads "at least 6 route points, counting both
-stops": the 2 stops plus at least 4 recorded points. The tables below count recorded points only.
+stops": the 2 stops plus at least 4 recorded points. A point at a stop's own time merges with the
+stop (D-80, section 4). The tables below count recorded points only, both ends included.
 
 ## 1. Question
 
@@ -38,7 +39,7 @@ All numbers come from the private full dataset (D-11) and are aggregates only.
   silently.
 - Error = (estimate − truth) / truth. Reported: median, 10th percentile (the low tail: nearly all
   errors are understatements), share within ±20%, and share over +5%.
-- "Points" are counted as DIST-04 counts them now: from the trip's start to its end, both ends
+- "Points" are counted as DIST-04 counted them at the time of measurement: from the trip's start to its end, both ends
   included. Section 4 compares the strict count.
 
 ## 3. Results

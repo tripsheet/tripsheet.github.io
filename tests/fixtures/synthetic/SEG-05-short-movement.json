@@ -676,7 +676,9 @@
     }
    ],
    "expect": "S T S T S T S",
-   "reviews": []
+   "reviews": [
+    "DIST-04"
+   ]
   }
  ]
 }
