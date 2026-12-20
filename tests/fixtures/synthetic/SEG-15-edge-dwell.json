@@ -199,9 +199,7 @@
     ]
    ],
    "expect": "S T S",
-   "reviews": [
-    "DIST-04"
-   ]
+   "reviews": []
   },
   {
    "name": "standing at the destination at the end of a drive",

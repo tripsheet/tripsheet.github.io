@@ -114,9 +114,7 @@
     }
    ],
    "expect": "S T S",
-   "reviews": [
-    "DIST-04"
-   ]
+   "reviews": []
   },
   {
    "name": "two stays in one drive: the longer is answered No stop here, the shorter becomes the stop (design 0048)",
