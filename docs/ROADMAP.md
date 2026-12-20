@@ -74,13 +74,19 @@ rows) is a phase 3 follow-up that does not block phase 4.
 
 Started 2026-12-19 (Kirill).
 
-- [ ] Shared external-service client with rate limits and cache (#261), first: road distance, geocoding,
-      venue lookup and the assistant depend on it
-- [ ] Road distance on request (#19; design 0004, D-32), deferred here: it needs the shared client
-- [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33)
-- [ ] Candidate venues for unexplained stops; venue lookup
-- [ ] Placing a store on the map by hand from review and the day view (#231, VEN-07; Kirill 2026-12-17)
-- [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (D-06)
+- [x] Shared external-service client with rate limits and cache (#261)
+- [x] Road distance on request (#19; design 0004, D-32)
+- [x] Placing a store on the map by hand from review and the day view (#231, VEN-07, D-77)
+- [ ] City and neighborhood names in the IRS log from Nominatim (#276, LOC-06)
+- [ ] Gas station suggestions from OpenStreetMap fuel features (#277, LOC-04 c)
+- [ ] Candidate venues for unexplained stops; venue lookup (#278, VEN-06)
+- [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (#279, D-06): design first, then follow-ups
+- [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33);
+      waits for Kirill's check of his bank export
+- [ ] Automatic road routes for gap trips, or only on request (#280, DIST-06): waits for Kirill
+
+Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first, then #276, #277, #278, #279.
+#257 and #270 (phase 3 follow-ups) and P2 bugs fit between them.
 
 **Gate:** external requests are cached and stay within the services' policies.
 
