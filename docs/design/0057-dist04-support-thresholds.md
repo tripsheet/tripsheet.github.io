@@ -26,7 +26,9 @@ All numbers come from the private full dataset (D-11) and are aggregates only.
   covered drives.
 - **Sample 1**: 2,398 covered drives from the run with the dashcam (two with SEG-05 carry left
   out). Estimate: the waypoint path padded with the stops, as DIST-03 and a missing distance
-  substitute it. DIST-02 uses the same path through the waypoints, joined at the stops (0056).
+  substitute it. This approximates DIST-02 too, which takes the waypoints of each activity's own
+  time joined at the stops (0056) and keeps Google's distance for the other activities; sample 2
+  gives the app's actual values.
 - **Sample 2**: 372 drives that the run without the dashcam actually substituted (88 DIST-02,
   284 DIST-03; no missing-distance case fell in dashcam time) and that the dashcam covers
   whole. Estimate: the distance the app gave them.
@@ -70,6 +72,7 @@ points is the largest gain in the within-±20% share.
 | 0.5–0.75 | 917 | −8.8% | −22.6% | 87% |
 | 0.75–1 | 720 | −9.9% | −22.2% | 87% |
 | 1–1.5 | 310 | −11.4% | −23.6% | 84% |
+| 1.5+ | 19 | −9.5% | −22.4% | 68% |
 
 Among drives with at least 3 points, the ones under 0.5 per minute are *more* accurate (150
 drives: median −5.6%, 10th percentile −13.2%, 97% within ±20%) than those at or above it (1,687
@@ -80,7 +83,7 @@ drives come out better. The rate test adds nothing once the count is there.
 
 | Points | Drives | Median | 10th pct | Within ±20% |
 | --- | ---: | ---: | ---: | ---: |
-| 0–1 | 58 | −29.0% | −63.5% | 36% |
+| 0–1 | 58 | −32.7% | −65.6% | 36% |
 | 2 | 59 | −21.1% | −44.8% | 44% |
 | 3 | 63 | −18.4% | −35.1% | 57% |
 | 4–5 | 87 | −13.0% | −28.3% | 77% |
@@ -120,8 +123,8 @@ Of the 1,184 items now, 392 fail only the per-minute test and 56 only the ratio 
 Only 44 of the 2,398 drives in sample 1 have a point at a stop's own time, and their error at a
 given count is no worse than the rest. Counting only points strictly inside the trip changes no
 row of the tables above by more than one point of a percent. In sample 2, 13 drives have 3 points
-only when the boundary points count; 12 of them are within ±20% (median −17.6%). Counting
-strictly would add 48 items under "3 points" (64 under the current rule) and gain no accuracy.
+only when the boundary points count; 12 of them are within ±20% (median −17.6%). On the full
+dataset, counting strictly would add 48 items under "3 points" (64 under the current rule) and gain no accuracy.
 
 So for the support test the choice makes no measurable difference. Design 0056 Q1 (issue #269)
 can be settled on the wording of the texts alone; the data gives no reason to change the count
@@ -139,7 +142,7 @@ the test uses.
 **Recommendation: (a).** The per-minute test sends accurate long drives to review and keeps none
 of the bad ones out. With 3 points the substituted distance is no worse than Google's own
 distance, which the app accepts silently, and it understates rather than overstates, so a silent
-substitution never inflates a deduction. Drives with 0–2 points stay in review: they understate
+substitution never inflates a deduction. Drives with 0–2 points stay in review: in sample 2 (117 drives) they understate
 by 23% at the median, and 27% (2 points) to 50% (0–1 points) of them by a third or more.
 
 The ratio test (1.8 × the straight line) was not the question here. At 3 points or more the 153
