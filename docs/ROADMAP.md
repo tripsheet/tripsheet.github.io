@@ -85,8 +85,9 @@ Started 2026-12-19 (Kirill).
       waits for Kirill's check of his bank export
 - [ ] Automatic road routes for gap trips, or only on request (#280, DIST-06): waits for Kirill
 
-Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first, then #276, #277, #278, #279.
-#257 and #270 (phase 3 follow-ups) and P2 bugs fit between them.
+Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first; then #270 (answered by Kirill, it
+changes classification), #267 (an answer blocks the day view for a minute), #276, #277, #278, #279. #257 fits
+anywhere between them.
 
 **Gate:** external requests are cached and stay within the services' policies.
 
