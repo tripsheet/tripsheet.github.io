@@ -327,7 +327,7 @@ function fromActivities(
       if (!enoughPoints) {
         why.push(inside.length === 0
           ? `its route has only the 2 stops, no recorded points between them (${SUPPORT_ROUTE_POINTS} route points needed)`
-          : `its route has only ${routePoints} points counting both stops (${SUPPORT_ROUTE_POINTS} needed)`);
+          : `its route has only ${routePoints} points counting both stops (${SUPPORT_ROUTE_POINTS} route points needed)`);
       }
       if (ratioChecked && line <= 0) why.push('the drive ends where it started, so the path cannot be compared with a straight line');
       else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);

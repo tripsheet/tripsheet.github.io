@@ -152,6 +152,10 @@ be a separate question.
 
 ## 6. If (a) is accepted
 
+*Not taken: Kirill chose (b) (D-79). The code dropped the per-minute test and counts route points,
+and the review text now says "its route has only N points counting both stops (6 route points
+needed)". The plan below is kept as written.*
+
 `SUPPORT_POINTS_PER_MIN` and its half of the test go from src/core/distance.ts; DIST-04 and D-40
 drop "at least 0.5 points per minute"; the review text keeps "only N recorded points in M min";
 one test for a drive with 3 sparse points that is now silent. A separate PR with `Refs #272`

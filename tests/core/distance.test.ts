@@ -65,7 +65,7 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(rules(t)).toEqual(['DIST-04']);
     expect(t.distance!.confidence).toBe(0.5);
     expect(t.confidence).toBeLessThanOrEqual(0.5);
-    expect(t.reviews[0]!.question).toContain('its route has only 4 points counting both stops (6 needed)');
+    expect(t.reviews[0]!.question).toContain('its route has only 4 points counting both stops (6 route points needed)');
   });
   it('issue #230: the DIST-04 question says what was rejected and why, and what replaced it', () => {
     const q = drive('DIST-02-round-trip-bug', '2 points').reviews[0]!.question;
@@ -77,7 +77,7 @@ describe('DIST-02: the round-trip displacement bug', () => {
       return trips(buildTimeline(day).items)[0]!.reviews.find((r) => r.rule === 'DIST-04')!.question;
     };
     expect(noDistance([])).toMatch(/^Google gave no distance for this drive, so the app used the straight line between the stops instead: 1\.86 mi\. That distance is uncertain: its route has only the 2 stops, no recorded points between them \(6 route points needed\)\./);
-    expect(noDistance([[15, 1500, 0]])).toContain('the path through the 1 recorded point between the stops instead: 1.86 mi. That distance is uncertain: its route has only 3 points counting both stops (6 needed).');
+    expect(noDistance([[15, 1500, 0]])).toContain('the path through the 1 recorded point between the stops instead: 1.86 mi. That distance is uncertain: its route has only 3 points counting both stops (6 route points needed).');
   });
   it('D-79: 6 route points counting both stops support the path, however sparse in time; 5 do not', () => {
     // 4 recorded points over 40 min (0.1 per minute) plus the 2 stops: no review. 3 recorded points: DIST-04 asks.
@@ -91,7 +91,7 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(six.distance!.confidence).toBe(0.7);
     const five = day(3);
     expect(five.reviews.map((r) => r.rule)).toEqual(['DIST-04']);
-    expect(five.reviews[0]!.question).toContain('its route has only 5 points counting both stops (6 needed)');
+    expect(five.reviews[0]!.question).toContain('its route has only 5 points counting both stops (6 route points needed)');
   });
   it('D-40: a dense loop back to the start (straight line 0) takes the path with no review', () => {
     const t = drive('DIST-02-round-trip-bug', 'a dense loop');
