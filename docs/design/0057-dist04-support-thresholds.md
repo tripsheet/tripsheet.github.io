@@ -39,7 +39,7 @@ All numbers come from the private full dataset (D-11) and are aggregates only.
   silently.
 - Error = (estimate − truth) / truth. Reported: median, 10th percentile (the low tail: nearly all
   errors are understatements), share within ±20%, and share over +5%.
-- "Points" are counted as DIST-04 counts them now: from the trip's start to its end, both ends
+- "Points" are counted as DIST-04 counted them at the time of measurement: from the trip's start to its end, both ends
   included. Section 4 compares the strict count.
 
 ## 3. Results

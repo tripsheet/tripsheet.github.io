@@ -100,6 +100,13 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(atStop.reviews.map((r) => r.rule)).toEqual(['DIST-04']);
     expect(atStop.reviews[0]!.question).toContain('the path through the 3 recorded points between the stops');
     expect(atStop.reviews[0]!.question).toContain('its route has only 5 points counting both stops');
+    // D-80: the only point sits at the start time: the path runs through it, but the route has only the 2 stops.
+    const d0 = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0] }, { visit: [20, 60], at: [3000, 0] }], points: [[10, 0, 0]] });
+    d0.facts.activities[0] = { ...d0.facts.activities[0]!, distanceMeters: null };
+    const onlyAtStop = trips(buildTimeline(d0).items)[0]!;
+    const q0 = onlyAtStop.reviews.find((r) => r.rule === 'DIST-04')!.question;
+    expect(q0).toContain('so the app used the path between the stops instead');
+    expect(q0).toContain('its route has only the 2 stops, no recorded points between them');
   });
   it('D-40: a dense loop back to the start (straight line 0) takes the path with no review', () => {
     const t = drive('DIST-02-round-trip-bug', 'a dense loop');
