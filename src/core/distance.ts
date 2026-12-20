@@ -316,8 +316,10 @@ function fromActivities(
   let confidence = source === 'activity' ? ACTIVITY_CONFIDENCE : POINTS_CONFIDENCE;
   if (substituted) {
     // DIST-04: a substituted distance needs support, or goes to review.
-    // DIST-04 (D-79): the route's points are its two stops and the recorded points from its start to its end, both included.
-    const routePoints = inside.length + 2;
+    // DIST-04 (D-79, D-80): the route's points are its two stops and the recorded points strictly inside the trip's time;
+    // a point recorded at a stop's own time merges with that stop. The path itself still runs through it.
+    const between = inside.filter((p) => p.time > t.start && p.time < t.end).length;
+    const routePoints = between + 2;
     const enoughPoints = routePoints >= SUPPORT_ROUTE_POINTS;
     const supported = enoughPoints
       && (!ratioChecked || (line > 0 && value / line <= SUPPORT_RATIO));
@@ -325,7 +327,7 @@ function fromActivities(
     if (!supported) {
       const why: string[] = [];
       if (!enoughPoints) {
-        why.push(inside.length === 0
+        why.push(between === 0
           ? `its route has only the 2 stops, no recorded points between them (${SUPPORT_ROUTE_POINTS} route points needed)`
           : `its route has only ${routePoints} points counting both stops (${SUPPORT_ROUTE_POINTS} route points needed)`);
       }
@@ -336,7 +338,7 @@ function fromActivities(
       // DIST-04, D-32: the item offers the road check (DIST-09) where the trip has a plan; the text names it.
       reviews.push({
         rule: 'DIST-04', key,
-        question: `${rejected}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : `the path through the ${plural(inside.length, 'recorded point')} between the stops`} instead: ${distanceText(value)}. `
+        question: `${rejected}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : between === 0 ? 'the path between the stops' : `the path through the ${plural(between, 'recorded point')} between the stops`} instead: ${distanceText(value)}. `
           + `That distance is uncertain: ${note}. Road distance can check it against the roads. Is ${distanceText(value)} right?`,
       });
     }
