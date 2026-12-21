@@ -12,7 +12,9 @@ import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readEx
 import { batchMark, endRun, readComputedInputs, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeInputsRecord, writeRows, writeWork, type InputsRecord, type RejectedSource } from '../storage/work';
 import { createComputer, MSG_DAMAGED, parseAll, parseSource, type Computer, type ParsedFile, type RunJob, type SourceParse, type StoredSource } from './compute';
 import { buildRoadPlans, buildTracks } from './days';
-import type { StorageStatus } from './protocol';
+import { MSG_BATCH_CUT, type StorageStatus } from './protocol';
+
+export { MSG_BATCH_CUT };
 
 // The parse path moved to compute.ts with the parse cache (design 0060); the importers keep reading it from here.
 export { MSG_DAMAGED, parseSource };
@@ -298,9 +300,6 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
   try { supersedeRawSources(vault, replaced.map((r) => r.sha256), trimmed.map((r) => ({ sha256: r.sha256, bytes: cut.get(r.sha256)!.gz, size: cut.get(r.sha256)!.size })), atCutoff); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff: { cut: [], removed: [] } }; }
   return { status: readStatus(vault, work), replaced: replaced.map(summary), trimmed: trimmed.map(summary), cutAtCutoff };
 }
-
-/** STO-16 (d): the notice of a page closed during a batched run. */
-export const MSG_BATCH_CUT = 'Applying your answers did not finish last time.';
 
 /** STO-12: free pages at least half of the vault file and at least this many bytes: the vault is vacuumed. */
 const VACUUM_MIN_FREE_BYTES = 32 * 1024 * 1024;

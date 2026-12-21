@@ -230,6 +230,8 @@ export interface DayText {
 // ---- Review queue (design 0027; REV-05, REV-06) ----
 /** The refusal of an answer made on an old `computedAt`; the screens show their own wording for it. */
 export const MSG_CHANGED = 'The results changed; the list was reloaded.';
+/** STO-16 (d): `applyError` after a page closed during a batched run (not STO-11's memory notice); the pages offer "Apply now" with it. */
+export const MSG_BATCH_CUT = 'Applying your answers did not finish last time.';
 /** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
 export interface Offer { label: string; kind: AnswerKind; value: unknown }
 export interface QueueItem {

@@ -45,6 +45,7 @@ export class Batcher {
     if (this.st.inflight !== null) { this.again = true; return this.st.inflight; }
     if (this.queued || !isPending(this.vault, this.work)) return Promise.resolve();
     this.queued = true;
+    this.st.applyError = null; // "Try again" and Apply now start a new attempt: the old failure is not shown meanwhile
     return new Promise<void>((resolve) => {
       this.hooks.enqueue(() => {
         this.queued = false;
