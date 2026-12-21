@@ -197,6 +197,13 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(sent.bytes);
     } catch { return fail({ kind: 'bad-answer', message: MESSAGES.badAnswer }); }
+    if (p.keep) { // NET-04: only the kept part goes on; the full answer is never checked, stored or returned
+      try {
+        const kept = p.keep(text);
+        if (kept === null) return fail({ kind: 'bad-answer', message: MESSAGES.badAnswer });
+        text = kept;
+      } catch { return fail({ kind: 'bad-answer', message: MESSAGES.badAnswer }); }
+    }
     if (!passes(r, text)) return fail({ kind: 'bad-answer', message: MESSAGES.badAnswer });
     if (key !== null) await store.put({ key, service: p.id, request: r.path, fetchedAt, answer: text }).catch(() => { /* the answer is still returned */ });
     return { ok: true, text, cached: false, fetchedAt };

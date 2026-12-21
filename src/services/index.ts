@@ -1,5 +1,5 @@
 // NET-01: the one client of the whole app, so the limits hold for every feature together. Features import only this.
-// Nothing imports it yet; each consumer adds its host to the CSP in its own task (CLAUDE.md, rule 6).
+// Each consumer adds its host to the CSP in its own task (CLAUDE.md, rule 6).
 import { serviceStore } from '../worker/client';
 import { createServiceClient } from './client';
 

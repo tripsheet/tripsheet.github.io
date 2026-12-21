@@ -62,21 +62,21 @@ describe('NET-04, NET-02 main path', () => {
   it('a miss sends once with the policy options and stores the answer; the same request is a cache hit; a different one waits 1 s', async () => {
     const f = ok('{"name":"x"}');
     const { client, tick } = setup(f as unknown as typeof fetch);
-    const a = await client.request({ service: 'nominatim', path: '/reverse?lat=1&lon=2&format=json' });
+    const a = await client.request({ service: 'osrm', path: '/reverse?lat=1&lon=2&format=json' });
     expect(a).toMatchObject({ ok: true, text: '{"name":"x"}', cached: false });
     expect(f).toHaveBeenCalledTimes(1);
     const [url, init] = f.mock.calls[0]!;
-    expect(url).toBe('https://nominatim.openstreetmap.org/reverse?lat=1&lon=2&format=json');
+    expect(url).toBe('https://router.project-osrm.org/reverse?lat=1&lon=2&format=json');
     expect(init).toMatchObject({ method: 'GET', referrerPolicy: 'strict-origin-when-cross-origin', credentials: 'omit', redirect: 'error', cache: 'no-store' });
-    expect(db.selectObjects('SELECT key, service, request FROM service_cache')).toEqual([{ key: cacheKey('nominatim', '/reverse?lat=1&lon=2&format=json'), service: 'nominatim', request: '/reverse?lat=1&lon=2&format=json' }]);
+    expect(db.selectObjects('SELECT key, service, request FROM service_cache')).toEqual([{ key: cacheKey('osrm', '/reverse?lat=1&lon=2&format=json'), service: 'osrm', request: '/reverse?lat=1&lon=2&format=json' }]);
 
-    const b = await client.request({ service: 'nominatim', path: '/reverse?lat=1&lon=2&format=json' });
+    const b = await client.request({ service: 'osrm', path: '/reverse?lat=1&lon=2&format=json' });
     expect(b).toMatchObject({ ok: true, cached: true, text: '{"name":"x"}' });
     expect(f).toHaveBeenCalledTimes(1);
 
     // NET-02: the second, different request starts after the interval; the caller is told.
     const waits: number[] = [];
-    const c = client.request({ service: 'nominatim', path: '/reverse?lat=3&lon=4&format=json', onWait: (ms) => waits.push(ms) });
+    const c = client.request({ service: 'osrm', path: '/reverse?lat=3&lon=4&format=json', onWait: (ms) => waits.push(ms) });
     await settle();
     expect(waits).toEqual([1000]);
     expect(f).toHaveBeenCalledTimes(1);
@@ -101,7 +101,7 @@ describe('NET-04, NET-02 main path', () => {
   it('NET-04 two identical requests in flight share one fetch', async () => {
     const f = ok();
     const { client } = setup(f as unknown as typeof fetch);
-    const [a, b] = await Promise.all([client.request({ service: 'nominatim', path: '/search?q=a' }), client.request({ service: 'nominatim', path: '/search?q=a' })]);
+    const [a, b] = await Promise.all([client.request({ service: 'osrm', path: '/search?q=a' }), client.request({ service: 'osrm', path: '/search?q=a' })]);
     expect(a.ok && b.ok).toBe(true);
     expect(f).toHaveBeenCalledTimes(1);
   });
@@ -110,12 +110,12 @@ describe('NET-04, NET-02 main path', () => {
 describe('NET-01 refusals', () => {
   it.each([
     ['unknown service', { service: 'google', path: '/x' }, 'unknown-service'],
-    ['path without a slash', { service: 'nominatim', path: 'x' }, 'bad-request'],
-    ['another origin by //', { service: 'nominatim', path: '//evil.example/x' }, 'bad-request'],
-    ['a full URL', { service: 'nominatim', path: 'https://evil.example/x' }, 'bad-request'],
-    ['a path that is too long', { service: 'nominatim', path: `/${'a'.repeat(8000)}` }, 'bad-request'],
-    ['a body on a GET service', { service: 'nominatim', path: '/x', body: '{}' }, 'bad-request'],
-    ['a header the policy does not allow', { service: 'nominatim', path: '/x', headers: { 'x-api-key': 'k' } }, 'bad-request'],
+    ['path without a slash', { service: 'osrm', path: 'x' }, 'bad-request'],
+    ['another origin by //', { service: 'osrm', path: '//evil.example/x' }, 'bad-request'],
+    ['a full URL', { service: 'osrm', path: 'https://evil.example/x' }, 'bad-request'],
+    ['a path that is too long', { service: 'osrm', path: `/${'a'.repeat(8000)}` }, 'bad-request'],
+    ['a body on a GET service', { service: 'osrm', path: '/x', body: '{}' }, 'bad-request'],
+    ['a header the policy does not allow', { service: 'osrm', path: '/x', headers: { 'x-api-key': 'k' } }, 'bad-request'],
   ])('%s: refused, nothing sent or stored', async (_n, req, reason) => {
     const f = ok();
     const { client } = setup(f as unknown as typeof fetch);
@@ -190,16 +190,16 @@ describe('NET-05 typed failures, nothing cached', () => {
 
   it('a thrown fetch is network; a non-2xx is http; a failed shape check is bad-answer; none is cached', async () => {
     const thrown = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
-    expect(await setup(thrown as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/a' })).toMatchObject({ ok: false, failure: { kind: 'network' } });
-    expect(await setup(ok('x', 500) as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/b' })).toMatchObject({ ok: false, failure: { kind: 'http', status: 500 } });
-    const bad = await setup(ok('{"remark":"runtime error"}') as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/c', valid: () => false });
+    expect(await setup(thrown as unknown as typeof fetch).client.request({ service: 'osrm', path: '/a' })).toMatchObject({ ok: false, failure: { kind: 'network' } });
+    expect(await setup(ok('x', 500) as unknown as typeof fetch).client.request({ service: 'osrm', path: '/b' })).toMatchObject({ ok: false, failure: { kind: 'http', status: 500 } });
+    const bad = await setup(ok('{"remark":"runtime error"}') as unknown as typeof fetch).client.request({ service: 'osrm', path: '/c', valid: () => false });
     expect(bad).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
     expect(cacheRows()).toBe(0);
   });
 
   it('an answer over 4 MiB is bad-answer and is not stored', async () => {
     const big = 'a'.repeat(4 * 1024 * 1024 + 1);
-    expect(await setup(ok(big) as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/big' })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
+    expect(await setup(ok(big) as unknown as typeof fetch).client.request({ service: 'osrm', path: '/big' })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
     expect(cacheRows()).toBe(0);
   });
 
@@ -207,7 +207,7 @@ describe('NET-05 typed failures, nothing cached', () => {
     let signal: AbortSignal | undefined;
     const hang = vi.fn((_u: unknown, init?: RequestInit) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => {}); });
     const { client, tick } = setup(hang as unknown as typeof fetch);
-    const p = client.request({ service: 'nominatim', path: '/slow' });
+    const p = client.request({ service: 'osrm', path: '/slow' });
     await settle();
     tick(20_000);
     expect(await p).toMatchObject({ ok: false, failure: { kind: 'timeout' } });
@@ -218,14 +218,14 @@ describe('NET-05 typed failures, nothing cached', () => {
   it('storage failure on read: nothing is sent; a failing write still returns the answer', async () => {
     const f = ok();
     const broken: ServiceStore = { ...storeOver(db), get: async () => { throw new Error('closed'); } };
-    expect(await setup(f as unknown as typeof fetch, { store: broken }).client.request({ service: 'nominatim', path: '/a' })).toMatchObject({ ok: false, failure: { kind: 'storage' } });
+    expect(await setup(f as unknown as typeof fetch, { store: broken }).client.request({ service: 'osrm', path: '/a' })).toMatchObject({ ok: false, failure: { kind: 'storage' } });
     expect(f).not.toHaveBeenCalled();
     const noPut: ServiceStore = { ...storeOver(db), put: async () => { throw new Error('full'); } };
-    expect(await setup(f as unknown as typeof fetch, { store: noPut }).client.request({ service: 'nominatim', path: '/a' })).toMatchObject({ ok: true, cached: false });
+    expect(await setup(f as unknown as typeof fetch, { store: noPut }).client.request({ service: 'osrm', path: '/a' })).toMatchObject({ ok: true, cached: false });
   });
 
   it('failures carry a fixed message, never the server text', async () => {
-    const r = await setup(ok('secret server text', 503) as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/a' });
+    const r = await setup(ok('secret server text', 503) as unknown as typeof fetch).client.request({ service: 'osrm', path: '/a' });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.failure.message).not.toContain('secret');
   });
@@ -251,10 +251,10 @@ describe('NET-02 lanes', () => {
     let finish!: () => void;
     const slow = vi.fn((_u: unknown, _i?: RequestInit) => new Promise<Response>((done) => { finish = () => done(new Response('{}')); }));
     const { client, tick } = setup(slow as unknown as typeof fetch);
-    const first = client.request({ service: 'nominatim', path: '/a' });
+    const first = client.request({ service: 'osrm', path: '/a' });
     await settle();
     const waits: number[] = [];
-    const second = client.request({ service: 'nominatim', path: '/b', onWait: (ms) => waits.push(ms) });
+    const second = client.request({ service: 'osrm', path: '/b', onWait: (ms) => waits.push(ms) });
     await settle();
     expect(waits).toEqual([1000]); // told on joining a busy lane, with the least it must wait
     tick(5000);
@@ -292,27 +292,27 @@ describe('NET-04 the caller\'s check', () => {
   it('a cached row that fails the caller\'s check is a miss and is fetched again', async () => {
     const f = ok('{"v":2}');
     const { client, tick } = setup(f as unknown as typeof fetch);
-    runServiceCall(db, { type: 'serviceCachePut', key: cacheKey('nominatim', '/a'), service: 'nominatim', request: '/a', fetchedAt: T0, answer: '{"v":1}' });
-    const r = await client.request({ service: 'nominatim', path: '/a', valid: (t) => t.includes('"v":2') });
+    runServiceCall(db, { type: 'serviceCachePut', key: cacheKey('osrm', '/a'), service: 'osrm', request: '/a', fetchedAt: T0, answer: '{"v":1}' });
+    const r = await client.request({ service: 'osrm', path: '/a', valid: (t) => t.includes('"v":2') });
     expect(r).toMatchObject({ ok: true, cached: false, text: '{"v":2}' });
     expect(f).toHaveBeenCalledTimes(1);
     tick(0);
-    expect(await client.request({ service: 'nominatim', path: '/a', valid: (t) => t.includes('"v":2') })).toMatchObject({ cached: true });
+    expect(await client.request({ service: 'osrm', path: '/a', valid: (t) => t.includes('"v":2') })).toMatchObject({ cached: true });
   });
 
   it('a joiner on a shared fetch gets its own check and the same failure', async () => {
     const f = ok('{"v":1}');
     const a = setup(f as unknown as typeof fetch);
     const [x, y] = await Promise.all([
-      a.client.request({ service: 'nominatim', path: '/a' }),
-      a.client.request({ service: 'nominatim', path: '/a', valid: () => false }),
+      a.client.request({ service: 'osrm', path: '/a' }),
+      a.client.request({ service: 'osrm', path: '/a', valid: () => false }),
     ]);
     expect(x.ok).toBe(true);
     expect(y).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
     expect(f).toHaveBeenCalledTimes(1);
     const g = vi.fn(async () => new Response('x', { status: 500 }));
     const b = setup(g as unknown as typeof fetch);
-    const [p, q] = await Promise.all([b.client.request({ service: 'nominatim', path: '/z' }), b.client.request({ service: 'nominatim', path: '/z' })]);
+    const [p, q] = await Promise.all([b.client.request({ service: 'osrm', path: '/z' }), b.client.request({ service: 'osrm', path: '/z' })]);
     expect([p, q].map((r) => (r.ok ? 'ok' : r.failure.kind))).toEqual(['http', 'http']);
     expect(g).toHaveBeenCalledTimes(1);
   });
@@ -320,7 +320,7 @@ describe('NET-04 the caller\'s check', () => {
   it('a cached service refuses a request with no check; Anthropic does not need one', async () => {
     const f = ok();
     const { raw } = setup(f as unknown as typeof fetch);
-    expect(await raw.request({ service: 'nominatim', path: '/a' } as ServiceRequest)).toMatchObject({ ok: false, failure: { kind: 'refused', reason: 'bad-request' } });
+    expect(await raw.request({ service: 'osrm', path: '/a' } as ServiceRequest)).toMatchObject({ ok: false, failure: { kind: 'refused', reason: 'bad-request' } });
     expect(f).not.toHaveBeenCalled();
     expect((await raw.request({ service: 'anthropic', path: '/v1/messages', body: '{}' })).ok).toBe(true);
   });
@@ -352,7 +352,7 @@ describe('NET-04 answer size and the timer', () => {
   it('Content-Length over the cap is refused without reading the body', async () => {
     const s = streamOf([new Uint8Array(10)], { 'content-length': String(5 * MIB) });
     const f = vi.fn(async () => s.res);
-    expect(await setup(f as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/big' })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
+    expect(await setup(f as unknown as typeof fetch).client.request({ service: 'osrm', path: '/big' })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
     expect(s.chunksRead()).toBe(0);
     expect(cacheRows()).toBe(0);
   });
@@ -360,12 +360,35 @@ describe('NET-04 answer size and the timer', () => {
   it('a normal streamed answer is joined and returned', async () => {
     const s = streamOf([new TextEncoder().encode('{"a":'), new TextEncoder().encode('1}')]);
     const f = vi.fn(async () => s.res);
-    expect(await setup(f as unknown as typeof fetch).client.request({ service: 'nominatim', path: '/s' })).toMatchObject({ ok: true, text: '{"a":1}' });
+    expect(await setup(f as unknown as typeof fetch).client.request({ service: 'osrm', path: '/s' })).toMatchObject({ ok: true, text: '{"a":1}' });
   });
 
   it('the timeout timer is cleared once the fetch settles', async () => {
     const fc = setup(ok() as unknown as typeof fetch);
-    await fc.client.request({ service: 'nominatim', path: '/a' });
+    await fc.client.request({ service: 'osrm', path: '/a' });
     expect(fc.pending()).toBe(0);
+  });
+});
+
+describe('NET-04 a policy keep', () => {
+  it('the check, the cache and a sharing caller see only the kept part; a keep that gives null or throws is a bad answer and caches nothing', async () => {
+    const { POLICIES } = await import('../../src/services/policies');
+    const orig = POLICIES['osrm']!;
+    const seen: string[] = [];
+    try {
+      (POLICIES as Record<string, unknown>)['osrm'] = { ...orig, keep: (t: string) => (t === 'bad' ? null : t === 'boom' ? (() => { throw new Error('x'); })() : t.slice(0, 2)) };
+      const f = ok('abcdef');
+      const { client } = setup(f as unknown as typeof fetch);
+      const [a, b] = await Promise.all([1, 2].map(() => client.request({ service: 'osrm', path: '/route/v1/driving/1,2;3,4', valid: (t) => { seen.push(t); return true; } })));
+      expect(a).toMatchObject({ ok: true, text: 'ab' });
+      expect(b).toMatchObject({ ok: true, text: 'ab' });
+      expect(new Set(seen)).toEqual(new Set(['ab']));
+      expect(db.selectValue('SELECT answer FROM service_cache')).toBe('ab');
+      for (const body of ['bad', 'boom']) {
+        const { client: c2 } = setup(ok(body) as unknown as typeof fetch);
+        expect(await c2.request({ service: 'osrm', path: `/route/v1/driving/${body}`, valid: () => true })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
+      }
+      expect(db.selectValue('SELECT count(*) FROM service_cache')).toBe(1);
+    } finally { (POLICIES as Record<string, unknown>)['osrm'] = orig; }
   });
 });
