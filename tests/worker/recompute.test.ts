@@ -13,7 +13,7 @@ import { makeBackup } from '../../src/storage/backup';
 import { parseDashcam } from '../../src/core/dashcam';
 import { expand } from '../helpers/dashcamScenario';
 import { importFile } from '../../src/worker/transfer';
-import { isStale, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
+import { isStale, load, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -334,5 +334,116 @@ describe('recomputeAfterImport trims a file that adds only raw positions (STO-09
     await startStorage(vault, work, 3000);
     expect(itemJson()).toEqual(before);
     expect(isStale(vault, work)).toBe(false);
+  });
+});
+
+describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
+  const addAll = (): void => {
+    const x = expand(fewVotes);
+    const tl = JSON.stringify({ semanticSegments: [
+      { startTime: '2026-03-02T00:00:00Z', endTime: '2026-03-04T00:00:00Z',
+        visit: { topCandidate: { placeId: 'p', semanticType: 'UNKNOWN', placeLocation: { latLng: '9.0000\u00b0, 19.0000\u00b0' } } } },
+      { startTime: '2026-03-02T00:00:00Z', endTime: '2026-03-04T00:00:00Z',
+        timelinePath: x.timeline.map((p) => ({ point: `${p.lat}\u00b0, ${p.lng}\u00b0`, time: new Date(p.time).toISOString() })) },
+    ] });
+    addRawSource(vault, { kind: 'timeline', fileName: 'tl.json', sha256: sha('1'), importedAt: 1, bytes: enc(tl) });
+    addRawSource(vault, { kind: 'doordash', fileName: 'orders.csv', sha256: DD, importedAt: 2, bytes: enc(orders) });
+    x.files.forEach((text, i) => addRawSource(vault, { kind: 'dashcam', fileName: `cam${i}.txt`, sha256: sha(String(3 + i)), importedAt: 3 + i, bytes: enc(text) }));
+  };
+  /** A second connection to the same data: its own empty cache. */
+  const reopen = async (): Promise<{ vault: Database; work: Database }> => {
+    const v = await memoryDb();
+    migrateVault(v);
+    for (const t of ['raw_source', 'answer', 'setting']) {
+      for (const r of vault.selectObjects(`SELECT * FROM ${t}`)) {
+        const cols = Object.keys(r);
+        v.exec({ sql: `INSERT OR REPLACE INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, bind: cols.map((c) => r[c] as never) });
+      }
+    }
+    return { vault: v, work: await memoryDb() };
+  };
+  const tables = (w: Database): Record<string, unknown[]> => {
+    const out: Record<string, unknown[]> = {};
+    for (const name of w.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") as string[]) {
+      out[name] = w.selectObjects(`SELECT * FROM "${name}"${name === 'meta' ? " WHERE key <> 'computed_at'" : ''}`);
+    }
+    return out;
+  };
+  const deepFreeze = (o: unknown): void => {
+    if (o === null || typeof o !== 'object' || Object.isFrozen(o)) return;
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  };
+  const weakKey = (): { epoch: number; lat: number; lng: number } => {
+    const p = JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'clockReviews'") as string) as { clock: { key: { epoch: number; lat: number; lng: number } } }[];
+    return p[0]!.clock.key;
+  };
+
+  it('1 warm equals cold: an answer saved between a first run and a warm run, parsed files frozen', async () => {
+    addAll();
+    await recompute(vault, work, 1000);
+    const k = weakKey();
+    putAnswer(vault, 'clock', { ...k, offsetMs: 3 * 3_600_000 });
+    deepFreeze((await load(vault)).files); // the cached files: an in-place change by the pipeline now throws
+    await recompute(vault, work, 2000);
+    const cold = await reopen();
+    await recompute(cold.vault, cold.work, 2000);
+    expect(tables(work)).toEqual(tables(cold.work));
+    // Not vacuous: the answer changed the result.
+    expect(work.selectValue("SELECT json FROM output WHERE name = 'clockReviews'")).toBe('[]');
+  });
+
+  it('2 a changed raw row empties the cache: the next run equals a cold one on the changed vault', async () => {
+    addAll();
+    await recompute(vault, work, 1000);
+    const before = tables(work);
+    const sizeBefore = (await load(vault)).files.dashcam.length;
+    const row = vault.selectObject("SELECT id FROM raw_source WHERE kind = 'doordash'")!;
+    const cut = enc(orders.split('\n').slice(0, 3).join('\n') + '\n');
+    vault.exec({ sql: 'UPDATE raw_source SET bytes = ?, size = ? WHERE id = ?', bind: [cut, cut.length, row.id as number] });
+    await recompute(vault, work, 2000);
+    const cold = await reopen();
+    await recompute(cold.vault, cold.work, 2000);
+    expect(tables(work)).toEqual(tables(cold.work));
+    expect(tables(work)).not.toEqual(before);
+    expect((await load(vault)).files.dashcam.length).toBe(sizeBefore);
+  });
+
+  it('3 a transaction that writes a raw row and throws leaves the next run equal to a cold one', async () => {
+    addAll();
+    await recompute(vault, work, 1000);
+    expect(() => vault.transaction(() => {
+      addRawSource(vault, { kind: 'doordash', fileName: 'extra.csv', sha256: sha('9'), importedAt: 9, bytes: enc(orders) });
+      throw new Error('rolled back');
+    })).toThrow('rolled back');
+    await recompute(vault, work, 2000);
+    const cold = await reopen();
+    await recompute(cold.vault, cold.work, 2000);
+    expect(tables(work)).toEqual(tables(cold.work));
+    expect(vault.selectValue('SELECT count(*) FROM raw_source')).toBe(cold.vault.selectValue('SELECT count(*) FROM raw_source'));
+  });
+
+  it('a rejected file keeps its reason warm and cold', async () => {
+    addAll();
+    addRawSource(vault, { kind: 'doordash', fileName: 'bad.csv', sha256: sha('8'), importedAt: 8, bytes: enc('not a doordash file') });
+    await recompute(vault, work, 1000);
+    const first = work.selectValue("SELECT json FROM output WHERE name = 'rejected'");
+    expect(first).not.toBe('[]');
+    await recompute(vault, work, 2000);
+    expect(work.selectValue("SELECT json FROM output WHERE name = 'rejected'")).toBe(first);
+  });
+
+  it('6 the stored dashcam periods have no fixes or dropped fixes, and keep their status and key', async () => {
+    addAll();
+    await recompute(vault, work, 1000);
+    const d = JSON.parse(work.selectValue("SELECT json FROM output WHERE name = 'dashcam'") as string) as { periods: Record<string, unknown>[]; files: unknown[] };
+    expect(d.periods.length).toBeGreaterThan(0);
+    for (const p of d.periods) {
+      expect(p).not.toHaveProperty('fixes');
+      expect(p).not.toHaveProperty('droppedFixes');
+      expect(p).toHaveProperty('status');
+      expect(p).toHaveProperty('key');
+    }
+    expect(d.files.length).toBeGreaterThan(0);
   });
 });
