@@ -19,7 +19,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 22;
+export const PIPELINE_VERSION = 23;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -76,6 +76,21 @@ export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
   // CAN-07: classify reads its own answers (the window decides what they do); an item still open means the answer did nothing, so this step never closes it.
   r.clock === undefined && r.rule !== 'CAN-07' && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
+/**
+ * SRC-06 (c), D-54: step 2 of the pipeline alone. Path points and raw positions vote alike; a point held by several files
+ * (same time, lat, lng) votes once, the first in import order. Planning a history removal needs the periods without a full run (issue #267).
+ */
+export function dashcamOf(input: { timeline: readonly TimelineFile[]; dashcam: readonly DashcamFile[]; clock: readonly ClockAnswer[]; preserved: PreservedFacts | null }): DashcamFacts {
+  const seen = new Set<string>();
+  const points = input.timeline.flatMap((f) => [...f.points, ...f.positions]).filter((p) => {
+    const key = `${p.time}|${p.lat}|${p.lng}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => a.time - b.time);
+  return mergeDashcam(input.dashcam, points, input.clock, input.preserved?.clocks);
+}
+
 export function runPipeline(input: PipelineInput): PipelineResult {
   const { given } = input;
   // REV-08 and SEG-07 (design 0048): "No stop here" answers go to SEG-07; the last step reads the others.
@@ -85,16 +100,8 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const orders = mergeDoorDash(input.doordash);
   const eventTimes = orderEventTimes(orders);
   // 2. Dashcam periods against the Timeline points of every file, in time order (SRC-06).
-  // SRC-06 (c), D-54: path points and raw positions vote alike; a point held by several files (same time, lat, lng) votes once, the first in import order.
-  const seen = new Set<string>();
-  const points = input.timeline.flatMap((f) => [...f.points, ...f.positions]).filter((p) => {
-    const key = `${p.time}|${p.lat}|${p.lng}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).sort((a, b) => a.time - b.time);
   const preserved = given.preserved ?? null;
-  const dashcam = mergeDashcam(input.dashcam, points, answers.clock, preserved?.clocks);
+  const dashcam = dashcamOf({ timeline: input.timeline, dashcam: input.dashcam, clock: answers.clock, preserved });
   // 3-4. Timeline facts, cross-checked with order events and dashcam runs (SRC-07).
   const runs0 = findRuns(dashcam.periods, [], eventTimes);
   const facts = mergeTimelines(input.timeline, { orderEventTimes: eventTimes, dashcamRuns: runs0 }, answers.stretches);

@@ -4,7 +4,7 @@ import { before, cleanupChanges, type CleanupChanges, type CutRange } from '../c
 import { parseDashcam, type DashcamFacts, type DashcamFile } from '../core/dashcam';
 import { cutSource, extractFacts, keptDifference, localYearStart, type CutOutcome, type PreservedFacts, type PreservedFile } from '../core/history';
 import type { HomeResult } from '../core/places';
-import { PIPELINE_VERSION, runPipeline, type PipelineInput, type PipelineResult } from '../core/pipeline';
+import { PIPELINE_VERSION, dashcamOf, runPipeline, type PipelineInput, type PipelineResult } from '../core/pipeline';
 import { buildReport, tripsToPreserve } from '../core/report';
 import type { Item } from '../core/segment';
 import { timelineKeepFrom } from '../core/timelineCompact';
@@ -79,7 +79,10 @@ export async function planHistory(vault: Database, work: Database, now: number):
   if (!isCurrent(vault, work)) return { ok: false, cutoff: inputs.cutoff, timeZone: inputs.timeZone, reason: MSG_NEEDS_RECOMPUTE };
   const items = readItems(work);
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
-  const dash = outputOf<DashcamFacts>(work, 'dashcam') ?? { periods: [], files: [] };
+  // STO-03 (issue #267): the working DB stores the clock periods without their fixes, so the periods are rebuilt from the loaded files
+  // (warm after any recompute of this session) by the same step of the pipeline.
+  const l = await load(vault);
+  const dash = dashcamOf({ timeline: l.files.timeline, dashcam: l.files.dashcam, clock: l.answers.clock, preserved: l.given.preserved ?? null });
   const sources = vault.selectObjects('SELECT id, sha256, kind, file_name FROM raw_source ORDER BY imported_at, id')
     .map((r) => ({ id: r.id as number, sha256: r.sha256 as string, kind: r.kind as SourceKind, fileName: r.file_name as string }));
   const choices: HistoryChoice[] = [];

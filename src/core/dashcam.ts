@@ -95,6 +95,8 @@ export interface FileSummary {
  */
 export interface ClockAnswer extends FixKey { offsetMs: number | null }
 export interface DashcamFacts { periods: ClockPeriod[]; files: FileSummary[] }
+/** STO-03 (issue #267): what the working DB stores of the dashcam facts: every period without its fixes (the raw files hold them). */
+export interface DashcamSummary { periods: Omit<ClockPeriod, 'fixes' | 'droppedFixes'>[]; files: FileSummary[] }
 /** SRC-06 (e): the clock period a review item asks about (design 0039). */
 export interface ClockQuestion {
   key: FixKey;
@@ -647,7 +649,7 @@ export function parseOffset(text: string): number | null {
  * first to its last fix. Information only.
  */
 export function checkDashcamRetention(
-  facts: DashcamFacts, activities: readonly Activity[], nowMs: number, timeZone: string,
+  facts: DashcamSummary, activities: readonly Activity[], nowMs: number, timeZone: string,
 ): RetentionCheck {
   const usable = facts.periods.filter((p) => p.status !== 'review');
   if (usable.length === 0) return { remind: false, newestFix: null, daysWithoutDashcam: [] };
