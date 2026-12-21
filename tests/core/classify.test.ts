@@ -83,11 +83,26 @@ describe('CLS-11 and the invariants', () => {
     expect(t.map((x) => [x.mode, x.category === null])).toEqual([['drive', false], ['drive', false], ['walk', true]]);
   });
   it('classify does not mutate its input and changes no times', () => {
-    const { input, items } = pipeline(fixture('CLS-09-unknown', 'event 2 h away'));
+    const { input, items } = pipeline(fixture('CLS-09-unknown', 'events only beyond a home stop'));
     const before = JSON.stringify(input.items);
     classify(input);
     expect(JSON.stringify(input.items)).toBe(before);
     expect(items.map((i) => [i.kind, i.start, i.end])).toEqual(input.items.map((i) => [i.kind, i.start, i.end]));
+  });
+});
+
+describe('D-82: a home stop fences the 3 h proximity window (issue #270)', () => {
+  it('a drive whose only near order events lie beyond a home stop is a confident CLS-08 personal, and the evidence says why', () => {
+    for (const k of [0, 1]) {
+      const t = drive(run('CLS-09-unknown', 'events only beyond a home stop'), k);
+      expect(t.category).toMatchObject({ value: 'personal', confidence: 0.8 });
+      expect(t.category!.evidence[0]!.note).toContain('on its side of home');
+    }
+  });
+  it('the fence works on one side only: an event 175 min ahead with no home between still asks', () => {
+    const items = run('CLS-09-unknown', 'events behind a home stop ignored');
+    expect(drive(items, 2).category!.evidence[0]!.note).toContain('on its side of home');
+    expect(drive(items, 3).category).toMatchObject({ value: 'unknown' });
   });
 });
 

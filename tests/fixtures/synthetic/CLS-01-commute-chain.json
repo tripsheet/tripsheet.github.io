@@ -527,15 +527,12 @@
     }
    ],
    "categories": [
-    "unknown",
-    "unknown",
+    "personal",
+    "personal",
     "commute_to_dash",
     "delivery"
    ],
-   "tripReviews": [
-    "CLS-09",
-    "CLS-09"
-   ]
+   "tripReviews": []
   },
   {
    "name": "previous session nearer than the next (Q1)",
@@ -1031,7 +1028,7 @@
     ]
    ],
    "categories": [
-    "unknown",
+    "personal",
     "commute_to_dash"
    ]
   }
