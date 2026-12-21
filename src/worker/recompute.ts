@@ -93,7 +93,7 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
     rawSources: vault.selectValue('SELECT count(*) FROM raw_source') as number,
     // STO-16: a batched run's mark is not STO-11's memory notice; it shows as `applyError` at startup.
     runCutOff: runCutOff(work) && !batchMark(work),
-    pending: isPending(vault, work), applying: st.applying, applyError: st.applyError,
+    pending: isPending(vault, work), applying: st.applying, applyError: isPending(vault, work) ? st.applyError : null, // no dead "Try again" when nothing is pending
     ...readWorkStatus(work),
   };
 }

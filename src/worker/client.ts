@@ -138,7 +138,7 @@ export const getRoadPlan = (computedAt: number, seq: number): Promise<RoadPlan |
 export const acceptRoad = (computedAt: number, seq: number): Promise<StorageStatus> => request({ type: 'acceptRoad', computedAt, seq }).then((r) => r.status);
 export const clearMapAnswers = (): Promise<number> => request({ type: 'clearServiceCache' }).then((r) => r.cleared ?? 0);
 /** STO-16 (b): start a batched run now when answers are pending ("Apply now", leaving the day, opening the report or the log); the run goes on in the background and its end comes as a status. */
-export const applyNow = (): Promise<StorageStatus> => request({ type: 'apply' }).then((r) => r.status);
+export const applyNow = (explicit = false): Promise<StorageStatus> => request({ type: 'apply', ...(explicit ? { explicit: true } : {}) }).then((r) => r.status);
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
 /** OUT-11: the work days and weeks of the working DB. */
 export const getWorkDays = (): Promise<WorkDayIndex> => request({ type: 'workDays' }).then((r) => {

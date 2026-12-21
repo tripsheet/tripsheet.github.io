@@ -162,7 +162,7 @@ describe('STO-16 batched answers', () => {
     const opened = await startStorage(vault, work, 5000);
     expect(opened).toMatchObject({ runCutOff: false, pending: true, applyError: MSG_BATCH_CUT, computedAt: 1000 });
     const { b } = batcher();
-    await b.request(); // Apply now replaces the mark
+    await b.request(true); // Apply now replaces the mark
     expect(readStatus(vault, work)).toMatchObject({ pending: false, applyError: null, runCutOff: false, computedAt: 5000 });
     // A mark of any other run still says so.
     startRun(work, 6000);
@@ -226,6 +226,32 @@ describe('STO-16 batched answers', () => {
     await waitForBatch(work);
     expect(calls).toHaveLength(1);
     expect(readStatus(vault, work).pending).toBe(false);
+  });
+
+  it('D-56: a cut-off run\'s mark stops the timer and every automatic request; only an explicit press runs', async () => {
+    await startStorage(vault, work, 1000);
+    await save([cat('personal')]);
+    for (const batch of [false, true]) {
+      startRun(work, 4000, batch);
+      const { b } = batcher();
+      await b.request();
+      expect(computedAt(work)).toBe(1000);
+      expect(readStatus(vault, work).pending).toBe(true);
+    }
+    const { b } = batcher();
+    await b.request(true);
+    expect(readStatus(vault, work)).toMatchObject({ pending: false, computedAt: 5000, applyError: null });
+  });
+
+  it('an old apply error is not reported when nothing is pending', async () => {
+    await startStorage(vault, work, 1000);
+    await save([cat('personal')]);
+    setComputer(vault, { run: () => Promise.reject(new Error('boom')), drop: () => {}, kept: () => 0 });
+    const { b } = batcher();
+    await b.request();
+    expect(readStatus(vault, work).applyError).toContain('boom');
+    await save([], [{ kind: 'categories', key: readAnswers(vault, ['categories'])[0]!.key }]);
+    expect(readStatus(vault, work)).toMatchObject({ pending: false, applyError: null });
   });
 
   it('STO-11 the pipeline worker keeps its parse results: a run with no raw write pulls no row, a raw write pulls them all again', async () => {

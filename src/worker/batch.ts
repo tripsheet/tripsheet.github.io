@@ -2,7 +2,7 @@
 // (or in-process where none can start), so the storage worker keeps serving reads and saves meanwhile. Pure of the browser: the timer, the
 // request queue and the posting of events are passed in, so Node tests drive it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { endRun, startRun, writeRows } from '../storage/work';
+import { endRun, runCutOff, startRun, writeRows } from '../storage/work';
 import type { Computed, RunJob } from './compute';
 import type { StorageStatus } from './protocol';
 import { computerOf, isPending, rawWrites, readStatus, runState, settleObsoleteRoads, snapshot } from './recompute';
@@ -41,8 +41,11 @@ export class Batcher {
    * STO-16 (b): ask for a run. It starts only while answers are pending; during a run, it makes one more follow if answers are still pending.
    * Resolves when the run asked for (and any that follows it) ended; the storage worker does not wait for it.
    */
-  request(): Promise<void> {
+  request(explicit = false): Promise<void> {
     if (this.st.inflight !== null) { this.again = true; return this.st.inflight; }
+    // STO-11 (D-56): a mark of a cut-off run stops every run that starts on its own (the timer, leaving the day, a page opening, startup);
+    // only a press of Apply now or Try again starts one.
+    if (!explicit && runCutOff(this.work)) return Promise.resolve();
     if (this.queued || !isPending(this.vault, this.work)) return Promise.resolve();
     this.queued = true;
     this.st.applyError = null; // "Try again" and Apply now start a new attempt: the old failure is not shown meanwhile

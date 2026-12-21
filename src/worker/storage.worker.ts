@@ -87,7 +87,7 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: await recompute(vault, work, now) });
           break;
         case 'apply': // STO-16 (b): replies at once; the run goes on in the background
-          void batcher.request();
+          void batcher.request(req.explicit === true);
           scope.postMessage({ id, ok: true, status: readStatus(vault, work) });
           break;
         case 'exportVault': {

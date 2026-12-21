@@ -60,7 +60,7 @@ export type WorkerEvent =
 export type StorageRequest = { id: number } & (
   | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }
   /** STO-16 (b): ask for a batched run now ("Apply now", leaving the day, opening the report or the log); the reply does not wait for the run. */
-  | { type: 'apply' }
+  | { type: 'apply'; /** A button press (Apply now, Try again): starts a run even after a cut-off run's mark (D-56); anything else does not. */ explicit?: boolean }
   | { type: 'import'; bytes: ArrayBuffer; replace: boolean } // bytes transferred
   /** SRC-10, SRC-11, STO-10: one file of an import action; the worker reads it (a large Timeline export as a stream). */
   | { type: 'addSource'; fileName: string; file: Blob }

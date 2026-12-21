@@ -3,7 +3,7 @@
 import { applyNow, type StorageState } from '../worker/client';
 import { MSG_BATCH_CUT } from '../worker/protocol';
 
-const apply = (): void => { void applyNow().catch(() => { /* the status carries the outcome */ }); };
+const apply = (): void => { void applyNow(true).catch(() => { /* the status carries the outcome */ }); };
 
 export function ApplyBar({ state }: { state: StorageState }) {
   if (state.kind !== 'ready') return null;

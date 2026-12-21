@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react';
 import { applyNow, type StorageState } from '../worker/client';
 
+/** D-56: a cut-off run's mark stops runs that start on their own, so the page does not wait for one. */
+const CUT_OFF = 'The last run did not finish, so your answers were not applied on their own.';
+
 export interface ApplyGate {
   /** Answers are pending. */
   pending: boolean;
@@ -18,15 +21,15 @@ export function useApplyGate(state: StorageState): ApplyGate {
   const pending = status?.pending === true;
   const [asked, setAsked] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const ask = (): void => {
+  const ask = (explicit: boolean): void => {
     setAsked(false); setRefused(null);
-    applyNow().then(() => setAsked(true), (e: unknown) => { setRefused(e instanceof Error ? e.message : String(e)); setAsked(true); });
+    applyNow(explicit).then(() => setAsked(true), (e: unknown) => { setRefused(e instanceof Error ? e.message : String(e)); setAsked(true); });
   };
   useEffect(() => {
     if (!pending) { setAsked(false); setRefused(null); return; }
-    ask(); // once for each time answers become pending while the page is open
+    ask(false); // once for each time answers become pending while the page is open
   }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
   // The worker clears the old error when it takes the request, so an error seen after the reply is this attempt's.
-  const failed = !pending || status === null ? null : refused ?? (asked && !status.applying ? status.applyError : null);
-  return { pending, waiting: pending && failed === null, failed, retry: ask };
+  const failed = !pending || status === null ? null : refused ?? (asked && !status.applying ? status.applyError ?? (status.runCutOff ? CUT_OFF : null) : null);
+  return { pending, waiting: pending && failed === null, failed, retry: () => ask(true) };
 }
