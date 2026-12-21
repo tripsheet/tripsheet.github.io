@@ -6,11 +6,15 @@ import type { Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putServiceCache, readAnswers } from '../../src/storage/vault';
 import { roadSeqs } from '../../src/storage/work';
 import { readItems, readWorkDay, computedAt } from '../../src/worker/days';
-import { applyAnswer } from '../../src/worker/queue';
+import { applyAnswer as save } from '../../src/worker/queue';
+import type { StorageStatus } from '../../src/worker/protocol';
 import { recompute } from '../../src/worker/recompute';
 import { acceptRoad, clearServiceCache, readRoad, roadCacheKey } from '../../src/worker/road';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+
+/** STO-16: a save runs nothing; these tests look at the results it leads to, so the run that applies the answers follows it. */
+const applyAnswer = async (...a: Parameters<typeof save>): Promise<StorageStatus> => { await save(...a); return recompute(a[0], a[1], a[2]); };
 
 let vault: Database;
 let work: Database;
@@ -44,6 +48,7 @@ describe('DIST-09 accept and undo', () => {
     expect(readAnswers(vault, ['roads'])).toEqual([]);
     putServiceCache(vault, { key: roadCacheKey(plan.path!), service: 'osrm', request: plan.path!, fetchedAt: 1500, answer: answerFor(plan, 5000) });
     await acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq });
+    await recompute(vault, work, 2000); // STO-16: the answer is applied by a run, not by the save
     const t = readItems(work)[seq] as Trip;
     expect(t.distance).toMatchObject({ source: 'road', confidence: 1 });
     expect(t.distance!.value).toBeCloseTo(Math.max(plan.kept + 5000 * (plan.coordinates - 1), plan.line) + plan.carry, 6);

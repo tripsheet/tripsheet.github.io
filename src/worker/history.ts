@@ -13,7 +13,7 @@ import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, res
 import { readComputedSources, readComputedVersion, runCutOff, writeWork } from '../storage/work';
 import { buildRoadPlans, buildTracks, computedAt, outputOf, readItems, reportInputOf, workDays } from './days';
 import type { HistoryChoice, HistoryPlan, HistoryResult, StorageStatus } from './protocol';
-import { guarded, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, type ParsedFile } from './recompute';
+import { adoptVaultInputs, guarded, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, waitForBatch, type ParsedFile } from './recompute';
 
 export const MSG_NEEDS_RECOMPUTE = 'Recompute from scratch first.';
 export const MSG_WOULD_CHANGE = 'Removing this history would change results in the years you keep, so nothing was removed. Please report this.';
@@ -74,6 +74,7 @@ export async function cutAll(
 
 /** STO-13 (a): what each year's removal would free, "about": per file, the stored bytes of the units before T. Read-only; it runs only the pipeline's dashcam step (design 0059). */
 export async function planHistory(vault: Database, work: Database, now: number): Promise<HistoryPlan> {
+  await waitForBatch(work); // STO-16: reads the working DB, so a batched run in flight lands first
   const inputs = readVaultInputs(vault);
   const cutoff = cutoffMs(inputs);
   if (!isCurrent(vault, work)) return { ok: false, cutoff: inputs.cutoff, timeZone: inputs.timeZone, reason: MSG_NEEDS_RECOMPUTE };
@@ -181,8 +182,9 @@ export async function removeHistory(vault: Database, work: Database, now: number
     // 6. The working DB first, then one vault transaction (a failed one leaves the vault as it was; the next start recomputes, STO-03).
     const sizes = new Map(rows.map((r) => [r.sha256, r.size]));
     const records = [...l.stored.values()].filter((s) => !removed.includes(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
-    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut));
+    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut), l.record);
     commitHistoryRemoval(vault, { removed, cut: rows.map((r) => ({ ...r, cutBefore: at })), cutoff: { date: k.date, at, removedAt: now }, facts });
+    adoptVaultInputs(vault, work); // STO-03, STO-16: the cut run's inputs are the vault's now, with the new preserved facts
     return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
   });
   // 7. STO-12: a best-effort vacuum under STO-11's mark, when enough pages are free.

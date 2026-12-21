@@ -2,7 +2,11 @@
 import { openDatabases } from '../storage/opfs';
 import { migrateVault } from '../storage/vault';
 import type { StorageReply, StorageRequest, WorkerEvent } from './protocol';
-import { readStatus, recompute, startStorage } from './recompute';
+import { readStatus, recompute, runState, setComputer, startStorage } from './recompute';
+import { Batcher } from './batch';
+import { createWorkerComputer, type WorkerLike } from './pipelineClient';
+import { readRawSourceById } from '../storage/vault';
+import { runCutOff } from '../storage/work';
 import { makeBackup } from '../storage/backup';
 import { exportVault } from '../storage/vaultFile';
 import { RecomputeAfterImportError, importFile } from './transfer';
@@ -51,14 +55,29 @@ async function main(): Promise<void> {
     scope.postMessage({ type: 'failed', error: message(e) });
     return;
   }
+  // STO-07: SHA-256 is async, so requests run one after another through one promise chain.
+  let chain: Promise<void> = Promise.resolve();
+  runState(vault, work);
+  // STO-16 (c): the pipeline worker computes the runs; where a worker cannot start one, the same code runs here (blocking, as before design 0060).
+  // A pull is answered at once, outside the request queue: one synchronous read of one row.
+  const pull = async (id: number) => readRawSourceById(vault, id);
+  if (typeof Worker !== 'undefined') setComputer(vault, createWorkerComputer(() => new Worker(new URL('./pipeline.worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerLike, pull));
+  const batcher = new Batcher(vault, work, {
+    now: Date.now,
+    enqueue: (f) => { chain = chain.then(f).catch(() => { /* a start that throws is reported through the status */ }); },
+    onStatus: (status) => scope.postMessage({ type: 'status', status }),
+  });
   // STO-03: if only the startup recompute fails, storage still opens, so the panel keeps its Recompute button.
+  const markFound = runCutOff(work);
+  let startupFailed = false;
   try {
     scope.postMessage({ type: 'ready', status: await startStorage(vault, work, Date.now(), (done, total) => scope.postMessage({ type: 'migrating', done, total })) });
   } catch (e) {
+    startupFailed = true;
     scope.postMessage({ type: 'ready', status: readStatus(vault, work), error: message(e) });
   }
-  // STO-07: SHA-256 is async, so requests run one after another through one promise chain.
-  let chain: Promise<void> = Promise.resolve();
+  // STO-16 (b): answers left pending (the page was closed before the timer) are applied right after storage opens, unless a run mark was found (STO-11).
+  if (!markFound && !startupFailed) void batcher.request();
   const handle = async (req: StorageRequest): Promise<void> => {
     const { id } = req;
     try {
@@ -66,6 +85,10 @@ async function main(): Promise<void> {
       switch (req.type) {
         case 'recompute':
           scope.postMessage({ id, ok: true, status: await recompute(vault, work, now) });
+          break;
+        case 'apply': // STO-16 (b): replies at once; the run goes on in the background
+          void batcher.request();
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work) });
           break;
         case 'exportVault': {
           const bytes = new TextEncoder().encode(exportVault(vault, now));
@@ -109,9 +132,12 @@ async function main(): Promise<void> {
         case 'queue':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), queue: readQueue(vault, work) });
           break;
-        case 'answer':
-          scope.postMessage({ id, ok: true, status: await applyAnswer(vault, work, now, () => crypto.randomUUID(), req) });
+        case 'answer': {
+          const status = await applyAnswer(vault, work, now, () => crypto.randomUUID(), req);
+          batcher.saved(); // STO-16 (b): each save restarts the timer
+          scope.postMessage({ id, ok: true, status });
           break;
+        }
         case 'setup':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), setup: readSetup(vault, work) });
           break;
@@ -157,9 +183,12 @@ async function main(): Promise<void> {
         case 'roadPlan':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), road: readRoad(work, req) });
           break;
-        case 'acceptRoad':
-          scope.postMessage({ id, ok: true, status: await acceptRoad(vault, work, now, req) });
+        case 'acceptRoad': {
+          const status = await acceptRoad(vault, work, now, req);
+          batcher.saved();
+          scope.postMessage({ id, ok: true, status });
           break;
+        }
         case 'clearServiceCache':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), cleared: clearServiceCache(vault) });
           break;

@@ -300,6 +300,16 @@ export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles', 'odometerIntervals', 'roads',
 ]);
 
+/** STO-16: the kinds the pipeline reads (every kind but the odometer readings and interval answers, which only the report reads). */
+export const PIPELINE_ANSWER_KINDS: readonly AnswerKind[] = [...ANSWER_KINDS].filter((k) => k !== 'odometer' && k !== 'odometerIntervals') as AnswerKind[];
+
+/** STO-16: every answer row of a pipeline kind in save order, as kind, key and the stored text (what STO-03's `applied` records). */
+export function readPipelineRows(db: Database): [string, string, string][] {
+  return db.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')
+    .filter((r) => (PIPELINE_ANSWER_KINDS as readonly string[]).includes(r.kind as string))
+    .map((r) => [r.kind as string, r.key as string, r.json as string]);
+}
+
 /** STO-02: the source facts of an answer joined by '/'; never a computed ID or index. */
 export function answerKey<K extends AnswerKind>(kind: K, a: AnswerTypes[K]): string {
   const parts = ((): (string | number)[] => {

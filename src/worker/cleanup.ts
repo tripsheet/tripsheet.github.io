@@ -12,7 +12,7 @@ import { invalidateComputed, writeWork } from '../storage/work';
 import { buildRoadPlans, buildTracks, readItems, reportInputOf } from './days';
 import { cutAll, isCurrent, MSG_CHANGED_SINCE_CHECK, MSG_NEEDS_RECOMPUTE, removeHistory, seamOf, withCuts } from './history';
 import type { StorageStatus } from './protocol';
-import { guarded, load, needsVacuum, parseSource, readStatus, sourceRecord, type ParsedFile } from './recompute';
+import { adoptVaultInputs, guarded, load, needsVacuum, parseSource, readStatus, sourceRecord, type ParsedFile } from './recompute';
 
 /**
  * STO-15 (d) to (h). A range is picked as local dates, first and last, both included; `kinds` is one kind or `all`; `readings` adds the
@@ -273,7 +273,7 @@ export async function runCleanup(vault: Database, work: Database, now: number, a
     if (checkedOf(e.summary) !== checkedOf(checked)) return refused(vault, work, MSG_CHANGED);
     const gone = new Set(e.gone), sizes = new Map(e.cuts.map((c) => [c.sha256, c.size]));
     const records = [...e.loaded.stored.values()].filter((s) => !gone.has(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
-    writeWork(work, e.after, e.loaded.rejected, PIPELINE_VERSION, now, records, buildTracks(e.after), buildRoadPlans(e.after));
+    writeWork(work, e.after, e.loaded.rejected, PIPELINE_VERSION, now, records, buildTracks(e.after), buildRoadPlans(e.after), e.loaded.record);
     try {
       commitCleanup(vault, {
         removed: e.gone, cut: e.cuts.map((c) => ({ sha256: c.sha256, bytes: c.gz, size: c.size, ranges: c.ranges })),
@@ -284,6 +284,7 @@ export async function runCleanup(vault: Database, work: Database, now: number, a
       try { invalidateComputed(work); } catch { /* the mark of the run stays, and so does the stale record's check */ }
       throw err;
     }
+    adoptVaultInputs(vault, work); // STO-03, STO-16: the cleanup's run assumed the vault as the commit left it (its facts and answers)
     return { ok: true, status: readStatus(vault, work), ...e.summary };
   });
   if (r.ok && needsVacuum(vault)) { try { await guarded(work, now, async () => { vault.exec('VACUUM'); }); } catch { /* the vault keeps its size */ } }

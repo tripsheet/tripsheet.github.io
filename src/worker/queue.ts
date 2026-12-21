@@ -16,7 +16,8 @@ import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
-import { readStatus, recompute } from './recompute';
+import { readStatus } from './recompute';
+import { isUnapplied, marked, readAppliedSet, type AppliedSet } from './pending';
 
 /** The kinds this screen writes (design 0027, section 5). */
 const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals', 'gas', 'venues']; // 'gas': CAN-07 "Refueling" (design 0050)
@@ -41,6 +42,8 @@ export interface QueueInput {
   historyFrom?: number;
   /** DIST-09: the seqs of the trips that offer Road distance (a plan is stored). */
   roads?: ReadonlySet<number>;
+  /** STO-16: the answer rows the working DB's run read; without it every answer reads as applied. */
+  applied?: AppliedSet;
 }
 
 /** The "Why" lines of an item, as the day view shows them. */
@@ -226,6 +229,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
   };
   // CLS-13: the stored category answers that match no drive trip; only these are offered for Undo.
   const lost = lostAnswers(input.stored, items);
+  // STO-16 (e): a stored answer the working DB's run did not read is marked; `waiting` finds one by kind and key.
+  const mark = (a: StoredAnswer): StoredAnswer => (input.applied === undefined ? a : marked(input.applied, a));
+  const waiting = new Map<string, StoredAnswer>();
+  if (input.applied !== undefined) for (const s of input.stored) if (isUnapplied(input.applied, s)) waiting.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key, value: s.value, day: null, pending: true });
   const queue: QueueItem[] = [];
   const seen = new Set<string>();
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
@@ -235,13 +242,13 @@ export function buildQueue(input: QueueInput): QueueIndex {
       : r.answer !== undefined ? { kind: 'tripVehicles' as const, key: answerKey('tripVehicles', r.answer as TripVehicleAnswer) } : null;
     // DIST-09 (design 0004, 5.6): a stale road answer's item has "Keep the current distance" (the answer's Undo) and Route again.
     const roadKey = r.road !== undefined ? answerKey('roads', { start: r.road.start, end: r.road.end } as AnswerTypes['roads']) : null;
-    const undo = roadKey !== null ? input.stored.filter((s) => s.kind === 'roads' && s.key === roadKey).map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
+    const undo = roadKey !== null ? input.stored.filter((s) => s.kind === 'roads' && s.key === roadKey).map((s): StoredAnswer => mark({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
       : about !== null // VEH-03, REV-07: the stored answer the item is about
       ? input.stored.filter((s) => s.kind === about.kind && s.key === about.key)
-        .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
+        .map((s): StoredAnswer => mark({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
       : r.rule !== 'CLS-13' ? [] : lost
       .filter((s) => { const v = s.value as { start: number; end: number }; return v.start < r.key.end && v.end > r.key.start; })
-      .map((s): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
+      .map((s): StoredAnswer => mark({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
     // Design 0033, 5.4: a block or answer item sits on several trips with one key (as SRC-07 does); the first carrier shows it.
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
@@ -250,9 +257,11 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers Road distance, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && (ROAD_RULES.has(r.rule) || r.road !== undefined) ? seq : null;
+    // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
+    const answered = waiting.size === 0 ? null : answers.offers.map((o) => waiting.get(`${o.kind}/${answerKey(o.kind, o.value as AnswerTypes[typeof o.kind])}`)).find((a) => a !== undefined) ?? null;
     const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
-      ...answers, undo, noAnswer: answerless ? noAnswerText(r.rule) : null,
+      ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
       place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
   items.forEach((it, seq) => {
@@ -274,7 +283,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
 
   const answers = input.stored.filter((s) => WRITTEN.includes(s.kind)).map((s): StoredAnswer => {
     const start = (s.value as { start?: unknown }).start;
-    return { kind: s.kind, key: s.key, value: s.value, day: typeof start === 'number' ? (dayOfTime(start)?.key ?? null) : null };
+    return mark({ kind: s.kind, key: s.key, value: s.value, day: typeof start === 'number' ? (dayOfTime(start)?.key ?? null) : null });
   });
   const open = new Map<string, number>();
   for (const q of queue) if (q.day !== null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
@@ -303,6 +312,7 @@ export function readQueue(vault: Database, work: Database): QueueIndex {
     vehicles: veh.vehicles, periods: veh.periods,
     ...(from === null ? {} : { historyFrom: from }),
     roads: new Set(roadSeqs(work, 0, items.length - 1)),
+    applied: readAppliedSet(work),
   });
 }
 
@@ -332,8 +342,8 @@ const MAX_REQUEST_CHARS = 1_000_000;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * REV-05, REV-06, STO-02, STO-03: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
- * each `remove` and the category answers a new one overlaps, store each `put` in one vault transaction, then run the full recompute. `newId` makes a label's id.
+ * REV-05, REV-06, STO-02, STO-16: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
+ * each `remove` and the category answers a new one overlaps, store each `put` in one vault transaction and run nothing. `newId` makes a label's id.
  */
 export async function applyAnswer(
   vault: Database, work: Database, now: number, newId: () => string,
@@ -433,11 +443,6 @@ export async function applyAnswer(
       putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
     }
   });
-  // REV-05 (design 0040): the pipeline never reads this kind, so a save that only touches it needs no recompute.
-  if (put.length + remove.length > 0 && put.every((p) => p.kind === 'odometerIntervals') && remove.every((r) => r.kind === 'odometerIntervals')) return readStatus(vault, work);
-  try {
-    return await recompute(vault, work, now);
-  } catch (e) {
-    throw new Error(`Your answer was saved, but recomputing failed: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  // STO-16: no run here; the answers are pending until a batched run applies them (the worker's timer, leaving the day, "Apply now").
+  return readStatus(vault, work);
 }
