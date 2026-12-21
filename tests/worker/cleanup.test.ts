@@ -70,6 +70,7 @@ describe('STO-15 commit', () => {
     expect(r).toMatchObject({ ok: true, removed: [{ kind: 'timeline', fileName: 'timeline.json' }], changes: c.changes });
     expect(listRawSources(vault).map((s) => s.fileName)).toEqual(['orders.csv', 'texts.json']);
     expect(runCutOff(work)).toBe(false);
+    expect(r.ok && r.status.pending).toBe(false); // STO-16 (h): the cleanup records the inputs of its own run
     // The working DB is current for the rows left: a fresh recompute gives the same items.
     const items = JSON.stringify(readItems(work));
     await recompute(vault, work, NOW + 1);

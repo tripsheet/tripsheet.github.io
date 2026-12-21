@@ -13,7 +13,7 @@ import { makeBackup } from '../../src/storage/backup';
 import { parseDashcam } from '../../src/core/dashcam';
 import { expand } from '../helpers/dashcamScenario';
 import { importFile } from '../../src/worker/transfer';
-import { isStale, load, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
+import { computerOf, isStale, load, recompute, recomputeAfterImport, startStorage } from '../../src/worker/recompute';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -386,8 +386,8 @@ describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
     putAnswer(vault, 'clock', { ...k, offsetMs: 3 * 3_600_000 });
     const first = await load(vault);
     deepFreeze(first.files); // the cached files: an in-place change by the pipeline now throws
-    // The warm load reuses the parsed objects: no read, no parse.
-    expect((await load(vault)).files.dashcam[0]).toBe(first.files.dashcam[0]);
+    // STO-11 (design 0060): a load in the storage worker parses cold and keeps nothing; the pipeline worker's results are the warm ones.
+    expect((await load(vault)).files.dashcam[0]).not.toBe(first.files.dashcam[0]);
     await recompute(vault, work, 2000);
     const cold = await reopen();
     await recompute(cold.vault, cold.work, 2000);
@@ -400,7 +400,6 @@ describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
     addAll();
     await recompute(vault, work, 1000);
     const before = tables(work);
-    const parsedBefore = (await load(vault)).files.dashcam[0];
     const row = vault.selectObject("SELECT id FROM raw_source WHERE kind = 'doordash'")!;
     const cut = enc(orders.split('\n').slice(0, 3).join('\n') + '\n');
     vault.exec({ sql: 'UPDATE raw_source SET bytes = ?, size = ? WHERE id = ?', bind: [cut, cut.length, row.id as number] });
@@ -409,8 +408,10 @@ describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
     await recompute(cold.vault, cold.work, 2000);
     expect(tables(work)).toEqual(tables(cold.work));
     expect(tables(work)).not.toEqual(before);
-    // The whole cache was dropped: even the unchanged dashcam file was parsed again.
-    expect((await load(vault)).files.dashcam[0]).not.toBe(parsedBefore);
+    // STO-11 (design 0060): the run kept every parse result for the next one, and a load in the storage worker empties them.
+    expect(computerOf(vault).kept()).toBe(vault.selectValue('SELECT count(*) FROM raw_source'));
+    await load(vault);
+    expect(computerOf(vault).kept()).toBe(0);
   });
 
   it('3 a transaction that writes a raw row and throws leaves the next run equal to a cold one', async () => {

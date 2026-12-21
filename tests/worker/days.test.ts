@@ -8,12 +8,16 @@ import { PIPELINE_VERSION } from '../../src/core/pipeline';
 import { buildTracks, downsample, undoRows, stopAnswerRows, stopOffers, readWorkDay, readWorkDays, totals, weeks, workDays } from '../../src/worker/days';
 import { storeOf } from '../../src/core/doordash';
 import { writeWork } from '../../src/storage/work';
-import { applyAnswer, readQueue } from '../../src/worker/queue';
+import { applyAnswer as save, readQueue } from '../../src/worker/queue';
+import type { StorageStatus } from '../../src/worker/protocol';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import dashcamLines from '../fixtures/synthetic/SRC-06-lines.txt?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
+
+/** STO-16: a save runs nothing; these tests look at the results it leads to, so the run that applies the answers follows it. */
+const applyAnswer = async (...a: Parameters<typeof save>): Promise<StorageStatus> => { await save(...a); return recompute(a[0], a[1], a[2]); };
 
 const TZ = 'America/Chicago';
 const H = 3_600_000;

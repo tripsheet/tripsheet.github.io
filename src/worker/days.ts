@@ -18,6 +18,7 @@ import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type Interv
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
+import { markDay, readAppliedSet } from './pending';
 import type { DayText, Offer, StopAnswers, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
@@ -117,7 +118,7 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
     const others = otherReviewStarts.filter((s) => s >= start && (s < end || (next === undefined && s === end))).length;
     return {
       key: n === 0 ? d : `${d}${n < 26 ? String.fromCharCode(97 + n) : `-${n + 1}`}`, date: d, opened: opened.get(first)!,
-      first, last,
+      first, last, start, end,
       stops: slice.filter((x) => x.kind === 'stop').length, trips: slice.filter((x) => x.kind === 'trip').length,
       reviews: slice.reduce((s, x) => s + x.reviews.length, 0) + others,
       totals: totals(slice),
@@ -485,11 +486,12 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     .filter(({ v }) => v.start < end && v.end > start).sort((a, b) => a.v.start - b.v.start)
     .map(({ s, v }): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) }));
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
-  return { items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
+  // STO-16 (e): the answers the working DB's run did not read are marked.
+  return markDay({ items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone),
-    ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) };
+    ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) }, readAppliedSet(work));
 }
 
 /** DIST-09: the day's road rows, and the matched route of each accepted answer whose service answer is still saved (issue #266). */

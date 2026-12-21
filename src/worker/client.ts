@@ -42,8 +42,9 @@ function start(): void {
       else if (m.type === 'migrating') set({ kind: 'starting', compressing: { done: m.done, total: m.total } });
       else if (m.type === 'progress') progressOf.get(m.id)?.(m.read, m.size, m.checking === true);
       else if (m.type === 'entry') entryOf.get(m.id)?.(m.index, m.name);
+      else if (m.type === 'status') { if (state.kind === 'ready') set({ kind: 'ready', status: m.status }); } // STO-16: a batched run started or ended
       else if (m.type === 'ready') set(m.error === undefined ? { kind: 'ready', status: m.status } : { kind: 'ready', status: m.status, error: m.error });
-      else set({ kind: 'failed', error: m.error });
+      else if (m.type === 'failed') set({ kind: 'failed', error: m.error });
       return;
     }
     const p = pending.get(m.id);
@@ -136,6 +137,8 @@ export const serviceStore: ServiceStore = {
 export const getRoadPlan = (computedAt: number, seq: number): Promise<RoadPlan | null> => request({ type: 'roadPlan', computedAt, seq }).then((r) => r.road ?? null);
 export const acceptRoad = (computedAt: number, seq: number): Promise<StorageStatus> => request({ type: 'acceptRoad', computedAt, seq }).then((r) => r.status);
 export const clearMapAnswers = (): Promise<number> => request({ type: 'clearServiceCache' }).then((r) => r.cleared ?? 0);
+/** STO-16 (b): start a batched run now when answers are pending ("Apply now", leaving the day, opening the report or the log); the run goes on in the background and its end comes as a status. */
+export const applyNow = (explicit = false): Promise<StorageStatus> => request({ type: 'apply', ...(explicit ? { explicit: true } : {}) }).then((r) => r.status);
 export const recomputeFromScratch = (): Promise<StorageStatus> => request({ type: 'recompute' }).then((r) => r.status);
 /** OUT-11: the work days and weeks of the working DB. */
 export const getWorkDays = (): Promise<WorkDayIndex> => request({ type: 'workDays' }).then((r) => {
@@ -150,7 +153,7 @@ export const getQueue = (): Promise<QueueIndex> => request({ type: 'queue' }).th
   if (!r.queue) throw new Error('No answer from storage.');
   return r.queue;
 });
-/** REV-05, REV-06: store and remove answers in one transaction, then the full recompute. Refused when `computedAt` is old. */
+/** REV-05, REV-06, STO-16: store and remove answers in one transaction; nothing runs (the answers are pending). Refused when `computedAt` is old. */
 export const sendAnswers = (computedAt: number, put: { kind: AnswerKind; value: unknown }[], remove: { kind: AnswerKind; key: string }[]): Promise<StorageStatus> =>
   request({ type: 'answer', computedAt, put, remove }).then((r) => r.status);
 /** Design 0032: the vehicles and settings. */

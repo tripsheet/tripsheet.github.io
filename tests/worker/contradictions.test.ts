@@ -17,7 +17,7 @@ const trip = (reviews: Review[]): Item => ({
 const stop = { kind: 'stop', start: T0 - H, end: T0, reviews: [], evidence: [], type: { evidence: [] }, position: { evidence: [] } } as unknown as Item;
 const input = (items: Item[], stored: QueueInput['stored']): QueueInput => ({
   computedAt: 1, timeZone: 'UTC', items, others: [], homeEvidence: [],
-  days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
+  days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, start: 0, end: 0, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
   weeks: [], stored, sources: new Map(), vehicles: [], periods: [],
 });
 

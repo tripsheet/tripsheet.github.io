@@ -1,10 +1,12 @@
 // The review queue (design 0027; REV-05, REV-06): open items with their question, evidence and one-tap answers.
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The page never decides; the worker stores.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORIES } from '../core/golden';
 import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
 import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { ApplyBar } from './ApplyBar';
+import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
 import { DRIVE_CHOICES, ItemAnswers, describe, keptNote, words, type Value } from './ItemAnswers';
@@ -22,18 +24,27 @@ export function ReviewQueue() {
   const [busy, setBusy] = useState(false);
   const [dayFilter, setDayFilter] = useState(ALL);
   const [ruleFilter, setRuleFilter] = useState(ALL);
+  const [applied, setApplied] = useState(false);
+  const read = useRef<number | null>(null); // the `computedAt` of the list on screen
 
   useEffect(() => watchStorage(setState), []);
   const reload = useCallback((): void => {
-    getQueue().then(setQueue, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    getQueue().then((q) => {
+      // STO-16 (f): a run ended since the list on screen was read: the list is new, and the page says so.
+      if (read.current !== null && read.current !== q.computedAt) setApplied(true);
+      read.current = q.computedAt;
+      setQueue(q);
+    }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
-  useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, reload]);
+  const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
+  useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 
-  /** One request: the changes and the recompute. The list is read again whether it worked or not. */
+  /** One request: the changes, saved at once and applied by a later run (STO-16). The list is read again whether it worked or not. */
   const run = (put: Offer[] | { kind: AnswerKind; value: unknown }[], remove: { kind: AnswerKind; key: string }[]): void => {
     if (!queue || busy) return;
     setBusy(true);
     setError(null);
+    setApplied(false);
     sendAnswers(queue.computedAt, put.map((o) => ({ kind: o.kind, value: o.value })), remove)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => { setBusy(false); reload(); });
@@ -41,7 +52,7 @@ export function ReviewQueue() {
 
   const items = queue?.items ?? [];
   const shown = useMemo(() => items.filter((i) => (dayFilter === ALL || i.day === dayFilter) && (ruleFilter === ALL || i.rule === ruleFilter)), [items, dayFilter, ruleFilter]);
-  const approvable = shown.filter((i) => i.approve !== null);
+  const approvable = shown.filter((i) => i.approve !== null && i.answered === null); // STO-16 (e): an item with an answer waiting is left out
   const dayKeys = [...new Set(items.map((i) => i.day).filter((d): d is string => d !== null))].sort();
   const rules = [...new Set(items.map((i) => i.rule))].sort();
   const answers = (queue?.answers ?? []).filter((a) => dayFilter === ALL || a.day === null || a.day === dayFilter);
@@ -54,7 +65,8 @@ export function ReviewQueue() {
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
-      {busy ? <p role="status">Recomputing...</p> : null}
+      <ApplyBar state={state} />
+      {applied ? <p role="status">Your answers were applied; the list was updated.</p> : null}
       {queue && queue.weeks.some((w) => w.open > 0) ? (
         <ul aria-label="Open items by week">
           {queue.weeks.filter((w) => w.open > 0).map((w) => <li key={w.week}>Week of {dayText(w.monday)}: {w.open} to review</li>)}
@@ -117,7 +129,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
   const [pick, setPick] = useState(current ?? '');
   return (
     <li className="row">
-      <p>{describe(a, zone, vehicles)}</p>
+      <p>{describe(a, zone, vehicles)}{pendingNote(a)}</p>
       <div className="bar">
         <button type="button" disabled={busy} onClick={onUndo}>Undo</button>
         {a.kind === 'tripVehicles' && keptNote(a, vehicles) !== null ? <span>{keptNote(a, vehicles)}</span> : null}

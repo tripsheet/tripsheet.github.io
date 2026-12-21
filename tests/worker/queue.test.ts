@@ -9,10 +9,14 @@ import { writeWork } from '../../src/storage/work';
 import { readItems, readWorkDays } from '../../src/worker/days';
 import { readReport } from '../../src/worker/report';
 import { MSG_CHANGED } from '../../src/worker/protocol';
-import { applyAnswer, readQueue } from '../../src/worker/queue';
+import { applyAnswer as save, readQueue } from '../../src/worker/queue';
+import type { StorageStatus } from '../../src/worker/protocol';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+
+/** STO-16: a save runs nothing; these tests look at the results it leads to, so the run that applies the answers follows it. */
+const applyAnswer = async (...a: Parameters<typeof save>): Promise<StorageStatus> => { await save(...a); return recompute(a[0], a[1], a[2]); };
 
 /** UTC, January 2026: day of month, hour. */
 const at = (d: number, h: number): number => Date.UTC(2026, 0, d, h);
@@ -421,7 +425,7 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
   });
   const item = () => readQueue(vault, work).items.find((i) => i.rule === 'VEH-09');
   const provisional = (): boolean => readReport(vault, work).years.find((y) => y.year === 2026)!.adjusted.provisional;
-  const put = (a: object, computedAt = 1000) => applyAnswer(vault, work, 2000, newId, { computedAt, put: [{ kind: 'odometerIntervals', value: a }], remove: [] });
+  const put = (a: object, computedAt = 1000) => save(vault, work, 2000, newId, { computedAt, put: [{ kind: 'odometerIntervals', value: a }], remove: [] });
 
   it('lists one item with no work day, its offers and no approve; Explained stores the row without a recompute and clears the mark', async () => {
     const q = readQueue(vault, work);
@@ -499,7 +503,7 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     const stale = item()!;
     expect(stale).toMatchObject({ day: null, offers: [], approve: null, undo: [{ kind: 'odometerIntervals', key }] });
     expect(stale.question).toMatch(/Blue car .* no longer matches two readings in a row/);
-    await applyAnswer(vault, work, 3000, newId, { computedAt: 1000, put: [], remove: [{ kind: 'odometerIntervals', key }] });
+    await save(vault, work, 3000, newId, { computedAt: 1000, put: [], remove: [{ kind: 'odometerIntervals', key }] });
     expect(item()).toBeUndefined();
     expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
   });

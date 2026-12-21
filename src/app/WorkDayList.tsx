@@ -8,6 +8,7 @@ import { describe, ItemAnswers } from './ItemAnswers';
 import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
+import { pendingNote } from './pendingText';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)',
@@ -69,7 +70,7 @@ function TripAnswer({ row, trip, timeZone, onOffer, onRemove, busy, summary, you
     <div className="vehicleanswer">
       {a !== null ? (
         <p>
-          {yours}: {a.text}
+          {yours}: {a.text}{pendingNote(a.stored)}
           {differs ? ` (saved for ${a.stored.day ?? ''} ${timeText(range!.start, timeZone)} - ${timeText(range!.end, timeZone)}; Undo removes it for every drive starting in that range)` : ''}{' '}
           <button type="button" disabled={busy} onClick={() => onRemove(a.stored)}>Undo</button>
         </p>
@@ -172,7 +173,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Not my car?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
             {/* DIST-09 (design 0004): the accepted road distance with Undo, or the button when no item on the row carries it. */}
             {it.kind === 'trip' && detail.roadRows[seq]?.answer ? (
-              <p className="reviewitem">{describe(detail.roadRows[seq].answer, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(detail.roadRows[seq]!.answer!)}>Undo</button></p>
+              <p className="reviewitem">{describe(detail.roadRows[seq].answer, timeZone, vehicles)}{pendingNote(detail.roadRows[seq].answer)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(detail.roadRows[seq]!.answer!)}>Undo</button></p>
             ) : null}
             {it.kind === 'trip' && detail.roadRows[seq]?.plan && !rowItems.some((q) => q.road !== null) ? (
               <RoadDistance computedAt={road.computedAt} seq={seq} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} />
@@ -186,7 +187,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
               <div className="vehicleanswer">
                 {detail.stopAnswerRows[seq].answers.map((a) => (
-                  <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+                  <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
                 {rowItems.some((q) => q.rule === 'CAN-07') ? null : (
                   <details>
@@ -201,14 +202,14 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               const row = detail.placeRows[seq]!;
               return (
                 <p className="reviewitem">
-                  {row.placed ? <>{row.store}: placed by hand{' '}<button type="button" disabled={busy || placing !== null} onClick={() => onPlace(seq)}>Move</button>{' '}<button type="button" disabled={busy || placing !== null} onClick={() => onRemove(row.placed!)}>Undo</button></>
+                  {row.placed ? <>{row.store}: placed by hand{pendingNote(row.placed)}{' '}<button type="button" disabled={busy || placing !== null} onClick={() => onPlace(seq)}>Move</button>{' '}<button type="button" disabled={busy || placing !== null} onClick={() => onRemove(row.placed!)}>Undo</button></>
                     : <button type="button" disabled={busy || placing !== null} onClick={() => onPlace(seq)}>Place {row.store} on the map</button>}
                 </p>
               );
             })() : null}
             {/* REV-05 (designs 0048, 0052): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone). */}
             {(detail.undoRows[seq] ?? []).map((a) => (
-              <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+              <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
             ))}
             <details className="why">
               <summary>Why</summary>

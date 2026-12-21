@@ -9,7 +9,7 @@ import { SHAPES } from '../storage/vaultFile';
 import { readRoadPlan } from '../storage/work';
 import { computedAt } from './days';
 import { MSG_CHANGED, type StorageStatus } from './protocol';
-import { recompute } from './recompute';
+import { readStatus } from './recompute';
 
 /** NET-04: the cache key the shared client stores a routing answer under (src/services/client.ts, cacheKey). */
 export function roadCacheKey(path: string): string {
@@ -32,9 +32,9 @@ export function readRoad(work: Database, req: { computedAt: unknown; seq: unknow
 /**
  * DIST-09 (design 0004, 5.5): accept the routed distance of one trip. The answer comes from the cached service answer for the
  * trip's current plan; nothing is written unless it reads as a whole routed distance. Accepting deletes every road answer
- * whose time range overlaps the trip's, then the full recompute runs.
+ * whose time range overlaps the trip's. STO-16: no run here; the answer is pending until a batched run applies it.
  */
-export async function acceptRoad(vault: Database, work: Database, now: number, req: { computedAt: unknown; seq: unknown }): Promise<StorageStatus> {
+export async function acceptRoad(vault: Database, work: Database, _now: number, req: { computedAt: unknown; seq: unknown }): Promise<StorageStatus> {
   const plan = readRoadPlan(work, checkSeq(work, req));
   if (plan === null || plan.path === null) throw new Error('This trip cannot be routed now. Reload the day.');
   const key = roadCacheKey(plan.path);
@@ -52,11 +52,7 @@ export async function acceptRoad(vault: Database, work: Database, now: number, r
     deleteAnswer(vault, 'roads', answerKey('roads', answer));
     putAnswer(vault, 'roads', answer);
   });
-  try {
-    return await recompute(vault, work, now);
-  } catch (e) {
-    throw new Error(`Your answer was saved, but recomputing failed: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  return readStatus(vault, work);
 }
 
 /** DIST-09, NET-04 (D-78): "Clear saved map answers": every cached service answer goes; nothing else changes. Returns how many. */

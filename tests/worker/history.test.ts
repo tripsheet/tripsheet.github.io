@@ -75,6 +75,7 @@ describe('STO-13 remove', () => {
     if (!r.ok) return;
     expect(r.cut.sort()).toEqual(['orders.csv', 'texts.json', 'timeline.json']); // a full Timeline file stored before design 0028 becomes a version-2 copy
     expect(r.freed).toBeGreaterThanOrEqual(0);
+    expect(r.status.pending).toBe(false); // STO-16 (h): the removal records the inputs of its own run, with the new preserved facts
     // The rows keep their id, name, file id, import time and order; the seam is stored with each.
     const after = listRawSources(vault);
     expect(after.map((s) => [s.id, s.fileName, s.sha256, s.importedAt])).toEqual(rows.map((s) => [s.id, s.fileName, s.sha256, s.importedAt]));

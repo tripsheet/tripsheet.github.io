@@ -2,8 +2,11 @@
 // "Not my car" on drive trips (design 0038); every review item's answers and the category answer on its row (design 0045; REV-05, CLS-13).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type QueueIndex, type QueueItem, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
-import { getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { applyNow, getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { ApplyBar } from './ApplyBar';
+import { dayAfterChange, CHANGED_NOTICE, refreshDay } from './dayChange';
 import { dayHash } from './dayHash';
+import { pendingNote } from './pendingText';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
 import { ItemAnswers } from './ItemAnswers';
@@ -72,6 +75,10 @@ export function WorkDays() {
   const [route, setRoute] = useState<{ seq: number; routes: [number, number][][] } | null>(null);
 
   useEffect(() => watchStorage(setState), []);
+  // STO-16 (f): the day on screen, for comparing it with the one a run brings; and whether answers are pending, for leaving the day.
+  const shown = useRef<{ key: string; first: number; computedAt: number; data: WorkDayDetail } | null>(null);
+  const pendingNow = useRef(false);
+  pendingNow.current = state.kind === 'ready' && state.status.pending;
   useEffect(() => {
     const on = (): void => {
       setHashKey(keyFromHash()); setSelected(seqFromHash()); setWantPlace(placeFromHash());
@@ -85,7 +92,15 @@ export function WorkDays() {
   // Reload the index whenever the working DB was computed again.
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   const reload = useCallback((): void => {
-    getWorkDays().then((i) => { setError(null); setIndex(i); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    getWorkDays().then((i) => {
+      setError(null); setIndex(i);
+      // STO-16 (f): a run ended and the open day no longer holds its opening stop's end, the time the day is named by (its key may even be gone): the day that does opens, with the notice. Not the start: answers on the previous day move it.
+      const cur = shown.current;
+      if (cur !== null && cur.computedAt !== i.computedAt) {
+        const to = dayAfterChange(cur.data.items[0]!.end, i.days);
+        if (to !== null && to !== cur.key) { setNotice(CHANGED_NOTICE); setSelected(null); window.location.hash = `#days/${encodeURIComponent(to)}`; setHashKey(to); }
+      }
+    }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     getQueue().then(setQueue, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
@@ -98,14 +113,33 @@ export function WorkDays() {
     let stale = false;
     getWorkDay(index.computedAt, day.first, day.last).then((d) => {
       if (stale) return;
-      if (d === null) reload(); // a recompute ran in between: the index is old
-      else { setError(null); setDetail({ key: day.key, first: day.first, computedAt: index.computedAt, data: d }); }
+      if (d === null) { reload(); return; } // a run landed in between: the index is old
+      setError(null);
+      const old = shown.current;
+      const next = { key: day.key, first: day.first, computedAt: index.computedAt, data: d };
+      shown.current = next;
+      setDetail(next);
+      if (old !== null && old.key === day.key && old.computedAt !== next.computedAt) {
+        // STO-16 (f): a run ended. Unchanged stops and trips: replaced silently, the selected row, marking and placing move with the day's first item.
+        const r = refreshDay({ first: old.first, items: old.data.items, next: old.data.next }, { first: day.first, items: d.items, next: d.next });
+        if (r.silent) {
+          if (r.shift !== 0) {
+            const by = (n: number | null): number | null => (n === null ? n : n + r.shift);
+            setSelected((n) => by(n));
+            setMarking((m) => (m === null ? m : { ...m, a: by(m.a), b: by(m.b) }));
+            setPlacing((p) => (p === null ? p : { ...p, seq: p.seq + r.shift }));
+            setCursor((c) => (c === null || !Number.isFinite(c.seq) ? c : { ...c, seq: c.seq + r.shift }));
+            const h = dayHash(window.location.hash);
+            if (h !== null && h.seq !== null) window.history.replaceState(null, '', `#days/${encodeURIComponent(h.key)}/${h.seq + r.shift}`);
+          }
+        } else { setMarking(null); setPlacing(null); setRoute(null); setNotice(CHANGED_NOTICE); }
+      }
     }, (e: unknown) => { if (!stale) setError(e instanceof Error ? e.message : String(e)); });
     return () => { stale = true; };
   }, [index, day, reload]);
 
   // The marking and its rows belong to one day.
-  useEffect(() => { setMarking(null); setPlacing(null); setRoute(null); }, [hashKey, detail]); // a day change or a new recompute leaves both modes
+  useEffect(() => { setMarking(null); setPlacing(null); setRoute(null); }, [hashKey]); // a day change leaves both modes; a run that changes the day clears them where it is found (STO-16 f)
   const startPlace = (seq: number): void => {
     const row = detail?.data.placeRows[seq], it = detail?.data.items[seq - detail.first];
     if (!row || it?.kind !== 'stop') return;
@@ -137,7 +171,8 @@ export function WorkDays() {
   const live = detail !== null && queue !== null && queue.computedAt === detail.computedAt;
   const dayItems: QueueItem[] | null = live ? queue.items.filter((i) => i.day === detail.key) : null;
   const dayKeys = days.map((d) => d.key);
-  const open = queue === null ? [] : queue.items.filter((i) => i.day !== null && dayKeys.includes(i.day));
+  // STO-16 (e): an item with an answer waiting for a run is not open.
+  const open = queue === null ? [] : queue.items.filter((i) => i.answered === null && i.day !== null && dayKeys.includes(i.day));
   const from = cursor !== null && cursor.day === day?.key ? cursor : day ? { day: day.key, seq: selected } : null;
   const nextRow = from ? nextOpen(open, dayKeys, from) : null;
   const select = (seq: number | null): void => { setCursor(null); setSelected(seq); };
@@ -153,11 +188,15 @@ export function WorkDays() {
   const sendClock = (q: QueueItem, offsetMs: number): void => send([{ kind: 'clock', value: { ...q.clock!.key, offsetMs } }], []);
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;
+  // STO-16 (b): leaving a day (for another day or another page) starts a run when answers are pending; the next day opens at once from the current results.
+  const dayKey = day?.key;
+  useEffect(() => () => { if (dayKey !== undefined && pendingNow.current) void applyNow().catch(() => { /* the status carries the outcome */ }); }, [dayKey]);
 
   return (
     <div className="golden">
       <p><a href="#">Home</a></p>
       <h1>Work days</h1>
+      <ApplyBar state={state} />
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
@@ -206,7 +245,7 @@ export function WorkDays() {
                     <ul>
                       {detail.data.marks.map((m) => (
                         <li key={m.key}>
-                          Amazon Flex block {markText(m, detail.data.items, index.timeZone)}{' '}
+                          Amazon Flex block {markText(m, detail.data.items, index.timeZone)}{pendingNote(m)}{' '}
                           <button type="button" disabled={busy} onClick={() => setMarking({ a: null, b: null, old: m.key })}>Edit</button>
                           <button type="button" disabled={busy} onClick={() => send([], [{ kind: 'flexMarks', key: m.key }])}>Remove</button>
                         </li>

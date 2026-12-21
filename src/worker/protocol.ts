@@ -35,6 +35,12 @@ export interface StorageStatus {
   exportedAt: number | null;
   /** STO-08: an allowlisted table changed since then. */
   changedSinceExport: boolean;
+  /** STO-16 (a): answers are saved that the working DB's run did not read, so its results and totals are out of date. */
+  pending: boolean;
+  /** STO-16 (c): a batched run is going. */
+  applying: boolean;
+  /** STO-16 (d): why the last batched run did not finish (a failure, or a page closed during one); cleared when the next run starts. */
+  applyError: string | null;
 }
 
 export type WorkerEvent =
@@ -47,10 +53,14 @@ export type WorkerEvent =
   /** STO-10, SRC-12: the file inside an archive just read, now checked and stored, counted from 1; `id` is the addSource request. */
   | { type: 'entry'; id: number; index: number; name: string }
   /** STO-12: the startup pass that compresses stored files, `done` of `total` rows. */
-  | { type: 'migrating'; done: number; total: number };
+  | { type: 'migrating'; done: number; total: number }
+  /** STO-16: a batched run started or ended (the status holds `applying`, `applyError` and the new `computedAt`). */
+  | { type: 'status'; status: StorageStatus };
 
 export type StorageRequest = { id: number } & (
   | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }
+  /** STO-16 (b): ask for a batched run now ("Apply now", leaving the day, opening the report or the log); the reply does not wait for the run. */
+  | { type: 'apply'; /** A button press (Apply now, Try again): starts a run even after a cut-off run's mark (D-56); anything else does not. */ explicit?: boolean }
   | { type: 'import'; bytes: ArrayBuffer; replace: boolean } // bytes transferred
   /** SRC-10, SRC-11, STO-10: one file of an import action; the worker reads it (a large Timeline export as a stream). */
   | { type: 'addSource'; fileName: string; file: Blob }
@@ -58,7 +68,7 @@ export type StorageRequest = { id: number } & (
   /** Design 0026: the work-day index, and one day by its seq range (the page got `computedAt` from the index). */
   | { type: 'workDays' }
   | { type: 'workDay'; computedAt: number; first: number; last: number }
-  /** Design 0027 (REV-05, REV-06): the open review items, and answers: one vault transaction, then the full recompute. */
+  /** Design 0027 (REV-05, REV-06): the open review items, and answers: one vault transaction, no run (STO-16). */
   | { type: 'queue' }
   | { type: 'answer'; computedAt: number; put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] }
   /** Design 0032: the vehicles and settings screen's data, and one change to it. */
@@ -164,6 +174,8 @@ export interface Totals {
 }
 export interface WorkDaySummary {
   key: string; date: string; opened: Opened; first: number; last: number;
+  /** STO-16 (f): the start of the day's first item and the end of its last, epoch ms. */
+  start: number; end: number;
   stops: number; trips: number; reviews: number; totals: Totals;
 }
 export interface WeekSummary { week: string; monday: string; keys: string[]; /** Open review items of its days. */ reviews: number; totals: Totals }
@@ -220,6 +232,8 @@ export interface DayText {
 // ---- Review queue (design 0027; REV-05, REV-06) ----
 /** The refusal of an answer made on an old `computedAt`; the screens show their own wording for it. */
 export const MSG_CHANGED = 'The results changed; the list was reloaded.';
+/** STO-16 (d): `applyError` after a page closed during a batched run (not STO-11's memory notice); the pages offer "Apply now" with it. */
+export const MSG_BATCH_CUT = 'Applying your answers did not finish last time.';
 /** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
 export interface Offer { label: string; kind: AnswerKind; value: unknown }
 export interface QueueItem {
@@ -244,8 +258,11 @@ export interface QueueItem {
   road: number | null;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;
+  /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */
+  answered: StoredAnswer | null;
 }
-export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null }
+/** `pending`: STO-16 (e), not applied yet (present only when true). */
+export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true }
 export interface QueueIndex {
   computedAt: number; timeZone: string; items: QueueItem[];
   /** The kinds this screen writes, newest first. */

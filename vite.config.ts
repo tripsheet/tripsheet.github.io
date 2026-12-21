@@ -21,7 +21,8 @@ const csp = [
   // OSRM demo server (DIST-09, issue #19): one map-matching request per press of Road distance, through the
   // shared client (src/services/policies.ts); its usage policy is in docs/ARCHITECTURE.md.
   "connect-src 'self' https://tiles.openfreemap.org https://router.project-osrm.org",
-  // A page's meta CSP does not bind workers and Pages sends no headers, so this is advisory. The storage
+  // A page's meta CSP does not bind workers and Pages sends no headers, so this is advisory ('self' also covers the pipeline
+  // worker that the storage worker starts, design 0060). The storage
   // worker must never do network I/O. If SQLite moves to the main thread or a blob: worker, script-src
   // needs 'wasm-unsafe-eval' and worker-src needs blob: (docs/ARCHITECTURE.md, Security).
   "worker-src 'self'",

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
+import { pendingNote } from './pendingText';
 
 export const words = (c: string): string => c.replaceAll('_', ' ');
 export const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi or ride-share'], ['other', 'another vehicle, or on foot']] as const;
@@ -57,6 +58,8 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
 }) {
   return (
     <>
+      {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it. */}
+      {item.answered !== null ? <p>Your answer: {describe(item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
       <div className="bar">
         {item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
         {/* DIST-09 (design 0004, 5.6): removing a stale road answer keeps the trip's current distance. */}

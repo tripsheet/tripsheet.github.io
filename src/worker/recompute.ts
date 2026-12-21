@@ -1,28 +1,99 @@
-// Recompute from raw sources and the vault (design 0020; STO-01 to STO-03). Pure of the browser, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { parseDashcam, type DashcamFile } from '../core/dashcam';
 import { before } from '../core/cleanup';
 import { cutDashcamText } from '../core/history';
-import { parseDoorDash, type DoorDashFile } from '../core/doordash';
 import { PIPELINE_VERSION, runPipeline, type PipelineAnswers, type PipelineInput, type PipelineResult } from '../core/pipeline';
 import { sameOutcome, supersededCandidates, type SourceFiles } from '../core/supersede';
-import { readSmsFile, type SmsFile } from '../core/sms';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
-import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readRawSource, readRawSourceById, refillRawSource, supersedeRawSources, readVaultInputs, type RawSourceInfo, type SourceKind } from '../storage/vault';
-import { endRun, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeWork, type RejectedSource } from '../storage/work';
+import { Sha256 } from '../storage/sha256';
+import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, refillRawSource, supersedeRawSources, readVaultInputs, type SourceKind } from '../storage/vault';
+import { batchMark, endRun, readComputedInputs, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeInputsRecord, writeRows, writeWork, type InputsRecord, type RejectedSource } from '../storage/work';
+import { createComputer, MSG_DAMAGED, parseAll, parseSource, type Computer, type ParsedFile, type RunJob, type SourceParse, type StoredSource } from './compute';
 import { buildRoadPlans, buildTracks } from './days';
-import type { StorageStatus } from './protocol';
+import { MSG_BATCH_CUT, type StorageStatus } from './protocol';
+
+export { MSG_BATCH_CUT };
+
+// The parse path moved to compute.ts with the parse cache (design 0060); the importers keep reading it from here.
+export { MSG_DAMAGED, parseSource };
+export type { ParsedFile, SourceParse, StoredSource };
+
+/** STO-16: what a run of this session says about itself; the status carries it. One object per vault connection and working DB. */
+interface RunState { applying: boolean; applyError: string | null; inflight: Promise<void> | null }
+const states = new WeakMap<Database, RunState>();
+/** Registers the pair (the storage worker does it once; every reader finds the same state through either database). */
+export function runState(vault: Database, work: Database): RunState {
+  let st = states.get(vault) ?? states.get(work);
+  if (st === undefined) st = { applying: false, applyError: null, inflight: null };
+  states.set(vault, st);
+  states.set(work, st);
+  return st;
+}
+/** STO-11, STO-16: wait until no batched run is in flight (storage-side runs and loads call it first). Takes either database. */
+export async function waitForBatch(db: Database): Promise<void> {
+  for (let p = states.get(db)?.inflight; p !== null && p !== undefined; p = states.get(db)?.inflight) await p;
+}
+
+const computers = new WeakMap<Database, Computer>();
+/** STO-16: the pipeline worker's client for this vault connection (the storage worker installs it; without one the run is in-process). */
+export function setComputer(vault: Database, c: Computer): void { computers.set(vault, c); }
+export function computerOf(vault: Database): Computer {
+  let c = computers.get(vault);
+  if (c === undefined) { c = createComputer(async (id) => readRawSourceById(vault, id)); computers.set(vault, c); }
+  return c;
+}
+
+/** STO-16: what the vault gives the pipeline, as `load` builds it; the one function behind the run, the snapshot and the pending check. */
+export interface VaultRun { given: PipelineInput['given']; answers: PipelineAnswers }
+export function vaultRun(vault: Database): VaultRun {
+  const { answers, labels, flexMarks, timeZone, vehicles, preserved } = readVaultInputs(vault);
+  return { given: { timeZone, labels, flexMarks, vehicles, preserved }, answers };
+}
+/** STO-03, STO-16: the SHA-256 (hex) of the JSON of a run's vault inputs. */
+export function hashRun(run: VaultRun): string {
+  const h = new Sha256();
+  h.update(new TextEncoder().encode(JSON.stringify({ given: run.given, answers: run.answers })));
+  return h.hex();
+}
+const recordOf = (run: VaultRun, vault: Database): InputsRecord => ({ inputs: hashRun(run), applied: readPipelineRows(vault) });
+
+/** STO-16: TEMP triggers add 1 to a counter at every write of an answer, a setting or a history fact, so the fingerprint is hashed once per write, not once per request. */
+const INPUT_TABLES = ['answer', 'setting', 'history_fact'] as const;
+const memo = new WeakMap<Database, { generation: number; fingerprint: string }>();
+export function vaultFingerprint(vault: Database): string {
+  const have = vault.selectValue("SELECT count(*) FROM sqlite_temp_master WHERE name GLOB 'inputs_gen*'") as number;
+  if (have !== 1 + INPUT_TABLES.length * 3) {
+    vault.exec('CREATE TEMP TABLE IF NOT EXISTS inputs_gen (n INTEGER NOT NULL) STRICT');
+    if (vault.selectValue('SELECT count(*) FROM temp.inputs_gen') === 0) vault.exec('INSERT INTO temp.inputs_gen (n) VALUES (0)');
+    for (const t of INPUT_TABLES) {
+      for (const on of ['INSERT', 'UPDATE', 'DELETE']) vault.exec(`CREATE TEMP TRIGGER IF NOT EXISTS inputs_gen_${t}_${on.toLowerCase()} AFTER ${on} ON main.${t} BEGIN UPDATE temp.inputs_gen SET n = n + 1; END`);
+    }
+    vault.exec('UPDATE temp.inputs_gen SET n = n + 1');
+  }
+  const generation = vault.selectValue('SELECT n FROM temp.inputs_gen') as number;
+  const m = memo.get(vault);
+  if (m !== undefined && m.generation === generation) return m.fingerprint;
+  const fingerprint = hashRun(vaultRun(vault));
+  memo.set(vault, { generation, fingerprint });
+  return fingerprint;
+}
+
+/** STO-16 (a): answers are pending while the vault inputs the pipeline reads differ from those the working DB recorded (a missing record counts as different). */
+export const isPending = (vault: Database, work: Database): boolean => readComputedInputs(work) !== vaultFingerprint(vault);
 
 export function readStatus(vault: Database, work: Database): StorageStatus {
   const exp = readExportState(vault);
+  const st = runState(vault, work);
   return {
     exportedAt: exp.exportedAt, changedSinceExport: exp.changed,
     vaultSchema: vault.selectValue('PRAGMA user_version') as number,
     pipelineVersion: PIPELINE_VERSION,
     rawSources: vault.selectValue('SELECT count(*) FROM raw_source') as number,
-    runCutOff: runCutOff(work),
+    // STO-16: a batched run's mark is not STO-11's memory notice; it shows as `applyError` at startup.
+    runCutOff: runCutOff(work) && !batchMark(work),
+    pending: isPending(vault, work), applying: st.applying, applyError: isPending(vault, work) ? st.applyError : null, // no dead "Try again" when nothing is pending
     ...readWorkStatus(work),
   };
 }
@@ -30,54 +101,19 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
 export interface Loaded {
   files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, StoredSource>; sources: string[];
   given: PipelineInput['given']; answers: PipelineAnswers;
+  /** STO-03, STO-16: the vault inputs this load read, for the working DB that is written from the run. */
+  record: InputsRecord;
 }
-
-/** One parsed raw source, tagged by kind. */
-export type ParsedFile =
-  | { kind: 'timeline'; file: TimelineFile } | { kind: 'doordash'; file: DoorDashFile }
-  | { kind: 'dashcam'; file: DashcamFile } | { kind: 'sms'; file: SmsFile };
-export type SourceParse =
-  | { ok: true; parsed: ParsedFile; warnings: string[]; dropped: number; storedText: string | null }
-  | { ok: false; reason: string };
-
-/**
- * SRC-10, STO-01: the one parse path of recompute and import, so a file accepted at import is accepted at
- * recompute. `warnings` are the parser's fixed texts; `storedText` is SRC-09's copy when messages were left out.
- */
-export function parseSource(kind: SourceKind, sha256: string, text: string): SourceParse {
-  switch (kind) {
-    case 'timeline': { const r = parseTimeline(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
-    case 'doordash': { const r = parseDoorDash(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
-    case 'dashcam': { const r = parseDashcam(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
-    case 'sms': { const r = readSmsFile(text, sha256); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: [], dropped: r.file.stored.dropped, storedText: r.file.stored.dropped > 0 ? r.file.stored.text : null } : { ok: false, reason: r.error }; }
-  }
-}
-
-/** A raw source without its bytes: load keeps only this, so a file's bytes are dropped once parsed (issue #166). */
-export type StoredSource = RawSourceInfo;
 
 /** STO-03, STO-12: a raw source as the working DB records it, `sha256:size` (uncompressed), so SRC-11's position upgrade (same id, more bytes) counts as a change and compressing a row does not. */
 export const sourceRecord = (s: { sha256: string; size: number }): string => `${s.sha256}:${s.size}`;
-
-/** STO-12: the fixed text for a compressed row that does not decompress to UTF-8 text. */
-export const MSG_DAMAGED = 'The stored copy of this file is damaged and cannot be read.';
-
-/** What one raw source gave: its parsed file, or the fixed reason it was left out (STO-01). */
-type Outcome = { ok: true; parsed: ParsedFile } | { ok: false; reason: string };
-
-/**
- * STO-11 (design 0059): the parse results kept between runs of one vault connection. `generation` is the value of the write
- * counter they were made under; any write of a raw source row changes the counter and empties the cache before the next use.
- */
-interface ParseCache { generation: number; byId: Map<number, Outcome> }
-const caches = new WeakMap<Database, ParseCache>();
 
 /** STO-11: TEMP triggers add 1 to a counter at every insert, update and delete of a raw source row, by any path (the way STO-08's triggers catch every answer write). */
 const COUNTER_TRIGGERS = ['insert', 'update', 'delete'] as const;
 function writeCounter(vault: Database): { generation: number; fresh: boolean } {
   const have = vault.selectValue("SELECT count(*) FROM sqlite_temp_master WHERE name IN ('parse_gen', 'parse_gen_insert', 'parse_gen_update', 'parse_gen_delete')") as number;
   let fresh = false;
-  if (have !== 4) { // the counter or a trigger is missing: no cached result can be trusted
+  if (have !== 4) { // the counter or a trigger is missing: no kept result can be trusted
     fresh = true;
     vault.exec('CREATE TEMP TABLE IF NOT EXISTS parse_gen (n INTEGER NOT NULL) STRICT');
     if (vault.selectValue('SELECT count(*) FROM temp.parse_gen') === 0) vault.exec('INSERT INTO temp.parse_gen (n) VALUES (0)');
@@ -89,60 +125,25 @@ function writeCounter(vault: Database): { generation: number; fresh: boolean } {
   }
   return { generation: vault.selectValue('SELECT n FROM temp.parse_gen') as number, fresh };
 }
+/** STO-11, STO-16 (c): the raw-source write counter now; it differs from a snapshot's when any raw source row was written since. */
+export const rawWrites = (vault: Database): number => writeCounter(vault).generation;
 
 /**
  * STO-01, STO-02, STO-11, STO-12: read every raw source (import order, one at a time) and the vault. The rows are listed
  * without bytes and read by id, so no SQLite statement is open across an await; a row's bytes and text are dropped once parsed.
- * STO-11 (design 0059): a row's outcome is kept for the next run while no raw source row was written; the file arrays are built
- * fresh in every call, so a caller that replaces or filters them never touches the cache.
+ * STO-11 (design 0060): waits for a batched run in flight, empties the pipeline worker's kept results and keeps nothing itself, so parsed files are never held twice.
  */
 export async function load(vault: Database): Promise<Loaded> {
-  const timeline: TimelineFile[] = [];
-  const doordash: DoorDashFile[] = [];
-  const dashcam: DashcamFile[] = [];
-  const sms: SmsFile[] = [];
-  const rejected: RejectedSource[] = [];
+  await waitForBatch(vault);
+  computerOf(vault).drop();
+  const listed = listRawSources(vault);
   const stored = new Map<string, StoredSource>();
-  const { generation, fresh } = writeCounter(vault);
-  let cache = caches.get(vault);
-  if (cache === undefined || fresh || cache.generation !== generation) {
-    cache?.byId.clear(); // before any new parse, so memory never holds old and new results together
-    cache = { generation, byId: new Map() };
-    caches.set(vault, cache);
-  }
+  for (const src of listed) stored.set(src.sha256, src);
   // STO-01: import order; the file id is the SHA-256 (SRC-05); a rejected file is left out and listed.
-  for (const src of listRawSources(vault)) {
-    stored.set(src.sha256, src);
-    let outcome: Outcome | null | undefined = cache.byId.get(src.id);
-    if (outcome === undefined) {
-      outcome = await readOutcome(vault, src);
-      // A row that is gone is never cached; a result is kept only if nothing was written while it was being read.
-      if (outcome !== null && (vault.selectValue('SELECT n FROM temp.parse_gen') as number) === generation && caches.get(vault) === cache) cache.byId.set(src.id, outcome);
-    }
-    if (outcome === null) { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason: reasonGone(src) }); continue; }
-    if (!outcome.ok) { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason: outcome.reason }); continue; }
-    switch (outcome.parsed.kind) {
-      case 'timeline': timeline.push(outcome.parsed.file); break;
-      case 'doordash': doordash.push(outcome.parsed.file); break;
-      case 'dashcam': dashcam.push(outcome.parsed.file); break;
-      case 'sms': sms.push(outcome.parsed.file); break;
-    }
-  }
-  // STO-02: answers in save order.
-  const { answers, labels, flexMarks, timeZone, vehicles, preserved } = readVaultInputs(vault);
-  return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks, vehicles, preserved }, answers };
-}
-
-const reasonGone = (src: StoredSource): string => (src.encoding === 'gzip' ? MSG_DAMAGED : 'The file is not valid UTF-8 text.');
-
-/** One row read, unpacked and parsed; null when the row is gone (a row that vanished between the list and the read counts as unreadable, as before). */
-async function readOutcome(vault: Database, src: StoredSource): Promise<Outcome | null> {
-  const row = readRawSourceById(vault, src.id);
-  if (row === null) return null;
-  let text: string;
-  try { text = await unpackText(row); } catch { return { ok: false, reason: reasonGone(src) }; }
-  const r = parseSource(src.kind, src.sha256, text);
-  return r.ok ? { ok: true, parsed: r.parsed } : { ok: false, reason: r.reason };
+  const { files, rejected } = await parseAll(listed, async (id) => readRawSourceById(vault, id), null);
+  // STO-02: answers in save order. Read in one step with their record, so the record names exactly what the run got.
+  const run = vaultRun(vault);
+  return { files, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: run.given, answers: run.answers, record: recordOf(run, vault) };
 }
 
 /** STO-03, STO-12: the vault's raw sources in import order, as the working DB records them (`size` is uncompressed). */
@@ -151,13 +152,24 @@ const vaultSources = (vault: Database): string => vault.selectValues("SELECT sha
 /** STO-03, STO-10: the working DB was computed from other raw sources than the vault holds now (a missing record counts). */
 export const isStale = (vault: Database, work: Database): boolean => readComputedSources(work) !== vaultSources(vault);
 
-/** STO-03: read every raw source and the vault, run the pipeline, then replace the working DB in one transaction. */
+/**
+ * STO-03: the vault's raw sources and inputs, a pipeline run by the pipeline worker (STO-16), then the working DB replaced in one transaction.
+ * It holds the request queue, as every run but a batched one does.
+ */
 export function recompute(vault: Database, work: Database, now: number): Promise<StorageStatus> {
   return guarded(work, now, () => runRecompute(vault, work, now));
 }
 
-/** STO-11: every run is marked before it starts and unmarked when it ends, by writeWork or by a throw. */
+/** STO-16 (c): the snapshot of the raw sources and the vault a run is computed from; synchronous, so nothing changes under it. */
+export function snapshot(vault: Database, now: number): RunJob {
+  const sources = listRawSources(vault);
+  const run = vaultRun(vault);
+  return { counter: rawWrites(vault), sources, given: run.given, answers: run.answers, record: recordOf(run, vault), now, version: PIPELINE_VERSION, records: sources.map(sourceRecord) };
+}
+
+/** STO-11: every run is marked before it starts and unmarked when it ends, by writeRows or by a throw. A storage-side run first waits for a batched one (STO-16). */
 export async function guarded<T>(work: Database, now: number, run: () => Promise<T>): Promise<T> {
+  await waitForBatch(work);
   startRun(work, now);
   try { return await run(); } finally {
     try { endRun(work); } catch { /* the mark stays: the next start will not repeat the run */ }
@@ -165,20 +177,27 @@ export async function guarded<T>(work: Database, now: number, run: () => Promise
 }
 
 async function runRecompute(vault: Database, work: Database, now: number): Promise<StorageStatus> {
-  const l = await load(vault);
-  const result = runPipeline({ ...l.files, given: l.given, answers: l.answers });
-  writeWork(work, result, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(result), buildRoadPlans(result));
-  dropObsoleteRoads(vault, result);
+  const job = snapshot(vault, now);
+  const done = await computerOf(vault).run(job);
+  writeRows(work, done.rows);
+  settleObsoleteRoads(vault, work, job, done.obsoleteRoads);
   return readStatus(vault, work);
 }
 
 /**
  * DIST-09, D-47 (4): delete the road answers whose every overlapping drive trip the dashcam now covers. They already change
- * nothing; a failed delete is retried by the next run.
+ * nothing; a failed delete is retried by the next run. STO-16 (c): the working DB's record leaves them out, so the deletion leaves nothing pending.
  */
-function dropObsoleteRoads(vault: Database, result: PipelineResult): void {
-  if (result.obsoleteRoads.length === 0) return;
-  try { vault.transaction(() => { for (const a of result.obsoleteRoads) deleteAnswer(vault, 'roads', answerKey('roads', a)); }); } catch { /* kept until the next run */ }
+export function settleObsoleteRoads(vault: Database, work: Database, job: Pick<RunJob, 'given' | 'answers' | 'record'>, keys: readonly string[]): void {
+  if (keys.length === 0) return;
+  // STO-16 (c): only while the vault still holds what the run read; otherwise the next run settles them.
+  if (vaultFingerprint(vault) !== job.record.inputs) return;
+  try { vault.transaction(() => { for (const k of keys) deleteAnswer(vault, 'roads', k); }); } catch { return; }
+  const gone = new Set(keys);
+  const answers = { ...job.answers, roads: job.answers.roads.filter((a) => !gone.has(answerKey('roads', a))) };
+  try {
+    writeInputsRecord(work, { inputs: hashRun({ given: job.given, answers }), applied: job.record.applied.filter(([kind, key]) => !(kind === 'roads' && gone.has(key))) });
+  } catch { /* the record stays: the answers read as pending until the next run */ }
 }
 
 export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt: number }
@@ -264,13 +283,13 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (proof === null) {
-    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, recordsOf(new Set(), new Map()), buildTracks(full), buildRoadPlans(full));
+    writeWork(work, full, l.rejected, PIPELINE_VERSION, now, recordsOf(new Set(), new Map()), buildTracks(full), buildRoadPlans(full), l.record);
     try { supersedeRawSources(vault, [], [], atCutoff); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff: { cut: [], removed: [] } }; }
     return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff };
   }
   // STO-03: without the removed files and with the trimmed files' new byte lengths.
   const records = recordsOf(remove, cut);
-  writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof), buildRoadPlans(proof));
+  writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof), buildRoadPlans(proof), l.record);
   const byTime = (ids: Iterable<string>): StoredSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   const summary = (r: StoredSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
   const replaced = byTime(remove), trimmed = byTime(cut.keys());
@@ -322,7 +341,11 @@ export async function startStorage(
   vault: Database, work: Database, now: number, onMigrating?: (done: number, total: number) => void, vacuumMinBytes = VACUUM_MIN_FREE_BYTES,
 ): Promise<StorageStatus> {
   migrateVault(vault);
-  if (runCutOff(work)) return readStatus(vault, work);
+  const st = runState(vault, work);
+  if (runCutOff(work)) { // STO-11: any mark stops every run on its own; only the notice depends on the kind (STO-16 d)
+    if (batchMark(work)) st.applyError = MSG_BATCH_CUT;
+    return readStatus(vault, work);
+  }
   let compressed = 0;
   if (vault.selectValue("SELECT count(*) FROM raw_source WHERE encoding = 'none'") as number > 0) compressed = await guarded(work, now, () => compressStored(vault, onMigrating));
   // STO-12: best effort, and only in a start whose pass compressed a row: a vacuum that kills the tab leaves STO-11's mark, so it is not retried

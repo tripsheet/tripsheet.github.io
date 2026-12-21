@@ -4,10 +4,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Item, Review, Trip } from '../../src/core/segment';
 import type { Vehicle } from '../../src/core/vehicles';
 import { addRawSource, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
-import { buildQueue, applyAnswer, readQueue, type QueueInput } from '../../src/worker/queue';
+import { buildQueue, applyAnswer as save, readQueue, type QueueInput } from '../../src/worker/queue';
+import type { StorageStatus } from '../../src/worker/protocol';
 import { recompute } from '../../src/worker/recompute';
 import { readWorkDay, readWorkDays } from '../../src/worker/days';
 import { memoryDb } from '../helpers/memoryDb';
+
+/** STO-16: a save runs nothing; these tests look at the results it leads to, so the run that applies the answers follows it. */
+const applyAnswer = async (...a: Parameters<typeof save>): Promise<StorageStatus> => { await save(...a); return recompute(a[0], a[1], a[2]); };
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw'; // one drive on 2026-03-02 (UTC)
 
 const car = (id: string): Vehicle => ({ id, name: `Car ${id}`, ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
@@ -22,7 +26,7 @@ const stopAt = (i: number): Item => ({ kind: 'stop', start: T0 + i * 2 * H - H, 
 describe('design 0033, 5.4: offers and one item per key', () => {
   const input = (items: Item[], extra: Partial<QueueInput> = {}): QueueInput => ({
     computedAt: 1, timeZone: 'UTC', items, others: [], homeEvidence: [],
-    days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
+    days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, start: 0, end: 0, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
     weeks: [], stored: [], sources: new Map(), vehicles: [car('a'), car('b')],
     periods: [{ id: 'p', vehicle: 'a', first: '2026-03-05', last: '2026-03-05' }], ...extra,
   });
