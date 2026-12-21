@@ -25,7 +25,7 @@ GitHub Pages (static files)
 | Path | What lives there | Rules |
 | --- | --- | --- |
 | src/core | Domain model and processing rules | Pure: no DOM, network, storage, clock, randomness |
-| src/worker | The storage worker: holds the single-tab lock, opens SQLite, parses raw sources and runs the pipeline (design 0020) | Thin glue around src/core and src/storage |
+| src/worker | The storage worker: holds the single-tab lock, opens SQLite and serves the page's requests (design 0020). The pipeline worker (`pipeline.worker.ts`, started by the storage worker; design 0060, STO-16) parses raw sources, keeps each file's parse result between runs (STO-11) and runs the pipeline, so the storage worker keeps reading and saving while a run goes on; it asks the storage worker for one raw row at a time and never touches a database. The same code (`compute.ts`) runs in the storage worker where a worker cannot start one | Thin glue around src/core and src/storage |
 | src/storage | SQLite on OPFS: vault, raw sources, working DB, import/export; `persist()` | Only layer that touches storage |
 | src/services | Shared client for external services | Rate limits, cache in the vault, usage policies |
 | src/ai | Assistant tools and model adapters | Read-only or propose-only tools |
@@ -46,6 +46,9 @@ Folders appear when the first code needs them; do not create empty structure ahe
   opened only by the storage worker; the page talks to it through typed messages (src/worker/protocol.ts).
 - `PIPELINE_VERSION` is a constant in src/core/pipeline.ts. When the stored version differs, the app drops the working
   DB and recomputes. A "Recompute from scratch" button does the same on demand (STO-03).
+- Saving an answer runs nothing (design 0060, D-83, STO-16): the answers are pending until one whole run applies them, started
+  3 minutes after the last save, when the user leaves the day view, on "Apply now", when the report or the IRS log opens, and
+  when storage opens. The working DB records the vault inputs its run read, so what is pending is exact and survives a reload.
 - The vault's schema version is SQLite's `user_version`; migrations are append-only (STO-04).
 - User answers are keyed to source facts (an order ID, a time window plus place), not to IDs of computed
   stops, so they survive recomputation (STO-02).
@@ -108,9 +111,9 @@ If a single user's history would exceed a policy, the fallback is a provider wit
 - CSP is shipped as a meta tag at build time (GitHub Pages cannot send headers). Hosts are added one by
   one with a reason.
 - The meta CSP does not bind the same-origin map worker (workers get no policy from a page meta tag, and GitHub Pages
-  sends no headers), so `worker-src` is only advisory. The same holds for the storage worker, the only
+  sends no headers), so `worker-src` is only advisory (`'self'` also covers the pipeline worker, which the storage worker starts). The same holds for the storage worker, the only
   place SQLite's WASM is compiled, so `script-src` should need no `'wasm-unsafe-eval'` (design 0020).
-  The storage worker must never do network I/O: all network goes through the shared client on the main
+  The storage worker and the pipeline worker must never do network I/O: all network goes through the shared client on the main
   thread (a test scans src/worker and src/storage). If SQLite ever moves to the main thread or to a
   `blob:` worker, `script-src` needs `'wasm-unsafe-eval'` (and `worker-src` needs `blob:`) after a CSP review.
 - Browser storage belongs to the whole origin, not to a path. Tripsheet is the only GitHub Pages site
