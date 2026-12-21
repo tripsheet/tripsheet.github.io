@@ -1,7 +1,7 @@
 // One import action on the worker's databases (design 0025; SRC-10, STO-10). No browser APIs beyond Web Crypto
 // and Intl, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { checkDashcamRetention, type DashcamFacts } from '../core/dashcam';
+import { checkDashcamRetention, type DashcamSummary } from '../core/dashcam';
 import { before } from '../core/cleanup';
 import { cutSource, VOTE_WINDOW_MS } from '../core/history';
 import { TL_TEXT, type Activity, type DayRange } from '../core/timeline';
@@ -360,7 +360,7 @@ export function importSummary(vault: Database, work: Database, now: number, repl
   for (const e of unattached) orders.add(e.order);
   const days = [...new Set(unattached.map((e) => day(e.time)))].sort();
   const facts = readOutput<{ activities: Activity[] }>(work, 'facts');
-  const dashcam = readOutput<DashcamFacts>(work, 'dashcam');
+  const dashcam = readOutput<DashcamSummary>(work, 'dashcam');
   const retention = dashcam ? checkDashcamRetention(dashcam, facts?.activities ?? [], now, timeZone) : { remind: false, newestFix: null, daysWithoutDashcam: [] };
   return {
     timeZone, stored, range, stops, trips, orders: orders.size,

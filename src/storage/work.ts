@@ -1,5 +1,6 @@
 // The working DB (design 0020; STO-03): disposable, rebuilt whole, no migrations.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import type { DashcamSummary } from '../core/dashcam';
 import type { PipelineResult } from '../core/pipeline';
 import type { RoadPlan } from '../core/road';
 
@@ -27,6 +28,8 @@ export function writeWork(work: Database, result: PipelineResult, rejected: read
   const { items, ...rest } = result;
   const outputs: Record<string, unknown> = { ...rest };
   if (rest.facts) { const { track: _track, positions: _positions, droppedPositions: _dropped, ...facts } = rest.facts; outputs.facts = facts; }
+  // STO-03 (issue #267): every dashcam fix is in the raw files; the periods are stored without them (192 MB of JSON on a full history).
+  if (rest.dashcam) outputs.dashcam = { ...rest.dashcam, periods: rest.dashcam.periods.map(({ fixes: _f, droppedFixes: _d, ...p }) => p) } satisfies DashcamSummary;
   work.transaction(() => {
     for (const name of work.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
       work.exec(`DROP TABLE "${String(name).replaceAll('"', '""')}"`);

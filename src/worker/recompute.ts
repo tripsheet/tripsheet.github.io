@@ -62,9 +62,39 @@ export const sourceRecord = (s: { sha256: string; size: number }): string => `${
 /** STO-12: the fixed text for a compressed row that does not decompress to UTF-8 text. */
 export const MSG_DAMAGED = 'The stored copy of this file is damaged and cannot be read.';
 
+/** What one raw source gave: its parsed file, or the fixed reason it was left out (STO-01). */
+type Outcome = { ok: true; parsed: ParsedFile } | { ok: false; reason: string };
+
+/**
+ * STO-11 (design 0059): the parse results kept between runs of one vault connection. `generation` is the value of the write
+ * counter they were made under; any write of a raw source row changes the counter and empties the cache before the next use.
+ */
+interface ParseCache { generation: number; byId: Map<number, Outcome> }
+const caches = new WeakMap<Database, ParseCache>();
+
+/** STO-11: TEMP triggers add 1 to a counter at every insert, update and delete of a raw source row, by any path (the way STO-08's triggers catch every answer write). */
+const COUNTER_TRIGGERS = ['insert', 'update', 'delete'] as const;
+function writeCounter(vault: Database): { generation: number; fresh: boolean } {
+  const have = vault.selectValue("SELECT count(*) FROM sqlite_temp_master WHERE name IN ('parse_gen', 'parse_gen_insert', 'parse_gen_update', 'parse_gen_delete')") as number;
+  let fresh = false;
+  if (have !== 4) { // the counter or a trigger is missing: no cached result can be trusted
+    fresh = true;
+    vault.exec('CREATE TEMP TABLE IF NOT EXISTS parse_gen (n INTEGER NOT NULL) STRICT');
+    if (vault.selectValue('SELECT count(*) FROM temp.parse_gen') === 0) vault.exec('INSERT INTO temp.parse_gen (n) VALUES (0)');
+    for (const op of COUNTER_TRIGGERS) {
+      const on = op === 'delete' ? 'DELETE' : op === 'insert' ? 'INSERT' : 'UPDATE';
+      vault.exec(`CREATE TEMP TRIGGER IF NOT EXISTS parse_gen_${op} AFTER ${on} ON main.raw_source BEGIN UPDATE temp.parse_gen SET n = n + 1; END`);
+    }
+    vault.exec('UPDATE temp.parse_gen SET n = n + 1');
+  }
+  return { generation: vault.selectValue('SELECT n FROM temp.parse_gen') as number, fresh };
+}
+
 /**
  * STO-01, STO-02, STO-11, STO-12: read every raw source (import order, one at a time) and the vault. The rows are listed
  * without bytes and read by id, so no SQLite statement is open across an await; a row's bytes and text are dropped once parsed.
+ * STO-11 (design 0059): a row's outcome is kept for the next run while no raw source row was written; the file arrays are built
+ * fresh in every call, so a caller that replaces or filters them never touches the cache.
  */
 export async function load(vault: Database): Promise<Loaded> {
   const timeline: TimelineFile[] = [];
@@ -73,28 +103,46 @@ export async function load(vault: Database): Promise<Loaded> {
   const sms: SmsFile[] = [];
   const rejected: RejectedSource[] = [];
   const stored = new Map<string, StoredSource>();
+  const { generation, fresh } = writeCounter(vault);
+  let cache = caches.get(vault);
+  if (cache === undefined || fresh || cache.generation !== generation) {
+    cache?.byId.clear(); // before any new parse, so memory never holds old and new results together
+    cache = { generation, byId: new Map() };
+    caches.set(vault, cache);
+  }
   // STO-01: import order; the file id is the SHA-256 (SRC-05); a rejected file is left out and listed.
   for (const src of listRawSources(vault)) {
     stored.set(src.sha256, src);
-    const reject = (reason: string): void => { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason }); };
-    const row = readRawSourceById(vault, src.id);
-    let text: string;
-    try {
-      if (row === null) throw new Error('gone');
-      text = await unpackText(row);
-    } catch { reject(src.encoding === 'gzip' ? MSG_DAMAGED : 'The file is not valid UTF-8 text.'); continue; }
-    const r = parseSource(src.kind, src.sha256, text);
-    if (!r.ok) { reject(r.reason); continue; }
-    switch (r.parsed.kind) {
-      case 'timeline': timeline.push(r.parsed.file); break;
-      case 'doordash': doordash.push(r.parsed.file); break;
-      case 'dashcam': dashcam.push(r.parsed.file); break;
-      case 'sms': sms.push(r.parsed.file); break;
+    let outcome: Outcome | null | undefined = cache.byId.get(src.id);
+    if (outcome === undefined) {
+      outcome = await readOutcome(vault, src);
+      // A row that is gone is never cached; a result is kept only if nothing was written while it was being read.
+      if (outcome !== null && (vault.selectValue('SELECT n FROM temp.parse_gen') as number) === generation && caches.get(vault) === cache) cache.byId.set(src.id, outcome);
+    }
+    if (outcome === null) { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason: reasonGone(src) }); continue; }
+    if (!outcome.ok) { rejected.push({ sha256: src.sha256, fileName: src.fileName, reason: outcome.reason }); continue; }
+    switch (outcome.parsed.kind) {
+      case 'timeline': timeline.push(outcome.parsed.file); break;
+      case 'doordash': doordash.push(outcome.parsed.file); break;
+      case 'dashcam': dashcam.push(outcome.parsed.file); break;
+      case 'sms': sms.push(outcome.parsed.file); break;
     }
   }
   // STO-02: answers in save order.
   const { answers, labels, flexMarks, timeZone, vehicles, preserved } = readVaultInputs(vault);
   return { files: { timeline, doordash, dashcam, sms }, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: { timeZone, labels, flexMarks, vehicles, preserved }, answers };
+}
+
+const reasonGone = (src: StoredSource): string => (src.encoding === 'gzip' ? MSG_DAMAGED : 'The file is not valid UTF-8 text.');
+
+/** One row read, unpacked and parsed; null when the row is gone (a row that vanished between the list and the read counts as unreadable, as before). */
+async function readOutcome(vault: Database, src: StoredSource): Promise<Outcome | null> {
+  const row = readRawSourceById(vault, src.id);
+  if (row === null) return null;
+  let text: string;
+  try { text = await unpackText(row); } catch { return { ok: false, reason: reasonGone(src) }; }
+  const r = parseSource(src.kind, src.sha256, text);
+  return r.ok ? { ok: true, parsed: r.parsed } : { ok: false, reason: r.reason };
 }
 
 /** STO-03, STO-12: the vault's raw sources in import order, as the working DB records them (`size` is uncompressed). */

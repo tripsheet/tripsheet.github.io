@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
 import { activityMeters, pathMeters, pointsIn } from '../../src/core/track';
-import { buildTimeline, checkTimeline, findRuns, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline, findRuns, overlapsRange, sortRanges, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { assignVehicles } from '../../src/core/vehicles';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
@@ -1099,4 +1099,35 @@ describe('Conventions, SEG-06, DIST-11: raw positions never build (D-54, critica
       expect([visit.start, visit.end]).toEqual([plain.start, plain.end]); // the trip's ends are not stretched
     });
   }
+});
+
+// Issue #267: the binary search must give the answer of the plain scan over every stop.
+describe('overlapsRange (SEG-11, issue #267)', () => {
+  const bruteForce = (xs: readonly { start: number; end: number }[], s: number, e: number) => xs.some((x) => x.start < e && x.end > s);
+  const tables = {
+    none: [],
+    one: [{ start: 10, end: 20 }],
+    // A long stop that contains later short ones: the running maximum matters.
+    longThenShort: [{ start: 0, end: 100 }, { start: 10, end: 20 }, { start: 30, end: 40 }],
+    // Given out of order.
+    shuffled: [{ start: 50, end: 60 }, { start: 0, end: 5 }, { start: 20, end: 30 }, { start: 10, end: 90 }],
+    touching: [{ start: 10, end: 20 }, { start: 20, end: 30 }],
+    same: [{ start: 10, end: 20 }, { start: 10, end: 20 }],
+  };
+  const edges = [-5, 0, 4, 5, 6, 9, 10, 11, 19, 20, 21, 29, 30, 31, 40, 49, 50, 60, 61, 89, 90, 100, 101];
+  for (const [name, table] of Object.entries(tables)) {
+    it(`matches the scan for every query: ${name}`, () => {
+      const sorted = sortRanges(table);
+      for (const s of edges) for (const e of edges) {
+        if (e < s) continue;
+        expect(overlapsRange(sorted, s, e), `${name} (${s}, ${e})`).toBe(bruteForce(table, s, e));
+      }
+    });
+  }
+  it('treats a stop ending exactly at s or starting exactly at e as no overlap', () => {
+    const sorted = sortRanges([{ start: 10, end: 20 }]);
+    expect(overlapsRange(sorted, 20, 30)).toBe(false);
+    expect(overlapsRange(sorted, 0, 10)).toBe(false);
+    expect(overlapsRange(sorted, 19, 30)).toBe(true);
+  });
 });
