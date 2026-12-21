@@ -7,6 +7,7 @@ import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } f
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
 import { caseText, dateText, historyNotice, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
 import { PART_V } from './Setup';
+import { useApplyGate } from './useApplyGate';
 import './golden.css';
 import './report.css';
 
@@ -218,7 +219,9 @@ export function Report() {
   const reload = useCallback((): void => {
     getReport().then((r) => { setError(null); setOpen(null); setIndex(r); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
-  useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
+  // STO-16 (g): no figures while answers are pending: a run is asked for first; after a failure the previous figures show, marked out of date.
+  const gate = useApplyGate(state);
+  useEffect(() => { if (state.kind === 'ready' && !gate.waiting) reload(); }, [state.kind, computedAt, gate.waiting, reload]);
 
   const years = index ? [...index.years].sort((a, b) => b.year - a.year) : [];
   const y = years.find((x) => x.year === year) ?? years[0];
@@ -231,9 +234,12 @@ export function Report() {
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
-      {index?.history ? <p role="note">{historyNotice(index.history, index.timeZone)}</p> : null}
-      {index && years.length === 0 ? <p>No results yet. Import files on the home page.</p> : null}
-      {ctx && y ? (
+      {gate.waiting ? <p role="status">Applying your latest answers...</p> : null}
+      {gate.failed !== null ? <p className="err" role="alert">{gate.failed}{' '}<button type="button" onClick={gate.retry}>Try again</button></p> : null}
+      {gate.failed !== null ? <p role="note">Out of date: your latest answers are not in these figures.</p> : null}
+      {!gate.waiting && index?.history ? <p role="note">{historyNotice(index.history, index.timeZone)}</p> : null}
+      {!gate.waiting && index && years.length === 0 ? <p>No results yet. Import files on the home page.</p> : null}
+      {!gate.waiting && ctx && y ? (
         <>
           <div className="bar">
             <select aria-label="Tax year" value={y.year} onChange={(e) => { setYear(Number(e.target.value)); setOpen(null); }}>

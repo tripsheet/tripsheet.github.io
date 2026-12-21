@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { logCsv } from '../core/log';
 import type { LogPage, ReportIndex } from '../worker/protocol';
 import { downloadText, getLog, getReport, watchStorage, type StorageState } from '../worker/client';
+import { useApplyGate } from './useApplyGate';
 import { historyNotice, localYear, mi, monthDay, noticesOf, percent, plural, usd } from './reportText';
 import './golden.css';
 import './report.css';
@@ -32,7 +33,9 @@ export function Log({ year }: { year: number }) {
     };
     load(3);
   }, [year]);
-  useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
+  // STO-16 (g): no figures while answers are pending; after a failure the previous ones show, marked out of date, with print and CSV off.
+  const gate = useApplyGate(state);
+  useEffect(() => { if (state.kind === 'ready' && !gate.waiting) reload(); }, [state.kind, computedAt, gate.waiting, reload]);
 
   const log = page?.log ?? null;
   const y = index?.years.find((x) => x.year === year) ?? null;
@@ -47,13 +50,16 @@ export function Log({ year }: { year: number }) {
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
       <h1>IRS mileage log, {year}</h1>
-      {page?.history && tz !== '' ? <p className="note">{historyNotice(page.history, tz)}</p> : null}
-      {page !== null && log === null ? <p>No results for {year}. {page.history !== null && year < Number(page.history.date.slice(0, 4)) ? 'This year is before the history cutoff.' : 'Import files on the home page.'}</p> : null}
-      {log !== null && y !== null && index !== null ? (
+      {gate.waiting ? <p role="status">Applying your latest answers...</p> : null}
+      {gate.failed !== null ? <p className="err" role="alert">{gate.failed}{' '}<button type="button" onClick={gate.retry}>Try again</button></p> : null}
+      {gate.failed !== null ? <p role="note">Out of date: your latest answers are not in these figures.</p> : null}
+      {!gate.waiting && page?.history && tz !== '' ? <p className="note">{historyNotice(page.history, tz)}</p> : null}
+      {!gate.waiting && page !== null && log === null ? <p>No results for {year}. {page.history !== null && year < Number(page.history.date.slice(0, 4)) ? 'This year is before the history cutoff.' : 'Import files on the home page.'}</p> : null}
+      {!gate.waiting && log !== null && y !== null && index !== null ? (
         <>
           <div className="bar noprint">
-            <button type="button" onClick={() => window.print()}>Print or save as PDF</button>
-            <button type="button" disabled={log.rows.length === 0} onClick={() => downloadText(logCsv(log.rows), 'text/csv;charset=utf-8', `tripsheet-irs-log-${year}.csv`)}>Download CSV</button>
+            <button type="button" disabled={gate.pending} onClick={() => window.print()}>Print or save as PDF</button>
+            <button type="button" disabled={gate.pending || log.rows.length === 0} onClick={() => downloadText(logCsv(log.rows), 'text/csv;charset=utf-8', `tripsheet-irs-log-${year}.csv`)}>Download CSV</button>
           </div>
           {y.inReview.trips > 0 ? <p className="notice noprint"><a href="#review">{plural(y.inReview.trips, 'trip')} ({mi(y.inReview.miles)} mi) still in review {y.inReview.trips === 1 ? 'is' : 'are'} not in this log. Review</a></p> : null}
           {noticesOf(y, index).map((n, i) => <p key={i} className="notice noprint"><a href={n.href}>{n.text}</a></p>)}
