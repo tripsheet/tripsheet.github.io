@@ -1,9 +1,13 @@
 // The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62): view, print to PDF, CSV.
 // Destinations are store names and labels (file or user text): rendered as React text only (CLAUDE.md rule 7).
-import { useCallback, useEffect, useState } from 'react';
-import { logCsv } from '../core/log';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { logCsv, withPlace, type Place } from '../core/log';
+import { services } from '../services';
+import { cellOf, reversePath } from '../services/nominatim';
+import type { ServiceFailure } from '../services/client';
 import type { LogPage, ReportIndex } from '../worker/protocol';
 import { downloadText, getLog, getReport, watchStorage, type StorageState } from '../worker/client';
+import { cellPaths, lookupPlaces } from './placeNames';
 import { useApplyGate } from './useApplyGate';
 import { historyNotice, localYear, mi, monthDay, noticesOf, percent, plural, usd } from './reportText';
 import './golden.css';
@@ -38,6 +42,30 @@ export function Log({ year }: { year: number }) {
   useEffect(() => { if (state.kind === 'ready' && !gate.waiting) reload(); }, [state.kind, computedAt, gate.waiting, reload]);
 
   const log = page?.log ?? null;
+  // LOC-06 (e), (f), design 0061: place names are looked up one cell at a time only while this view shows rows, and stop on leaving.
+  const [places, setPlaces] = useState<ReadonlyMap<string, Place>>(new Map());
+  const [lookup, setLookup] = useState<{ running: boolean; failure: ServiceFailure | null }>({ running: false, failure: null });
+  const [attempt, setAttempt] = useState(0);
+  const paths = useMemo(() => (log && !gate.waiting ? cellPaths(log.rows) : []), [log, gate.waiting]);
+  useEffect(() => {
+    if (paths.length === 0) return;
+    const stop = new AbortController();
+    let found = new Map<string, Place>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const flush = (): void => { timer = null; const got = found; found = new Map(); setPlaces((prev) => new Map([...prev, ...got])); };
+    setLookup({ running: true, failure: null });
+    void lookupPlaces(paths, places, (r) => services.request(r), (path, place) => { found.set(path, place); timer ??= setTimeout(flush, 300); }, stop.signal).then((failure) => {
+      if (stop.signal.aborted) return;
+      if (timer !== null) { clearTimeout(timer); flush(); }
+      setLookup({ running: false, failure });
+    });
+    return () => { stop.abort(); if (timer !== null) clearTimeout(timer); };
+    // `places` is read once at the start: names found since are added through setPlaces, and a new list restarts the loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paths, attempt]);
+  const rows = useMemo(() => (log?.rows ?? []).map((r) => ({ ...r, destination: withPlace(r, r.at ? places.get(reversePath(cellOf(r.at))) : undefined) })), [log, places]);
+  const looked = rows.some((r, i) => r.destination !== log!.rows[i]!.destination);
+  const done = paths.filter((p) => places.has(p)).length;
   const y = index?.years.find((x) => x.year === year) ?? null;
   const tz = index?.timeZone ?? '';
   const intervals = index && y ? index.intervals.filter((iv) => localYear(iv.from.at, tz) <= year && year <= localYear(iv.to.at, tz)) : [];
@@ -59,21 +87,24 @@ export function Log({ year }: { year: number }) {
         <>
           <div className="bar noprint">
             <button type="button" disabled={gate.pending} onClick={() => window.print()}>Print or save as PDF</button>
-            <button type="button" disabled={gate.pending || log.rows.length === 0} onClick={() => downloadText(logCsv(log.rows), 'text/csv;charset=utf-8', `tripsheet-irs-log-${year}.csv`)}>Download CSV</button>
+            <button type="button" disabled={gate.pending || log.rows.length === 0} onClick={() => downloadText(logCsv(rows), 'text/csv;charset=utf-8', `tripsheet-irs-log-${year}.csv`)}>Download CSV</button>
           </div>
           {y.inReview.trips > 0 ? <p className="notice noprint"><a href="#review">{plural(y.inReview.trips, 'trip')} ({mi(y.inReview.miles)} mi) still in review {y.inReview.trips === 1 ? 'is' : 'are'} not in this log. Review</a></p> : null}
           {noticesOf(y, index).map((n, i) => <p key={i} className="notice noprint"><a href={n.href}>{n.text}</a></p>)}
+          {lookup.running && done < paths.length ? <p className="note noprint" role="status">Place names: {done} of {paths.length} looked up</p> : null}
+          {lookup.failure !== null ? <p className="err noprint" role="alert">{lookup.failure.message}{' '}<button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p> : null}
           <p className="note">Dates are local dates in {tz}. Only trips that are clearly business are listed.</p>
           {log.rows.length === 0 ? <p>No business trips in {year}.</p> : (
             <table className="rowsTable">
               <thead><tr><th>Date</th><th>Destination</th><th>Business purpose</th><th className="num">Miles</th></tr></thead>
               <tbody>
-                {log.rows.map((r) => (
+                {rows.map((r) => (
                   <tr key={r.seq}><td>{r.date}</td><td>{r.destination}</td><td>{r.purpose}</td><td className="num">{mi(r.miles)}</td></tr>
                 ))}
               </tbody>
             </table>
           )}
+          {looked ? <p className="note">Place names © <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">OpenStreetMap contributors</a></p> : null}
           <section>
             <h2>Totals {year}</h2>
             <ul className="lines">

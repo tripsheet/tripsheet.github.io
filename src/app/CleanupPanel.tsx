@@ -78,7 +78,7 @@ export function CleanupPanel({ disabled, onRunning }: { disabled: boolean; onRun
           <p><button type="button" disabled={off || !menu.current || menu.cutoff !== null || menu.facts === 0} style={button} onClick={() => check({ facts: true })}>Remove kept facts…</button></p>
           {/* D-78 (issue #19): the saved answers of map services hold positions; removing history leaves them, this clears them all. */}
           <h4>Saved map answers</h4>
-          <p>Answers from map services (road distances you asked for) are saved so the same question is not sent twice. They hold positions of your trips. Clearing them changes no result: a distance you accepted stays, and asking again sends a new request.</p>
+          <p>Answers from map services (road distances you asked for, and the city and neighborhood names in the mileage log) are saved so the same question is not sent twice. They hold positions of your trips. Clearing them changes no figure: a distance you accepted stays, and asking again sends a new request; the log looks its place names up again the next time you open it.</p>
           <p><button type="button" disabled={off} style={button} onClick={() => job(async () => { const n = await clearMapAnswers(); setMessage(n === 0 ? 'No saved map answers.' : `Cleared ${n} saved map answer${n === 1 ? '' : 's'}.`); })}>Clear saved map answers</button></p>
         </>
       ) : null}
