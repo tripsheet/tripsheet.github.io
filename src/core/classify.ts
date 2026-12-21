@@ -337,6 +337,16 @@ export function classify(input: ClassifyInput): Item[] {
     const hi = ds !== undefined ? ds - 1 : o.delivery <= items[0]!.start ? 0 : n - 2;
     for (let k = lo; k <= hi; k += 2) hand[k]!.push(o.id);
   }
+  // CLS-07 to CLS-09 (D-82, design 0058): a home stop fences the 3 h proximity window. An event at or before the arrival of the
+  // latest home stop at or before index i, or at or after the departure of the earliest home stop at or after it, is on the
+  // other side of home (as CAN-05 tests it); events during the home stay still count.
+  const homeArrival: number[] = new Array(n).fill(-Infinity), homeDeparture: number[] = new Array(n).fill(Infinity);
+  for (let i = 0; i < n; i++) homeArrival[i] = home[i] ? items[i]!.start : i > 0 ? homeArrival[i - 1]! : -Infinity;
+  for (let i = n - 1; i >= 0; i--) homeDeparture[i] = home[i] ? items[i]!.end : i < n - 1 ? homeDeparture[i + 1]! : Infinity;
+  /** An order event in [a, b] on trip k's side of home. */
+  const anyNear = (k: number, a: number, b: number): boolean => anyIn(Math.max(a, homeArrival[k - 1]! + 1), Math.min(b, homeDeparture[k + 1]! - 1));
+  const fenced = (k: number): boolean => anyIn(items[k]!.start - NEAR_EVENT_MS, items[k]!.end + NEAR_EVENT_MS) && !anyNear(k, items[k]!.start - NEAR_EVENT_MS, items[k]!.end + NEAR_EVENT_MS);
+  const cls08 = (k: number): Res => ({ value: 'personal', confidence: CONFIDENT_PERSONAL, evidence: [ev('CLS-08', fenced(k) ? 'no order event within 3 hours before or after the trip on its side of home (D-82)' : 'no order event within 3 hours before or after the trip')], rule: 'CLS-08', reviews: [] });
   const spanHas = (t: number): boolean => sessions.some((s) => s.start <= t && t <= s.end);
   const tripInSpan = (k: number): boolean => sessions.some((s) => s.start <= items[k]!.start && items[k]!.end <= s.end);
   const stopInSpan = (i: number, s: Session): boolean => s.start <= items[i]!.end && items[i]!.start <= s.end;
@@ -406,9 +416,9 @@ export function classify(input: ClassifyInput): Item[] {
         // CLS-01 reading (design 0015): the trip into the first pickup that starts too early falls to CLS-08 or CLS-09; CLS-02 must not take it.
         if (k + 1 === p) {
           const t = items[k]!;
-          toDash.set(k, anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)
+          toDash.set(k, anyNear(k, t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)
             ? asked('unknown', 'CLS-09', 'the drive to the first pickup starts more than 3 hours before it', t, 'What was this drive? The first pickup of the dash came more than 3 hours after it started.')
-            : { value: 'personal', confidence: CONFIDENT_PERSONAL, evidence: [ev('CLS-08', 'no order event within 3 hours before or after the trip')], rule: 'CLS-08', reviews: [] });
+            : cls08(k));
         }
         continue;
       }
@@ -499,7 +509,7 @@ export function classify(input: ClassifyInput): Item[] {
 
   // ---- Pass 3: base category, first match wins ----
   const cat = new Map<number, Res>();
-  const near3h = (k: number): boolean => anyIn(items[k]!.start - NEAR_EVENT_MS, items[k]!.start) || anyIn(items[k]!.end, items[k]!.end + NEAR_EVENT_MS);
+  const near3h = (k: number): boolean => anyNear(k, items[k]!.start - NEAR_EVENT_MS, items[k]!.start) || anyNear(k, items[k]!.end, items[k]!.end + NEAR_EVENT_MS);
   const base = (k: number, skipRefuel = false): Res => {
     const t = tripOf(k), S = k - 1, E = k + 1;
     const m14 = skipRefuel ? undefined : refuel.get(k); if (m14) return m14;
@@ -520,18 +530,16 @@ export function classify(input: ClassifyInput): Item[] {
     // CLS-07
     const v = nearVenue(stopOf(E).position.value)[0];
     if (v && gasAt[E] === null && t.end - t.start < CANCEL_TRIP_MS && near3h(k)) {
-      const bracketed = anyIn(t.start - BRACKET_MS, t.start) && anyIn(t.end, t.end + BRACKET_MS) && !home[E];
+      const bracketed = anyNear(k, t.start - BRACKET_MS, t.start) && anyNear(k, t.end, t.end + BRACKET_MS) && !home[E];
       const note = `ends ${distanceText(v.meters)} from ${v.store}, no order in hand, an order event within 3 hours`;
       return bracketed
         ? { value: 'cancelled_order', confidence: WEAK, evidence: [ev('CLS-07', `${note}; order events within 15 min on both sides`)], rule: 'CLS-07', reviews: [] }
         : asked('cancelled_order', 'CLS-07', note, t, `Did you drive to ${v.store} for an order that was cancelled? ${distanceText(haversineMeters(stopOf(S).position.value, stopOf(E).position.value))}, no order event for it.`);
     }
     // CLS-08
-    if (!anyIn(t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)) {
-      return { value: 'personal', confidence: CONFIDENT_PERSONAL, evidence: [ev('CLS-08', 'no order event within 3 hours before or after the trip')], rule: 'CLS-08', reviews: [] };
-    }
+    if (!anyNear(k, t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)) return cls08(k);
     // CLS-09
-    return asked('unknown', 'CLS-09', 'an order event within 3 hours but no session context', t, 'What was this drive? An order event lies within 3 hours but nothing explains the trip.');
+    return asked('unknown', 'CLS-09', 'an order event within 3 hours on the trip\'s side of home but no session context', t, 'What was this drive? An order event lies within 3 hours but nothing explains the trip.');
   };
   for (const k of drives) cat.set(k, base(k));
 
