@@ -72,7 +72,7 @@ export async function cutAll(
   }
 }
 
-/** STO-13 (a): what each year's removal would free, "about": per file, the stored bytes of the units before T. Read-only; no pipeline run. */
+/** STO-13 (a): what each year's removal would free, "about": per file, the stored bytes of the units before T. Read-only; it runs only the pipeline's dashcam step (design 0059). */
 export async function planHistory(vault: Database, work: Database, now: number): Promise<HistoryPlan> {
   const inputs = readVaultInputs(vault);
   const cutoff = cutoffMs(inputs);

@@ -61,7 +61,7 @@ Exact texts are in docs/spec/RULES.md.
   `ClockPeriod` without `fixes` and `droppedFixes`. New type `DashcamSummary` in
   src/core/dashcam.ts. Measured size: 192 MB of JSON before, well under 1 MB after.
 - **Worker memory** (src/worker/recompute.ts, not stored): a parse cache per open vault
-  connection, `WeakMap<Database, { generation, byRowId: Map<number, ParsedFile | reason> }>`.
+  connection, `WeakMap<Database, { generation, byId: Map<number, ParsedFile | reason> }>`.
 - **Vault connection** (not stored, not exported, no migration): a `temp` table holding one
   counter, and `TEMP` triggers on `main.raw_source` (after insert, update, delete) that add 1
   to it. Any write of a raw source row, by any path, bumps the counter, the way STO-08's

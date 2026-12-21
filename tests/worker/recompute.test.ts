@@ -384,7 +384,10 @@ describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
     await recompute(vault, work, 1000);
     const k = weakKey();
     putAnswer(vault, 'clock', { ...k, offsetMs: 3 * 3_600_000 });
-    deepFreeze((await load(vault)).files); // the cached files: an in-place change by the pipeline now throws
+    const first = await load(vault);
+    deepFreeze(first.files); // the cached files: an in-place change by the pipeline now throws
+    // The warm load reuses the parsed objects: no read, no parse.
+    expect((await load(vault)).files.dashcam[0]).toBe(first.files.dashcam[0]);
     await recompute(vault, work, 2000);
     const cold = await reopen();
     await recompute(cold.vault, cold.work, 2000);
@@ -397,7 +400,7 @@ describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
     addAll();
     await recompute(vault, work, 1000);
     const before = tables(work);
-    const sizeBefore = (await load(vault)).files.dashcam.length;
+    const parsedBefore = (await load(vault)).files.dashcam[0];
     const row = vault.selectObject("SELECT id FROM raw_source WHERE kind = 'doordash'")!;
     const cut = enc(orders.split('\n').slice(0, 3).join('\n') + '\n');
     vault.exec({ sql: 'UPDATE raw_source SET bytes = ?, size = ? WHERE id = ?', bind: [cut, cut.length, row.id as number] });
@@ -406,7 +409,8 @@ describe('the parse cache (STO-11, STO-03; design 0059; issue #267)', () => {
     await recompute(cold.vault, cold.work, 2000);
     expect(tables(work)).toEqual(tables(cold.work));
     expect(tables(work)).not.toEqual(before);
-    expect((await load(vault)).files.dashcam.length).toBe(sizeBefore);
+    // The whole cache was dropped: even the unchanged dashcam file was parsed again.
+    expect((await load(vault)).files.dashcam[0]).not.toBe(parsedBefore);
   });
 
   it('3 a transaction that writes a raw row and throws leaves the next run equal to a cold one', async () => {
