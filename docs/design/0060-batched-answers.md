@@ -174,7 +174,7 @@ worker (blocking, as today). Node tests use it too.
   equal): replace silently, keeping the selected row, marking and placing, each shifted by
   the change in the day's first seq. Otherwise replace, clear the modes, and show "This
   day just changed: your answers were applied." If the day key is gone, open the day whose
-  range holds the old day's first start (else the nearest earlier day) with that notice.
+  range holds the end of the old day's opening stop (else the nearest earlier day) with that notice.
   A pure helper in src/app decides this.
 - Review page: reloads on `computedAt`, with "Your answers were applied; the list was
   updated." "Recomputing..." goes.
@@ -254,7 +254,7 @@ Golden impact: none. Same pipeline, same rows; `npm run golden` must show no cha
   fingerprints as the run's snapshot.
 - STO-13's removal and STO-15's commit write the record of their own run (`given` with the new preserved facts) into the working DB;
   nothing adopts the vault's inputs afterwards. They, the history plan and an import wait for a batched run first.
-- `WorkDaySummary` gains `start` and `end`; the open day is replaced by the day holding its first item's start.
+- `WorkDaySummary` gains `start` and `end`; the open day is replaced by the day holding its opening stop's end (the time its key is named by; the start moves with answers on the previous day, review of the fixes).
 - Items with an answer waiting are not open (Next to review, weekly counts).
 
 ## 8. Open questions

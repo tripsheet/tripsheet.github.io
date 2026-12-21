@@ -14,8 +14,8 @@ export function refreshDay(old: Shown, fresh: Shown): { silent: true; shift: num
 }
 
 /**
- * STO-16 (f): the day that holds the start of the open day's first item after a run: the day with `start <= at < end`, else the nearest
- * earlier one, else the first; null when there are no days. It can be the open day itself, or another one when the key no longer holds that start.
+ * STO-16 (f): the day that holds `at`, the end of the open day's opening stop (the time its key is named by), after a run: the day with `start <= at < end`, else the nearest
+ * earlier one, else the first; null when there are no days. It can be the open day itself, or another one when the key no longer holds that time.
  */
 export function dayAfterChange(at: number, days: readonly { key: string; start: number; end: number }[]): string | null {
   const holding = days.find((d) => d.start <= at && at < d.end);

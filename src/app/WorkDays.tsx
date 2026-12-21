@@ -94,10 +94,10 @@ export function WorkDays() {
   const reload = useCallback((): void => {
     getWorkDays().then((i) => {
       setError(null); setIndex(i);
-      // STO-16 (f): a run ended and the open day no longer holds its first item's start (its key may even be gone): the day that does opens, with the notice.
+      // STO-16 (f): a run ended and the open day no longer holds its opening stop's end, the time the day is named by (its key may even be gone): the day that does opens, with the notice. Not the start: answers on the previous day move it.
       const cur = shown.current;
       if (cur !== null && cur.computedAt !== i.computedAt) {
-        const to = dayAfterChange(cur.data.items[0]!.start, i.days);
+        const to = dayAfterChange(cur.data.items[0]!.end, i.days);
         if (to !== null && to !== cur.key) { setNotice(CHANGED_NOTICE); setSelected(null); window.location.hash = `#days/${encodeURIComponent(to)}`; setHashKey(to); }
       }
     }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
