@@ -174,6 +174,8 @@ export interface Totals {
 }
 export interface WorkDaySummary {
   key: string; date: string; opened: Opened; first: number; last: number;
+  /** STO-16 (f): the start of the day's first item and the end of its last, epoch ms. */
+  start: number; end: number;
   stops: number; trips: number; reviews: number; totals: Totals;
 }
 export interface WeekSummary { week: string; monday: string; keys: string[]; /** Open review items of its days. */ reviews: number; totals: Totals }

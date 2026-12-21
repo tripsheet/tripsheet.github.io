@@ -276,12 +276,15 @@ describe('STO-16 (e) the review item shows the answer not applied yet', () => {
     const stop = (s: number, e: number): Item => ({ kind: 'stop', start: s, end: e, type: { value: 'venue', confidence: 1, evidence: [], place: null }, position: { value: { lat: 40, lng: -90 }, confidence: 1, evidence: [], source: 'dashcam_fix' }, events: [], reviews: [], confidence: 1, evidence: [] }) as unknown as Item;
     const trip: Item = { kind: 'trip', start: 100, end: 200, mode: 'drive', parts: [], awaiting: null, vehicle: null, chain: null, category: { value: 'personal', confidence: 1, evidence: [] }, distance: { value: 1000, confidence: 1, evidence: [], source: 'line' }, reviews: [{ rule: 'CLS-06', question: 'q', key: { start: 100, end: 200 } }], confidence: 1, evidence: [] } as unknown as Item;
     const items = [stop(0, 100), trip, stop(200, 300)];
-    const days = [{ key: 'd', date: 'd', opened: 'start' as const, first: 0, last: 2, stops: 2, trips: 1, reviews: 1, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }];
+    const days = [{ key: 'd', date: 'd', opened: 'start' as const, first: 0, last: 2, start: 0, end: 300, stops: 2, trips: 1, reviews: 1, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }];
     const row = { kind: 'categories' as const, key: '100/200', value: { start: 100, end: 200, category: 'personal' } };
     const base = { computedAt: 1, timeZone: 'UTC', items, others: [], homeEvidence: [], days, weeks: [], sources: new Map(), vehicles: [], periods: [], stored: [row] };
     const pending = buildQueue({ ...base, applied: new Set() });
     expect(pending.items[0]!.answered).toMatchObject({ kind: 'categories', key: '100/200', pending: true });
     expect(pending.answers[0]!.pending).toBe(true);
+    expect(pending.weeks).toEqual([]); // an item with an answer waiting is not counted as open
+    expect(buildQueue({ ...base, weeks: [{ week: 'w', monday: 'm', keys: ['d'] }], applied: new Set() }).weeks[0]!.open).toBe(0);
+    expect(buildQueue({ ...base, weeks: [{ week: 'w', monday: 'm', keys: ['d'] }] }).weeks[0]!.open).toBe(1);
     const applied = buildQueue({ ...base, applied: new Set(['categories\u0000100/200\u0000' + JSON.stringify(row.value)]) });
     expect(applied.items[0]!.answered).toBeNull();
     expect(applied.answers[0]!.pending).toBeUndefined();

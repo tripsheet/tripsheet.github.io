@@ -21,12 +21,15 @@ describe('refreshDay', () => {
 });
 
 describe('dayAfterChange', () => {
-  const days = [{ key: '2026-01-05' }, { key: '2026-01-07' }, { key: '2026-01-09' }];
-  it('the open day still exists: it stays', () => { expect(dayAfterChange('2026-01-07', days)).toBe('2026-01-07'); });
-  it('the open day is gone: the nearest earlier day, else the first', () => {
-    expect(dayAfterChange('2026-01-08', days)).toBe('2026-01-07');
-    expect(dayAfterChange('2026-01-04', days)).toBe('2026-01-05');
-    expect(dayAfterChange('2026-01-05#2', days)).toBe('2026-01-05');
+  const days = [{ key: '2026-01-05', start: 100, end: 200 }, { key: '2026-01-07', start: 300, end: 400 }, { key: '2026-01-09', start: 500, end: 600 }];
+  it('the day holding the open day\'s first start: its own, or another when the key no longer holds it', () => {
+    expect(dayAfterChange(350, days)).toBe('2026-01-07');
+    expect(dayAfterChange(100, [{ key: '2026-01-05b', start: 50, end: 250 }])).toBe('2026-01-05b');
+    expect(dayAfterChange(350, [{ key: '2026-01-07', start: 380, end: 400 }, { key: '2026-01-06', start: 200, end: 380 }])).toBe('2026-01-06');
   });
-  it('no days: nothing to open', () => { expect(dayAfterChange('2026-01-07', [])).toBeNull(); });
+  it('no day holds it: the nearest earlier day, else the first', () => {
+    expect(dayAfterChange(450, days)).toBe('2026-01-07');
+    expect(dayAfterChange(10, days)).toBe('2026-01-05');
+  });
+  it('no days: nothing to open', () => { expect(dayAfterChange(1, [])).toBeNull(); });
 });

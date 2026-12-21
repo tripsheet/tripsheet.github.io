@@ -286,11 +286,11 @@ export function buildQueue(input: QueueInput): QueueIndex {
     return mark({ kind: s.kind, key: s.key, value: s.value, day: typeof start === 'number' ? (dayOfTime(start)?.key ?? null) : null });
   });
   const open = new Map<string, number>();
-  for (const q of queue) if (q.day !== null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
+  for (const q of queue) if (q.day !== null && q.answered === null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
   // STO-13 (i): a week whose days are all out of history is not listed either.
   const hiddenDay = (key: string): boolean => { const d = days.find((x) => x.key === key); return input.historyFrom !== undefined && d !== undefined && items[d.last]!.end < input.historyFrom; };
   const weeks = input.weeks.filter((w) => !w.keys.every(hiddenDay)).map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
-  const unplaced = queue.filter((q) => q.day === null).length;
+  const unplaced = queue.filter((q) => q.day === null && q.answered === null).length;
   return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })) };
 }
 

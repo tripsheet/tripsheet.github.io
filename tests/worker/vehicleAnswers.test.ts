@@ -26,7 +26,7 @@ const stopAt = (i: number): Item => ({ kind: 'stop', start: T0 + i * 2 * H - H, 
 describe('design 0033, 5.4: offers and one item per key', () => {
   const input = (items: Item[], extra: Partial<QueueInput> = {}): QueueInput => ({
     computedAt: 1, timeZone: 'UTC', items, others: [], homeEvidence: [],
-    days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
+    days: [{ key: '2026-03-05', date: '2026-03-05', opened: 'start', first: 0, last: items.length - 1, start: 0, end: 0, stops: 0, trips: 0, reviews: 0, totals: { byCategory: {}, inReview: { trips: 0, meters: 0 }, notCounted: 0 } }],
     weeks: [], stored: [], sources: new Map(), vehicles: [car('a'), car('b')],
     periods: [{ id: 'p', vehicle: 'a', first: '2026-03-05', last: '2026-03-05' }], ...extra,
   });

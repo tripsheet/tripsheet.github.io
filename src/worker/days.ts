@@ -118,7 +118,7 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
     const others = otherReviewStarts.filter((s) => s >= start && (s < end || (next === undefined && s === end))).length;
     return {
       key: n === 0 ? d : `${d}${n < 26 ? String.fromCharCode(97 + n) : `-${n + 1}`}`, date: d, opened: opened.get(first)!,
-      first, last,
+      first, last, start, end,
       stops: slice.filter((x) => x.kind === 'stop').length, trips: slice.filter((x) => x.kind === 'trip').length,
       reviews: slice.reduce((s, x) => s + x.reviews.length, 0) + others,
       totals: totals(slice),

@@ -14,13 +14,12 @@ export function refreshDay(old: Shown, fresh: Shown): { silent: true; shift: num
 }
 
 /**
- * The open day's key is gone: the day that now holds its start. The index carries keys (the local date of the day's start, then a suffix
- * for a cut day) and no times, so this is the last day whose key is not after the old one, else the first day.
+ * STO-16 (f): the day that holds the start of the open day's first item after a run: the day with `start <= at < end`, else the nearest
+ * earlier one, else the first; null when there are no days. It can be the open day itself, or another one when the key no longer holds that start.
  */
-export function dayAfterChange(oldKey: string, days: readonly { key: string }[]): string | null {
-  if (days.length === 0) return null;
-  const same = days.find((d) => d.key === oldKey);
-  if (same) return same.key;
-  const earlier = days.filter((d) => d.key <= oldKey).at(-1);
-  return (earlier ?? days[0]!).key;
+export function dayAfterChange(at: number, days: readonly { key: string; start: number; end: number }[]): string | null {
+  const holding = days.find((d) => d.start <= at && at < d.end);
+  if (holding) return holding.key;
+  const earlier = days.filter((d) => d.start <= at).at(-1);
+  return (earlier ?? days[0])?.key ?? null;
 }

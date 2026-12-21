@@ -94,11 +94,11 @@ export function WorkDays() {
   const reload = useCallback((): void => {
     getWorkDays().then((i) => {
       setError(null); setIndex(i);
-      // STO-16 (f): a run removed the open day (its key is gone): the day that now holds its start opens, with the notice.
+      // STO-16 (f): a run ended and the open day no longer holds its first item's start (its key may even be gone): the day that does opens, with the notice.
       const cur = shown.current;
-      if (cur !== null && cur.computedAt !== i.computedAt && !i.days.some((d) => d.key === cur.key)) {
-        const to = dayAfterChange(cur.key, i.days);
-        if (to !== null) { setNotice(CHANGED_NOTICE); setSelected(null); window.location.hash = `#days/${encodeURIComponent(to)}`; setHashKey(to); }
+      if (cur !== null && cur.computedAt !== i.computedAt) {
+        const to = dayAfterChange(cur.data.items[0]!.start, i.days);
+        if (to !== null && to !== cur.key) { setNotice(CHANGED_NOTICE); setSelected(null); window.location.hash = `#days/${encodeURIComponent(to)}`; setHashKey(to); }
       }
     }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     getQueue().then(setQueue, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
@@ -171,7 +171,8 @@ export function WorkDays() {
   const live = detail !== null && queue !== null && queue.computedAt === detail.computedAt;
   const dayItems: QueueItem[] | null = live ? queue.items.filter((i) => i.day === detail.key) : null;
   const dayKeys = days.map((d) => d.key);
-  const open = queue === null ? [] : queue.items.filter((i) => i.day !== null && dayKeys.includes(i.day));
+  // STO-16 (e): an item with an answer waiting for a run is not open.
+  const open = queue === null ? [] : queue.items.filter((i) => i.answered === null && i.day !== null && dayKeys.includes(i.day));
   const from = cursor !== null && cursor.day === day?.key ? cursor : day ? { day: day.key, seq: selected } : null;
   const nextRow = from ? nextOpen(open, dayKeys, from) : null;
   const select = (seq: number | null): void => { setCursor(null); setSelected(seq); };

@@ -243,6 +243,20 @@ Also:
 
 Golden impact: none. Same pipeline, same rows; `npm run golden` must show no change.
 
+## 7a. Changes after review
+
+- A nested worker that cannot start (spawn throws, or an error before its first message; the worker posts `ready` first) makes
+  the client use the in-process `compute` for good and re-run the job there; an error after `ready` fails the run. Messages carry
+  a run id and a second run while one is pending is refused.
+- D-56: a mark of a cut-off run (either kind) stops every automatic run (timer, leave-day, page opening, startup); the `apply`
+  request has `explicit`, set by Apply now and Try again only. The report and log then show the previous figures marked out of date.
+- `status.applyError` is reported only while answers are pending. Obsolete road answers are deleted only while the vault still
+  fingerprints as the run's snapshot.
+- STO-13's removal and STO-15's commit write the record of their own run (`given` with the new preserved facts) into the working DB;
+  nothing adopts the vault's inputs afterwards. They, the history plan and an import wait for a batched run first.
+- `WorkDaySummary` gains `start` and `end`; the open day is replaced by the day holding its first item's start.
+- Items with an answer waiting are not open (Next to review, weekly counts).
+
 ## 8. Open questions
 
 None for Kirill. Readings settled within his answer:
