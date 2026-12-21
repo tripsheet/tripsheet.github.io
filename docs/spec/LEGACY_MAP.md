@@ -220,6 +220,6 @@ applicable), plus T6.91 to T6.99 from v1's code, tests and CLAUDE.md.
 | Per-vehicle summary, "Unassigned" and "Ambiguous" buckets (T8.1) | OUT-10 rows and the "Unassigned" line (VEH-03 d, VEH-04) |
 | Odometer CSV import and export (T8.2) | Dropped: the vault export round-trips readings (STO-05, STO-06) |
 | Repairing stops and legs after the fact | The SEG-01 invariant |
-| Geocoding cache, store locations, place labels, persistent DB | Vault (D-12) |
+| Geocoding cache, store locations, place labels, persistent DB | Vault (D-12); geocoding: `service_cache` of the shared client, Nominatim names keep only city and neighborhood (LOC-06, NET-04, design 0061) |
 | Flask API and import progress over SSE | Messages between the worker and the UI; the import screen's progress per file (STO-10, design 0025) |
 | Streaming JSON parsing (ijson) | SRC-11: the worker streams a Timeline export once at import and stores a compact copy (design 0028) |
