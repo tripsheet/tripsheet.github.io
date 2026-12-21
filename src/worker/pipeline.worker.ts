@@ -22,8 +22,9 @@ scope.onmessage = (e) => {
   if (m.type === 'drop') { cache.byId.clear(); cache.counter = null; return; }
   if (m.type === 'run') {
     computeRun(m.job, pull, cache).then(
-      (computed) => scope.postMessage({ type: 'done', computed }),
-      (e: unknown) => scope.postMessage({ type: 'failed', error: e instanceof Error ? e.message : String(e) }),
+      (computed) => scope.postMessage({ type: 'done', run: m.run, computed }),
+      (e: unknown) => scope.postMessage({ type: 'failed', run: m.run, error: e instanceof Error ? e.message : String(e) }),
     );
   }
 };
+scope.postMessage({ type: 'ready' });
