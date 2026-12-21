@@ -1,6 +1,6 @@
 // The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62): view, print to PDF, CSV.
 // Destinations are store names and labels (file or user text): rendered as React text only (CLAUDE.md rule 7).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { logCsv, withPlace, type Place } from '../core/log';
 import { services } from '../services';
 import { cellOf, reversePath } from '../services/nominatim';
@@ -46,9 +46,13 @@ export function Log({ year }: { year: number }) {
   const [places, setPlaces] = useState<ReadonlyMap<string, Place>>(new Map());
   const [lookup, setLookup] = useState<{ running: boolean; failure: ServiceFailure | null }>({ running: false, failure: null });
   const [attempt, setAttempt] = useState(0);
-  const paths = useMemo(() => (log && !gate.waiting ? cellPaths(log.rows) : []), [log, gate.waiting]);
+  // Keyed by content, so a reload with the same cells does not restart the loop.
+  const cells = log && !gate.waiting ? cellPaths(log.rows).join('\n') : '';
+  const paths = useMemo(() => (cells === '' ? [] : cells.split('\n')), [cells]);
+  // Design 0061 6: after a failure (429, 403, network...) nothing is retried in this visit until "Try again".
+  const halted = useRef(false);
   useEffect(() => {
-    if (paths.length === 0) return;
+    if (paths.length === 0 || halted.current) return;
     const stop = new AbortController();
     let found = new Map<string, Place>();
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -57,9 +61,10 @@ export function Log({ year }: { year: number }) {
     void lookupPlaces(paths, places, (r) => services.request(r), (path, place) => { found.set(path, place); timer ??= setTimeout(flush, 300); }, stop.signal).then((failure) => {
       if (stop.signal.aborted) return;
       if (timer !== null) { clearTimeout(timer); flush(); }
+      halted.current = failure !== null;
       setLookup({ running: false, failure });
     });
-    return () => { stop.abort(); if (timer !== null) clearTimeout(timer); };
+    return () => { stop.abort(); if (timer !== null) { clearTimeout(timer); flush(); } };
     // `places` is read once at the start: names found since are added through setPlaces, and a new list restarts the loop.
   }, [paths, attempt]);
   const rows = useMemo(() => (log?.rows ?? []).map((r) => ({ ...r, destination: withPlace(r, r.at ? places.get(reversePath(cellOf(r.at))) : undefined) })), [log, places]);
@@ -91,7 +96,7 @@ export function Log({ year }: { year: number }) {
           {y.inReview.trips > 0 ? <p className="notice noprint"><a href="#review">{plural(y.inReview.trips, 'trip')} ({mi(y.inReview.miles)} mi) still in review {y.inReview.trips === 1 ? 'is' : 'are'} not in this log. Review</a></p> : null}
           {noticesOf(y, index).map((n, i) => <p key={i} className="notice noprint"><a href={n.href}>{n.text}</a></p>)}
           {lookup.running && done < paths.length ? <p className="note noprint" role="status">Place names: {done} of {paths.length} looked up</p> : null}
-          {lookup.failure !== null ? <p className="err noprint" role="alert">{lookup.failure.message}{' '}<button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p> : null}
+          {lookup.failure !== null ? <p className="err noprint" role="alert">{lookup.failure.message}{' '}<button type="button" onClick={() => { halted.current = false; setAttempt((n) => n + 1); }}>Try again</button></p> : null}
           <p className="note">Dates are local dates in {tz}. Only trips that are clearly business are listed.</p>
           {log.rows.length === 0 ? <p>No business trips in {year}.</p> : (
             <table className="rowsTable">

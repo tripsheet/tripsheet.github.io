@@ -57,6 +57,9 @@ describe('LOC-06 keepPlace', () => {
     expect(keepPlace(answer({ suburb: 'Eastside', town: 'Shelbyville' }))).toBe('{"city":"Shelbyville","neighborhood":"Eastside"}');
     expect(keepPlace(answer({ village: 'Ogdenville', hamlet: 'Tiny', quarter: 'Old Quarter', neighbourhood: 'First' }))).toBe('{"city":"Ogdenville","neighborhood":"First"}');
   });
+  it('removes bidi and zero-width characters from names', () => {
+    expect(keepPlace(answer({ city: 'Spring\u202efield\u200b', suburb: '\u2066East\u2069' }))).toBe('{"city":"Springfield","neighborhood":"East"}');
+  });
   it('drops a neighborhood equal to the city, ignoring case', () => {
     expect(keepPlace(answer({ city: 'Springfield', suburb: 'SPRINGFIELD' }))).toBe('{"city":"Springfield","neighborhood":null}');
   });

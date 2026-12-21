@@ -17,7 +17,7 @@ export const reversePath = (c: Cell): string => `/reverse?format=jsonv2&lat=${c.
 const NAME_MAX = 80;
 const clean = (v: unknown): string | null => {
   if (typeof v !== 'string') return null;
-  const t = v.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, NAME_MAX).trim();
+  const t = v.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, NAME_MAX).trim();
   return t === '' ? null : t;
 };
 const firstOf = (a: Record<string, unknown>, keys: readonly string[]): string | null => {

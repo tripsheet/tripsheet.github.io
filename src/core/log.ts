@@ -141,7 +141,7 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
  * name stays. `destination` itself stays generic, so totals and the core are unchanged.
  */
 export function withPlace(row: Pick<LogRow, 'destination' | 'named'>, place: Place | undefined): string {
-  if (place === undefined || place === null || place.city === null || (row.named !== 'customer' && row.named !== 'gas')) return row.destination;
+  if (place === undefined || place.city === null || (row.named !== 'customer' && row.named !== 'gas')) return row.destination;
   return place.neighborhood !== null && row.named === 'customer' ? `${row.destination}, ${place.city}, ${place.neighborhood}` : `${row.destination}, ${place.city}`;
 }
 
