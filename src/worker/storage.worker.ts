@@ -2,7 +2,7 @@
 import { openDatabases } from '../storage/opfs';
 import { migrateVault } from '../storage/vault';
 import type { StorageReply, StorageRequest, WorkerEvent } from './protocol';
-import { readStatus, recompute, runState, setComputer, startStorage } from './recompute';
+import { computerOf, readStatus, recompute, runState, setComputer, startStorage, waitForBatch } from './recompute';
 import { Batcher } from './batch';
 import { createWorkerComputer, type WorkerLike } from './pipelineClient';
 import { readRawSourceById } from '../storage/vault';
@@ -108,6 +108,8 @@ async function main(): Promise<void> {
           break;
         }
         case 'addSource': {
+          await waitForBatch(work); // STO-11, STO-16: a batched run in flight lands first, and the pipeline worker's kept results go before this file is parsed
+          computerOf(vault).drop();
           if (!(req.file instanceof Blob) || typeof req.fileName !== 'string' || req.fileName.length > 1024) throw new Error('This is not a file.');
           const sources = await importPicked(vault, req.fileName, req.file, now, undefined,
             (read, size, checking) => scope.postMessage({ type: 'progress', id, read, size, ...(checking ? { checking: true } : {}) }),
@@ -154,7 +156,7 @@ async function main(): Promise<void> {
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), log: readLog(vault, work, req.year) });
           break;
         case 'planHistory':
-          scope.postMessage({ id, ok: true, status: readStatus(vault, work), plan: await planHistory(vault, work, now) });
+          { const plan = await planHistory(vault, work, now); scope.postMessage({ id, ok: true, status: readStatus(vault, work), plan }); }
           break;
         case 'removeHistory': {
           if (!Number.isSafeInteger(req.year)) throw new Error('Not a year.');

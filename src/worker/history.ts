@@ -10,10 +10,10 @@ import type { Item } from '../core/segment';
 import { timelineKeepFrom } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
 import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, resetHistoryCutoff, type HistoryCutoff, type SourceKind } from '../storage/vault';
-import { readComputedSources, readComputedVersion, runCutOff, writeWork } from '../storage/work';
+import { batchMark, readComputedSources, readComputedVersion, runCutOff, writeWork } from '../storage/work';
 import { buildRoadPlans, buildTracks, computedAt, outputOf, readItems, reportInputOf, workDays } from './days';
 import type { HistoryChoice, HistoryPlan, HistoryResult, StorageStatus } from './protocol';
-import { adoptVaultInputs, guarded, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, waitForBatch, type ParsedFile } from './recompute';
+import { guarded, hashRun, runState, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, waitForBatch, type ParsedFile } from './recompute';
 
 export const MSG_NEEDS_RECOMPUTE = 'Recompute from scratch first.';
 export const MSG_WOULD_CHANGE = 'Removing this history would change results in the years you keep, so nothing was removed. Please report this.';
@@ -23,7 +23,7 @@ const MSG_NOT_OFFERED = 'This year cannot be removed now.';
 
 /** STO-13 (a): the working DB is current: written by this version, from the raw sources the vault holds, and no run was cut off. */
 export const isCurrent = (vault: Database, work: Database): boolean =>
-  computedAt(work) !== null && !runCutOff(work) && readComputedVersion(work) === PIPELINE_VERSION && readComputedSources(work) !== null && !isStale(vault, work);
+  computedAt(work) !== null && !(runCutOff(work) && !(batchMark(work) && runState(vault, work).applying)) && readComputedVersion(work) === PIPELINE_VERSION && readComputedSources(work) !== null && !isStale(vault, work);
 
 /** STO-13 (b): T is the start of the work day (D-29) that contains K, or K when none does. */
 export function seamOf(items: readonly Item[], homeKnown: boolean, timeZone: string, k: number): number {
@@ -121,6 +121,7 @@ export interface RemoveOptions { anyYear?: boolean; check?: boolean; expect?: { 
  * the years kept; then the working DB, then one vault transaction. Both runs are under STO-11's mark; STO-09 is not run.
  */
 export async function removeHistory(vault: Database, work: Database, now: number, year: number, hooks: HistoryHooks = {}, opts: RemoveOptions = {}): Promise<HistoryResult> {
+  await waitForBatch(work); // STO-16: a batched run in flight lands first
   // The check comes before STO-11's mark, which this run sets itself.
   if (!Number.isInteger(year)) return refused(vault, work, MSG_NOT_OFFERED);
   if (!isCurrent(vault, work)) return refused(vault, work, MSG_NEEDS_RECOMPUTE);
@@ -182,9 +183,8 @@ export async function removeHistory(vault: Database, work: Database, now: number
     // 6. The working DB first, then one vault transaction (a failed one leaves the vault as it was; the next start recomputes, STO-03).
     const sizes = new Map(rows.map((r) => [r.sha256, r.size]));
     const records = [...l.stored.values()].filter((s) => !removed.includes(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
-    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut), l.record);
+    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut), { inputs: hashRun({ given: { ...l.given, preserved: facts }, answers: l.answers }), applied: l.record.applied }); // STO-16: the cut run's own inputs, with the new preserved facts
     commitHistoryRemoval(vault, { removed, cut: rows.map((r) => ({ ...r, cutBefore: at })), cutoff: { date: k.date, at, removedAt: now }, facts });
-    adoptVaultInputs(vault, work); // STO-03, STO-16: the cut run's inputs are the vault's now, with the new preserved facts
     return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
   });
   // 7. STO-12: a best-effort vacuum under STO-11's mark, when enough pages are free.

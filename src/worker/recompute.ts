@@ -62,7 +62,7 @@ const recordOf = (run: VaultRun, vault: Database): InputsRecord => ({ inputs: ha
 /** STO-16: TEMP triggers add 1 to a counter at every write of an answer, a setting or a history fact, so the fingerprint is hashed once per write, not once per request. */
 const INPUT_TABLES = ['answer', 'setting', 'history_fact'] as const;
 const memo = new WeakMap<Database, { generation: number; fingerprint: string }>();
-function vaultFingerprint(vault: Database): string {
+export function vaultFingerprint(vault: Database): string {
   const have = vault.selectValue("SELECT count(*) FROM sqlite_temp_master WHERE name GLOB 'inputs_gen*'") as number;
   if (have !== 1 + INPUT_TABLES.length * 3) {
     vault.exec('CREATE TEMP TABLE IF NOT EXISTS inputs_gen (n INTEGER NOT NULL) STRICT');
@@ -190,17 +190,14 @@ async function runRecompute(vault: Database, work: Database, now: number): Promi
  */
 export function settleObsoleteRoads(vault: Database, work: Database, job: Pick<RunJob, 'given' | 'answers' | 'record'>, keys: readonly string[]): void {
   if (keys.length === 0) return;
+  // STO-16 (c): only while the vault still holds what the run read; otherwise the next run settles them.
+  if (vaultFingerprint(vault) !== job.record.inputs) return;
   try { vault.transaction(() => { for (const k of keys) deleteAnswer(vault, 'roads', k); }); } catch { return; }
   const gone = new Set(keys);
   const answers = { ...job.answers, roads: job.answers.roads.filter((a) => !gone.has(answerKey('roads', a))) };
   try {
     writeInputsRecord(work, { inputs: hashRun({ given: job.given, answers }), applied: job.record.applied.filter(([kind, key]) => !(kind === 'roads' && gone.has(key))) });
   } catch { /* the record stays: the answers read as pending until the next run */ }
-}
-
-/** STO-03, STO-16: after a run wrote the vault (STO-13's removal, STO-15's cleanup), its working DB records the inputs the vault holds now: they are what the run assumed. */
-export function adoptVaultInputs(vault: Database, work: Database): void {
-  writeInputsRecord(work, recordOf(vaultRun(vault), vault));
 }
 
 export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt: number }
