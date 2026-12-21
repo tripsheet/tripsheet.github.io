@@ -431,6 +431,8 @@ export function mergeDashcam(
 
   const answerKeys = new Map<string, ClockAnswer>();
   for (const a of answers) if (!answerKeys.has(keyOf(a))) answerKeys.set(keyOf(a), a);
+  const answerEpochs = new Set(answers.map((a) => a.epoch));
+  const keptEpochs = new Set(preserved.flatMap((c) => [c.lastKey.epoch, c.key.epoch]));
   const timeOfStream = new Float64Array(n);
   const usableAt = new Uint8Array(n);
 
@@ -465,8 +467,10 @@ export function mergeDashcam(
 
     // STO-13: the clock period a removal cut across its seam is the one that CONTAINS its last fix (a cut never removes it; a longer
     // copy of the growing file has later fixes after it) or its first.
+    // Issue #267: a fix's key string is built only when its epoch can match, so a history without kept clocks or answers builds none.
     let kept: PreservedClock | null = null;
     for (const p of pts) {
+      if (!keptEpochs.has(stream[p.i]!.epoch)) continue;
       kept = keptByKey.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng })) ?? null;
       if (kept !== null) break;
     }
@@ -477,6 +481,7 @@ export function mergeDashcam(
     const droppedTooMany = [...fileIdxs].some((fi) => tooManyGlitches(files[fi]!.glitches.length, files[fi]!.fixes.length));
     let answer: ClockAnswer | undefined;
     for (const p of pts) {
+      if (!answerEpochs.has(stream[p.i]!.epoch)) continue;
       const a = answerKeys.get(keyOf({ epoch: stream[p.i]!.epoch, lat: p.lat, lng: p.lng }));
       if (a && (a.offsetMs !== null || ownWinner || kept !== null)) { answer = a; break; }
     }

@@ -271,9 +271,21 @@ function lowerBoundBy<T>(xs: readonly T[], t: number, time: (x: T) => number): n
   return lo;
 }
 
-const overlapsRange = (xs: readonly TimeRange[], s: number, e: number): boolean => {
-  for (const x of xs) if (x.start < e && x.end > s) return true;
-  return false;
+/**
+ * Ranges sorted by start, with the running maximum of their ends, so "does any range overlap (s, e)" is one binary search
+ * (issue #267: a scan of every Timeline stop at every moving fix grew with the square of the history).
+ */
+interface SortedRanges { starts: number[]; maxEnd: number[] }
+const sortRanges = (xs: readonly TimeRange[]): SortedRanges => {
+  const sorted = [...xs].sort((a, b) => a.start - b.start);
+  const maxEnd: number[] = [];
+  sorted.forEach((x, i) => { maxEnd.push(i === 0 ? x.end : Math.max(maxEnd[i - 1]!, x.end)); });
+  return { starts: sorted.map((x) => x.start), maxEnd };
+};
+/** Some range has start < e and end > s: among the ranges starting before e, the latest end is after s. */
+const overlapsRange = (r: SortedRanges, s: number, e: number): boolean => {
+  const n = lowerBoundBy(r.starts, e, (x) => x);
+  return n > 0 && r.maxEnd[n - 1]! > s;
 };
 
 /**
@@ -282,7 +294,7 @@ const overlapsRange = (xs: readonly TimeRange[], s: number, e: number): boolean 
  */
 export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRange[], eventTimes: readonly number[]): Run[] {
   const runs: Run[] = [];
-  const sortedStops = [...stops].sort((a, b) => a.start - b.start);
+  const sortedStops = sortRanges(stops);
   periods.forEach((period, pi) => {
     if (period.status === 'review') return;
     const fx = period.fixes;
