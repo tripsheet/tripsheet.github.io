@@ -66,6 +66,8 @@ construction.
   drive from home is personal".
 - A drive into home whose only near events come after the home departure is `personal` too.
 - Such a trip is a confident CLS-08 trip, so REV-02's long-drive item skips it (REV-04).
+- For the same reason CAN-04 only records its detour ratio on such a trip and asks no venue or detour question (the confident `personal` exemption in CAN-04): home cuts off the suspicion of a cancelled order there too.
+- On the after side, an event during the end home stop or exactly at its departure cannot be tested through CLS-08 or CLS-09: an order event on a home stop inside a session's span sends the trip into that home to CLS-06 first. The tests pin the before side, which runs the same fence code.
 - Fewer CLS-09 trips reach CLS-10; CLS-10 itself is unchanged.
 
 ## 6. Edge cases

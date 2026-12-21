@@ -99,10 +99,15 @@ describe('D-82: a home stop fences the 3 h proximity window (issue #270)', () =>
       expect(t.category!.evidence[0]!.note).toContain('on its side of home');
     }
   });
-  it('the fence works on one side only: an event 175 min ahead with no home between still asks', () => {
+  it('a drive fenced by home is personal while the next drive, with an event 175 min ahead and no home between, still asks', () => {
     const items = run('CLS-09-unknown', 'events behind a home stop ignored');
     expect(drive(items, 2).category!.evidence[0]!.note).toContain('on its side of home');
     expect(drive(items, 3).category).toMatchObject({ value: 'unknown' });
+  });
+  it('CLS-01 reading: a drive to the first pickup over 180 min early uses the fenced test, so it is CLS-08 here', () => {
+    const t = drive(run('CLS-01-commute-chain', 'a drive to the first pickup over 180 min early'), 1);
+    expect(t.category).toMatchObject({ value: 'personal', confidence: 0.8 });
+    expect(t.category!.evidence[0]!.note).toContain('on its side of home');
   });
 });
 
