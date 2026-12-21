@@ -61,7 +61,6 @@ export function Log({ year }: { year: number }) {
     });
     return () => { stop.abort(); if (timer !== null) clearTimeout(timer); };
     // `places` is read once at the start: names found since are added through setPlaces, and a new list restarts the loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paths, attempt]);
   const rows = useMemo(() => (log?.rows ?? []).map((r) => ({ ...r, destination: withPlace(r, r.at ? places.get(reversePath(cellOf(r.at))) : undefined) })), [log, places]);
   const looked = rows.some((r, i) => r.destination !== log!.rows[i]!.destination);
