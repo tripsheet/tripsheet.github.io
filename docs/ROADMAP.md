@@ -83,7 +83,7 @@ Started 2026-12-19 (Kirill).
 - [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (#279, D-06): design first, then follow-ups
 - [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33);
       waits for Kirill's check of his bank export
-- [ ] Automatic road routes for gap trips, or only on request (#280, DIST-06): waits for Kirill
+- [x] Gap trips are routed only on request, never automatically (#280, DIST-06, D-81; Kirill 2026-12-21)
 
 Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first; then #270 (answered by Kirill, it
 changes classification), #267 (an answer blocks the day view for a minute), #276, #277, #278, #279. #257 fits
