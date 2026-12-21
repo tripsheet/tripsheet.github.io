@@ -3,6 +3,7 @@ import {
   checkDashcamRetention, clockReviews, mergeDashcam, offsetText, parseDashcam, parseOffset,
   type ClockAnswer, type ClockPeriod, type DashcamFacts, type DashcamFile,
 } from '../../src/core/dashcam';
+import type { PreservedClock } from '../../src/core/history';
 import type { Activity } from '../../src/core/timeline';
 import { expand, type Scenario } from '../helpers/dashcamScenario';
 import rejectedText from '../fixtures/synthetic/SRC-06-rejected.txt?raw';
@@ -447,5 +448,52 @@ describe('parseOffset, offsetText (SRC-06 e)', () => {
     expect(offsetText(8 * H)).toBe('+8 h 00 min');
     expect(offsetText(-7.5 * H)).toBe('-7 h 30 min');
     expect(offsetText(0)).toBe('+0 h 00 min');
+  });
+});
+
+// Issue #267: a fix's key is built only when its epoch is one an answer or a kept clock names; the result must not change.
+describe('mergeDashcam: answer and kept-clock lookup by epoch (SRC-06 e, STO-13, issue #267)', () => {
+  const weakOf = () => {
+    const { files, x } = run(fewVotesScenario);
+    const base = mergeDashcam(files, x.timeline, []);
+    return { files, x, weak: base.periods[1]!, good: base.periods[0]! };
+  };
+
+  it('ignores an answer whose epoch matches a fix but whose lat or lng does not', () => {
+    const { files, x, weak } = weakOf();
+    for (const wrong of [{ lat: weak.key.lat + 0.001, lng: weak.key.lng }, { lat: weak.key.lat, lng: weak.key.lng + 0.001 }]) {
+      const facts = mergeDashcam(files, x.timeline, [{ epoch: weak.key.epoch, ...wrong, offsetMs: 3 * H }]);
+      expect(facts.periods[1]!.status).toBe('review');
+    }
+  });
+
+  it('applies an answer on a fix that is not the first of its period', () => {
+    const { files, x, weak } = weakOf();
+    const f = weak.fixes[10]!;
+    const facts = mergeDashcam(files, x.timeline, [{ epoch: f.epoch, lat: f.lat, lng: f.lng, offsetMs: 3 * H }]);
+    expect(facts.periods[1]).toMatchObject({ status: 'answer', confidence: 1 });
+    expect(facts.periods[0]!.status).toBe('settled');
+  });
+
+  it('takes the first answer when two name the same period', () => {
+    const { files, x, weak } = weakOf();
+    const f = weak.fixes[10]!;
+    const facts = mergeDashcam(files, x.timeline, [{ ...weak.key, offsetMs: 2 * H }, { epoch: f.epoch, lat: f.lat, lng: f.lng, offsetMs: 3 * H }]);
+    expect(facts.periods[1]!.fixes[0]!.time).toBe(weak.fixes[0]!.epoch * 1000 + 2 * H);
+  });
+
+  it('finds a kept clock by its first key or by its last key, and not by a key with another position', () => {
+    const { files, x, weak, good } = weakOf();
+    const last = weak.fixes[weak.fixes.length - 1]!;
+    const anchors = good.dayOffsets;
+    const clock = (key: PreservedClock['key'], lastKey: PreservedClock['lastKey']): PreservedClock =>
+      ({ key, lastKey, winningBinMs: good.winningBinMs!, anchors, lastDay: Math.floor(good.firstEpoch / 86_400) });
+    const bogus = { epoch: weak.key.epoch, lat: weak.key.lat + 0.001, lng: weak.key.lng };
+    const byFirst = mergeDashcam(files, x.timeline, [], [clock(weak.key, bogus)]).periods[1]!;
+    const byLast = mergeDashcam(files, x.timeline, [], [clock(bogus, { epoch: last.epoch, lat: last.lat, lng: last.lng })]).periods[1]!;
+    const none = mergeDashcam(files, x.timeline, [], [clock(bogus, bogus)]).periods[1]!;
+    expect(byFirst.status).not.toBe('review');
+    expect(byLast).toEqual(byFirst);
+    expect(none.status).toBe('review');
   });
 });

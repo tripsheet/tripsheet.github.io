@@ -276,14 +276,14 @@ function lowerBoundBy<T>(xs: readonly T[], t: number, time: (x: T) => number): n
  * (issue #267: a scan of every Timeline stop at every moving fix grew with the square of the history).
  */
 interface SortedRanges { starts: number[]; maxEnd: number[] }
-const sortRanges = (xs: readonly TimeRange[]): SortedRanges => {
+export const sortRanges = (xs: readonly TimeRange[]): SortedRanges => {
   const sorted = [...xs].sort((a, b) => a.start - b.start);
   const maxEnd: number[] = [];
   sorted.forEach((x, i) => { maxEnd.push(i === 0 ? x.end : Math.max(maxEnd[i - 1]!, x.end)); });
   return { starts: sorted.map((x) => x.start), maxEnd };
 };
 /** Some range has start < e and end > s: among the ranges starting before e, the latest end is after s. */
-const overlapsRange = (r: SortedRanges, s: number, e: number): boolean => {
+export const overlapsRange = (r: SortedRanges, s: number, e: number): boolean => {
   const n = lowerBoundBy(r.starts, e, (x) => x);
   return n > 0 && r.maxEnd[n - 1]! > s;
 };
