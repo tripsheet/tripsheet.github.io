@@ -1,6 +1,7 @@
 // The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62). Pure.
 // Names and stores are file or user text: the log keeps them as plain strings, and `logCsv` neutralizes formulas.
 import { storeOf } from './doordash';
+import type { LatLng } from './geo';
 import type { Category } from './golden';
 import type { Figure, YearReport } from './report';
 import type { Item, Stop } from './segment';
@@ -16,6 +17,8 @@ export interface LogRow {
   destination: string; named: Named;
   /** LOC-06: the first offer point (EVT-08) or short personal stop (CAN-07 e) skipped for the destination; null when none. */
   via: number | null;
+  /** LOC-06 (a), design 0061: the position of the stop that names a `customer` or `gas` row (a joined row's last trip); null for any other row. */
+  at: LatLng | null;
   category: Category; rule: LogRule; purpose: string; miles: number;
   /** CAN-07 (e), design 0050 5.3: the seqs of the later trips joined into this row through short personal stops; [] for a plain row. */
   joined: number[];
@@ -25,6 +28,8 @@ export interface LogNames {
   labels: ReadonlyMap<string, string>;
   registry: Pick<Registry, 'venues' | 'pins'>;
 }
+/** LOC-06 (c), design 0061: the kept part of a reverse-geocoder answer. */
+export interface Place { city: string | null; neighborhood: string | null }
 export interface Log {
   year: number; rows: LogRow[]; total: { miles: number; trips: number };
   weeks: { monday: DateText; miles: number; trips: number }[];
@@ -62,7 +67,7 @@ const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && 
  * a `refuel` trip, a pickup, a delivery, a `cancelled_order` trip, a home, a labeled place, a `flex` trip; for any other stop
  * the category's generic name ("DoorDash customer" for a delivery, else "DoorDash store"), never a later stop's name.
  */
-function destinationOf(items: readonly Item[], seq: number, category: Category, names: LogNames): { destination: string; named: Named; via: number | null } {
+function destinationOf(items: readonly Item[], seq: number, category: Category, names: LogNames): { destination: string; named: Named; via: number | null; at: LatLng | null } {
   let e = seq + 1, via: number | null = null;
   const skip = (): boolean => {
     if (items[e + 2]?.kind !== 'stop') return false;
@@ -73,19 +78,20 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
   {
     const end = items[e] as Stop | undefined;
     const first = end?.events[0];
-    if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via };
-    if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via };
-    if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via };
+    const here = end?.position.value ?? null;
+    if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via, at: here };
+    if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via, at: null };
+    if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via, at: here };
     if (category === 'cancelled_order' && end !== undefined) {
       const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
-      return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via }; // Q4 (a): no venue, "DoorDash store"
+      return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via, at: null }; // Q4 (a): no venue, "DoorDash store"
     }
-    if (end?.type.value === 'home') return { destination: 'Home', named: 'home', via };
+    if (end?.type.value === 'home') return { destination: 'Home', named: 'home', via, at: null };
     const label = end?.type.place != null ? names.labels.get(end.type.place) : undefined;
-    if (end?.type.value === 'place' && label !== undefined) return { destination: label, named: 'label', via };
-    if (category === 'flex') return { destination: 'Amazon Flex customer', named: 'flex_customer', via };
+    if (end?.type.value === 'place' && label !== undefined) return { destination: label, named: 'label', via, at: null };
+    if (category === 'flex') return { destination: 'Amazon Flex customer', named: 'flex_customer', via, at: null };
     // Nothing names this stop: the category's generic name, never a later unrelated stop's (a pickup whose order names no store stays "DoorDash store").
-    return category === 'delivery' ? { destination: 'DoorDash customer', named: 'customer', via } : { destination: NO_VENUE_STORE, named: 'store', via };
+    return category === 'delivery' ? { destination: 'DoorDash customer', named: 'customer', via, at: here } : { destination: NO_VENUE_STORE, named: 'store', via, at: null };
   }
 }
 
@@ -109,7 +115,7 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
     const head = joined[joined.length - 1];
     const tail = head === undefined ? -1 : head.joined[head.joined.length - 1] ?? head.seq;
     if (head !== undefined && isShortPersonal(items[tail + 1]) && r.seq === tail + 2) {
-      joined[joined.length - 1] = { ...head, destination: r.destination, named: r.named, via: r.via, category: r.category, rule: r.rule, purpose: r.purpose, miles: head.miles + r.miles, joined: [...head.joined, r.seq] };
+      joined[joined.length - 1] = { ...head, destination: r.destination, named: r.named, via: r.via, at: r.at, category: r.category, rule: r.rule, purpose: r.purpose, miles: head.miles + r.miles, joined: [...head.joined, r.seq] };
     } else joined.push(r);
   }
   rows.length = 0;
@@ -128,6 +134,15 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
     byCategory: (Object.entries(y.byCategory) as [Category, Figure][])
       .map(([category, f]) => ({ category, purpose: PURPOSE[category]!, miles: f.miles, trips: f.trips.length })).sort((a, b) => b.miles - a.miles),
   };
+}
+
+/**
+ * LOC-06 (d), design 0061: the destination with the looked-up place. Only `customer` and `gas` rows take one; with no city the generic
+ * name stays. `destination` itself stays generic, so totals and the core are unchanged.
+ */
+export function withPlace(row: Pick<LogRow, 'destination' | 'named'>, place: Place | undefined): string {
+  if (place === undefined || place.city === null || (row.named !== 'customer' && row.named !== 'gas')) return row.destination;
+  return place.neighborhood !== null && row.named === 'customer' ? `${row.destination}, ${place.city}, ${place.neighborhood}` : `${row.destination}, ${place.city}`;
 }
 
 /** Design 0035 5.4: a cell a spreadsheet would run as a formula (also after leading spaces or a line break) gets a leading quote; then RFC 4180 quoting. */

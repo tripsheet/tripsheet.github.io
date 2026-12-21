@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEDUCTIBLE, type Category } from '../../src/core/golden';
-import { buildLog, csvCell, logCsv, PURPOSE, type LogNames, type LogRow } from '../../src/core/log';
+import { buildLog, csvCell, logCsv, PURPOSE, withPlace, type LogNames, type LogRow } from '../../src/core/log';
 import { buildReport, COMMUTE, type YearSettings } from '../../src/core/report';
 import type { Item, Review, StopKind, TripChain } from '../../src/core/segment';
 import { utcFromLocal } from '../../src/core/time';
@@ -180,7 +180,7 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
 });
 
 describe('OUT-05 logCsv (design 0035 5.4)', () => {
-  const row = (destination: string, miles = 2.25): LogRow => ({ seq: 0, date: '2026-03-06', monday: '2026-03-02', destination, named: 'store', via: null, category: 'to_pickup', rule: 'OUT-02', purpose: 'Drive to DoorDash pickup', miles, joined: [] });
+  const row = (destination: string, miles = 2.25): LogRow => ({ seq: 0, date: '2026-03-06', monday: '2026-03-02', destination, named: 'store', via: null, at: null, category: 'to_pickup', rule: 'OUT-02', purpose: 'Drive to DoorDash pickup', miles, joined: [] });
   it('writes a BOM, the header and CRLF rows with one-decimal miles', () => {
     expect(logCsv([row('Taco Town', 1234.56)])).toBe('﻿Date,Destination,Business purpose,Miles\r\n2026-03-06,Taco Town,Drive to DoorDash pickup,1234.6\r\n');
   });
@@ -197,5 +197,32 @@ describe('OUT-05 logCsv (design 0035 5.4)', () => {
     expect(csvCell('\n=1+1')).toBe('"\'\n=1+1"');
     expect(csvCell("Joe's Diner")).toBe("Joe's Diner");
     expect(logCsv([row('=1+1')]).split('\r\n')[1]).toBe("2026-03-06,'=1+1,Drive to DoorDash pickup,2.3");
+  });
+});
+
+describe('LOC-06 (a), (d) at and withPlace (design 0061)', () => {
+  it('customer and gas rows carry the naming stop\'s position, a joined row its last trip\'s, any other row null; figures are untouched', () => {
+    at('2026-03-06');
+    const C1 = { lat: 40.5, lng: -75.5 }, G = { lat: 40.6, lng: -75.6 }, C2 = { lat: 40.7, lng: -75.7 };
+    const items = [
+      stop({ kind: 'home' }), trip({ cat: 'commute_to_dash', mi: 5 }),
+      stop({ event: 'pickup', store: 'Taco Town' }), trip({ cat: 'delivery', mi: 3 }),
+      stop({ event: 'delivery', at: C1 }), trip({ cat: 'refuel', mi: 1 }),
+      stop({ at: G }), trip({ cat: 'between_orders', mi: 1 }),
+      stop({ personal: 'short' }), trip({ cat: 'delivery', mi: 2 }),
+      stop({ event: 'delivery', at: C2 }),
+    ];
+    const { y, log } = logOf(items);
+    expect(log.rows.map((r) => [r.named, r.at])).toEqual([['customer', C1], ['gas', G], ['customer', C2]]);
+    expect(log.rows.map((r) => r.destination)).toEqual(['DoorDash customer', 'Gas station', 'DoorDash customer']);
+    expect(log.total.miles).toBe(y.business.miles);
+  });
+  it('names a customer with city and neighborhood, with city only, a gas row with the city, and keeps the generic name without a city', () => {
+    const c = { destination: 'DoorDash customer', named: 'customer' } as const, g = { destination: 'Gas station', named: 'gas' } as const;
+    expect(withPlace(c, { city: 'Springfield', neighborhood: 'Downtown' })).toBe('DoorDash customer, Springfield, Downtown');
+    expect(withPlace(c, { city: 'Springfield', neighborhood: null })).toBe('DoorDash customer, Springfield');
+    expect(withPlace(g, { city: 'Springfield', neighborhood: 'Downtown' })).toBe('Gas station, Springfield');
+    expect(withPlace(c, { city: null, neighborhood: 'Downtown' })).toBe('DoorDash customer');
+    expect(withPlace({ destination: 'Pho Place', named: 'store' }, { city: 'Springfield', neighborhood: null })).toBe('Pho Place');
   });
 });

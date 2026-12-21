@@ -1,6 +1,8 @@
 // NET-01 (design 0055): one policy per external service. A service not listed here cannot be called.
 // A host is allowed in the CSP (vite.config.ts) by the task that first calls it (CLAUDE.md, rule 6).
 
+import { keepPlace } from './nominatim';
+
 export interface ServicePolicy {
   id: string;
   /** Shown in messages. */
@@ -19,12 +21,17 @@ export interface ServicePolicy {
   addHeaders: Readonly<Record<string, string>>;
   /** Lower-case names of the headers a caller may set. */
   allowHeaders: readonly string[];
+  /**
+   * NET-01, NET-04: the part of a fetched answer to keep. The client applies it first, so the check, the cache and the caller see only
+   * its result; null or a throw is a bad answer. Absent: the whole answer is kept.
+   */
+  keep?: (text: string) => string | null;
 }
 
 const DAY_MS = 24 * 3600 * 1000;
 
 export const POLICIES: Readonly<Record<string, ServicePolicy>> = {
-  nominatim: { id: 'nominatim', label: 'Nominatim', base: 'https://nominatim.openstreetmap.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [] },
+  nominatim: { id: 'nominatim', label: 'Nominatim', base: 'https://nominatim.openstreetmap.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [], keep: keepPlace },
   overpass: { id: 'overpass', label: 'Overpass', base: 'https://overpass-api.de/api', method: 'GET', intervalMs: 1000, budget: { queries: 100, bytes: 10_000_000 }, cacheMs: 180 * DAY_MS, timeoutMs: 60_000, addHeaders: {}, allowHeaders: [] },
   osrm: { id: 'osrm', label: 'OSRM', base: 'https://router.project-osrm.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [] },
   anthropic: {
