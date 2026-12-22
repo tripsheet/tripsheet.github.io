@@ -274,7 +274,27 @@ describe('rule details', () => {
     expect(meters('a short drive and the first piece of the split drive after it join one stop')).toEqual([3400]);
     // The dashcam side absorbs the last piece (after a dwell) first, the event pass an earlier piece later: 80.9% of 5500 m stays.
     expect(meters("an event's piece before a dwell is absorbed after the drive's last piece")[0]).toBe(4450);
-    expect(meters("an event's first piece is absorbed after the drive's last piece")[0]).toBe(4890);
+    // The absorbed first 440 m of the 4400 m path carry 10% of 5500 m (issue #318).
+    expect(meters("an event's first piece is absorbed after the drive's last piece")[0]).toBe(5000);
+  });
+
+  it("DIST-05, SEG-05: an absorbed piece carries its share of Google's distance (issue #318)", () => {
+    const meters = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #318)`)).map((t) => Math.round(t.distance!.value));
+    // 85% of 3000 m stays, the other 450 m go to the 5000 m drive.
+    expect(meters("Google's distance is over the path of a split drive, its last piece absorbed")).toEqual([2550, 5450]);
+    expect(meters('both pieces of a split drive are absorbed')).toEqual([5960]);
+    // DIST-11: the kept piece's path runs to the stop and holds the absorbed 375 m; no share of Google's distance is carried.
+    expect(meters('raw positions measure the split drive')).toEqual([2500, 5000]);
+    // A piece beside a SEG-07 dwell never carries the whole drive: 460 m once, or the 440 m path.
+    expect(meters('both pieces around a dwell are absorbed')).toEqual([5460]);
+    expect(meters('the same, measured by raw positions')).toEqual([5440]);
+    const carried = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #318)`))[0]!.carryInMeters;
+    // The parent ends where the run begins (2900 m), not at the run's far stop: 400 of 2900 to 3100 m of path carry 465 to 497 m.
+    expect(carried("the split drive's last piece joins a dashcam run")).toBeGreaterThan(460);
+    expect(carried("the split drive's last piece joins a dashcam run")).toBeLessThan(500);
+    // DIST-06: no share of a drive whose route is partly unknown; the piece keeps its 440 m path.
+    expect(carried('the split drive holds lost movement')).toBeCloseTo(440, 0);
+    expect(carried('the same after standing at the first stop')).toBeCloseTo(440, 0);
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {

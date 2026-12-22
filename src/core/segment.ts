@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
-import { countedBefore, measureInto, type DistCtx } from './distance';
+import { absorbedShare, countedBefore, measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
@@ -217,6 +217,8 @@ export interface WStop extends Stop {
   split: boolean;
   /** SEG-05: where the car came to this stop, when an absorbed drive began away from `position`; absent means at `position`. */
   arrive?: LatLng;
+  /** SEG-05, DIST-05 (issue #318): the absorbed pieces of split drives, with the meters each put in `carryMeters`; `finish` replaces those by the piece's share. */
+  pieces?: { trip: WTrip; meters: number }[];
 }
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
@@ -236,6 +238,8 @@ export interface WTrip extends Trip {
     via?: { time: number; p: LatLng }[];
     /** DIST-05, SEG-05 (issue #316): where the parent began and ended, read when joinStops absorbed its first or last piece (the first piece's start, the last one's end): the merged stop may stand elsewhere. */
     head?: { time: number; p: LatLng }; tail?: { time: number; p: LatLng };
+    /** DIST-06 (issue #318): the parent holds lost movement, so no piece's share of Google's distance is known; its review stays on one piece only. */
+    routeUnknown?: true;
     /**
      * EVT-08 b (issue #252): a finished trip whose Google activity reaches outside it is split again as a parent of its
      * own; its trusted total is its own Google share (DIST-05), less what SEG-05 carried into it.
@@ -1060,7 +1064,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
         // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
-        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.arrive; delete it.leave; }
+        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; }
       }
     }
     for (const it of items) append(out, it, block, ctx);
@@ -1114,6 +1118,9 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
     return;
   }
   // drive + drive, or run + run: one trip
+  // DIST-05 (issue #318): a piece of a split Google drive joins a run: that parent ends, or begins, where they meet, not at the run's far stop.
+  if (l.whole && l.end <= l.whole.end) l.whole.tail = { time: l.end, p: n.from };
+  if (n.whole && !n.whole.head) n.whole.head = { time: n.start, p: l.to };
   if (hole) l.parts.push({ source: 'timeline', start: l.end, end: n.start });
   l.parts.push(...n.parts);
   l.end = n.end; l.to = n.to;
@@ -1268,9 +1275,19 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : s.leave ?? s.position.value;
     }
     const e = items[i + 1] as WStop;
-    // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended. The last part's value stays.
-    t.whole.to = t.whole.tail && t.whole.tail.time > t.end ? t.whole.tail.p : e.arrive ?? e.position.value;
+    // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended, or to where its last piece joined a run (issue #318). The last part's value stays.
+    t.whole.to = t.whole.tail && (t.whole.tail.time > t.end || t.end > t.whole.end) ? t.whole.tail.p : e.arrive ?? e.position.value;
   });
+  // DIST-05, SEG-05 (issue #318): an absorbed piece of a split drive carries its share of the parent's distance, so the parts add up to it.
+  for (const s of stops) for (const { trip, meters } of s.pieces ?? []) {
+    const w = trip.whole!;
+    // Every piece was absorbed: the parent runs from where its first piece began to where its last one ended (issue #316).
+    if (!anchored.has(w)) { anchored.add(w); w.from = w.head!.p; w.to = w.tail!.p; }
+    const share = absorbedShare(trip, dist);
+    if (share === null) continue;
+    s.carryMeters += share - meters;
+    if (Math.abs(share - meters) >= 1) s.evidence.push(evidence('DIST-05', `an absorbed piece of a split drive carries its share of that drive's distance, ${distanceText(share)}`));
+  }
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
   items.forEach((it, i) => {
