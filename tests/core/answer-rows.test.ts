@@ -1,0 +1,72 @@
+// REV-05 (design 0066): the row each SEG-12 and SRC-07 answer acts on. Invented scenarios only.
+import { describe, expect, it } from 'vitest';
+import { answerRows } from '../../src/core/answer-rows';
+import { NO_ANSWERS, runPipeline } from '../../src/core/pipeline';
+import { buildTimeline, type Item } from '../../src/core/segment';
+import { parseTimeline, type StretchAnswer, type TimelineFile } from '../../src/core/timeline';
+import { expandDay, type DayScenario } from '../helpers/dayScenario';
+import edgeDrive from '../fixtures/synthetic/SEG-12-edge-drive.json';
+import edgeRun from '../fixtures/synthetic/SEG-12-edge-run.json';
+import notMoved from '../fixtures/synthetic/SEG-12-not-moved-drive.json';
+import standing from '../fixtures/synthetic/SEG-12-standing-drive.json';
+import camera from '../fixtures/synthetic/REV-07-camera.json';
+import cfA from '../fixtures/synthetic/SRC-07-conflict-a.json?raw';
+import cfB from '../fixtures/synthetic/SRC-07-conflict-b.json?raw';
+
+const pick = (f: unknown, name: string): DayScenario => (f as { cases: DayScenario[] }).cases.find((c) => c.name === name)!;
+/** What each answer's row is, as "mode of the row", with the answers' keys checked. */
+function shown(sc: DayScenario): string[] {
+  const input = expandDay(sc);
+  const tl = buildTimeline(input);
+  const rows = answerRows(tl.items, tl.answerSpans, []);
+  for (const r of rows) expect(input.answers.drives.some((d) => d.start === r.start && d.end === r.end)).toBe(true);
+  return rows.map((r) => { const it = tl.items[r.seq]!; return it.kind === 'stop' ? 'stop' : it.mode; });
+}
+
+describe('answerRows, SEG-12', () => {
+  it('(a) an edge drive, (c) a drive over recorded standing: the trip the answer made', () => {
+    expect(shown(pick(edgeDrive, 'own car'))).toEqual(['drive']);
+    expect(shown(pick(edgeDrive, 'taxi'))).toEqual(['taxi']);
+    expect(shown(pick(standing, 'own car'))).toEqual(['drive']);
+    expect(shown(pick(standing, 'taxi'))).toEqual(['taxi']);
+  });
+  it('(b) a silence where the car did not move: own car on its drive, taxi or other on the stop that stays', () => {
+    const own = pick(notMoved, 'own car');
+    expect(shown(own)).toEqual(['drive']);
+    for (const answer of ['taxi', 'other'] as const) expect(shown({ ...own, drives: [{ start: 15, end: 35, answer }] })).toEqual(['stop']);
+  });
+  it('REV-07 (c): an answer over camera runs lands once, on the run it turned; one that only reaches a run, on its overhang', () => {
+    expect(shown(pick(camera, 'taxi over a run'))).toEqual(['taxi']);
+    expect(shown(pick(camera, 'one taxi answer over two runs'))).toEqual(['taxi']);
+    expect(shown(pick(edgeRun, 'long overhang answered taxi'))).toEqual(['taxi']);
+  });
+  it('failure path: an answer that matches no Google drive, or a drive too short to ask, has no row', () => {
+    const own = pick(notMoved, 'own car');
+    expect(shown({ ...own, drives: [{ start: 18, end: 35, answer: 'taxi' }] })).toEqual([]);
+    expect(shown({ ...pick(notMoved, '0.4 mi is nothing'), drives: [{ start: 15, end: 35, answer: 'taxi' }] })).toEqual([]);
+  });
+  it('a trip that was absorbed later: the item that holds its time', () => {
+    const items = [{ kind: 'stop', start: 0, end: 100 }, { kind: 'trip', mode: 'walk', start: 100, end: 200 }, { kind: 'stop', start: 200, end: 300 }] as unknown as Item[];
+    expect(answerRows(items, [{ start: 220, end: 240, answer: { start: 1, end: 2 }, made: 'taxi' }], [])).toEqual([{ kind: 'drives', start: 1, end: 2, seq: 2 }]);
+  });
+});
+
+describe('answerRows, SRC-07', () => {
+  const read = (id: string, text: string): TimelineFile => { const r = parseTimeline(id, text); if (!r.ok) throw new Error(r.warning.text); return r.file; };
+  const s = Date.parse('2026-03-02T08:20:00Z'), e = Date.parse('2026-03-02T09:00:00Z');
+  const go = (stretches: StretchAnswer[]) => runPipeline({ timeline: [read('a', cfA), read('b', cfB)], doordash: [], dashcam: [], sms: [], given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: { ...NO_ANSWERS, stretches } });
+
+  it('main path: either file chosen, the answer is on the first drive of the stretch, else its first item', () => {
+    for (const fileId of ['a', 'b']) {
+      const answer = { start: s + 60_000, end: e, fileId }; // its own range is the key, not the stretch's
+      const r = go([answer]);
+      const over = r.items.flatMap((it, seq) => (it.start < e && it.end > s ? [{ it, seq }] : []));
+      const seq = (over.find(({ it }) => it.kind === 'trip' && it.mode === 'drive') ?? over[0]!).seq;
+      expect(r.answerRows, fileId).toEqual([{ kind: 'stretches', start: answer.start, end: answer.end, seq }]);
+    }
+  });
+  it('failure path: no answer, or one that covers under half of the stretch, has no row', () => {
+    expect(go([]).answerRows).toEqual([]);
+    expect(go([{ start: s, end: s + 10 * 60_000, fileId: 'a' }]).answerRows).toEqual([]);
+  });
+});

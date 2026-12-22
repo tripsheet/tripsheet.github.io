@@ -220,8 +220,9 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 </p>
               );
             })() : null}
-            {/* REV-05 (designs 0048, 0052): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone). */}
-            {(detail.undoRows[seq] ?? []).filter((a) => !onItem(a)).map((a) => (
+            {/* REV-05 (designs 0048, 0052, 0066): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone).
+                An open REV-07 item on the row has the Undo of the answer it is about. */}
+            {(detail.undoRows[seq] ?? []).filter((a) => !onItem(a) && !rowItems.some((q) => q.undo.some((u) => u.kind === a.kind && u.key === a.key))).map((a) => (
               <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
             ))}
             <details className="why">

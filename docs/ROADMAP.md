@@ -68,7 +68,7 @@ the IRS log during the gate's full-cycle check.
 are merged, and Kirill ran the full cycle on his phone. His findings are filed as #228 (missed home stops, P1),
 #229 and #230 (P2) and #231 (placing a store by hand, moved to phase 4); #203, #205 and #212 stayed open and
 were closed by PRs #248, #254 and #255 on 2026-12-18. #257 (Undo of gap and file-choice answers on day-view
-rows) is a phase 3 follow-up that does not block phase 4.
+rows, design 0066) is a phase 3 follow-up that does not block phase 4.
 
 ## Phase 4 — Maps and AI
 
@@ -87,8 +87,8 @@ Started 2026-12-19 (Kirill).
 - [x] Gap trips are routed only on request, never automatically (#280, DIST-06, D-81; Kirill 2026-12-21)
 
 Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first; then #270 (answered by Kirill, it
-changes classification), #267 (an answer blocks the day view for a minute), #276, #277, #278, #279. #257 fits
-anywhere between them.
+changes classification), #267 (an answer blocks the day view for a minute), #276, #277, #278, #279. #257 is done
+(design 0066).
 
 **Gate:** external requests are cached and stay within the services' policies.
 

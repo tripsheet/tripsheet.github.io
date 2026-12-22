@@ -73,6 +73,8 @@ export interface ConflictStretch extends TimeRange {
   newerScore: number | null; olderScore: number | null;
   units: number;
   resolution: 'evidence' | 'answer' | 'pending';
+  /** The range (vault key) of the answer that decided the stretch; absent unless `resolution` is 'answer'. */
+  answer?: TimeRange;
   winner: 'newer' | 'older';
   confidence: number;
 }
@@ -419,18 +421,19 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
     let confidence = PENDING_CONFIDENCE;
     // 6a: an answer overlapping at least half of each range.
     let best = 0;
+    let answer: TimeRange | undefined;
     for (const ans of answers) {
       const ov = Math.min(ans.end, e) - Math.max(ans.start, s);
       if (ans.end <= ans.start || ov <= 0 || ov < ANSWER_MIN_OVERLAP * (e - s) || ov < ANSWER_MIN_OVERLAP * (ans.end - ans.start)) continue;
       if (ans.fileId !== N.fileId && !olderFiles.includes(ans.fileId)) continue;
-      if (ov > best) { best = ov; resolution = 'answer'; winner = ans.fileId === N.fileId ? 'newer' : 'older'; confidence = ANSWER_CONFIDENCE; }
+      if (ov > best) { best = ov; resolution = 'answer'; winner = ans.fileId === N.fileId ? 'newer' : 'older'; confidence = ANSWER_CONFIDENCE; answer = { start: ans.start, end: ans.end }; }
     }
     // 6b: evidence, when one side scores at least the margin higher.
     if (resolution === 'pending' && ns.score !== null && os.score !== null) {
       if (ns.score - os.score >= EVIDENCE_MARGIN - EPSILON) { resolution = 'evidence'; winner = 'newer'; confidence = EVIDENCE_CONFIDENCE; }
       else if (os.score - ns.score >= EVIDENCE_MARGIN - EPSILON) { resolution = 'evidence'; winner = 'older'; confidence = EVIDENCE_CONFIDENCE; }
     }
-    stretches.push({ start: s, end: e, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution, winner, confidence });
+    stretches.push({ start: s, end: e, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution, winner, confidence, ...(answer ? { answer } : {}) });
     for (let i = a; i <= b; i++) own[i] = winner === 'newer' ? N.fileId : oOwn[i]!;
   };
   for (const [a, b] of runs) {
