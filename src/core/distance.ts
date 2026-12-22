@@ -3,6 +3,7 @@
 import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
+import { SHORT_METERS, SHORT_MS } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 
@@ -354,8 +355,10 @@ function fromActivities(
       : ev('DIST-05', `this drive's share of its distance before the offer split it, ${distanceText(total)}${share}`));
     if (substituted) evidence.push(ev('DIST-02', `Google's distance ${googleBugged} is far under the path through its recorded points (round-trip displacement bug); that path, joined to the stops instead of Google's displaced end points, is used${w.total === undefined ? '' : ' in the share above'}`));
     // DIST-03: never shorter than the straight line between the stops.
-    if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
-      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));
+    // Without recorded points only what SEG-05 calls short is checked: under 5 min and 500 m, its stops farther apart than that (issue #311).
+    const farApart = t.end - t.start < SHORT_MS && value < SHORT_METERS && line >= SHORT_METERS;
+    if (value < line && line >= DIST03_MIN_LINE_M && (inside.length > 0 || farApart)) {
+      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; ${inside.length > 0 ? 'the waypoint path padded with the stops' : 'that line'} is used, ${distanceText(padded)}`));
       const whose = substituted ? (t.whole === undefined ? 'The path through the recorded points' : bothKinds ? 'This part\'s share of the drive\'s distance' : 'This part\'s share of the path through the recorded points') : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
       rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;

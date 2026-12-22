@@ -143,7 +143,7 @@ export function dist02Applies(leg: GoogleLeg, points: readonly TimedPoint[]): bo
   return path > DIST02_MIN_PATH_METERS && leg.distanceMeters < DIST02_MAX_RATIO * path;
 }
 
-/** DIST-03: the straight line must be at least this long, and the trip must have waypoints, for the check to run. */
+/** DIST-03: the straight line must be at least this long, and the trip must have waypoints (or be a short drive between far stops, issue #311, in distance.ts), for the check to run. */
 export const DIST03_MIN_LINE_M = DIST03_MIN_LINE_METERS;
 
 /**
