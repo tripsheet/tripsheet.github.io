@@ -306,13 +306,11 @@ export const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): bo
 export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
   // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
   if (t.activities.length === 0) return null;
-  // SEG-12 (issue #321): a piece of a split drive, or a drive SEG-15 trimmed, that waits for an answer stays, so its question stays and its miles count nowhere.
-  if (t.whole && t.awaiting !== null) return null;
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
   const noise = t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS;
-  // SRC-07 (issue #322): a drive that waits for the file question stays, so its miles count nowhere until answered. An unsplit SEG-04 a drive carries none.
-  if (t.mode === 'drive' && inPending(ctx, t) && !(noise && !t.whole)) return null;
+  // SEG-12, SRC-07 (issues #321, #322, #323): a drive that waits for an answer stays, so its question stays and its miles count nowhere until answered. An unsplit SEG-04 a drive carries none.
+  if (t.mode === 'drive' && (t.awaiting !== null || inPending(ctx, t)) && !(noise && !t.whole)) return null;
   if (noise) return 'SEG-04';
   if (t.kept) return null; // SEG-12 c: the user said this drive happened (issue #304)
   // SEG-05: a drive between two stops that each hold an order event stays a trip, whatever its length (D-42, issue #98).
