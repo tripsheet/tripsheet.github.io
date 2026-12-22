@@ -1133,9 +1133,11 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
 function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx): void {
   const into = items[i - 1];
   const counted = stop.arrive && into?.kind === 'trip' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
-  if (counted > 0) {
+  if (Math.abs(counted) >= 1) {
     stop.carryMeters -= counted;
-    stop.evidence.push(evidence('SEG-05', `${distanceText(counted)} of an absorbed drive is already in the distance of the drive before this stop`));
+    stop.evidence.push(evidence('SEG-05', counted > 0
+      ? `${distanceText(counted)} of an absorbed drive is already in the distance of the drive before this stop`
+      : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
   const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive');
@@ -1263,7 +1265,9 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       // SEG-05: from where an absorbed drive ended, unless that drive was itself a part of this parent.
       t.whole.from = s.leave && s.leave.time <= t.whole.start ? s.leave : s.position.value;
     }
-    t.whole.to = (items[i + 1] as WStop).position.value;
+    const e = items[i + 1] as WStop;
+    // SEG-05: likewise to where an absorbed drive began, unless that drive was itself a part of this parent.
+    t.whole.to = e.arrive && t.end >= t.whole.end ? e.arrive : e.position.value;
   });
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.

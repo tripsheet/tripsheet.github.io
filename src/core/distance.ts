@@ -127,13 +127,18 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
 
 /**
  * SEG-05 (issue #314): the meters of a measured drive `t` that lie past `arrive`, where the absorbed drive in the stop
- * `to` began: a drive measured to the stop's position already counts them; Google's own distance (DIST-01) does not.
+ * `to` began: a drive measured to the stop's position already counts them. Negative when that position lies back along
+ * the way in, so the drive was measured short of where it ended. Google's own distance (DIST-01) holds only what a
+ * floor at the straight line added, never less than 0.
  */
 export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx): number {
-  if (t.distance === null || (t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02'))) return 0;
-  const whole = t.whole && { ...t.whole, to: arrive };
+  if (t.distance === null) return 0;
+  const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
+  // The parent's end (DIST-05) moves only with its last part.
+  const whole = t.whole && t.end >= t.whole.end ? { ...t.whole, to: arrive } : t.whole;
   const short = measureTrip({ ...t, ...(whole ? { whole } : {}) }, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
-  return Math.max(0, t.distance.value - short);
+  const past = t.distance.value - short;
+  return google ? Math.max(0, past) : past;
 }
 
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */

@@ -270,7 +270,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
 
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
   function evt02Stop(trip: WTrip, t: number, waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
-    const p = interpolate(waypoints, t, before.position.value, after.position.value, trip.start, trip.end);
+    const p = interpolate(waypoints, t, before.leave ?? before.position.value, after.arrive ?? after.position.value, trip.start, trip.end);
     return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
       p.why ? { rule: 'EVT-02', question: `An order happened inside a trip and its place is a guess: ${p.why}. Where did it happen?` } : null);
@@ -330,7 +330,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     local.forEach((p, k) => {
       if (p.kind !== 'trip') return;
       const s = (k === 0 ? before : local[k - 1]) as WStop, e = (k === local.length - 1 ? after : local[k + 1]) as WStop;
-      p.meters = pathMeters([s.position.value, ...pointsIn(ctx.facts.points, p.start, p.end), e.position.value]);
+      p.meters = pathMeters([s.leave ?? s.position.value, ...pointsIn(ctx.facts.points, p.start, p.end), e.arrive ?? e.position.value]);
     });
     const join = (s: WStop): void => {
       // LOC-07: a stop the user added is never absorbed as short movement, nor does it absorb.
