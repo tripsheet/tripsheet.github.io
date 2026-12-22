@@ -1,10 +1,11 @@
 // EVT-01 to EVT-03, EVT-06 and EVT-07 over the stitched working items (design 0013). Pure.
 // Every order event inside the data's span ends up on exactly one stop; trips are split where an event has no stop.
+// LOC-07 (design 0065): a gas station stop the user added at a fuel payment splits its drive here too, in the same pass.
 import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
-import { addStanding, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
+import { addStanding, addVia, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
@@ -28,11 +29,18 @@ const FIX_CONFIDENCE = 0.95;
 export const INTERPOLATED_CONFIDENCE = 0.7;
 const EVT03_CONFIDENCE = 0.9;
 const EVT07_ATTACH_CONFIDENCE = 0.8;
+/** LOC-07: an added stop is the user's answer; its place is the payment's. */
+const TAP_STOP_CONFIDENCE = 0.9;
+const TAP_PLACE_CONFIDENCE = 0.7;
+/** LOC-07: an order event or an added stop this close already makes the stop. */
+const TAP_NEAR_MS = 2 * MINUTE_MS;
 
 export interface EventCtx extends GoogleCtx {
   periods: readonly ClockPeriod[];
   /** EVT-07: the store of each order, by order id. */
   storeOf: ReadonlyMap<string, string>;
+  /** LOC-07: added gas station stops, in time order. */
+  taps: readonly { time: number; position: LatLng }[];
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -81,7 +89,7 @@ function groupClose(evs: readonly OrderEvent[], storeOf: ReadonlyMap<string, str
 interface SplitResult { stop: WStop; rule: 'EVT-02' | 'EVT-07' }
 
 function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, posConfidence: number, posNote: string,
-  rule: 'EVT-02' | 'EVT-07', confidence: number, note: string, review: Omit<Review, 'key'> | null): WStop {
+  rule: 'EVT-02' | 'EVT-07' | 'LOC-07', confidence: number, note: string, review: Omit<Review, 'key'> | null): WStop {
   return {
     kind: 'stop', start: t, end: t, src, synthetic: true, split: true,
     position: { value: pos, confidence: posConfidence, evidence: [ev('SEG-14', posNote)], source },
@@ -136,12 +144,14 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   const out: WItem[] = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!;
-    const evs = inside.get(i);
-    if (it.kind === 'stop' || !evs) { out.push(it); continue; }
+    const evs = inside.get(i) ?? [];
+    // LOC-07: only a drive the dashcam did not build takes an added stop; inside a camera drive the car was moving.
+    const taps = it.kind === 'trip' && it.mode === 'drive' && !it.parts.some((p) => p.source === 'dashcam') ? tapsIn(it, evs) : [];
+    if (it.kind === 'stop' || (evs.length === 0 && taps.length === 0)) { out.push(it); continue; }
     const before = out[out.length - 1] as WStop;
     const after = items[i + 1] as WStop;
     if (it.parts.some((p) => p.source === 'dashcam')) runTrip(it, evs, before, after, out);
-    else if (otherTrip(it, evs, before, after, out)) i++;
+    else if (otherTrip(it, evs, taps, before, after, out)) i++;
   }
 
   // EVT-06: two consecutive events of one kind less than 3 min apart on different stops. Evidence always; a review
@@ -167,6 +177,19 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   }
   for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
   return { items: out, unattached };
+
+  /** LOC-07: the added stops strictly inside a trip; one per moment, none next to an order event (its stop takes the answer). */
+  function tapsIn(trip: WTrip, evs: readonly OrderEvent[]): { time: number; position: LatLng }[] {
+    const out: { time: number; position: LatLng }[] = [];
+    let k = lowerBound(ctx.taps, trip.start + 1);
+    for (; k < ctx.taps.length && ctx.taps[k]!.time < trip.end; k++) {
+      const t = ctx.taps[k]!;
+      const last = out[out.length - 1];
+      if ((last !== undefined && t.time - last.time <= TAP_NEAR_MS) || evs.some((e) => Math.abs(e.time - t.time) <= TAP_NEAR_MS)) continue;
+      out.push(t);
+    }
+    return out;
+  }
 
   // ---- EVT-07: a trip built from a dashcam run; no boundary moves, no SEG-05 join ----
   function runTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, after: WStop, sink: WItem[]): void {
@@ -252,7 +275,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   }
 
   // ---- EVT-03 and EVT-02: any other trip. Returns true when it joined the stop after it. ----
-  function otherTrip(trip: WTrip, evs: readonly OrderEvent[], before: WStop, after: WStop, sink: WItem[]): boolean {
+  function otherTrip(trip: WTrip, evs: readonly OrderEvent[], taps: readonly { time: number; position: LatLng }[], before: WStop, after: WStop, sink: WItem[]): boolean {
     const atStart: OrderEvent[] = [], atEnd: OrderEvent[] = [], rest: OrderEvent[] = [];
     for (const e of evs) {
       const dS = e.time - trip.start, dE = trip.end - e.time;
@@ -278,7 +301,9 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       t2 = clipTrip(trip, start, end); t2.reviews = [...trip.reviews];
       if (trip.whole) addStanding(trip.whole, { start: trip.start, end: start }, { start: end, end: trip.end });
     }
-    if (rest.length === 0) { sink.push(t2); return false; }
+    // LOC-07: an added stop left outside the drive by EVT-03's boundary move adds nothing.
+    const added = taps.filter((t) => t.time > start && t.time < end);
+    if (rest.length === 0 && added.length === 0) { sink.push(t2); return false; }
 
     // EVT-02: a zero-length stop at each remaining instant; close pickups of one store share it (issue #134).
     const wps = pointsIn(ctx.facts.points, trip.start, trip.end);
@@ -290,8 +315,14 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       }
       return stop;
     });
+    const fuel = new Set(added.map((t) => splitStop(trip.src, t.time, t.position, 'fuel_tap', TAP_PLACE_CONFIDENCE, "the place of your fuel payment (Google Pay)",
+      'LOC-07', TAP_STOP_CONFIDENCE, 'a gas station stop you added at a fuel payment inside this drive', null)));
+    stops.push(...fuel);
+    stops.sort((a, b) => a.start - b.start);
     let local: WItem[] = [t2];
     for (const s of stops) local = splitTrip(local, local.length - 1, s) as WItem[];
+    // DIST-05: the drive's distance is shared along the path through the added stop.
+    for (const p of local) if (p.kind === 'trip' && p.whole) { for (const s of fuel) addVia(p.whole, { time: s.start, p: s.position.value }); break; }
     // SEG-05: each piece is measured on its waypoint path (its start stop, waypoints inside, its end stop; SEG-14),
     // then joins like any short movement.
     local.forEach((p, k) => {
@@ -300,6 +331,9 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       p.meters = pathMeters([s.position.value, ...pointsIn(ctx.facts.points, p.start, p.end), e.position.value]);
     });
     const join = (s: WStop): void => {
+      // LOC-07: a stop the user added is never absorbed as short movement, nor does it absorb.
+      const before = sink[sink.length - 2];
+      if (s.position.source === 'fuel_tap' || (before?.kind === 'stop' && before.position.source === 'fuel_tap')) { sink.push(s); return; }
       joinStops(ctx, sink, s);
       const top = sink[sink.length - 1]!;
       if (top === s || top.kind !== 'stop') return;

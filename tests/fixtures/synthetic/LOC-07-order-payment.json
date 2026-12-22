@@ -1,0 +1,15 @@
+{
+  "rule": "LOC-07",
+  "name": "a tap 30 s before a pickup confirmation, and a tap of a store amount away from any pickup",
+  "car": [{ "stand": 10 }, { "drive": 10, "east": 6000 }, { "stand": 6 }, { "drive": 10, "east": 6000 }, { "stand": 10 }],
+  "orders": [
+    { "pickup": 22, "delivery": 34 }, { "pickup": 1440, "delivery": 1450 }, { "pickup": 2880, "delivery": 2890 },
+    { "pickup": 4320, "delivery": 4330 }, { "pickup": 5760, "delivery": 5770 }
+  ],
+  "taps": [
+    { "minute": 21.5, "x": 6000, "y": 0, "cents": 5100 },
+    { "minute": 1439.5, "x": 0, "y": 0, "cents": 5100 }, { "minute": 2879.5, "x": 0, "y": 0, "cents": 5100 },
+    { "minute": 4319.5, "x": 0, "y": 0, "cents": 5100 }, { "minute": 5759.5, "x": 0, "y": 0, "cents": 5100 },
+    { "minute": 44, "x": 12000, "y": 0, "cents": 5100 }
+  ]
+}

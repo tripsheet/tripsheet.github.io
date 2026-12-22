@@ -1,12 +1,13 @@
 // The whole pipeline in one call (design 0016): parsed files in, classified timeline out.
 // Pure: no DOM, storage, clock or randomness. The order of steps is fixed by designs 0011, 0013 and 0015.
 import type { PickedVenue } from './candidates';
-import type { CardFile } from './card';
+import { mergeCard, type CardFile } from './card';
 import { classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
 import type { LatLng } from './geo';
-import type { GpayFile } from './gpay';
+import { fuelPayments, type FuelPayment } from './fuel';
+import { mergeGpay, type GpayFile } from './gpay';
 import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
@@ -22,7 +23,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 25;
+export const PIPELINE_VERSION = 26;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -34,8 +35,8 @@ export interface PipelineAnswers {
   /** DIST-09: the road distances the user accepted, save order. */
   roads: readonly RoadAnswer[];
 }
-/** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, which only the queue reads). */
-export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04'] as const;
+/** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, and LOC-07: "No" to a gas station stop, design 0065, which only the queue reads). */
+export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04', 'LOC-07'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
 export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
 export const NO_ANSWERS: PipelineAnswers = {
@@ -67,6 +68,8 @@ export interface PipelineResult {
   offers: Offer[]; info: DoorDashText[]; markers: OfferMarker[];
   /** VEH-04 b: the bulk review items (no carrier trip). */
   vehicleReviews: Review[];
+  /** LOC-07: the fuel taps, with where each lies and its statement row. */
+  fuelPayments: FuelPayment[];
   /** SRC-06 (e): one item per dashcam clock period in review (design 0039). */
   clockReviews: Review[];
   /** DIST-09: stale road answers over no drive trip (shown on the day), and answers the dashcam made obsolete (the vault deletes them). */
@@ -121,7 +124,8 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
   const { items: timelineItems, ...rest } = buildTimeline({
     periods: dashcam.periods, facts, orders, sessions: spans, places,
-    answers: { drives: answers.drives, halts: answers.halts, noStops }, venues: answers.venues,
+    // LOC-07 step 10: the gas station stops the user added at a fuel payment inside a drive.
+    answers: { drives: answers.drives, halts: answers.halts, noStops, taps: answers.gas.flatMap((g) => (g.tap ? [{ time: g.start, position: g.position }] : [])) }, venues: answers.venues,
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
     preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
   });
@@ -153,7 +157,9 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     return { ...it, reviews: it.reviews.filter((r) => !gone.includes(r)), closed: [...(it.closed ?? []), ...gone.map((r) => ({ rule: r.rule, key: r.key }))],
       evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
   });
-  return { items, timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
+  // 11. LOC-07: read from the final timeline; it changes no item.
+  const fuel = fuelPayments(items, mergeGpay(input.gpay ?? []), mergeCard(input.card ?? []), orders, given.timeZone);
+  return { items, fuelPayments: fuel, timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
     positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam),
     roadReviews: roads.reviews, obsoleteRoads: roads.obsolete };
 }

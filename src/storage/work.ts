@@ -45,7 +45,7 @@ export function serializeWork(result: PipelineResult, rejected: readonly Rejecte
   if (rest.facts) { const { track: _track, positions: _positions, droppedPositions: _dropped, ...facts } = rest.facts; outputs.facts = facts; }
   // STO-03 (issue #267): every dashcam fix is in the raw files; the periods are stored without them (192 MB of JSON on a full history).
   if (rest.dashcam) outputs.dashcam = { ...rest.dashcam, periods: rest.dashcam.periods.map(({ fixes: _f, droppedFixes: _d, ...p }) => p) } satisfies DashcamSummary;
-  outputs.gasStops = gasStops(items, rest.timeline?.unattached ?? [], rest.facts?.visits ?? []); // LOC-04 b (design 0062)
+  outputs.gasStops = gasStops(items, rest.timeline?.unattached ?? [], rest.facts?.visits ?? [], rest.fuelPayments ?? []); // LOC-04 b (design 0062), LOC-07 (design 0065)
   const out: [string, string][] = Object.entries({ ...outputs, rejected }).map(([name, value]) => [name, JSON.stringify(value)]);
   const meta: [string, string][] = [['pipeline_version', String(version)], ['computed_at', String(now)], ['sources', sources.join(',')]];
   if (record !== undefined) { out.push([APPLIED, JSON.stringify(record.applied)]); meta.push([INPUTS, record.inputs]); }

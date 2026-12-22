@@ -1,0 +1,7 @@
+{
+  "rule": "LOC-07",
+  "name": "a 6-min stop with a tap 80 m away and a fuel purchase on the same date",
+  "car": [{ "stand": 10 }, { "drive": 10, "east": 6000 }, { "stand": 6 }, { "drive": 10, "east": 6000 }, { "stand": 10 }],
+  "taps": [{ "minute": 22, "x": 6080, "y": 0, "cents": 7500 }],
+  "rows": [{ "date": "2026-01-05", "cents": 4217, "merchant": "IMAGINARY FUEL" }]
+}

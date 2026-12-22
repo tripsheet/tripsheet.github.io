@@ -1,0 +1,10 @@
+{
+  "rule": "LOC-07",
+  "name": "a tap inside a Google drive",
+  "google": [
+    { "visit": [0, 10], "at": [0, 0] },
+    { "drive": [10, 30], "from": [0, 0], "to": [10000, 0] },
+    { "visit": [30, 40], "at": [10000, 0] }
+  ],
+  "taps": [{ "minute": 20, "x": 5000, "y": 60, "cents": 100 }]
+}
