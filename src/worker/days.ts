@@ -10,6 +10,7 @@ import { pointsIn } from '../core/track';
 import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
+import type { GasStop } from '../core/gas';
 import type { PreservedFacts } from '../core/history';
 import { keptMatches, type KeptAnswer, type PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
@@ -18,6 +19,7 @@ import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type Interv
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
+import { gasCarrier, readGas } from './gas';
 import { markDay, readAppliedSet } from './pending';
 import type { DayText, Offer, StopAnswers, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -296,7 +298,8 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
         && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));
     } else if (s.kind === 'kept') {
       if (v.rule === 'CAN-07') continue; // stopAnswerRows shows it
-      i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
+      if (v.rule === 'LOC-04') i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && keptKeyMatches(v as KeptAnswer, stopKey(it))); // "Not a gas station"
+      else i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
       i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);
@@ -434,14 +437,16 @@ export function dayTexts(work: Database, items: readonly Item[], first: number, 
 export const readItems = (work: Database): Item[] => work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
 
 /** OUT-11, OUT-08: the index of work days and weeks; empty when the working DB was never written. */
-export function readWorkDays(vault: Database, work: Database, stored?: readonly Item[], hideOld = true): WorkDayIndex {
+export function readWorkDays(vault: Database, work: Database, stored?: readonly Item[], hideOld = true, now = Date.now()): WorkDayIndex {
   const at = computedAt(work);
   const inputs = readVaultInputs(vault);
   const { timeZone } = inputs;
   if (at === null) return { computedAt: 0, timeZone, days: [], weeks: [] };
   const items = stored ?? readItems(work);
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
-  const all = workDays(items, homeKnown, timeZone, otherReviews(work).map((r) => r.key.start));
+  // LOC-04 (b): a suggestion that is its own item counts on its day; the readers of the whole index do not use the counts.
+  const gas = hideOld ? [...readGas(vault, work, items, outputOf<GasStop[]>(work, 'gasStops') ?? [], now).found.values()].filter((g) => gasCarrier(items[g.stop.seq]) === null) : [];
+  const all = workDays(items, homeKnown, timeZone, [...otherReviews(work).map((r) => r.key.start), ...gas.map((g) => g.stop.start)]);
   // STO-13 (i): out of history: a work day that ends before the cutoff is not listed, nor is a week left with no day. The report and the queue
   // read the whole index (`hideOld` false) and filter by their own rules.
   const from = hideOld ? cutoffMs(inputs) : null;

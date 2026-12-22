@@ -6,6 +6,7 @@ import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
 import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { ApplyBar } from './ApplyBar';
+import { FuelLookup } from './FuelLookup';
 import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
@@ -67,6 +68,7 @@ export function ReviewQueue() {
       {error !== null ? <p className="err">{error}</p> : null}
       <ApplyBar state={state} />
       {applied ? <p role="status">Your answers were applied; the list was updated.</p> : null}
+      {queue ? <FuelLookup tiles={queue.gasTiles} onFound={reload} /> : null}
       {queue && queue.weeks.some((w) => w.open > 0) ? (
         <ul aria-label="Open items by week">
           {queue.weeks.filter((w) => w.open > 0).map((w) => <li key={w.week}>Week of {dayText(w.monday)}: {w.open} to review</li>)}
@@ -107,6 +109,7 @@ export function ReviewQueue() {
               </li>
             ))}
           </ul>
+          {shown.some((i) => i.evidence.some((e) => e.rule === 'LOC-04')) ? <p className="note">Gas stations © <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">OpenStreetMap contributors</a></p> : null}
           <h2>Your answers</h2>
           {answers.length === 0 ? <p>None yet.</p> : (
             <ul className="rows">
