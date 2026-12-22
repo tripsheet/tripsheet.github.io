@@ -19,6 +19,12 @@ describe('SRC-13 card statement', () => {
     expect(f.stored.text).not.toMatch(/NOWHERE|GROCER|Pay at pump|PAYMENT/);
     expect(read(f.stored.text).rows.map((r) => r.cents)).toEqual([4217, 5500]);
   });
+  it('skips an amount above $10,000 with a warning and caps the reference at 64 characters', () => {
+    const row = (amount: string, ref: string) => `01/05/2032,M,${amount},${ref},Transportation-Fuel`;
+    const f = read(`Date,Description,Amount,Reference,Category\n${row('10000.01', 'a')}\n${row('9'.repeat(30), 'b')}\n${row('10.00', 'r'.repeat(200))}\n`);
+    expect(f.rows.map((r) => r.reference?.length)).toEqual([64]);
+    expect(f.warnings).toHaveLength(2);
+  });
   it('a file without the columns is refused', () => {
     expect(parseCard('a', 'Date,Amount\n01/05/2032,1.00\n').ok).toBe(false);
   });

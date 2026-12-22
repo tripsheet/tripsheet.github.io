@@ -238,6 +238,8 @@ Details: Estimated amount: 75,00 $
   frequent round amounts are mostly order payments at pickups (next section).
 - **Size limit**: the export held exactly 2000 entries (about six months), so it looks capped. The
   user exports every few months; overlapping exports are merged (SRC-07, SRC-14).
+- **Known limit, zone label**: a tap is identified (SRC-07) by the UTC instant computed from its zone label. If a
+  later export labeled the same tap with another zone without changing the clock time, the two would not collapse.
 - **What is stored** (D-87, SRC-14): only taps with a whole-dollar amount, as time, amount, place and
   failed flag; the original file and every other entry are dropped at import.
 - The Google Wallet `Transactions.json` from Takeout holds only enriched merchants and no fuel; it is

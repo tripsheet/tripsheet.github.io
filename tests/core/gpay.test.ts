@@ -34,6 +34,24 @@ describe('SRC-14 Google Pay activity', () => {
     expect(r).toMatchObject({ ok: false });
     expect(!r.ok && r.reason).toContain('English');
   });
+  it('a file whose amounts are written another way is refused (failure path)', () => {
+    const r = parseGpay('a', html.replace(/(\d+[.,]\d\d)\u00a0\$/g, '$$$1'));
+    expect(!r.ok && r.reason).toContain('amount');
+  });
+  it('an amount above $10,000 or beyond a safe integer is skipped with a warning', () => {
+    const f = read(html.replace('75,00', '10001,00').replace('100.00', '9'.repeat(30) + '.00'));
+    expect(f.taps.map((t) => t.cents)).toEqual([100]);
+    expect(f.warnings.join()).toContain('2 payment(s) skipped: the amount is out of range.');
+    const copy = JSON.parse(read(html).stored.text) as { taps: { cents: number }[] };
+    copy.taps[0]!.cents = 1_000_001;
+    expect(read(JSON.stringify(copy)).taps.map((t) => t.origin.index)).toEqual([1, 2]);
+  });
+  it('a large crafted file is read in time proportional to its size', () => {
+    const crafted = `<html>${'<div class="'.repeat(200_000)}${'<div class="outer-cell">Google Pay<br>'}${'maps/search/?'.repeat(100_000)}`;
+    const start = performance.now();
+    expect(parseGpay('a', crafted).ok).toBe(false);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
   it('SRC-07: overlapping exports collapse', () => {
     expect(mergeGpay([read(html, 'a'), read(overlap, 'b')])).toHaveLength(4);
   });

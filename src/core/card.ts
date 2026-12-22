@@ -23,6 +23,10 @@ export type CardParse = { ok: true; file: CardFile } | { ok: false; reason: stri
 const COLUMNS = ['Date', 'Description', 'Amount', 'Reference', 'Category'] as const;
 const FUEL = 'Transportation-Fuel';
 const MAX_MERCHANT = 80;
+const MAX_REFERENCE = 64;
+/** SRC-13, SRC-14: no payment above $10,000 is read. */
+export const MAX_CENTS = 1_000_000;
+export const plausibleCents = (cents: number): boolean => Number.isSafeInteger(cents) && cents >= 0 && cents <= MAX_CENTS;
 
 const field = (v: string): string => (/[",\r\n]/.test(v) || v !== v.trim() ? `"${v.replaceAll('"', '""')}"` : v);
 
@@ -51,10 +55,10 @@ export function parseCard(fileId: string, text: string): CardParse {
     if ((rec[category] ?? '').trim() !== FUEL || value.startsWith('-')) { dropped++; continue; }
     const day = parseDate(rec[date] ?? '');
     const cents = /^\d+(\.\d+)?$/.test(value) ? Math.round(Number(value) * 100) : null;
-    if (day === null || cents === null) { warnings.push(`Row ${r + 1} skipped: the date or amount is unreadable.`); dropped++; continue; }
+    if (day === null || cents === null || !plausibleCents(cents)) { warnings.push(`Row ${r + 1} skipped: the date or amount is unreadable.`); dropped++; continue; }
     if (cents === 0) { dropped++; continue; }
     const merchant = [...(rec[description] ?? '').trim()].slice(0, MAX_MERCHANT).join('');
-    const ref = (rec[reference] ?? '').trim();
+    const ref = (rec[reference] ?? '').trim().slice(0, MAX_REFERENCE);
     rows.push({ date: day, cents, merchant, reference: ref === '' ? null : ref, origin: { fileId, row: r + 1 } });
     stored.push([(rec[date] ?? '').trim(), merchant, value, ref, FUEL].map(field).join(','));
   }
