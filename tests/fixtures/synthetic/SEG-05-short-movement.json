@@ -1210,9 +1210,7 @@
     }
    ],
    "expect": "S T S",
-   "reviews": [
-    "DIST-04"
-   ]
+   "reviews": []
   },
   {
    "name": "the camera stands back along the way of a gap drive (issue #314)",
@@ -1376,6 +1374,443 @@
    ],
    "expect": "S T S T S T S",
    "reviews": []
+  },
+  {
+   "name": "a split drive's last piece and the short drive after it join one stop (issue #316)",
+   "carStart": 23,
+   "carAt": [
+    2100,
+    0
+   ],
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ],
+     "meters": 2500
+    },
+    {
+     "visit": [
+      20,
+      21
+     ],
+     "at": [
+      2500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      21,
+      23
+     ],
+     "from": [
+      2500,
+      0
+     ],
+     "to": [
+      2100,
+      0
+     ],
+     "meters": 400
+    }
+   ],
+   "points": [
+    [
+     10,
+     0,
+     0
+    ],
+    [
+     12,
+     500,
+     0
+    ],
+    [
+     16,
+     1500,
+     0
+    ],
+    [
+     20,
+     2500,
+     0
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 1,
+     "delivery": 18.5
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "a short drive and the first piece of the split drive after it join one stop (issue #316)",
+   "carStart": 0,
+   "carAt": [
+    0,
+    0
+   ],
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      30,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    },
+    {
+     "visit": [
+      32,
+      33
+     ],
+     "at": [
+      400,
+      0
+     ]
+    },
+    {
+     "drive": [
+      33,
+      43
+     ],
+     "from": [
+      400,
+      0
+     ],
+     "to": [
+      3400,
+      0
+     ],
+     "meters": 3000
+    },
+    {
+     "visit": [
+      43,
+      60
+     ],
+     "at": [
+      3400,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     33,
+     400,
+     0
+    ],
+    [
+     35,
+     1000,
+     0
+    ],
+    [
+     39,
+     2200,
+     0
+    ],
+    [
+     43,
+     3400,
+     0
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 34.4,
+     "delivery": 50
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "an event's piece before a dwell is absorbed after the drive's last piece (issue #316)",
+   "carStart": 32,
+   "carAt": [
+    4000,
+    400
+   ],
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      32.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      4000,
+      400
+     ],
+     "meters": 5500,
+     "points": false
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     800,
+     0
+    ],
+    [
+     4,
+     1600,
+     0
+    ],
+    [
+     6,
+     2400,
+     0
+    ],
+    [
+     8,
+     3200,
+     0
+    ],
+    [
+     9,
+     3600,
+     0
+    ],
+    [
+     10,
+     4000,
+     0
+    ],
+    [
+     15,
+     4000,
+     0
+    ],
+    [
+     20,
+     4000,
+     0
+    ],
+    [
+     25,
+     4000,
+     0
+    ],
+    [
+     31,
+     4000,
+     0
+    ],
+    [
+     32,
+     4000,
+     400
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": -5,
+     "delivery": 8.9
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-07"
+   ]
+  },
+  {
+   "name": "an event's first piece is absorbed after the drive's last piece (issue #316)",
+   "carStart": 32,
+   "carAt": [
+    4000,
+    400
+   ],
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "drive": 5,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -10,
+      0
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      0,
+      32.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      4000,
+      400
+     ],
+     "meters": 5500,
+     "points": false
+    }
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     800,
+     0
+    ],
+    [
+     4,
+     1600,
+     0
+    ],
+    [
+     6,
+     2400,
+     0
+    ],
+    [
+     8,
+     3200,
+     0
+    ],
+    [
+     9,
+     3600,
+     0
+    ],
+    [
+     10,
+     4000,
+     0
+    ],
+    [
+     15,
+     4000,
+     0
+    ],
+    [
+     20,
+     4000,
+     0
+    ],
+    [
+     25,
+     4000,
+     0
+    ],
+    [
+     31,
+     4000,
+     0
+    ],
+    [
+     32,
+     4000,
+     400
+    ]
+   ],
+   "orders": [
+    {
+     "pickup": 1.1,
+     "delivery": 40
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-07"
+   ]
   }
  ]
 }

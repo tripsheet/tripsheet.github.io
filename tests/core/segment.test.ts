@@ -266,6 +266,17 @@ describe('rule details', () => {
     expect([p! + q!, next]).toEqual([2500, 3400]);
   });
 
+  it('DIST-05, SEG-05: a parent drive keeps its real ends when its first or last piece is absorbed (issue #316)', () => {
+    const meters = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #316)`)).map((t) => Math.round(t.distance!.value));
+    // 2125 of the 2500 m drive, then its other 375 m, the 400 m back to the camera and 3000 m on.
+    expect(meters("a split drive's last piece and the short drive after it join one stop")).toEqual([2125, 3775]);
+    // 400 m, then the 3000 m drive in two pieces: 420 absorbed, 2580 left.
+    expect(meters('a short drive and the first piece of the split drive after it join one stop')).toEqual([3400]);
+    // The dashcam side absorbs the last piece (after a dwell) first, the event pass an earlier piece later: 80.9% of 5500 m stays.
+    expect(meters("an event's piece before a dwell is absorbed after the drive's last piece")[0]).toBe(4450);
+    expect(meters("an event's first piece is absorbed after the drive's last piece")[0]).toBe(4890);
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);

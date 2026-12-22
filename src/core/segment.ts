@@ -132,8 +132,8 @@ export interface Stop {
   visit: number | null;
   halt: number | null;
   carryMeters: number;
-  /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; with that drive's end time; absent means at `position`. The next drive is measured from here (issue #314). */
-  leave?: LatLng & { time: number };
+  /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; absent means at `position`. The next drive is measured from here (issue #314). */
+  leave?: LatLng;
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
@@ -234,6 +234,8 @@ export interface WTrip extends Trip {
     start: number; end: number; from: LatLng; to: LatLng; standing?: readonly { start: number; end: number }[];
     /** DIST-05, VEN-03: the split stops moved to a store center, in time order; the share runs along the path through them. Mutated in place like `standing`. */
     via?: { time: number; p: LatLng }[];
+    /** DIST-05, SEG-05 (issue #316): where the parent began and ended, read when joinStops absorbed its first or last piece (the first piece's start, the last one's end): the merged stop may stand elsewhere. */
+    head?: { time: number; p: LatLng }; tail?: { time: number; p: LatLng };
     /**
      * EVT-08 b (issue #252): a finished trip whose Google activity reaches outside it is split again as a parent of its
      * own; its trusted total is its own Google share (DIST-05), less what SEG-05 carried into it.
@@ -1262,12 +1264,12 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     if (!anchored.has(t.whole)) {
       anchored.add(t.whole);
       const s = items[i - 1] as WStop;
-      // SEG-05: from where an absorbed drive ended, unless that drive was itself a part of this parent.
-      t.whole.from = s.leave && s.leave.time <= t.whole.start ? s.leave : s.position.value;
+      // SEG-05: from where an absorbed drive ended, or, when this parent's own first piece was absorbed, from where that piece began (issue #316).
+      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : s.leave ?? s.position.value;
     }
     const e = items[i + 1] as WStop;
-    // SEG-05: likewise to where an absorbed drive began, unless that drive was itself a part of this parent.
-    t.whole.to = e.arrive && t.end >= t.whole.end ? e.arrive : e.position.value;
+    // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended. The last part's value stays.
+    t.whole.to = t.whole.tail && t.whole.tail.time > t.end ? t.whole.tail.p : e.arrive ?? e.position.value;
   });
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
