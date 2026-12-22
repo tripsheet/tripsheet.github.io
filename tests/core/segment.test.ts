@@ -723,6 +723,21 @@ describe('rule details', () => {
     expect(trips(run(F, '3 km, two own car drives at both ends')).map((t) => t.reviews.filter((r) => r.rule === 'REV-07').map((r) => r.key.start))).toEqual([[at(12)], [at(48)]]);
   });
 
+  it('SEG-12 b: a drive answered own car is built with its own time, also over recorded standing (issue #306)', () => {
+    const F = 'SEG-12-drive-into-silence';
+    const drives = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end, t.reviews.some((r) => r.rule === 'REV-07')]);
+    expect(drives('0 m, own car, 4 min into the silence')).toEqual([['drive', at(12), at(34), true]]);
+    expect(drives('0 m, own car, from 4 min before the end of the silence')).toEqual([['drive', at(46), at(68), true]]);
+    expect(drives('0 m, own car, past a 2 min silence')).toEqual([['drive', at(12), at(32), true]]);
+    expect(drives('3 km, own car, 6 min into the silence')).toEqual([['drive', at(12), at(36), true]]);
+    // SEG-13 e's departure (minute 68.5 here) never cuts off a drive the user confirmed; no recorded standing under it, so no REV-07 item.
+    expect(drives('0 m, own car, inside a 40 min silence with no points')).toEqual([['drive', at(35), at(45), false]]);
+    // Miles: the path from the car's place to the drive's end 8 km away and back to the car's place.
+    for (const name of ['0 m, own car, 4 min into the silence', '0 m, own car, past a 2 min silence']) expect(trips(run(F, name))[0]!.distance!.value / 1000, name).toBeCloseTo(16, 1);
+    // A taxi changes nothing: the car stood.
+    expect(drives('0 m, taxi, 4 min into the silence')).toEqual([]);
+  });
+
   it('SEG-12 c, SEG-13 e: after a taxi the car stands where the camera last saw it until it leaves', () => {
     const items = run('SEG-12-drive-into-silence', '3 km, taxi, the car left 25 min into the silence');
     const waiting = stops(items)[1]!;
