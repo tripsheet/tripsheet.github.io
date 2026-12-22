@@ -309,6 +309,7 @@ describe('rule details', () => {
     expect(t.map((x) => x.awaiting)).toEqual(['SEG-12', 'SEG-12', null]);
     expect(t[2]!).toMatchObject({ carryInMeters: 0 });
     expect(t[2]!.distance!.value).toBeCloseTo(5000, 0);
+    expect(trips(items('a short drive trimmed by SEG-15, waiting for the SEG-12 answer')).map((x) => [x.awaiting, x.carryInMeters])).toEqual([['SEG-12', 0], [null, 0]]);
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {

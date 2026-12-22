@@ -300,7 +300,7 @@ function holdsEvent(ctx: GoogleCtx, s: WStop, t: Pick<WTrip, 'start' | 'end'>, s
 export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
   // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
   if (t.activities.length === 0) return null;
-  // SEG-12 (issue #321): a piece of a split drive that waits for an answer stays, so its question stays and its miles count nowhere.
+  // SEG-12 (issue #321): a piece of a split drive, or a drive SEG-15 trimmed, that waits for an answer stays, so its question stays and its miles count nowhere.
   if (t.whole && t.awaiting !== null) return null;
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
