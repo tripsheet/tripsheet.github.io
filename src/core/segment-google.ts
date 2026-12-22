@@ -294,7 +294,7 @@ function holdsEvent(ctx: GoogleCtx, s: WStop, t: Pick<WTrip, 'start' | 'end'>, s
 /** SRC-07: the overlap that puts an item in a stretch. */
 export const overStretch = (i: { start: number; end: number }, st: { start: number; end: number }): boolean => i.start < st.end && i.end > st.start;
 /** SRC-07: does the item reach into a stretch where the Timeline files disagree and the question is open? */
-const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): boolean =>
+export const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): boolean =>
   ctx.facts.stretches.some((st) => st.resolution === 'pending' && overStretch(i, st));
 
 /**
