@@ -779,6 +779,21 @@ describe('rule details', () => {
     expect(trips(run('SEG-13-moved-no-drive', 'only a walk'))[0]).toMatchObject({ mode: 'drive', route: 'DIST-06' });
   });
 
+  it('SEG-13 d: a short Google drive never hides that the car moved across a silence (issue #307)', () => {
+    const F = 'SEG-13-moved-short-drive';
+    const meters = (name: string) => trips(run(F, name)).map((t) => Math.round(t.distance!.value));
+    const only = trips(run(F, '3 km, a 3 min drive of 400 m'))[0]!;
+    expect(only).toMatchObject({ mode: 'drive', route: 'DIST-06', start: at(30), end: at(50) });
+    expect(only.evidence.some((e) => e.rule === 'SEG-13' && e.note.includes('only a short drive of 0.25 mi'))).toBe(true);
+    // The whole move counts once: the short drive's own meters are not added to it.
+    expect(meters('3 km, a 3 min drive of 400 m')).toEqual([3000]);
+    expect(meters('3 km, a short drive and a walk')).toEqual([3000]);
+    for (const name of ['600 m, a short drive, then a visit', '600 m, a visit, then a short drive']) expect(meters(name), name).toEqual([600]);
+    // With another drive to show the move, SEG-05 absorbs the short one as before; a drive between two order events is a drive (D-42).
+    expect(trips(run(F, '3 km, a short drive, a visit and the real drive'))[0]).toMatchObject({ route: null, start: at(38), end: at(46) });
+    expect(trips(run(F, '3 km, a short drive between two order events'))[0]).toMatchObject({ route: null, start: at(35), end: at(38) });
+  });
+
   it('SEG-13 b: the trip starts at Google departure on an open side', () => {
     expect(trips(run('SEG-13-open-late-start', '90 s before the first moving fix'))[0]!.start).toBe(at(8.5));
   });

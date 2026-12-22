@@ -958,6 +958,24 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
   };
 }
 
+/**
+ * SEG-13 d (issue #307): the drives of a moved silence's stretch when SEG-05 (or SEG-04 a) would absorb every one of them,
+ * else []. They do not show the car's move, so the stretch counts as holding no Google drive. Only a drive at the
+ * stretch's edge, next to a dashcam stop, is still to be judged: buildGoogleRange judged the others, and a drive next to
+ * a trip is never absorbed.
+ */
+function onlyShortDrives(items: readonly WItem[], prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
+  const drives = items.filter(isDriveTrip);
+  const absorbed = drives.every((t) => {
+    const i = items.indexOf(t), b = items[i + 1] ?? next;
+    // The stops as append will have them: a stop that starts the stretch is one with the stop before it, and holes go to the stops.
+    const a = i === 0 || (i === 1 && prev?.kind === 'stop') ? prev : items[i - 1];
+    return (i === 0 || i === items.length - 1) && a?.kind === 'stop' && b?.kind === 'stop'
+      && absorbs(ctx, { ...a, end: t.start }, t, { ...b, start: t.end }) !== null;
+  });
+  return absorbed ? drives : [];
+}
+
 function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
   const out: WItem[] = [];
   blocks.forEach((block, bi) => {
@@ -967,10 +985,13 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const s = block.silence;
       const prev = out[out.length - 1];
       const next = blocks[bi + 1]?.items[0];
+      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(items, prev, next, ctx) : [];
+      if (short.length > 0) items = items.filter((i) => !short.some((t) => t === i));
+      const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
         kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
         awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
-        evidence: [evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and Google shows no drive`), evidence('DIST-06', 'route unknown')],
+        evidence: [evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and ${shown}`), evidence('DIST-06', 'route unknown')],
         reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
         from, to, noMode: false, lost: false, meters: null,
       });

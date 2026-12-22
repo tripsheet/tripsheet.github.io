@@ -1,0 +1,353 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "3 km, a 3 min drive of 400 m",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "160 m, a 3 min drive of 160 m",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 160
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      160,
+      0
+     ],
+     "meters": 160
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "600 m, a short drive, then a visit",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 6,
+     "east": 600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      31,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      100,
+      0
+     ],
+     "meters": 110
+    },
+    {
+     "visit": [
+      32.5,
+      34.5
+     ],
+     "at": [
+      100,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "600 m, a visit, then a short drive",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      40
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      43
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ],
+     "meters": 300
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "3 km, a short drive and a walk",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      33,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      100,
+      0
+     ],
+     "meters": 100
+    },
+    {
+     "walk": [
+      34,
+      42
+     ],
+     "from": [
+      100,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ],
+     "meters": 100
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "3 km, a short drive, a visit and the real drive",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      31,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      100,
+      0
+     ],
+     "meters": 100
+    },
+    {
+     "visit": [
+      33,
+      38
+     ],
+     "at": [
+      100,
+      0
+     ]
+    },
+    {
+     "drive": [
+      38,
+      46
+     ],
+     "from": [
+      100,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 3100
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "3 km, a short drive between two order events",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 32,
+     "delivery": 45
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "150 m, a 3 min drive of 150 m",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 150
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      150,
+      0
+     ],
+     "meters": 150
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  }
+ ]
+}
