@@ -100,9 +100,11 @@ describe('LOC-07 step 10: a tap inside a drive', () => {
     expect(parts[0]! + parts[1]!).toBeCloseTo(whole!, 0);
     expect(after.fuel).toMatchObject([{ seq: 2, atStop: true, ask: false }]);
   });
+  it('an answer within 2 min of an end stop adds nothing (failure path)', () => {
+    for (const minute of [10.5, 12, 28]) expect(pattern(run(c, tapsOf(c), [{ time: at(minute), position: plane(100, 0) }]).items)).toBe('S T S');
+  });
   it('the added stop is kept however short the movement next to it (no SEG-05 absorption)', () => {
-    const near = [{ time: at(10.5), position: plane(100, 0) }];
-    expect(pattern(run(c, tapsOf(c), near).items)).toBe('S T S T S');
+    expect(pattern(run(c, tapsOf(c), [{ time: at(13), position: plane(100, 0) }]).items)).toBe('S T S T S');
   });
   it('a failed tap and its retry ask once', () => {
     const two = { ...c, taps: [...c.taps, { minute: 20.5, x: 5000, y: 60, cents: 100 }] };

@@ -178,14 +178,16 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
   return { items: out, unattached };
 
-  /** LOC-07: the added stops strictly inside a trip; one per moment, none next to an order event (its stop takes the answer). */
+  function awayFromEnds(time: number, start: number, end: number): boolean { return time - start > TAP_NEAR_MS && end - time > TAP_NEAR_MS; }
+
+  /** LOC-07 (h): the added stops of a trip, over 2 min from both end stops; one per moment, none next to an order event (its stop takes the answer). */
   function tapsIn(trip: WTrip, evs: readonly OrderEvent[]): { time: number; position: LatLng }[] {
     const out: { time: number; position: LatLng }[] = [];
     let k = lowerBound(ctx.taps, trip.start + 1);
     for (; k < ctx.taps.length && ctx.taps[k]!.time < trip.end; k++) {
       const t = ctx.taps[k]!;
       const last = out[out.length - 1];
-      if ((last !== undefined && t.time - last.time <= TAP_NEAR_MS) || evs.some((e) => Math.abs(e.time - t.time) <= TAP_NEAR_MS)) continue;
+      if (!awayFromEnds(t.time, trip.start, trip.end) || (last !== undefined && t.time - last.time <= TAP_NEAR_MS) || evs.some((e) => Math.abs(e.time - t.time) <= TAP_NEAR_MS)) continue;
       out.push(t);
     }
     return out;
@@ -302,7 +304,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       if (trip.whole) addStanding(trip.whole, { start: trip.start, end: start }, { start: end, end: trip.end });
     }
     // LOC-07: an added stop left outside the drive by EVT-03's boundary move adds nothing.
-    const added = taps.filter((t) => t.time > start && t.time < end);
+    const added = taps.filter((t) => awayFromEnds(t.time, start, end));
     if (rest.length === 0 && added.length === 0) { sink.push(t2); return false; }
 
     // EVT-02: a zero-length stop at each remaining instant; close pickups of one store share it (issue #134).
