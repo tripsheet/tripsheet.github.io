@@ -312,6 +312,29 @@ describe('rule details', () => {
     expect(trips(items('a short drive trimmed by SEG-15, waiting for the SEG-12 answer')).map((x) => [x.awaiting, x.carryInMeters])).toEqual([['SEG-12', 0], [null, 0]]);
   });
 
+  it('SRC-07, SEG-05, SEG-04 a: a drive inside a pending stretch is never absorbed, so its miles reach no counted drive (issue #322)', () => {
+    const counted = (name: string, over: Partial<DayScenario> = {}) => trips(build({ ...fixture('SEG-05-short-movement', name), ...over }).items)
+      .map((t) => [t.awaiting, Math.round(t.distance!.value), Math.round(t.carryInMeters)]);
+    const short = 'a short drive inside a pending stretch (issue #322)';
+    expect(counted(short)).toEqual([['SRC-07', 450, 0], [null, 5000, 0]]);
+    // Answered, or the stretch elsewhere: absorbed as before, its miles in the next drive.
+    expect(counted(short, { pending: [] })).toEqual([[null, 5450, 450]]);
+    expect(counted(short, { pending: [[52, 58]] })).toEqual([[null, 5450, 450]]);
+    const loop = counted('a split loop inside a pending stretch (issue #322)');
+    expect(loop.map(([a]) => a)).toEqual(['SRC-07', 'SRC-07', null]);
+    expect(loop[2]).toEqual([null, 5000, 0]);
+    // An unsplit drive under 20 m carries no meters (SEG-04 a): still noise.
+    expect(counted('noise inside a pending stretch (issue #322)')).toEqual([[null, 5000, 0]]);
+  });
+
+  it('SRC-07, SEG-13 d: a short drive inside a pending stretch still does not hide a move across a dashcam silence (issues #307, #322)', () => {
+    const c = fixture('SEG-13-moved-short-drive', '3 km, a 3 min drive of 400 m');
+    const shape = (items: readonly Item[]) => items.map((i) => [i.kind, i.start, i.end, i.kind === 'trip' && i.distance ? Math.round(i.distance.value) : null]);
+    const open = build({ ...c, pending: [[0, 1000]] }).items;
+    expect(shape(open)).toEqual(shape(build(c).items));
+    expect(trips(open).every((t) => t.awaiting === 'SRC-07')).toBe(true);
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);

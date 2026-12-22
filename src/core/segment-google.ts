@@ -291,6 +291,12 @@ function holdsEvent(ctx: GoogleCtx, s: WStop, t: Pick<WTrip, 'start' | 'end'>, s
   });
 }
 
+/** SRC-07: the overlap that puts an item in a stretch. */
+export const overStretch = (i: { start: number; end: number }, st: { start: number; end: number }): boolean => i.start < st.end && i.end > st.start;
+/** SRC-07: does the item reach into a stretch where the Timeline files disagree and the question is open? */
+const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): boolean =>
+  ctx.facts.stretches.some((st) => st.resolution === 'pending' && overStretch(i, st));
+
 /**
  * SEG-04 a and SEG-05: does the trip between two stops belong to the stop? Returns the rule or null.
  * Short movement (under 5 min and 500 m) of any mode, except between a venue stop and a customer stop; inside a
@@ -304,7 +310,10 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   if (t.whole && t.awaiting !== null) return null;
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
-  if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
+  const noise = t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS;
+  // SRC-07 (issue #322): a drive that waits for the file question stays, so its miles count nowhere until answered. An unsplit SEG-04 a drive carries none.
+  if (t.mode === 'drive' && inPending(ctx, t) && !(noise && !t.whole)) return null;
+  if (noise) return 'SEG-04';
   if (t.kept) return null; // SEG-12 c: the user said this drive happened (issue #304)
   // SEG-05: a drive between two stops that each hold an order event stays a trip, whatever its length (D-42, issue #98).
   if (t.mode === 'drive') {

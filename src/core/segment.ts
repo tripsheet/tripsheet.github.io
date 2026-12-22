@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -972,12 +972,14 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
  * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb
  * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
  * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
+ * Read as if no SRC-07 question were open: a drive kept only because it waits (issue #322) does not explain the move either.
  */
 function onlyShortDrives(block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
   const drives = block.items.filter(isDriveTrip);
   if (drives.length === 0 || prev?.kind !== 'stop' || next?.kind !== 'stop') return [];
   const out: WItem[] = [structuredClone(prev)];
-  for (const it of [...block.items, next]) append(out, structuredClone(it), block, ctx);
+  const settled: GoogleCtx = { ...ctx, facts: { ...ctx.facts, stretches: [] } };
+  for (const it of [...block.items, next]) append(out, structuredClone(it), block, settled);
   return out.some(isDriveTrip) ? [] : drives;
 }
 
@@ -1166,7 +1168,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
   for (const st of ctx.facts.stretches) {
     if (st.resolution !== 'pending') continue;
-    const over = (i: WItem) => i.start < st.end && i.end > st.start;
+    const over = (i: WItem) => overStretch(i, st);
     const drives = items.filter((i): i is WTrip => i.kind === 'trip' && i.mode === 'drive' && over(i));
     for (const t of drives) {
       t.awaiting = t.awaiting ?? 'SRC-07';

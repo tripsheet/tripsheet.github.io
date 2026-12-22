@@ -58,6 +58,8 @@ export interface DayScenario {
   gas?: { start: number; end: number; at: XY }[];
   /** CAN-07 (d): stops the user answered "Personal stop", as minutes and the stop's position (a `kept` answer with rule CAN-07; `waiting`: "Waiting for the next order"). */
   kept?: { start: number; end: number; at: XY; waiting?: true }[];
+  /** SRC-07: stretches where two Timeline files disagree and the question is open, as minutes. */
+  pending?: [number, number][];
   /** CLS-13: the user's category answers, as minutes. */
   answers?: { start: number; end: number; category: CategoryAnswer['category']; keptFacts?: string[]; venue?: CategoryAnswer['venue'] }[];
   /** Which sessions classify gets: SES-01 to SES-04 (default), `ses01` (orders alone) or none. */
@@ -157,7 +159,8 @@ export function expandDay(sc: DayScenario): BuildInput & { carPos: (minute: numb
     kind: p.kind, id: p.id, label: p.id, center: plane(...p.at), reach: p.reach ?? 150, ...(p.tag ? { tag: p.tag } : {}),
   }));
   return {
-    periods, facts: { visits, activities, points, positions, droppedPositions: [], track: timelineTrack(points, positions), droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })), stretches: [] }, orders,
+    periods, facts: { visits, activities, points, positions, droppedPositions: [], track: timelineTrack(points, positions), droppedPoints: (sc.dropped ?? []).map(([m, x, y], i) => ({ ...plane(x, y), time: at(m), origin: { fileId: 'g', segment: 0, point: 1000 + i } })),
+      stretches: (sc.pending ?? []).map(([s, e]) => ({ start: at(s), end: at(e), newerFile: 'g', olderFiles: ['h'], newerScore: null, olderScore: null, units: 0, resolution: 'pending', winner: 'newer', confidence: 0 })) }, orders,
     sessions: (sc.sessions ?? []).map(([s, e]) => ({ start: at(s), end: at(e) })), places,
     answers: {
       drives: (sc.drives ?? []).map((d) => ({ start: at(d.start), end: at(d.end), answer: d.answer, ...(d.keptFacts ? { keptFacts: d.keptFacts } : {}) })),
