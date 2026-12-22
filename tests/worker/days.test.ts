@@ -547,4 +547,9 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
     expect(stopAnswerRows([kept({ start: at(5, 12, 30) })], items, 0, TZ)[2]!.answers).toEqual([]);
     expect(stopAnswerRows([], [can(stop(at(5, 8), at(5, 9)))], 0, TZ)).toEqual({});
   });
+
+  it('VEN-06 (a), (b): the row carries the stop\'s position and the stores in match distance', () => {
+    const venue = { store: 'Taco Town', center: pos, radius: 30, folded: ['a', 'b'], evidence: [] };
+    expect(stopAnswerRows([], items, 0, TZ, { venues: [], pins: [venue] })[2]!.places).toEqual({ at: pos, stores: [{ store: 'Taco Town', meters: 0, pickups: 2 }] });
+  });
 });

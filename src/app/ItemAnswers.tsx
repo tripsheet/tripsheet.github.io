@@ -2,8 +2,10 @@
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
+import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { pendingNote } from './pendingText';
+import { StopQuestion } from './StopQuestion';
 
 export const words = (c: string): string => c.replaceAll('_', ' ');
 export const DRIVE_CHOICES = [['own_car', 'my own car, camera off'], ['taxi', 'a taxi or ride-share'], ['other', 'another vehicle, or on foot']] as const;
@@ -12,12 +14,14 @@ const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(
 export const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
-export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number }
+export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
+/** CAN-07 (d), VEN-06 (design 0063): the place saved with an answer, as text. */
+export const venueText = (v: unknown): string => { const name = (v as Value).venue?.name; return name === undefined ? '' : ` (${name})`; };
 export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
   const v = a.value as Value;
   const span = typeof v.start === 'number' && typeof v.end === 'number' ? `${when(v.start, timeZone)} to ${when(v.end, timeZone)}` : '';
   switch (a.kind) {
-    case 'categories': return `Drive ${span}: ${words(v.category ?? '')}`;
+    case 'categories': return `Drive ${span}: ${words(v.category ?? '')}${venueText(v)}`;
     case 'drives': return `Gap ${span}: ${DRIVE_CHOICES.find(([k]) => k === v.answer)?.[1] ?? ''}`;
     case 'stretches': return `Which file is right, ${span}: a file you chose`;
     case 'flexMarks': return `Flex block ${span}`;
@@ -26,10 +30,10 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       return `Drives ${span}: ${who}`;
     }
     case 'kept': // REV-08; design 0048: "No stop here" names its time range; design 0050: CAN-07 is "Personal stop" or, marked, "Waiting for the next order"
-      if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? 'Waiting for the next order' : 'Personal stop'}: ${span}`;
+      if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? 'Waiting for the next order' : 'Personal stop'}${venueText(v)}: ${span}`;
       if ((a.value as { rule?: string }).rule === 'LOC-04') return `Not a gas station: ${span}`; // LOC-04 (d)
       return (a.value as { noStop?: boolean }).noStop === true ? `No stop here: ${span}` : `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`;
-    case 'gas': return `Refueling: ${span}`; // CAN-07 (design 0050); LOC-04 d
+    case 'gas': return `Refueling${venueText(v)}: ${span}`; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
       const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
       return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'computed offsets kept'}`;
@@ -61,8 +65,9 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
     <>
       {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it. */}
       {item.answered !== null ? <p>Your answer: {describe(item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
+      {item.places !== undefined && item.offers.length > 0 ? <StopQuestion key={JSON.stringify(item.key)} places={item.places} offers={item.offers} busy={busy} onOffer={onOffer} /> : null}
       <div className="bar">
-        {item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
+        {item.places !== undefined ? null : item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
         {/* DIST-09 (design 0004, 5.6): removing a stale road answer keeps the trip's current distance. */}
         {item.undo.map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{u.kind === 'roads' ? 'Keep the current distance (removes ' : 'Undo my old answer: '}{describe(u, zone, vehicles)}{u.kind === 'roads' ? ')' : ''}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or an in-use period</a> : null}

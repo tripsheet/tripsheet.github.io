@@ -68,7 +68,7 @@ export function Log({ year }: { year: number }) {
     // `places` is read once at the start: names found since are added through setPlaces, and a new list restarts the loop.
   }, [paths, attempt]);
   const rows = useMemo(() => (log?.rows ?? []).map((r) => ({ ...r, destination: withPlace(r, r.at ? places.get(reversePath(cellOf(r.at))) : undefined) })), [log, places]);
-  const looked = rows.some((r, i) => r.destination !== log!.rows[i]!.destination);
+  const looked = rows.some((r, i) => r.destination !== log!.rows[i]!.destination || r.named === 'picked_map');
   const done = paths.filter((p) => places.has(p)).length;
   const y = index?.years.find((x) => x.year === year) ?? null;
   const tz = index?.timeZone ?? '';

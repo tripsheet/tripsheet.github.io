@@ -23,9 +23,10 @@ const ev = [{ rule: 'CAN-07', note: 'n' }];
 const items = (open: boolean): Item[] => [stop(at(8), at(9)), trip(at(9), at(10), open ? [review] : []), stop(at(10), at(11), { evidence: ev, reviews: open ? [review] : [] }), trip(at(11), at(12), open ? [review] : []), stop(at(12), at(13))];
 
 let vault: Database, work: Database;
+const registry = { venues: [], pins: [{ store: 'Taco Town', center: pos, radius: 30, folded: ['a'], evidence: [] }] };
 const write = (open: boolean, computedAt = 1000): void => {
   const home = { homes: [], warnings: [], reviews: [] };
-  writeWork(work, { items: items(open), home, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, computedAt, [], new Map());
+  writeWork(work, { items: items(open), home, timeline: { unattached: [], registry } } as unknown as PipelineResult, [], PIPELINE_VERSION, computedAt, [], new Map());
 };
 beforeEach(async () => {
   vault = await memoryDb(); work = await memoryDb();
@@ -78,5 +79,20 @@ describe('CAN-07 in the queue', () => {
     write(true, ++n);
     await expect(applyAnswer(vault, work, 9000, newId, { computedAt: n, put: [{ kind: 'gas', value: gas }, { kind: 'kept', value: { ...kept, waiting: false } }], remove: [] })).rejects.toThrow(/wrong shape/);
     expect(stored()).toEqual(['categories', 'gas', 'kept']);
+  });
+
+  it('VEN-06, CAN-07 (d): the item lists the stores near; a picked place is saved with any answer, changes neither its kind nor its key, and goes with it', async () => {
+    const item = readQueue(vault, work).items.find((i) => i.rule === 'CAN-07')!;
+    expect(item.places).toEqual({ at: pos, stores: [{ store: 'Taco Town', meters: 0, pickups: 1 }] });
+    const venue = { name: 'Taco Town', id: null };
+    await save([{ kind: 'categories', value: { ...cancelled, venue } }]);
+    expect(readAnswers(vault, ['categories']).map((r) => r.value)).toEqual([{ ...cancelled, venue }]);
+    expect(readQueue(vault, work).items.find((i) => i.rule === 'CAN-07')!.answered).toMatchObject({ kind: 'categories', value: { venue }, pending: true });
+    await save([{ kind: 'categories', value: cancelled }]); // the same answer without a place replaces it
+    expect(readAnswers(vault, ['categories']).map((r) => r.value)).toEqual([cancelled]);
+    await save([{ kind: 'gas', value: { ...gas, venue: { name: 'Imaginary Fuel', id: 'node/7' } } }]);
+    expect(stored()).toEqual(['gas']);
+    await save([{ kind: 'kept', value: { ...kept, venue } }]);
+    expect(stored()).toEqual(['kept']);
   });
 });

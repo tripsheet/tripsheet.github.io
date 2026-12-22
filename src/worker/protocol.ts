@@ -1,4 +1,5 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
+import type { RegistryCandidate } from '../core/candidates';
 import type { CleanupChanges } from '../core/cleanup';
 import type { ClockQuestion, RetentionCheck } from '../core/dashcam';
 import type { OrderEvent } from '../core/doordash';
@@ -211,7 +212,9 @@ export interface WorkDayDetail {
   roadRoutes: Record<number, [number, number][][]>;
 }
 /** CAN-07 (design 0050): the answers a stop's row offers and the stored ones it follows. */
-export interface StopAnswers { offers: Offer[]; answers: StoredAnswer[] }
+export interface StopAnswers { offers: Offer[]; answers: StoredAnswer[]; /** VEN-06; null when the row offers no answers. */ places: StopPlaces | null }
+/** VEN-06 (design 0063): the stop's position and its registry candidates; the page adds the map's places and ranks. */
+export interface StopPlaces { at: LatLng; stores: RegistryCandidate[] }
 /** VEH-03 (a), CLS-13 (designs 0038, 0045): the per-trip answers a row offers; `text` names the stored answer. */
 export interface TripAnswers { offers: Offer[]; answer: { stored: StoredAnswer; text: string } | null }
 /** EVT-08 d, CAN-06 (design 0037): one DoorDash text of a day. */
@@ -256,6 +259,8 @@ export interface QueueItem {
   place: string | null;
   /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers Road distance; else null. */
   road: number | null;
+  /** VEN-06 (design 0063): only on a CAN-07 item. */
+  places?: StopPlaces;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;
   /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */

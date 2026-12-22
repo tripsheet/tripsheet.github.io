@@ -92,14 +92,14 @@ first calls it.
 - Successful answers of GET services are cached in the vault table `service_cache`, keyed by the SHA-256 of
   service and path: Nominatim and OSRM forever, Overpass 180 days; assistant answers are never cached. A policy may
   keep only part of an answer: Nominatim's keeps the city and neighborhood, never the street address (LOC-06, design
-  0061). The cache is not exported or backed up; vault import and restore leave it alone.
+  0061); Overpass's keeps position, kind and name, no address or phone (design 0063). The cache is not exported or backed up; vault import and restore leave it alone.
 - A failure (refused, over budget, offline, network, timeout, HTTP status, bad answer, storage) comes back typed,
   with a fixed message; nothing from a failure is cached.
 
 | Service | Use | Policy limits we must respect |
 | --- | --- | --- |
 | [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) | City and neighborhood of a customer stop or gas station for the IRS log (LOC-06), only while the log is open; about 3,400 lookups the first time a year's log opens, then about 10 per work day (design 0061) | At most 1 request per second for the whole app; identify the app (User-Agent or Referer); show OSM attribution; cache results; no periodic bulk geocoding |
-| [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) | Gas stations (`amenity=fuel`) per 0.1 degree tile for LOC-04 suggestions, only while the Review page is open; 31 tiles for about 18 months of Kirill's data, each asked again after 180 days (design 0062). Later: venues around a point (VEN-06) | For regular use, under about 100 queries and 10 MB per day; identify the app |
+| [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) | Gas stations (`amenity=fuel`) per 0.1 degree tile for LOC-04 suggestions, only while the Review page is open; 31 tiles for about 18 months of Kirill's data, each asked again after 180 days (design 0062). Places around one stop (VEN-06), one query per button press for the center of its ~100 m cell (design 0063) | For regular use, under about 100 queries and 10 MB per day; identify the app |
 | [OSRM demo server](https://github.com/Project-OSRM/osrm-backend/wiki/API%20Usage%20Policy) | Road distance of one trip on the user's request (DIST-09); never automatic, also for GPS gaps (DIST-06, D-81) | Demo service: no heavy use, may disappear without notice. DIST-09 sends one request per button press, cached, never in bulk. Checked 2026-12-19 (issue #19): `/match` is enabled and answers with `Access-Control-Allow-Origin: *`; it refuses more than 10 coordinates per request (`TooBig`, "Too many trace coordinates") and any radius over 40 m (`TooBig`); NoMatch and TooBig come as HTTP 400. routing.openstreetmap.de (FOSSGIS, whose terms the OSRM wiki names for the demo) has the same limits; the app calls router.project-osrm.org |
 | [OpenFreeMap](https://openfreemap.org) | Map tiles | Free, no key; keep OSM attribution. MapLibre fetches style, tiles, glyphs and sprites directly, an exception to the shared client (D-14); no rate limits are published |
 | Anthropic API (user's key) | In-app assistant | Direct browser calls need the `anthropic-dangerous-direct-browser-access: true` header; the key stays in the user's browser |

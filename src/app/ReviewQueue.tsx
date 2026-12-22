@@ -124,7 +124,7 @@ export function ReviewQueue() {
   );
 }
 
-/** REV-05: undo for every kind; change for categories and drives, with the same range and a new choice. */
+/** REV-05: undo for every kind; change for categories and drives, with the same range and a new choice (a picked place belongs to the old one, VEN-06). */
 function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAnswer; zone: string; vehicles: readonly { id: string; name: string }[]; busy: boolean; onUndo: () => void; onChange: (value: unknown) => void }) {
   const v = a.value as Value;
   const choices: readonly (readonly [string, string])[] | null = a.kind === 'categories' ? CATEGORY_CHOICES.map((c) => [c, words(c)] as const) : a.kind === 'drives' ? DRIVE_CHOICES : null;
@@ -143,7 +143,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
               {choices.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
               {!choices.some(([k]) => k === current) ? <option value={current ?? ''}>{words(current ?? '')}</option> : null}
             </select>
-            <button type="button" disabled={busy || pick === current} onClick={() => { const { keptFacts: _kept, ...rest } = v; onChange({ ...rest, [field]: pick }); }}>Change</button>
+            <button type="button" disabled={busy || pick === current} onClick={() => { const { keptFacts: _kept, venue: _venue, ...rest } = v; onChange({ ...rest, [field]: pick }); }}>Change</button>
           </>
         ) : null}
       </div>

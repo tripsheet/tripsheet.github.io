@@ -4,12 +4,13 @@ import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
-import { describe, ItemAnswers } from './ItemAnswers';
+import { describe, ItemAnswers, venueText } from './ItemAnswers';
 import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
 import { OsmCredit, fromOsm } from './OsmCredit';
 import { pendingNote } from './pendingText';
+import { StopQuestion } from './StopQuestion';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)',
@@ -190,12 +191,12 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
               <div className="vehicleanswer">
                 {detail.stopAnswerRows[seq].answers.filter((a) => !onItem(a)).map((a) => (
-                  <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+                  <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
-                {rowItems.some((q) => q.rule === 'CAN-07') ? null : (
+                {rowItems.some((q) => q.rule === 'CAN-07') || detail.stopAnswerRows[seq].places === null ? null : (
                   <details>
                     <summary>What was this stop?</summary>
-                    {detail.stopAnswerRows[seq].offers.map((o, m) => <button key={m} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}
+                    <StopQuestion key={`${it.start}/${it.end}`} places={detail.stopAnswerRows[seq].places} offers={detail.stopAnswerRows[seq].offers} busy={busy} onOffer={onOffer} />
                   </details>
                 )}
               </div>

@@ -9,8 +9,8 @@ import { isoWeek } from './time';
 import { dateOf, type DateText } from './vehicles';
 import { venuesNear, type Registry } from './venues';
 
-/** How a row's destination was named (LOC-06, design 0035 5.2). */
-export type Named = 'store' | 'customer' | 'gas' | 'cancelled_store' | 'home' | 'label' | 'flex_customer';
+/** How a row's destination was named (LOC-06, design 0035 5.2). `picked`, `picked_map`: the user's own pick, from the registry or from OpenStreetMap (design 0063). */
+export type Named = 'store' | 'customer' | 'gas' | 'cancelled_store' | 'picked' | 'picked_map' | 'home' | 'label' | 'flex_customer';
 export type LogRule = 'OUT-02' | 'OUT-12' | 'OUT-13';
 export interface LogRow {
   seq: number; date: DateText; monday: DateText;
@@ -83,6 +83,7 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
     if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via, at: null };
     if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via, at: here };
     if (category === 'cancelled_order' && end !== undefined) {
+      if (end.picked !== undefined) return { destination: end.picked.name, named: end.picked.id === null ? 'picked' : 'picked_map', via, at: null }; // D-85: the pick wins
       const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
       return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via, at: null }; // Q4 (a): no venue, "DoorDash store"
     }

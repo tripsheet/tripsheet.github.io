@@ -155,23 +155,24 @@ describe('NET-03 daily budget', () => {
   });
 
   it('a query counts its bytes; a cache hit counts nothing; an http error still counts the query and caches nothing', async () => {
-    const f = ok('12345');
+    const f = ok('{"elements":[]}');
     const { client } = setup(f as unknown as typeof fetch);
     await client.request({ service: 'overpass', path: '/interpreter?data=a' });
-    expect(budget()).toEqual([{ service: 'overpass', day, queries: 1, bytes: 5 }]);
+    expect(budget()).toEqual([{ service: 'overpass', day, queries: 1, bytes: 15 }]);
     await client.request({ service: 'overpass', path: '/interpreter?data=a' });
-    expect(budget()).toEqual([{ service: 'overpass', day, queries: 1, bytes: 5 }]);
+    expect(budget()).toEqual([{ service: 'overpass', day, queries: 1, bytes: 15 }]);
     const bad = ok('busy', 429);
     const r = await setup(bad as unknown as typeof fetch).client.request({ service: 'overpass', path: '/interpreter?data=b' });
     expect(r).toMatchObject({ ok: false, failure: { kind: 'http', status: 429 } });
-    expect(budget()).toEqual([{ service: 'overpass', day, queries: 2, bytes: 9 }]);
+    expect(budget()).toEqual([{ service: 'overpass', day, queries: 2, bytes: 19 }]);
     expect(cacheRows()).toBe(1);
   });
 
   it('an expired Overpass row is not served, not even offline', async () => {
-    const f = ok();
+    const f = ok('{"elements":[]}');
     const { client } = setup(f as unknown as typeof fetch);
     await client.request({ service: 'overpass', path: '/interpreter?data=a' });
+    expect(cacheRows()).toBe(1);
     const off = setup(f as unknown as typeof fetch, { online: false });
     off.tick(181 * DAY);
     expect(await off.client.request({ service: 'overpass', path: '/interpreter?data=a' })).toMatchObject({ ok: false, failure: { kind: 'offline' } });

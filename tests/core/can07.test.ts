@@ -165,6 +165,17 @@ describe('CAN-07 (d), Q2 (b): "Waiting for the next order"', () => {
 });
 
 describe('CAN-07 (d): the other two answers explain the stop', () => {
+  it('VEN-06 (design 0063): a place picked with "Cancelled order" sits on the stop with evidence and changes no category or distance', () => {
+    const venue = { name: 'Taco', id: null };
+    const answer = (extra: object) => run(day('long-time', { answers: [{ start: 14, end: 18, category: 'cancelled_order', ...extra }] })).items;
+    const plain = answer({}), items = answer({ venue });
+    const [s] = unexplained(items);
+    expect(s!.picked).toEqual(venue);
+    expect(s!.evidence.some((e) => e.rule === 'VEN-06' && e.note.includes('"Taco"'))).toBe(true);
+    expect(stops(plain).every((x) => x.picked === undefined)).toBe(true);
+    expect(drives(items)).toEqual(drives(plain));
+  });
+
   it('"Cancelled order": a CLS-13 answer on the trip in; no item, the trip is cancelled_order, the others keep their categories', () => {
     const { items } = run(day('long-time', { answers: [{ start: 14, end: 18, category: 'cancelled_order' }], venues: [{ store: 'Taco', at: [3000, 500] }] }));
     expect(items.flatMap(can07)).toEqual([]);

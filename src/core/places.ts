@@ -1,5 +1,6 @@
 // Known places: home, regular places, labels, learned gas stations (design 0012; rules LOC-01 to LOC-05).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
+import type { PickedVenue } from './candidates';
 import { clusterWithin, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Evidence, Inferred, KnownPlace, LabelKind, Review, Stop } from './segment';
 import type { TimeRange, Visit } from './timeline';
@@ -50,7 +51,7 @@ export interface RegularPlace {
 }
 
 /** A stop the user answered "gas station" (LOC-04 d); lives in the vault. */
-export interface GasYes { start: number; end: number; position: LatLng; placeId: string | null }
+export interface GasYes { start: number; end: number; position: LatLng; placeId: string | null; /** CAN-07 (d), VEN-06. */ venue?: PickedVenue }
 export interface Station {
   id: string; center: LatLng; radius: number; placeIds: string[]; answers: number; evidence: Evidence[];
 }

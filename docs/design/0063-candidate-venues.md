@@ -1,9 +1,9 @@
-# 0062. Candidate venues for unexplained stops
+# 0063. Candidate venues for unexplained stops
 
-Issue #278 (feature). Rules: VEN-06 (readings), CAN-07 (d), LOC-06, NET-01, NET-04, STO-02 (proposed
-text in section 3; docs/spec/RULES.md changes only after the answers). Builds on designs 0050 (CAN-07),
-0055 (shared service client) and 0061 (Nominatim). Decisions read: D-01, D-10, D-12, D-27, D-52, D-67,
-D-72, D-77, D-78. Three questions for Kirill (section 8).
+Issue #278 (feature). Rules: VEN-06 (readings), CAN-07 (d), LOC-06, NET-01, NET-04, STO-02. Builds on
+designs 0050 (CAN-07), 0055 (shared service client), 0061 (Nominatim) and 0062 (gas stations, the first
+Overpass caller). Decisions read: D-01, D-10, D-12, D-27, D-52, D-67, D-72, D-77, D-78. New: D-85, Kirill's
+answers of 2026-12-22 (section 8).
 
 ## 1. Context
 
@@ -47,7 +47,7 @@ request, from OpenStreetMap, and can pick one. Nothing is chosen for him.
 Non-goals: Google Places (follow-up); any change to VEN-01 to VEN-05 and VEN-07; new review items;
 a pick teaching the registry; gas station suggestions (#277); typed names (D-72, Q4 a).
 
-## 3. Rules (proposed text)
+## 3. Rules
 
 **VEN-06**, readings:
 
@@ -90,46 +90,43 @@ nwr(around:280,LAT,LNG)[amenity~"^(restaurant|...|dentist)$"];
 The stop's exact position, time and answer never leave the browser. The page measures distances
 from the exact position itself and drops what is over 200 m.
 
-**CAN-07 (d)**, added (depends on Q1): "A place picked from VEN-06's list is saved with the answer. It
+**CAN-07 (d)**, added (Q1 a): "A place picked from VEN-06's list is saved with the answer. It
 implies no answer; an answer without a place stays valid."
 
-**LOC-06**, changed (depends on Q2): "a `cancelled_order` trip: the place the user picked for its stop,
+**LOC-06**, changed (Q2 b): "a `cancelled_order` trip: the place the user picked for its stop,
 else the nearest registry venue's store, else 'DoorDash store'".
 
-**NET-01, NET-04**, added: "Overpass keeps of each feature only its type and id, `shop` or `amenity`
-value, name (else brand) and center, plus the number of features received."
+**NET-01, NET-04**, added: "Overpass keeps of each element only its type, id, position and the tags
+`amenity`, `shop`, `name` and `brand`." The kept part has Overpass's own form, so LOC-04 (c)'s reader reads
+it, and the full answers cached before this change, the same way.
 
-**STO-02**, added (depends on Q1): "`venue` on a CAN-07 answer is part of the answer, not of the key."
+**STO-02**, added (Q1 a): "`venue` on a CAN-07 answer is part of the answer, not of the key."
 
 ## 4. Data
 
-- Core, src/core/candidates.ts (new, pure): `MapPlace = { id: string; kind: string; name: string | null;
-  at: LatLng }` (`id` like `node/1`), `Candidate = { name, meters, source: 'registry' | 'map', id:
-  string | null, kind: string | null, pickups, confidence }`; `registryCandidates(registry, p)` and
-  `rankCandidates(registryOnes, mapPlaces, p)`.
-- Worker: a CAN-07 `QueueItem` and each `stopAnswerRows` entry gain `at` (the stop's position) and
-  `candidates` (the registry ones).
-- Services, src/services/overpass.ts (new): `venuePath(cell)`, `keepFeatures` (the policy's `keep`) and
-  `readFeatures` (the check and reader). The kept part is `{"count":N,"places":[MapPlace...]}`.
-- Vault, if Q1 is a or b: an optional `venue: { name, id: string | null }` on the three existing
-  answer kinds of CAN-07 (`categories`, `gas`, `kept`), with a shape check: name 1 to 200
-  characters. `id` is null for a registry store. It goes with its answer on replace and Undo. No new
+- Core, src/core/candidates.ts (new, pure): `registryCandidates(registry, p)` gives each store with its
+  distance and past pickups; `rankCandidates(stores, mapPlaces, p)` gives the one ranked list.
+- Worker: a CAN-07 `QueueItem` and each `stopAnswerRows` entry gain `places`: the stop's position and its
+  registry candidates.
+- Services, src/services/overpass.ts: `placesPath`, `keepElements` (the policy's `keep`), `readPlaces`.
+- Vault: an optional `venue: { name, id }` on the three existing answer kinds of CAN-07 (`categories` only
+  with `cancelled_order`, `gas`, `kept` only with rule CAN-07). Name 1 to 200 characters; `id` is the
+  OpenStreetMap element, null for a registry store. It goes with its answer on replace and Undo. No new
   kind, no migration.
-- Core, same condition: `Stop.picked: { name, id } | null`, set by classify from the answer that
-  applies, with the evidence "VEN-06: you picked <name> (<registry, or the OSM id>)". The day row
-  shows it, and the log reads it if Q2 is b. `PIPELINE_VERSION` goes up by one.
+- Core: `Stop.picked`, set by classify from the "Cancelled order" answer that applies, with VEN-06 evidence;
+  the log reads it. The other answers need no field: their row shows the stored answer with its place.
+- `PIPELINE_VERSION` stays: the same stored answers give the same results.
 
 ## 5. Algorithm
 
 1. The worker sends each CAN-07 stop's registry candidates. The page ranks and shows them at once,
-   with no network.
-2. A lookup (when: Q3) asks the shared client for the stop's cell. A cached cell answers at once.
-3. `keepFeatures` reads the answer. Overpass can report a timeout as HTTP 200 with a `remark` and half
-   the data: any `remark` is a bad answer and is not cached. Names are cleaned as in LOC-06 (c):
-   control characters out, 80 characters at most.
+   with no network (src/app/StopQuestion.tsx, used by the Review page and the day view).
+2. "Look up places on the map" asks the shared client for the stop's cell. A cached cell answers at once.
+3. Overpass can report a timeout as HTTP 200 with a `remark` and half the data: any `remark` is a bad
+   answer and is not cached. Names are cleaned as in LOC-06 (c).
 4. The page ranks both sources again and shows one list.
-5. With Q1 a: tapping a name marks it, a second tap clears it. The four buttons stay as they are. The
-   tapped button saves its answer, with the marked name if there is one.
+5. Tapping a name marks it, a second tap clears it; nothing is saved. The tapped answer is saved with the
+   marked name if there is one.
 
 ### 5.1 Overpass budget
 
@@ -145,10 +142,8 @@ NET-04). One query per cell.
 
 ### 5.2 Relation to #277
 
-Independent: either can come first. #277 asks per 0.1 degree tile for fuel only; this asks per stop.
-They share the daily budget, the `overpass` policy and its one `keep`, so `keepFeatures` keeps what
-both need (id, kind, name, center, unnamed fuel included). Whichever first calls Overpass adds
-https://overpass-api.de to the CSP.
+#277 (design 0062) asks per 0.1 degree tile for fuel only; this asks per stop. They share the daily
+budget, the `overpass` policy and its `keep`. The CSP host is already there.
 
 ## 6. Edge cases
 
@@ -177,45 +172,22 @@ invented point) and inline Overpass answers.
   stored; unnamed fuel stays, an unnamed shop goes; junk and `remark` are bad answers.
 - tests/worker/queue-can07.test.ts: candidates on CAN-07 items and rows, none on CAN-01, CAN-02 or
   CAN-05.
-- After the answers, critical failure path: marking a name saves nothing; saving with and without a
-  name gives the same category and miles; a replaced or undone answer leaves no name; vault shape
-  check; over budget leaves the four answers usable; the log name (Q2).
+- Critical failure path: a place on "Cancelled order" changes no category or distance
+  (tests/core/can07.test.ts) and only the row's name in the log (tests/core/log.test.ts); saving with and
+  without a place uses one key, and a replaced answer leaves none (tests/worker/queue-can07.test.ts); the
+  vault shape check (tests/storage/vaultFile.test.ts).
 
 Golden impact: none. Golden runs have no answers, and candidates change no category or distance.
 
 ## 8. Open questions
 
-**Q1. What does tapping a place name do?** The issue says "picking one answers the stop's question".
+None. Answered 2026-12-22 (Kirill, chat; comment on #278), every recommendation taken (D-85):
 
-- (a) It marks the name; he then taps one of the four answers, and both are saved. Two taps.
-- (b) One tap also saves an answer: gas station means "Refueling", DoorDash store means "Cancelled
-  order"; any other place still asks.
-- (c) Nothing: the list is only a reminder, and no name is saved.
+| Q | Question | Answer |
+| --- | --- | --- |
+| Q1 | What does tapping a place name do? | (a) It marks the name; the user then taps one of the four answers and both are saved. Not (b), one tap that also answers: at 58 of the 79 open stops it could claim a cancelled order, which is deductible, when it was lunch or waiting. |
+| Q2 | Should the picked name be in the IRS log for a cancelled order? | (b) Yes, it wins over the nearest store; without a pick, as before. Miles do not change. |
+| Q3 | When does the app ask OpenStreetMap? | (a) Only on the button at the stop. Not (b), by itself: about 74 lookups the first time the Review page opens, most of a day's budget. |
 
-Recommended: a. With b, a tap at 58 of the 79 open stops could claim a cancelled order, which is
-deductible, when it was lunch or waiting. The four one-tap answers without a name stay in every
-option.
-
-**Q2. Should the picked name be in the IRS log for a cancelled order?** (Not needed if Q1 is c.)
-
-- (a) No: the log keeps naming the nearest DoorDash store, or "DoorDash store" (LOC-06 as it is).
-- (b) Yes: the picked name wins; without a pick, as today.
-
-Recommended: b. With a, the log can name another store than the one he picked: in 33 of the 79 open
-stops two stores are almost equally near. It changes LOC-06, which the issue leaves untouched, and
-adds to D-72 (Q4 a). Miles do not change. "Refueling" stays "Gas station, <city>".
-
-**Q3. When does the app ask OpenStreetMap?** Each lookup sends the stop's area, rounded to about 100 m.
-
-- (a) Only on a button at the stop, "Look up places on the map".
-- (b) By itself, for the open questions on the screen (as city names in the log do).
-
-Recommended: a. The registry list is there without it, and only stops he cannot recall are sent. With
-b, opening the Review page the first time sends about 74 lookups and uses most of a day's budget,
-which #277 shares.
-
-**Correct whichever he picks**, so it can be built first: src/core/candidates.ts, src/services/overpass.ts
-with the policy's `keep`, the worker's `candidates`, and the ranked registry list shown as plain text
-beside the four answers, with VEN-06 (a) to (g) and NET-01, NET-04. That PR uses `Refs #278`, sends
-nothing and leaves the CSP alone. What waits: tapping a name and saving it (Q1), the log (Q2), the
-lookup itself, its attribution and the CSP host (Q3).
+Unchecked: overpass-api.de cannot be reached from the development session, so the size of a live answer is
+unknown until the deployed app asks.

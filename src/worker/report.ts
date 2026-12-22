@@ -2,12 +2,11 @@
 // `readReport` and `readTrace` take sqlite-wasm databases, so Node tests run them. Nothing is stored: the report is computed when shown.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { buildLog } from '../core/log';
-import type { Registry } from '../core/venues';
 import { buildReport, figuresOf, type Figure, type Report, type TraceRef } from '../core/report';
 import type { Item, Trip } from '../core/segment';
 import { vehiclesOf } from '../core/vehicles';
 import { cutoffMs, readPreservedFacts, readVaultInputs } from '../storage/vault';
-import { computedAt, localDate, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { computedAt, localDate, outputOf, readItems, readWorkDays, registryOf, reportInput } from './days';
 import type { FigureCount, LogPage, ReportIndex, ReportYearIndex, TracePage, TraceRow } from './protocol';
 import { readQueue } from './queue';
 import { localParts } from './setup';
@@ -57,7 +56,7 @@ export function readLog(vault: Database, work: Database, year: number): LogPage 
   const items = readItems(work);
   const y = buildReport(reportInput(vault, work, items)).years.find((r) => r.year === year);
   if (y === undefined) return { computedAt: at, log: null, history: inputs.cutoff };
-  const registry = outputOf<{ registry: Registry }>(work, 'timeline')?.registry ?? { venues: [], pins: [] };
+  const registry = registryOf(work);
   const labels = new Map(inputs.labels.map((l) => [`label:${l.id}`, l.name])); // LOC-06: KnownPlace ids of labels (places.ts)
   return { computedAt: at, log: buildLog(y, items, { labels, registry }, inputs.timeZone), history: inputs.cutoff };
 }

@@ -1,4 +1,5 @@
 // Vault export and import (design 0021; STO-05, STO-06, STO-08). Pure of the browser: takes sqlite-wasm databases.
+import { MAX_VENUE_NAME } from '../core/candidates';
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES } from '../core/pipeline';
@@ -81,13 +82,18 @@ const DASHCAM_FACT = /^dashcam:[0-9a-f]{64}$/;
 const keptOk = (v: unknown, fact: RegExp): boolean => v === undefined
   || (Array.isArray(v) && v.length <= MAX_KEPT_FACTS && new Set(v).size === v.length && v.every((f) => typeof f === 'string' && fact.test(f)));
 
+/** CAN-07 (d), VEN-06 (design 0063): the picked place is absent, or a name and an OpenStreetMap id (null for a registry store), only on a CAN-07 answer. */
+const venueOk = (v: unknown, allowed: boolean): boolean => v === undefined
+  || (allowed && isObject(v) && sameKeys(v, ['name', 'id']) && str(v.name) && v.name.trim() !== '' && v.name.length <= MAX_VENUE_NAME
+    && (v.id === null || (typeof v.id === 'string' && /^(node|way|relation)\/\d{1,16}$/.test(v.id))));
+
 /** STO-06: the shape of each answer kind's core type (design 0021, Answer shapes). A new kind adds a line here. */
 export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
-  categories: (a) => hasOnly(a, ['start', 'end', 'category'], ['keptFacts']) && range(a) && oneOf(a.category, CATEGORIES) && keptOk(a.keptFacts, /^order:./s),
+  categories: (a) => hasOnly(a, ['start', 'end', 'category'], ['keptFacts', 'venue']) && range(a) && oneOf(a.category, CATEGORIES) && venueOk(a.venue, a.category === 'cancelled_order') && keptOk(a.keptFacts, /^order:./s),
   drives: (a) => hasOnly(a, ['start', 'end', 'answer'], ['keptFacts']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']) && keptOk(a.keptFacts, DASHCAM_FACT),
   halts: (a) => sameKeys(a, ['start', 'end', 'position', 'answer']) && range(a) && pos(a.position) && oneOf(a.answer, ['traffic', 'stop']),
   stretches: (a) => sameKeys(a, ['start', 'end', 'fileId']) && range(a) && typeof a.fileId === 'string' && /^[0-9a-f]{64}$/.test(a.fileId),
-  gas: (a) => sameKeys(a, ['start', 'end', 'position', 'placeId']) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
+  gas: (a) => hasOnly(a, ['start', 'end', 'position', 'placeId'], ['venue']) && venueOk(a.venue, true) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
   flexMarks: (a) => sameKeys(a, ['start', 'end']) && range(a),
   clock: (a) => sameKeys(a, ['epoch', 'lat', 'lng', 'offsetMs']) && num(a.epoch) && num(a.lat) && num(a.lng) && (a.offsetMs === null || (int(a.offsetMs) && Math.abs(a.offsetMs) <= MAX_OFFSET_MS)),
   notHome: (a) => pos(a),
@@ -95,7 +101,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   labels: (a) => hasOnly(a, ['id', 'kind', 'name', 'center', 'radius'], ['until'])
     && str(a.id) && oneOf(a.kind, ['home', 'work', 'flex_station', 'other']) && str(a.name) && pos(a.center)
     && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
-  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting']) && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
+  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting', 'venue']) && venueOk(a.venue, a.rule === 'CAN-07') && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
     && (a.noStop === undefined || (a.noStop === true && a.rule === 'SEG-07' && a.position !== undefined)) // REV-08; design 0048: "No stop here" only on SEG-07 with a position
     && ((a.rule !== 'CAN-07' && a.rule !== 'LOC-04') || a.position !== undefined) // designs 0050, 0062: a CAN-07 or LOC-04 answer is the stop's, so it always has a position
     && (a.waiting === undefined || (a.waiting === true && a.rule === 'CAN-07' && a.position !== undefined)), // design 0050 Q2 (b): "Waiting for the next order" only on CAN-07 with a position
