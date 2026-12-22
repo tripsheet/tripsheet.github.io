@@ -336,6 +336,55 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'labels', value: { kind: 'home', name: 'Home', center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] });
     expect(vault.selectValue("SELECT key FROM answer WHERE kind = 'labels'")).toMatch(/^id-\d+$/);
   });
+
+  describe('LOC-01, STO-16 (e): one home label per place (issue #291)', () => {
+    const position = { lat: 41, lng: -91 };
+    const home = (lat: number) => ({ kind: 'labels', value: { kind: 'home', name: 'Home', center: { lat, lng: -91 }, radius: 150 } });
+    const loc01 = () => readQueue(vault, work).items.find((i) => i.rule === 'LOC-01')!;
+    const send = (put: unknown[], remove: unknown[] = []) => save(vault, work, 9000, newId, { computedAt: 5000, put, remove });
+    const labels = () => readAnswers(vault, ['labels']);
+    beforeEach(() => { writeSynthetic([{ rule: 'LOC-01', question: 'home?', key: { start: at(5, 20), end: at(5, 21), position } }]); });
+
+    it('Yes shows as not applied yet; a second Yes, read again from the vault, leaves one label; Undo removes it', async () => {
+      expect(loc01().answered).toBeNull();
+      const yes = loc01().offers[0]!;
+      await send([yes]);
+      const first = loc01().answered!;
+      expect(first).toMatchObject({ kind: 'labels', pending: true, value: { center: position } });
+      await send([loc01().offers[0]!]);
+      expect(labels()).toHaveLength(1);
+      await send([], [{ kind: first.kind, key: first.key }]); // the Undo of a page that read the first save still works
+      expect(labels()).toEqual([]);
+      expect(loc01().answered).toBeNull();
+    });
+
+    it('a home within 150 m is replaced; homes farther away stay (D-38), and do not answer the question', async () => {
+      await send([home(41.0018)]); // 200 m
+      expect(loc01().answered).toBeNull();
+      await send([home(41)]);
+      expect(labels()).toHaveLength(2);
+      await send([home(40.9991)]); // 100 m from the second, 300 m from the first
+      expect(labels().map((r) => (r.value as { center: { lat: number } }).center.lat).sort()).toEqual([40.9991, 41.0018]);
+    });
+
+    it('two homes stored by the bug can each be removed; another Yes leaves one', async () => {
+      const twice = () => { for (const id of ['x', 'y']) putAnswer(vault, 'labels', { id, kind: 'home', name: 'Home', center: position, radius: 150 }); };
+      twice();
+      await send([], [{ kind: 'labels', key: 'x' }]);
+      expect(labels().map((r) => r.key)).toEqual(['y']);
+      expect(loc01().answered).toMatchObject({ key: 'y' });
+      twice();
+      await send([home(41)]);
+      expect(labels()).toHaveLength(1);
+    });
+
+    it('a label of another kind at the same place stays', async () => {
+      putAnswer(vault, 'labels', { id: 'st', kind: 'flex_station', name: 'Station', center: position, radius: 150 });
+      expect(loc01().answered).toBeNull();
+      await send([home(41)]);
+      expect(labels()).toHaveLength(2);
+    });
+  });
 });
 
 
