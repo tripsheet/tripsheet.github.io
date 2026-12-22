@@ -679,6 +679,351 @@
    "reviews": [
     "DIST-04"
    ]
+  },
+  {
+   "name": "3 km across a silence, a short drive, then a visit (issue #314)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "the same with a run after the silence (issue #314)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "drive": 5,
+     "east": 2600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    },
+    {
+     "visit": [
+      40,
+      50
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a short drive, then a gap drive onward (issue #314)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      13
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    },
+    {
+     "visit": [
+      13,
+      20
+     ],
+     "at": [
+      400,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a short drive, then a gap drive back past the start (issue #314)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      13
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    },
+    {
+     "visit": [
+      13,
+      20
+     ],
+     "at": [
+      400,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      60
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "the drive before is measured to the stop by raw positions (issue #314)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 3000
+    },
+    {
+     "drive": [
+      22,
+      24
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    },
+    {
+     "visit": [
+      24,
+      40
+     ],
+     "at": [
+      400,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      400,
+      0
+     ],
+     "to": [
+      3400,
+      0
+     ],
+     "meters": 3000
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      3400,
+      0
+     ]
+    }
+   ],
+   "positions": [
+    [
+     10,
+     -3000,
+     0
+    ],
+    [
+     11,
+     -2700,
+     0
+    ],
+    [
+     12,
+     -2400,
+     0
+    ],
+    [
+     13,
+     -2100,
+     0
+    ],
+    [
+     14,
+     -1800,
+     0
+    ],
+    [
+     15,
+     -1500,
+     0
+    ],
+    [
+     16,
+     -1200,
+     0
+    ],
+    [
+     17,
+     -900,
+     0
+    ],
+    [
+     18,
+     -600,
+     0
+    ],
+    [
+     19,
+     -300,
+     0
+    ],
+    [
+     20,
+     0,
+     0
+    ]
+   ],
+   "expect": "S T S T S",
+   "reviews": []
   }
  ]
 }

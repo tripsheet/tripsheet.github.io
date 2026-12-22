@@ -77,7 +77,8 @@ export interface RoadPoints { points: readonly TimedPoint[]; track: readonly Tim
 
 /** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
 function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
-  const A: Vertex = { p: from.position.value, time: t.start, kind: 'stop' };
+  // SEG-05: like DIST-01 to DIST-08, from where an absorbed drive ended; its own meters are added on top (`carry`).
+  const A: Vertex = { p: from.leave ?? from.position.value, time: t.start, kind: 'stop' };
   const B: Vertex = { p: to.position.value, time: t.end, kind: 'stop' };
   if (t.distance?.source !== 'track_gaps') {
     // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.

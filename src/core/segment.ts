@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
-import { measureInto, type DistCtx } from './distance';
+import { countedBefore, measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
@@ -132,6 +132,8 @@ export interface Stop {
   visit: number | null;
   halt: number | null;
   carryMeters: number;
+  /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; with that drive's end time; absent means at `position`. The next drive is measured from here (issue #314). */
+  leave?: LatLng & { time: number };
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
@@ -213,6 +215,8 @@ export interface WStop extends Stop {
   src: Src; synthetic: boolean;
   /** EVT-02, EVT-07: a zero-length stop made by splitting a trip at an order event. */
   split: boolean;
+  /** SEG-05: where the car came to this stop, when an absorbed drive began away from `position`; absent means at `position`. */
+  arrive?: LatLng;
 }
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
@@ -1054,7 +1058,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
         // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
-        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') it.carryMeters = 0;
+        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.arrive; delete it.leave; }
       }
     }
     for (const it of items) append(out, it, block, ctx);
@@ -1122,6 +1126,24 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   if (n.src === 'dash') l.src = 'dash';
 }
 
+/**
+ * SEG-05: an absorbed drive's meters, less what the drive into the stop already counts of them (issue #314), go to the
+ * next drive trip anywhere after it; none: the stop is reviewed.
+ */
+function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx): void {
+  const into = items[i - 1];
+  const counted = stop.arrive && into?.kind === 'trip' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
+  if (counted > 0) {
+    stop.carryMeters -= counted;
+    stop.evidence.push(evidence('SEG-05', `${distanceText(counted)} of an absorbed drive is already in the distance of the drive before this stop`));
+  }
+  if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
+  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive');
+  if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
+  stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
+  stop.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(stop.carryMeters)} has no later drive trip to carry into.`, key: { start: stop.start, end: stop.end } });
+}
+
 // ---- Final pass: carry, types, positions, plain output ----
 function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
   for (const o of overlaps) {
@@ -1148,16 +1170,6 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       at.reviews.push({ rule: 'SRC-07', question: 'Two Timeline files show different stops and trips here. Which file is right?', key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles] });
     }
   }
-  // SEG-05: an absorbed drive's meters go to the next drive trip anywhere after it; none: the stop is reviewed.
-  items.forEach((it, i) => {
-    if (it.kind !== 'stop' || it.carryMeters <= 0) return;
-    const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive');
-    if (next) { next.carryInMeters += it.carryMeters; it.carryMeters = 0; }
-    else {
-      it.confidence = Math.min(it.confidence, REVIEW_CONFIDENCE);
-      it.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(it.carryMeters)} has no later drive trip to carry into.`, key: { start: it.start, end: it.end } });
-    }
-  });
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.
   items.forEach((t, i) => {
     const stop = items[i + 1];
@@ -1245,18 +1257,24 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const anchored = new Set<object>();
   items.forEach((t, i) => {
     if (t.kind !== 'trip' || t.whole === undefined) return;
-    if (!anchored.has(t.whole)) { anchored.add(t.whole); t.whole.from = (items[i - 1] as WStop).position.value; }
+    if (!anchored.has(t.whole)) {
+      anchored.add(t.whole);
+      const s = items[i - 1] as WStop;
+      // SEG-05: from where an absorbed drive ended, unless that drive was itself a part of this parent.
+      t.whole.from = s.leave && s.leave.time <= t.whole.start ? s.leave : s.position.value;
+    }
     t.whole.to = (items[i + 1] as WStop).position.value;
   });
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
-  items.forEach((t, i) => {
-    if (t.kind !== 'trip') return;
-    measureInto(t, items[i - 1] as WStop, items[i + 1] as WStop, dist);
+  // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
+  items.forEach((it, i) => {
+    if (it.kind === 'stop') { if (it.carryMeters > 0) carryOn(items, i, it, dist); return; }
+    measureInto(it, items[i - 1] as WStop, items[i + 1] as WStop, dist);
   });
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };

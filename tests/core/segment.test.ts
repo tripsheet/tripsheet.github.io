@@ -247,6 +247,17 @@ describe('rule details', () => {
     expect(none.carryMeters).toBeGreaterThan(400);
   });
 
+  it('SEG-05: each part of a move counts once, whichever drive already holds the absorbed part (issue #314)', () => {
+    const meters = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #314)`)).map((t) => Math.round(t.distance!.value));
+    expect(meters('3 km across a silence, a short drive, then a visit')).toEqual([1500, 1500]);
+    expect(meters('the same with a run after the silence')).toEqual([1500, 4100]);
+    expect(meters('a short drive, then a gap drive onward')).toEqual([3000]);
+    // Back past the start: 400 m out, then 3400 m from there.
+    expect(meters('a short drive, then a gap drive back past the start')).toEqual([3800]);
+    // The stop stands where the absorbed drive ended: the drive before, measured to there, holds its 400 m.
+    expect(meters('the drive before is measured to the stop by raw positions')).toEqual([3400, 3000]);
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);

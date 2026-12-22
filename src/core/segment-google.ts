@@ -206,13 +206,22 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
 }
 
 // ---- Merging ----
-/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. */
-export function mergeStops(a: WStop, b: WStop): void {
+/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. `absorbed`: SEG-05's meters of the drive between them. */
+export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
   const dash = a.src === 'dash' ? a : b.src === 'dash' ? b : null;
   // EVT-02 with SEG-05: a split stop never wins its position over a real stop (design 0013).
   const real = a.split && !b.split ? b : b.split && !a.split ? a : null;
   const keep = real ?? dash ?? (a.synthetic && !b.synthetic ? b : a);
   const other = keep === a ? b : a;
+  // SEG-05 (issue #314): with an absorbed drive on either side, remember where the car came in and went out when that is
+  // not the kept position, so the drives around the stop count the absorbed part once.
+  const ca = absorbed > 0 || a.carryMeters > 0, cb = absorbed > 0 || b.carryMeters > 0;
+  if (ca || cb) {
+    const arrive = ca ? a.arrive ?? (keep === b ? a.position.value : undefined) : keep === a ? undefined : b.arrive;
+    const leave = cb ? b.leave ?? (keep === a ? { ...b.position.value, time: b.start } : undefined) : keep === b ? undefined : a.leave;
+    if (arrive) a.arrive = arrive; else delete a.arrive;
+    if (leave) a.leave = leave; else delete a.leave;
+  }
   const keepPos = keep.position, keepVisit = keep.visit ?? other.visit, keepHalt = keep.halt ?? other.halt;
   a.start = Math.min(a.start, b.start);
   a.end = Math.max(a.end, b.end);
@@ -222,7 +231,7 @@ export function mergeStops(a: WStop, b: WStop): void {
   a.split = a.split && b.split;
   // EVT-01: events stay in time order.
   a.events = [...a.events, ...b.events].sort((x, y) => x.time - y.time);
-  a.carryMeters += b.carryMeters;
+  a.carryMeters += b.carryMeters + absorbed;
   a.confidence = Math.min(a.confidence, b.confidence);
   a.evidence.push(...b.evidence);
   a.reviews.push(...b.reviews);
@@ -439,9 +448,9 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(before.position.value, s.position.value);
+        const absorbed = last.mode === 'drive' && rule === 'SEG-05' ? last.meters ?? haversineMeters(before.leave ?? before.position.value, s.position.value) : 0;
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
-        mergeStops(before, s);
+        mergeStops(before, s, absorbed);
         return;
       }
     }
