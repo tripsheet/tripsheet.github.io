@@ -164,6 +164,10 @@ export function addStanding(whole: NonNullable<WTrip['whole']>, ...ranges: reado
   if (add.length > 0) whole.standing = [...(whole.standing ?? []), ...add];
 }
 
+/** DIST-05: the parent record of a drive about to be split or cut at an edge: the one it already has, or the drive as it is now. */
+const parentOf = (t: WTrip): NonNullable<WTrip['whole']> =>
+  t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to, ...(routeUnknownOf(t) ? { routeUnknown: true as const } : {}) };
+
 /** DIST-05, VEN-03: records a split stop moved to a store center, so the parent's share runs through it. Shared like `standing`; keeps time order. */
 export function addVia(whole: NonNullable<WTrip['whole']>, v: { time: number; p: LatLng }): void {
   whole.via = [...(whole.via ?? []), v].sort((a, b) => a.time - b.time);
@@ -193,7 +197,7 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
   // DIST-05: both pieces share one record of the trip as it was before its first split. The stop's own time (a SEG-07
   // dwell) is standing: it carries no distance under a DIST-01 total (issue #126).
   const w = t as Trip & Partial<WTrip>;
-  const whole = w.from && w.to ? w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to, ...(routeUnknownOf(t) ? { routeUnknown: true as const } : {}) } : undefined;
+  const whole = w.from && w.to ? parentOf(w as WTrip) : undefined;
   if (whole) addStanding(whole, stop);
   const piece = (s: number, e: number, to: 'to' | 'from'): Trip => {
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
@@ -779,7 +783,7 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   trip.reviews = [...t.reviews];
   // DIST-05: the trip is measured as a part of the drive as built; the time cut off is recorded on that drive, for
   // every piece of it, because it carries no distance under a DIST-01 total (issue #124).
-  const whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  const whole = parentOf(t);
   addStanding(whole, { start: t.start, end: start }, { start: end, end: t.end });
   trip.whole = whole;
   const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');

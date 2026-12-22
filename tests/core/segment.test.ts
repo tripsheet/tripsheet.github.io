@@ -294,6 +294,7 @@ describe('rule details', () => {
     expect(carried("the split drive's last piece joins a dashcam run")).toBeLessThan(500);
     // DIST-06: no share of a drive whose route is partly unknown; the piece keeps its 440 m path.
     expect(carried('the split drive holds lost movement')).toBeCloseTo(440, 0);
+    expect(carried('the same after standing at the first stop')).toBeCloseTo(440, 0);
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
