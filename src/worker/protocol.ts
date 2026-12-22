@@ -1,4 +1,5 @@
 // Messages between the page and the storage worker (design 0020). Plain objects only.
+import type { FuelPayment } from '../core/fuel';
 import type { RegistryCandidate } from '../core/candidates';
 import type { CleanupChanges } from '../core/cleanup';
 import type { ClockQuestion, RetentionCheck } from '../core/dashcam';
@@ -206,6 +207,8 @@ export interface WorkDayDetail {
   stopAnswerRows: Record<number, StopAnswers>;
   /** VEN-07 (design 0055): seq of a stop that can be placed by hand (interpolated, pickups name one store) to the store and its stored `venues` row. */
   placeRows: Record<number, { store: string; placed: StoredAnswer | null }>;
+  /** LOC-07 (design 0065): the fuel payments on the day's items, in time order. */
+  fuel: FuelPayment[];
   /** DIST-09 (design 0004): seq of a drive trip that offers Road distance (`plan`) or follows an accepted one (`answer`, with Undo). */
   roadRows: Record<number, { plan: boolean; answer: StoredAnswer | null }>;
   /** DIST-09 (issue #266): seq of a trip with an accepted road distance to the matched route of its saved answer, [lat, lng] lines; absent when the answer is not saved (D-78). */

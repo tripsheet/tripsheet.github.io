@@ -29,7 +29,7 @@ export const MSG_RESET_CUTOFF_FIRST = 'Reset the history cutoff first.';
 const MSG_NO_FACTS = 'No kept history facts are stored.';
 const MSG_NOTHING = 'Nothing is stored in these dates.';
 const MSG_BAD = 'This cleanup is not valid.';
-const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms'];
+const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms', 'card', 'gpay'];
 
 /** A file by kind and name; `kind` is null where only the name is known (a removal from the start, STO-13's lists). Names are untrusted text. */
 export interface Named { kind: SourceKind | null; fileName: string }

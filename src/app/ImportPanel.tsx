@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { importSources, type ImportOutcome } from '../worker/client';
 import type { ImportSummary, SourceResult } from '../worker/protocol';
 
-const KIND_NAME = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'dashcam', sms: 'texts' } as const;
+const KIND_NAME = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'dashcam', sms: 'texts', card: 'card statement', gpay: 'Google Pay' } as const;
 
 /** STO-10: one line per file; names and messages are rendered as text only (CLAUDE.md rule 7). */
 function fileLines(r: SourceResult): string[] {
@@ -16,6 +16,9 @@ function fileLines(r: SourceResult): string[] {
   return [
     head, ...r.warnings.map((w) => `Warning: ${w}`), ...more,
     ...(r.dropped > 0 && r.kind === 'sms' ? [`${r.dropped} messages from other senders were left out`] : []),
+    // SRC-13, SRC-14: only fuel rows and whole-dollar payments are stored.
+    ...(r.dropped > 0 && r.kind === 'card' ? [`Only fuel purchases are kept; ${r.dropped} other rows were left out`] : []),
+    ...(r.dropped > 0 && r.kind === 'gpay' ? [`Only whole-dollar payments are kept; ${r.dropped} other entries were left out`] : []),
     // SRC-11: the cutoff is shown whenever something was left out.
     ...(r.dropped > 0 && r.kind === 'timeline' && r.keptFrom !== null ? [`History before ${r.keptFrom} was left out (${r.dropped} entries)`] : []),
   ];
@@ -24,7 +27,7 @@ function fileLines(r: SourceResult): string[] {
 /** STO-10, SRC-08, D-39, STO-01, STO-09: the summary lines; every value is ours or a file name or message shown as text. */
 function summaryLines(s: ImportSummary): string[] {
   const lines = [
-    `Stored files: ${s.stored.timeline} Timeline, ${s.stored.doordash} DoorDash, ${s.stored.dashcam} dashcam, ${s.stored.sms} texts`,
+    `Stored files: ${s.stored.timeline} Timeline, ${s.stored.doordash} DoorDash, ${s.stored.dashcam} dashcam, ${s.stored.sms} texts, ${s.stored.card} card statements, ${s.stored.gpay} Google Pay`,
     `Dates: ${s.range === null ? 'none' : `${s.range.first} to ${s.range.last}`} (time zone ${s.timeZone})`,
     `Stops: ${s.stops}, trips: ${s.trips}, orders: ${s.orders}`,
   ];
@@ -71,7 +74,7 @@ export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunn
   return (
     <section aria-label="Import files">
       <h2>Import files</h2>
-      <p>Pick Timeline, DoorDash, dashcam and text-message files, any number at once, unpacked or in zip, tar, tgz or gz archives. Tripsheet recognizes each by its content.</p>
+      <p>Pick Timeline, DoorDash, dashcam, text-message, card statement and Google Pay files, any number at once, unpacked or in zip, tar, tgz or gz archives. Tripsheet recognizes each by its content.</p>
       <p>
         {/* No accept filter: .sms and GPSData….txt have no standard type, and Android pickers grey out files that do not match. */}
         <button type="button" onClick={() => fileInput.current?.click()} disabled={disabled} style={{ minHeight: 44, padding: '0 1rem' }}>

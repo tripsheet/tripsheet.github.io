@@ -71,7 +71,7 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(readRawSources(vault).filter((s) => s.kind === 'sms')).toHaveLength(1);
 
     const s = await finishImport(vault, work, 5000);
-    expect(s.stored).toEqual({ timeline: 1, doordash: 1, dashcam: 1, sms: 1 });
+    expect(s.stored).toEqual({ timeline: 1, doordash: 1, dashcam: 1, sms: 1, card: 0, gpay: 0 });
     const items = work.selectValues('SELECT json FROM item ORDER BY seq').map((j) => JSON.parse(j as string) as Item);
     expect(checkTimeline(items)).toEqual([]); // SEG-01
     expect(s.stops).toBe(items.filter((i) => i.kind === 'stop').length);
@@ -92,7 +92,7 @@ describe('import action (SRC-10, STO-10)', () => {
     expect(r[2]).toMatchObject({ reason: expect.stringContaining('Dashcam file:') });
     expect(readRawSources(vault)).toHaveLength(1);
     const s = await finishImport(vault, work, 5000);
-    expect(s.stored).toEqual({ timeline: 0, doordash: 1, dashcam: 0, sms: 0 });
+    expect(s.stored).toEqual({ timeline: 0, doordash: 1, dashcam: 0, sms: 0, card: 0, gpay: 0 });
     expect(s.orders).toBe(3);
   });
 

@@ -2,7 +2,7 @@
 // Rule 7: the map shows no file text; the only labels are our own item and text numbers.
 import { useMemo } from 'react';
 import type { WorkDayDetail } from '../worker/protocol';
-import { textLabel } from './dayTexts';
+import { fuelLabel, textLabel } from './dayTexts';
 import MapView, { type MapData, type PinPick, type Pos } from './MapView';
 
 interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick; /** DIST-09: a matched road route, [lat, lng] lines. */ routes?: [number, number][][] | null }
@@ -39,6 +39,11 @@ function build(detail: WorkDayDetail, first: number, selected: number | null, ro
   detail.texts.forEach((t, k) => {
     if (!t.position) return;
     stops.push({ type: 'Feature', properties: { id: String(t.seq), label: textLabel(k + 1), selected: t.seq === selected, text: t.kind === 'offered' ? 'offered' : 'info' }, geometry: { type: 'Point', coordinates: [t.position.lng, t.position.lat] } });
+  });
+  // LOC-07: a payment that no stop holds is marked at its own place; one on a stop is that stop's.
+  detail.fuel.forEach((p, k) => {
+    if (p.atStop || !p.position) return;
+    stops.push({ type: 'Feature', properties: { id: String(p.seq), label: fuelLabel(k + 1), selected: p.seq === selected, text: 'offered' }, geometry: { type: 'Point', coordinates: [p.position.lng, p.position.lat] } });
   });
   // DIST-09 (design 0004, 5.4): the routing service's matched route, in its own colour; selecting it selects nothing.
   for (const r of routes ?? []) lines.push({ type: 'Feature', properties: { id: 'route', selected: false, dashed: false, route: true }, geometry: { type: 'LineString', coordinates: r.map(([lat, lng]) => [lng, lat]) } });

@@ -2,6 +2,7 @@
 // applied answers and the cached map tiles. They change no miles, so a tile that arrives needs no run. No network here.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches, gasAnswerAt, stopKey } from '../core/classify';
+import type { FuelPayment } from '../core/fuel';
 import { suggestGas, type Fuel, type GasStop, type GasSuggestion } from '../core/gas';
 import { learnStations, type GasYes } from '../core/places';
 import type { KeptAnswer } from '../core/pipeline';
@@ -48,7 +49,8 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
     if (explained.some((k) => keptKeyMatches(k, stopKey(it))) || (into !== undefined && cancelled.some((c) => answerMatches(c, into)))
       || it.closed?.some((c) => c.rule === 'CAN-01' || c.rule === 'CAN-02') === true) continue;
     const path = fuelPath(stop.position);
-    let fuel = tiles.get(path);
+    // A stop over 15 min is suggested by its payments alone (LOC-07): no map tile is asked for it.
+    let fuel = stop.long ? [] : tiles.get(path);
     if (fuel === undefined) {
       const text = answers.get(path);
       const read = text === undefined ? null : readFuel(text);
@@ -72,9 +74,21 @@ export const gasCarrier = (it: Item | undefined): 'CAN-01' | 'CAN-02' | 'CAN-07'
   return (['CAN-07', 'CAN-01', 'CAN-02'] as const).find((r) => rules.includes(r)) ?? null;
 };
 
+/**
+ * LOC-07 step 10: the fuel payments inside a drive that still ask "Add a gas station stop?": no applied answer of either kind. A saved
+ * answer not applied yet keeps the question, which then shows it (STO-16 e).
+ */
+export function fuelQuestions(vault: Database, work: Database, payments: readonly FuelPayment[]): FuelPayment[] {
+  const asked = payments.filter((p) => p.ask);
+  if (asked.length === 0) return [];
+  const applied = readAppliedSet(work);
+  const answered = readAnswers(vault, ['gas', 'kept']).filter((s) => !isUnapplied(applied, s) && (s.kind === 'gas' || (s.value as KeptAnswer).rule === 'LOC-07'));
+  return asked.filter((p) => !answered.some((s) => keptKeyMatches(s.value as KeptAnswer, { start: p.time, end: p.time, position: p.position! })));
+}
+
 /** LOC-04 (d), (e): "gas station" and "not a gas station" (or a CAN-01 or CAN-02 item left as computed) of one stop replace each other; the stored answers to delete. */
 export function gasExclusions(stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
-  const against = (k: AnswerKind, v: unknown): boolean => k === 'kept' && ['LOC-04', 'CAN-01', 'CAN-02'].includes((v as KeptAnswer).rule);
+  const against = (k: AnswerKind, v: unknown): boolean => k === 'kept' && ['LOC-04', 'LOC-07', 'CAN-01', 'CAN-02'].includes((v as KeptAnswer).rule);
   const sided = (p: { kind: AnswerKind; value: unknown }): boolean => p.kind === 'gas' || against(p.kind, p.value);
   const puts = put.filter(sided);
   if (puts.length === 0) return [];

@@ -80,6 +80,22 @@ export const VAULT_MIGRATIONS: readonly string[] = [
      bytes   INTEGER NOT NULL,
      PRIMARY KEY (service, day)
    ) STRICT;`,
+  // SRC-13, SRC-14 (design 0065): two new raw source kinds. SQLite cannot change a CHECK, so the table is made again, same columns.
+  `CREATE TABLE raw_source_new (
+     id          INTEGER PRIMARY KEY,
+     kind        TEXT    NOT NULL CHECK (kind IN ('timeline', 'doordash', 'dashcam', 'sms', 'card', 'gpay')),
+     file_name   TEXT    NOT NULL,
+     sha256      TEXT    NOT NULL UNIQUE CHECK (length(sha256) = 64),
+     imported_at INTEGER NOT NULL,
+     bytes       BLOB    NOT NULL,
+     encoding    TEXT    NOT NULL DEFAULT 'none' CHECK (encoding IN ('none', 'gzip')),
+     size        INTEGER NOT NULL DEFAULT 0,
+     cut_before  INTEGER,
+     cut_ranges  TEXT
+   ) STRICT;
+   INSERT INTO raw_source_new SELECT id, kind, file_name, sha256, imported_at, bytes, encoding, size, cut_before, cut_ranges FROM raw_source;
+   DROP TABLE raw_source;
+   ALTER TABLE raw_source_new RENAME TO raw_source;`,
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -139,7 +155,7 @@ export function spendServiceBytes(db: Database, service: string, day: string, by
 }
 
 // ---- STO-01: raw sources ----
-export type SourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms';
+export type SourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay';
 export type SourceEncoding = 'none' | 'gzip';
 /** STO-12: `bytes` is the row as stored (gzip-compressed for `gzip`); `size` is the length of the stored bytes uncompressed. */
 /** STO-13: `cutBefore` is the seam the row was cut at, or null when it never was. STO-15: `cutRanges` is the JSON text of the ranges cut out of it, or null. */

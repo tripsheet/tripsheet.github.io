@@ -50,8 +50,11 @@ export interface RegularPlace {
   confidence: number; evidence: Evidence[];
 }
 
-/** A stop the user answered "gas station" (LOC-04 d); lives in the vault. */
-export interface GasYes { start: number; end: number; position: LatLng; placeId: string | null; /** CAN-07 (d), VEN-06. */ venue?: PickedVenue }
+/**
+ * A stop the user answered "gas station" (LOC-04 d); lives in the vault. `tap` (LOC-07, design 0065): the answer adds the stop at a
+ * fuel payment inside a drive, `start` = `end` = the tap's time.
+ */
+export interface GasYes { tap?: true; start: number; end: number; position: LatLng; placeId: string | null; /** CAN-07 (d), VEN-06. */ venue?: PickedVenue }
 export interface Station {
   id: string; center: LatLng; radius: number; placeIds: string[]; answers: number; evidence: Evidence[];
 }

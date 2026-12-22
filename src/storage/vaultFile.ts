@@ -93,7 +93,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   drives: (a) => hasOnly(a, ['start', 'end', 'answer'], ['keptFacts']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']) && keptOk(a.keptFacts, DASHCAM_FACT),
   halts: (a) => sameKeys(a, ['start', 'end', 'position', 'answer']) && range(a) && pos(a.position) && oneOf(a.answer, ['traffic', 'stop']),
   stretches: (a) => sameKeys(a, ['start', 'end', 'fileId']) && range(a) && typeof a.fileId === 'string' && /^[0-9a-f]{64}$/.test(a.fileId),
-  gas: (a) => hasOnly(a, ['start', 'end', 'position', 'placeId'], ['venue']) && venueOk(a.venue, true) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
+  gas: (a) => hasOnly(a, ['start', 'end', 'position', 'placeId'], ['venue', 'tap']) && venueOk(a.venue, true) && (a.tap === undefined || (a.tap === true && a.start === a.end)) && range(a) && pos(a.position) && (a.placeId === null || str(a.placeId)),
   flexMarks: (a) => sameKeys(a, ['start', 'end']) && range(a),
   clock: (a) => sameKeys(a, ['epoch', 'lat', 'lng', 'offsetMs']) && num(a.epoch) && num(a.lat) && num(a.lng) && (a.offsetMs === null || (int(a.offsetMs) && Math.abs(a.offsetMs) <= MAX_OFFSET_MS)),
   notHome: (a) => pos(a),
@@ -103,7 +103,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
     && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
   kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting', 'venue']) && venueOk(a.venue, a.rule === 'CAN-07') && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
     && (a.noStop === undefined || (a.noStop === true && a.rule === 'SEG-07' && a.position !== undefined)) // REV-08; design 0048: "No stop here" only on SEG-07 with a position
-    && ((a.rule !== 'CAN-07' && a.rule !== 'LOC-04') || a.position !== undefined) // designs 0050, 0062: a CAN-07 or LOC-04 answer is the stop's, so it always has a position
+    && ((a.rule !== 'CAN-07' && a.rule !== 'LOC-04' && a.rule !== 'LOC-07') || a.position !== undefined) // designs 0050, 0062, 0065: such an answer is about a place, so it always has a position
     && (a.waiting === undefined || (a.waiting === true && a.rule === 'CAN-07' && a.position !== undefined)), // design 0050 Q2 (b): "Waiting for the next order" only on CAN-07 with a position
   // Design 0032, STO-02: vehicle records keyed by their own id.
   vehicles: (a) => sameKeys(a, ['id', 'name', 'ownership', 'inService', 'line34', 'line35', 'line36'])
@@ -157,10 +157,10 @@ const historyCutoffOk = (v: unknown): boolean => {
 const fixKeyOk = (v: unknown): boolean => isObject(v) && sameKeys(v, ['epoch', 'lat', 'lng']) && num(v.epoch) && num(v.lat) && num(v.lng);
 /** STO-13, STO-06: the shape of each `history_fact` kind (design 0041, section 4); a bad row refuses the whole file. */
 const FACT_SHAPES: Record<'file' | 'pickup' | 'visit' | 'clock' | 'trip', (a: Json) => boolean> = {
-  file: (a) => sameKeys(a, ['fileId', 'kind', 'fileName', 'at']) && str(a.fileId) && /^[0-9a-f]{64}$/.test(a.fileId) && oneOf(a.kind, ['timeline', 'doordash', 'dashcam', 'sms']) && str(a.fileName) && int(a.at),
+  file: (a) => sameKeys(a, ['fileId', 'kind', 'fileName', 'at']) && str(a.fileId) && /^[0-9a-f]{64}$/.test(a.fileId) && oneOf(a.kind, ['timeline', 'doordash', 'dashcam', 'sms', 'card', 'gpay']) && str(a.fileName) && int(a.at),
   pickup: (a) => sameKeys(a, ['store', 'order', 'attach', 'stop', 'position', 'source', 'visitHome']) && str(a.store) && str(a.order)
     && oneOf(a.attach, ['EVT-01', 'EVT-02', 'EVT-03', 'EVT-07']) && isObject(a.stop) && sameKeys(a.stop, ['start', 'end']) && range(a.stop) && pos(a.position)
-    && oneOf(a.source, ['dashcam_arrival', 'dashcam_fix', 'timeline_visit', 'timeline_activity', 'timeline_point', 'event_fix', 'interpolated']) && typeof a.visitHome === 'boolean',
+    && oneOf(a.source, ['dashcam_arrival', 'dashcam_fix', 'timeline_visit', 'timeline_activity', 'timeline_point', 'event_fix', 'interpolated', 'fuel_tap']) && typeof a.visitHome === 'boolean',
   visit: (a) => sameKeys(a, ['start', 'end', 'position', 'semanticType']) && range(a) && pos(a.position) && (a.semanticType === null || str(a.semanticType)),
   clock: (a) => sameKeys(a, ['key', 'lastKey', 'winningBinMs', 'anchors', 'lastDay']) && fixKeyOk(a.key) && fixKeyOk(a.lastKey) && num(a.winningBinMs) && int(a.lastDay)
     && Array.isArray(a.anchors) && a.anchors.length <= 100_000

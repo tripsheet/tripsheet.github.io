@@ -14,7 +14,7 @@ const SOURCES_FORMAT = 'tripsheet-sources';
  * A whole backup may hold 4 times this (`checkBackup`).
  */
 export const MAX_SOURCE_BYTES_DECOMPRESSED = 512 * 1024 * 1024;
-const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms'];
+const KINDS: readonly string[] = ['timeline', 'doordash', 'dashcam', 'sms', 'card', 'gpay'];
 const HEX64 = /^[0-9a-f]{64}$/;
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 

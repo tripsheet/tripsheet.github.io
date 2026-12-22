@@ -21,7 +21,8 @@ import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type Interv
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
-import { gasCarrier, readGas } from './gas';
+import { fuelQuestions, gasCarrier, readGas } from './gas';
+import type { FuelPayment } from '../core/fuel';
 import { markDay, readAppliedSet } from './pending';
 import type { DayText, Offer, StopAnswers, StopPlaces, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -300,7 +301,8 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
         && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));
     } else if (s.kind === 'kept') {
       if (v.rule === 'CAN-07') continue; // stopAnswerRows shows it
-      if (v.rule === 'LOC-04') i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && keptKeyMatches(v as KeptAnswer, stopKey(it))); // "Not a gas station"
+      if (v.rule === 'LOC-07') i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= v.start && v.start <= it.end); // "No" to a gas station stop
+      else if (v.rule === 'LOC-04') i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && keptKeyMatches(v as KeptAnswer, stopKey(it))); // "Not a gas station"
       else i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
@@ -366,7 +368,8 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   // Q1 (b): a short window has no question, and its row still offers the answers.
   items.forEach((it, i) => {
     const into = items[i - 1];
-    if (it.kind === 'stop' && into?.kind === 'trip' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
+    // LOC-07: a stop the user added is answered already, and another answer would take its `tap` answer away: it offers none.
+    if (it.kind === 'stop' && into?.kind === 'trip' && it.position.source !== 'fuel_tap' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
   });
   for (const s of stored) {
     const v = s.value as Record<string, unknown>;
@@ -455,7 +458,8 @@ export function readWorkDays(vault: Database, work: Database, stored?: readonly 
   const homeKnown = (outputOf<HomeResult>(work, 'home')?.homes.length ?? 0) > 0;
   // LOC-04 (b): a suggestion that is its own item counts on its day; the readers of the whole index do not use the counts.
   const gas = hideOld ? [...readGas(vault, work, items, outputOf<GasStop[]>(work, 'gasStops') ?? [], now).found.values()].filter((g) => gasCarrier(items[g.stop.seq]) === null) : [];
-  const all = workDays(items, homeKnown, timeZone, [...otherReviews(work).map((r) => r.key.start), ...gas.map((g) => g.stop.start)]);
+  const asked = hideOld ? fuelQuestions(vault, work, outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []) : []; // LOC-07: counted like a suggestion
+  const all = workDays(items, homeKnown, timeZone, [...otherReviews(work).map((r) => r.key.start), ...gas.map((g) => g.stop.start), ...asked.map((p) => p.time)]);
   // STO-13 (i): out of history: a work day that ends before the cutoff is not listed, nor is a week left with no day. The report and the queue
   // read the whole index (`hideOld` false) and filter by their own rules.
   const from = hideOld ? cutoffMs(inputs) : null;
@@ -505,6 +509,8 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone, registryOf(work)),
+    // LOC-07: the day's fuel marks, pickup stops included.
+    fuel: (outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []).filter((p) => p.seq !== null && p.seq >= req.first && p.seq <= req.last),
     ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) }, readAppliedSet(work));
 }
 

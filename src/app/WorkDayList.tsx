@@ -10,6 +10,7 @@ import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { pendingNote } from './pendingText';
+import { fuelLine } from './dayTexts';
 import { StopQuestion } from './StopQuestion';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
@@ -124,7 +125,9 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const seq = first + i;
         const isSel = seq === selected;
         const picked = lo !== null && hi !== null && seq >= lo && seq <= hi;
-        const why = evidenceOf(it);
+        // LOC-07: the row's fuel marks, numbered through the day; their evidence is part of "Why".
+        const fuel = detail.fuel.map((p, k) => ({ p, n: k + 1 })).filter((f) => f.p.seq === seq);
+        const why = [...evidenceOf(it), ...fuel.flatMap((f) => f.p.evidence)];
         const rules = [...new Set(why.map((e) => e.rule))];
         const color = rowColor(detail.items, i);
         const rowItems = (queueItems ?? []).filter((q) => q.seq === seq);
@@ -138,12 +141,17 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
               <span className="num">{seq}</span>{' '}
               {it.kind === 'stop' ? <StopRow it={it} detail={detail} timeZone={timeZone} /> : <>{timeText(it.start, timeZone)} – {timeText(it.end, timeZone)} <TripRow it={it} /></>}
-              {it.reviews.length > 0 || rowItems.some((q) => q.rule === 'LOC-04' && q.answered === null) ? <span className="tag review">To review</span> : null}
+              {it.reviews.length > 0 || rowItems.some((q) => (q.rule === 'LOC-04' || q.rule === 'LOC-07') && q.answered === null) ? <span className="tag review">To review</span> : null}
               {rules.map((r) => <span key={r} className="tag">{r}</span>)}
             </button>
             {it.kind === 'stop' && it.events.length > 0 ? (
               <ul className="events" aria-label={`Order events in item ${seq}`}>
                 {it.events.map((e, k) => <li key={k}>{timeText(e.time, timeZone)} {e.kind} {detail.stores[e.order] ?? ''}</li>)}
+              </ul>
+            ) : null}
+            {fuel.length > 0 ? (
+              <ul className="events" aria-label={`Fuel payments in item ${seq}`}>
+                {fuel.map(({ p, n }) => <li key={n}>{fuelLine(p, n, timeText(p.time, timeZone))}</li>)}
               </ul>
             ) : null}
             {queueItems === null ? it.reviews.map((r, k) => (

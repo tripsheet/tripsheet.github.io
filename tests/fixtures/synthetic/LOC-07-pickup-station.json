@@ -1,0 +1,7 @@
+{
+  "rule": "LOC-07",
+  "name": "a tap at a pickup stop 10 min before its confirmation",
+  "car": [{ "stand": 10 }, { "drive": 10, "east": 6000 }, { "stand": 15 }, { "drive": 10, "east": 6000 }, { "stand": 10 }],
+  "orders": [{ "pickup": 33, "delivery": 46 }],
+  "taps": [{ "minute": 23, "x": 6000, "y": 0, "cents": 200 }]
+}

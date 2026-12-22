@@ -121,7 +121,7 @@ export interface Silence {
 
 export type StopKind = 'home' | 'venue' | 'customer' | 'venue+customer' | 'place' | 'stop';
 export type PositionSource = 'dashcam_arrival' | 'dashcam_fix' | 'timeline_visit'
-  | 'timeline_activity' | 'timeline_point' | 'event_fix' | 'interpolated';
+  | 'timeline_activity' | 'timeline_point' | 'event_fix' | 'interpolated' | 'fuel_tap';
 /** EVT-01: which rule put an event on its stop (design 0013). */
 export type AttachRule = 'EVT-01' | 'EVT-02' | 'EVT-03' | 'EVT-07';
 export interface AttachedEvent extends OrderEvent { rule: AttachRule; confidence: number; evidence: Evidence[] }
@@ -198,7 +198,7 @@ export interface BuildInput {
   orders: readonly Order[];
   sessions: readonly TimeRange[];
   places: readonly KnownPlace[];
-  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07: stays answered "No stop here" (design 0048) */ noStops: readonly NoStop[] };
+  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07: stays answered "No stop here" (design 0048) */ noStops: readonly NoStop[]; /** LOC-07: added gas station stops, in any order. */ taps?: readonly { time: number; position: LatLng }[] };
   /** VEN-07: venues placed by hand (the vault); [] until phase 3. */
   venues: readonly ManualVenue[];
   /** SEG-12 (a): whether a Google drive at the edge of camera time starting at `t` may ask; absent means always. Not read by (b), (c), which keep asking on every date (D-60). */
@@ -886,7 +886,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
   const out = stitch(all, ctx);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
-  const attached = attachEvents(out, { ...ctx, periods, storeOf: new Map(orders.map((o) => [o.id, o.store])) });
+  const taps = [...(answers.taps ?? [])].sort((a, b) => a.time - b.time);
+  const attached = attachEvents(out, { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) });
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
   return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
 }

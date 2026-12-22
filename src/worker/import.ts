@@ -23,12 +23,12 @@ const V1_COPY_HEAD = '{"format":"tripsheet-timeline","version":1,';
 
 const MSG_VAULT = 'This is a Tripsheet vault export or backup. Use "Import vault or backup" in the Storage section. Nothing was stored.';
 const MSG_NOT_UTF8 = 'The file is not valid UTF-8 text. Nothing was stored.';
-const MSG_UNKNOWN = 'Tripsheet does not recognize this file. It reads Google Timeline exports (JSON), DoorDash order exports (CSV), 70mai dashcam GPS files and DoorDash text-message exports (.sms). Nothing was stored.';
+const MSG_UNKNOWN = 'Tripsheet does not recognize this file. It reads Google Timeline exports (JSON), DoorDash order exports (CSV), 70mai dashcam GPS files, DoorDash text-message exports (.sms), American Express card statements (CSV) and Google Pay activity (Google Takeout, HTML). Nothing was stored.';
 const MSG_NOT_UPGRADED = 'Raw positions could not be added; the earlier copy is kept.';
 /** STO-13 (f): a file with nothing at or after the history cutoff is not stored. */
 const msgOlderThanCutoff = (date: string): string => `Every part of this file is older than your history cutoff, ${date}. Nothing was stored.`;
 const MSG_UNREADABLE = 'The file could not be read. Nothing was stored.';
-const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline export', doordash: 'DoorDash export', dashcam: 'Dashcam file', sms: 'Text-message export' };
+const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline export', doordash: 'DoorDash export', dashcam: 'Dashcam file', sms: 'Text-message export', card: 'Card statement', gpay: 'Google Pay activity' };
 
 /** SRC-10: by content, never by file name; cheap substring tests only. `vault` is an export of this app. */
 export function sniffKind(text: string): SourceKind | 'vault' | null {
@@ -41,7 +41,10 @@ export function sniffKind(text: string): SourceKind | 'vault' | null {
     if (text.includes('"listSms"')) return 'sms';
     return text.includes('"tripsheet-vault"') ? 'vault' : null;
   }
-  return first.includes('ACTUAL_PICKUP_TIME') ? 'doordash' : null;
+  if (first.includes('ACTUAL_PICKUP_TIME')) return 'doordash';
+  if (first.includes('Appears On Your Statement As') && first.includes('Category')) return 'card'; // SRC-13
+  // SRC-14: an HTML page holding an entry titled Google Pay (My Activity).
+  return /^\s*<html/i.test(text.slice(0, 1024)) && />\s*Google Pay\s*</.test(text) ? 'gpay' : null;
 }
 
 /** One file's outcome: every SourceResult but an archive's count of skipped files. */
@@ -172,8 +175,8 @@ export async function addSource(
   let stored = r.storedText === null ? p.stored : new TextEncoder().encode(r.storedText);
   let cutBefore: number | null = p.kind === 'timeline' && p.cutoff !== null && p.keptFrom === p.cutoff.date ? p.cutoff.ms : null; // STO-13: the seam this copy was cut at
   let keptFrom = p.keptFrom;
-  // STO-13 (f): DoorDash and texts are cut at the history cutoff at import (a Timeline copy was, by the compactor; dashcam files after the run).
-  if (p.cutoff !== null && (kind === 'doordash' || kind === 'sms')) {
+  // STO-13 (f): DoorDash, texts, card statements and Google Pay are cut at the history cutoff at import (a Timeline copy was, by the compactor; dashcam files after the run).
+  if (p.cutoff !== null && (kind === 'doordash' || kind === 'sms' || kind === 'card' || kind === 'gpay')) {
     const out = cutSource(kind, sha256, r.storedText ?? p.text, before(p.cutoff.ms));
     if (out.kind === 'remove') return refused(fileName, msgOlderThanCutoff(p.cutoff.date));
     if (out.kind === 'cut' && typeof readChecked(kind, sha256, out.text) !== 'string') { stored = new TextEncoder().encode(out.text); cutBefore = p.cutoff.ms; keptFrom = p.cutoff.date; }
@@ -244,7 +247,7 @@ export async function addSource(
 /** SRC-12: refusals that mean "not a source file"; inside an archive they are counted, not listed (D-65, Q1). */
 const NOT_A_SOURCE = new Set([MSG_NOT_UTF8, MSG_UNKNOWN]);
 const MSG_STOPPED = 'The rest of this archive could not be read. The files listed before this line were imported as shown.';
-const MSG_NOTHING_FOUND = 'No Timeline, DoorDash, dashcam or text-message file was found in this archive. Nothing was stored.';
+const MSG_NOTHING_FOUND = 'No Timeline, DoorDash, dashcam, text-message, card statement or Google Pay file was found in this archive. Nothing was stored.';
 
 /** SRC-12: `<archive>/<path inside>`, kept within 1024 characters (its first and last 500 joined by `...`). */
 export function entryName(archive: string, path: string): string {
@@ -346,7 +349,7 @@ export function importSummary(vault: Database, work: Database, now: number, repl
     const part = (type: string): string => format.formatToParts(ms).find((x) => x.type === type)!.value;
     return `${part('year')}-${part('month')}-${part('day')}`;
   };
-  const stored: Record<SourceKind, number> = { timeline: 0, doordash: 0, dashcam: 0, sms: 0 };
+  const stored: Record<SourceKind, number> = { timeline: 0, doordash: 0, dashcam: 0, sms: 0, card: 0, gpay: 0 };
   for (const r of vault.selectObjects('SELECT kind, count(*) AS n FROM raw_source GROUP BY kind')) stored[r.kind as SourceKind] = r.n as number;
   const { stops, trips } = readWorkStatus(work);
   const span = work.selectObject('SELECT min(start_ms) AS first, max(end_ms) AS last FROM item');

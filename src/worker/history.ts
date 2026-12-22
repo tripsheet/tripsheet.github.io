@@ -104,13 +104,13 @@ export async function planHistory(vault: Database, work: Database, now: number):
 export interface HistoryHooks { afterCutRun?: (r: PipelineResult) => PipelineResult }
 
 /** The parsed file of each kind, with the cut ones in the place of their originals and the removed ones gone. */
-export function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | null>): Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms'> {
+export function withCuts(files: PipelineInput, cuts: ReadonlyMap<string, ParsedFile | null>): Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay'> {
   const pick = <T extends { fileId: string }>(list: readonly T[], kind: ParsedFile['kind']): T[] => list.flatMap((f) => {
     if (!cuts.has(f.fileId)) return [f];
     const c = cuts.get(f.fileId);
     return c === null || c === undefined || c.kind !== kind ? [] : [c.file as unknown as T];
   });
-  return { timeline: pick(files.timeline, 'timeline'), doordash: pick(files.doordash, 'doordash'), dashcam: pick(files.dashcam, 'dashcam'), sms: pick(files.sms, 'sms') };
+  return { timeline: pick(files.timeline, 'timeline'), doordash: pick(files.doordash, 'doordash'), dashcam: pick(files.dashcam, 'dashcam'), sms: pick(files.sms, 'sms'), card: pick(files.card ?? [], 'card'), gpay: pick(files.gpay ?? [], 'gpay') };
 }
 
 /** STO-15 (h): `anyYear` lifts STO-13's window limit (any year up to the current one); `check` stops before anything is written; `expect` is what the check showed. */
