@@ -40,6 +40,7 @@ export function readReport(vault: Database, work: Database): ReportIndex {
   if (k !== null) report.intervals = report.intervals.filter((iv) => iv.to.at >= k);
   const openReviews: Record<number, number> = {};
   for (const q of readQueue(vault, work).items) { // REV-05: every open item, by the year of its start
+    if (q.rule === 'LOC-04') continue; // design 0062: an optional suggestion; unanswered, it leaves no trip out
     const y = Number(localDate(q.key.start, inputs.timeZone).slice(0, 4));
     openReviews[y] = (openReviews[y] ?? 0) + 1;
   }

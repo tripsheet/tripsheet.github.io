@@ -8,6 +8,7 @@ import { describe, ItemAnswers } from './ItemAnswers';
 import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
+import { OsmCredit, fromOsm } from './OsmCredit';
 import { pendingNote } from './pendingText';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
@@ -126,6 +127,8 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const rules = [...new Set(why.map((e) => e.rule))];
         const color = rowColor(detail.items, i);
         const rowItems = (queueItems ?? []).filter((q) => q.seq === seq);
+        // LOC-04 (d): an answer waiting on an item of the row is shown there, not a second time by the row's controls.
+        const onItem = (a: { kind: string; key: string }): boolean => rowItems.some((q) => q.answered?.kind === a.kind && q.answered.key === a.key);
         // REV-07 (design 0045): evidence of the row's items that "Why" lacks, such as the camera file names.
         const known = new Set(why.map((e) => `${e.rule}: ${e.note}`));
         const extra = [...new Set(rowItems.flatMap((q) => q.evidence.map((e) => `${e.rule}: ${e.note}`)).filter((t) => !known.has(t)))];
@@ -134,7 +137,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
               <span className="num">{seq}</span>{' '}
               {it.kind === 'stop' ? <StopRow it={it} detail={detail} timeZone={timeZone} /> : <>{timeText(it.start, timeZone)} – {timeText(it.end, timeZone)} <TripRow it={it} /></>}
-              {it.reviews.length > 0 ? <span className="tag review">To review</span> : null}
+              {it.reviews.length > 0 || rowItems.some((q) => q.rule === 'LOC-04' && q.answered === null) ? <span className="tag review">To review</span> : null}
               {rules.map((r) => <span key={r} className="tag">{r}</span>)}
             </button>
             {it.kind === 'stop' && it.events.length > 0 ? (
@@ -186,7 +189,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {/* CAN-07 (design 0050): the answer an unexplained stop follows, with Undo, and the four answers (optional on a short window; an open item shows its own buttons). */}
             {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
               <div className="vehicleanswer">
-                {detail.stopAnswerRows[seq].answers.map((a) => (
+                {detail.stopAnswerRows[seq].answers.filter((a) => !onItem(a)).map((a) => (
                   <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
                 {rowItems.some((q) => q.rule === 'CAN-07') ? null : (
@@ -208,11 +211,12 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               );
             })() : null}
             {/* REV-05 (designs 0048, 0052): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone). */}
-            {(detail.undoRows[seq] ?? []).map((a) => (
+            {(detail.undoRows[seq] ?? []).filter((a) => !onItem(a)).map((a) => (
               <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
             ))}
             <details className="why">
               <summary>Why</summary>
+              {fromOsm(rowItems) ? <OsmCredit /> : null}
               <ul>{[...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>
             </details>
           </li>

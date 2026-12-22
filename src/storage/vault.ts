@@ -104,6 +104,10 @@ export function getServiceCache(db: Database, key: string): { answer: string; fe
   return r === undefined ? null : { answer: r.answer as string, fetchedAt: r.fetched_at as number };
 }
 
+/** NET-04: the cached answers of one service fetched after `after` (epoch ms), by the path sent. */
+export const freshServiceAnswers = (db: Database, service: string, after: number): Map<string, string> =>
+  new Map(db.selectObjects('SELECT request, answer FROM service_cache WHERE service = ? AND fetched_at > ?', [service, after]).map((r) => [r.request as string, r.answer as string]));
+
 /** NET-04: store (or replace) one successful answer. */
 export function putServiceCache(db: Database, e: ServiceCacheEntry): void {
   db.exec({ sql: 'INSERT OR REPLACE INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, ?, ?, ?, ?)', bind: [e.key, e.service, e.request, e.fetchedAt, e.answer] });

@@ -2,6 +2,7 @@
 // sends the request and applies `keepPlace` (NET-04) so a street address is never stored or returned.
 import type { LatLng } from '../core/geo';
 import type { Place } from '../core/log';
+import { cleanName, isObject } from './text';
 
 export interface Cell { lat: string; lng: string }
 
@@ -14,17 +15,10 @@ export function cellOf(p: LatLng): Cell {
 /** LOC-06 (b): the request path of a cell; it is also the cache key (NET-04). Zoom 14 is neighborhood level, so no street is named. */
 export const reversePath = (c: Cell): string => `/reverse?format=jsonv2&lat=${c.lat}&lon=${c.lng}&zoom=14&addressdetails=1&accept-language=en`;
 
-const NAME_MAX = 80;
-const clean = (v: unknown): string | null => {
-  if (typeof v !== 'string') return null;
-  const t = v.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, NAME_MAX).trim();
-  return t === '' ? null : t;
-};
 const firstOf = (a: Record<string, unknown>, keys: readonly string[]): string | null => {
-  for (const k of keys) { const v = clean(a[k]); if (v !== null) return v; }
+  for (const k of keys) { const v = cleanName(a[k]); if (v !== null) return v; }
   return null;
 };
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** LOC-06 (c): the policy's `keep`: the city and neighborhood of an answer as `{"city":…,"neighborhood":…}`; null when it is not an answer. */
 export function keepPlace(text: string): string | null {

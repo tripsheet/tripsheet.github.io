@@ -19,7 +19,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 24;
+export const PIPELINE_VERSION = 25;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -31,8 +31,8 @@ export interface PipelineAnswers {
   /** DIST-09: the road distances the user accepted, save order. */
   roads: readonly RoadAnswer[];
 }
-/** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050). */
-export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07'] as const;
+/** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, which only the queue reads). */
+export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
 export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true }
 export const NO_ANSWERS: PipelineAnswers = {
