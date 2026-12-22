@@ -3,6 +3,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerMatches, answerTargets } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
+import type { FuelPayment } from '../core/fuel';
 import { storeOf } from '../core/doordash';
 import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
@@ -20,7 +21,7 @@ import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer,
 import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
-import { gasCarrier, gasExclusions, readGas, type GasIndex } from './gas';
+import { fuelQuestions, gasCarrier, gasExclusions, readGas, type GasIndex } from './gas';
 import { isUnapplied, marked, readAppliedSet, type AppliedSet } from './pending';
 
 /** The kinds this screen writes (design 0027, section 5). */
@@ -49,6 +50,8 @@ export interface QueueInput {
   applied?: AppliedSet;
   /** LOC-04 (b), (c): the gas station suggestions and the map tiles still to look up. */
   gas?: GasIndex;
+  /** LOC-07: the fuel payments inside a drive that ask for a gas station stop. */
+  fuel?: readonly FuelPayment[];
   /** VEN-06: the stores a CAN-07 item lists. */
   registry?: Pick<Registry, 'venues' | 'pins'>;
 }
@@ -130,6 +133,13 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   const isGas: Offer | null = gas === undefined ? null : { label: 'Gas station', kind: 'gas', value: { start: gas.stop.start, end: gas.stop.end, position: gas.stop.position, placeId: gas.stop.placeId } };
   if (r.rule === 'LOC-04' && isGas !== null) { // LOC-04 (d), REV-06: "Gas station" is the suggested answer, so it can be approved in bulk, unless it could add miles
     return { offers: [isGas, { label: 'Not a gas station', kind: 'kept', value: { rule: 'LOC-04', ...range, position: r.key.position } }], approve: gasMayAddMiles(input.items, seq!) ? null : isGas };
+  }
+  if (r.rule === 'LOC-07') { // LOC-07 step 10: never in bulk (REV-06)
+    const at = r.key.position!;
+    return { offers: [
+      { label: 'Add a gas station stop', kind: 'gas', value: { ...range, position: at, placeId: null, tap: true } },
+      { label: 'No', kind: 'kept', value: { rule: 'LOC-07', ...range, position: at } },
+    ], approve: null };
   }
   if (r.rule === 'CAN-07') { // design 0050: before the REV-08 branch; no default, never bulk (REV-06)
     const into = seq === null ? undefined : input.items[seq - 1];
@@ -300,6 +310,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
       add(r, seq, [...(r.rule === carrier ? gas!.evidence : []), ...evidenceOf(it), ...files]); // LOC-04 (e)
     }
   });
+  for (const p of input.fuel ?? []) { // LOC-07 step 10: a question on the drive, held by the queue only, so the trip's totals do not change
+    const time = new Date(p.time).toLocaleTimeString('en-GB', { timeZone: input.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    add({ rule: 'LOC-07', question: `You paid for fuel here at ${time}. Add a gas station stop?`, key: { start: p.time, end: p.time, position: p.position! } }, p.seq, p.evidence);
+  }
   for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : []);
   queue.sort((a, b) => a.key.start - b.key.start || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
   if (input.historyFrom !== undefined) {
@@ -342,6 +356,7 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
     roads: new Set(roadSeqs(work, 0, items.length - 1)),
     applied: readAppliedSet(work),
     gas: readGas(vault, work, items, outputOf<GasStop[]>(work, 'gasStops') ?? [], now),
+    fuel: fuelQuestions(vault, work, outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []),
     registry: registryOf(work),
   });
 }
