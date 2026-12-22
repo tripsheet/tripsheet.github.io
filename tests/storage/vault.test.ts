@@ -47,7 +47,7 @@ describe('service cache and budget (NET-03, NET-04, design 0055)', () => {
   beforeEach(() => migrateVault(db));
 
   it('migration 6 adds the two tables with no STO-08 triggers, and a cache row does not make the vault changed', () => {
-    expect(VAULT_MIGRATIONS.length).toBe(6);
+    expect(VAULT_MIGRATIONS.length).toBe(7);
     expect(db.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name LIKE '%cache%' OR name LIKE '%budget%')")).toEqual([]);
     db.exec({ sql: "INSERT INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, 'osrm', '/r', 1, 'x')", bind: ['a'.repeat(64)] });
     expect(db.selectValue('SELECT changed FROM export_state')).toBe(0);

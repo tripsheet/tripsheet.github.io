@@ -1,8 +1,10 @@
 // The pure-of-browser part of a run (design 0060; STO-03, STO-11, STO-16): parse the raw sources (through the pipeline worker's kept
 // results), run the pipeline and serialize the rows. It runs in the pipeline worker, or in the storage worker where no worker can
 // start one (and in Node tests). It never touches the vault or the working DB: raw rows come through `pull`.
+import { parseCard, type CardFile } from '../core/card';
 import { parseDashcam, type DashcamFile } from '../core/dashcam';
 import { parseDoorDash, type DoorDashFile } from '../core/doordash';
+import { parseGpay, type GpayFile } from '../core/gpay';
 import { runPipeline, type PipelineAnswers, type PipelineInput } from '../core/pipeline';
 import { readSmsFile, type SmsFile } from '../core/sms';
 import type { SourceFiles } from '../core/supersede';
@@ -15,14 +17,15 @@ import { buildRoadPlans, buildTracks } from './days';
 /** One parsed raw source, tagged by kind. */
 export type ParsedFile =
   | { kind: 'timeline'; file: TimelineFile } | { kind: 'doordash'; file: DoorDashFile }
-  | { kind: 'dashcam'; file: DashcamFile } | { kind: 'sms'; file: SmsFile };
+  | { kind: 'dashcam'; file: DashcamFile } | { kind: 'sms'; file: SmsFile }
+  | { kind: 'card'; file: CardFile } | { kind: 'gpay'; file: GpayFile };
 export type SourceParse =
   | { ok: true; parsed: ParsedFile; warnings: string[]; dropped: number; storedText: string | null }
   | { ok: false; reason: string };
 
 /**
  * SRC-10, STO-01: the one parse path of recompute and import, so a file accepted at import is accepted at
- * recompute. `warnings` are the parser's fixed texts; `storedText` is SRC-09's copy when messages were left out.
+ * recompute. `warnings` are the parser's fixed texts; `storedText` is SRC-09's copy when messages were left out, and the filtered copy of SRC-13 and SRC-14, always.
  */
 export function parseSource(kind: SourceKind, sha256: string, text: string): SourceParse {
   switch (kind) {
@@ -30,6 +33,9 @@ export function parseSource(kind: SourceKind, sha256: string, text: string): Sou
     case 'doordash': { const r = parseDoorDash(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
     case 'dashcam': { const r = parseDashcam(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings.map((w) => w.text), dropped: 0, storedText: null } : { ok: false, reason: r.warning.text }; }
     case 'sms': { const r = readSmsFile(text, sha256); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: [], dropped: r.file.stored.dropped, storedText: r.file.stored.dropped > 0 ? r.file.stored.text : null } : { ok: false, reason: r.error }; }
+    // SRC-13, SRC-14: the original is never stored, only the filtered copy.
+    case 'card': { const r = parseCard(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings, dropped: r.file.stored.dropped, storedText: r.file.stored.text } : r; }
+    case 'gpay': { const r = parseGpay(sha256, text); return r.ok ? { ok: true, parsed: { kind, file: r.file }, warnings: r.file.warnings, dropped: r.file.stored.dropped, storedText: r.file.stored.text } : r; }
   }
 }
 
@@ -60,6 +66,7 @@ export const newCache = (): ParseCache => ({ counter: null, byId: new Map() });
  */
 export async function parseAll(sources: readonly StoredSource[], pull: Pull, cache: ParseCache | null): Promise<{ files: SourceFiles; rejected: RejectedSource[] }> {
   const timeline: TimelineFile[] = [], doordash: DoorDashFile[] = [], dashcam: DashcamFile[] = [], sms: SmsFile[] = [];
+  const card: CardFile[] = [], gpay: GpayFile[] = [];
   const rejected: RejectedSource[] = [];
   for (const src of sources) {
     let outcome: Outcome | null | undefined = cache?.byId.get(src.id);
@@ -74,9 +81,11 @@ export async function parseAll(sources: readonly StoredSource[], pull: Pull, cac
       case 'doordash': doordash.push(outcome.parsed.file); break;
       case 'dashcam': dashcam.push(outcome.parsed.file); break;
       case 'sms': sms.push(outcome.parsed.file); break;
+      case 'card': card.push(outcome.parsed.file); break;
+      case 'gpay': gpay.push(outcome.parsed.file); break;
     }
   }
-  return { files: { timeline, doordash, dashcam, sms }, rejected };
+  return { files: { timeline, doordash, dashcam, sms, card, gpay }, rejected };
 }
 
 async function readOutcome(src: StoredSource, pull: Pull): Promise<Outcome | null> {

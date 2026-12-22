@@ -44,7 +44,7 @@ describe('STO-15 cut ranges, pure', () => {
 
 describe('STO-15 vault schema 5', () => {
   it('migration 5 adds cut_ranges, and a refill from a new read clears it', async () => {
-    expect(VAULT_MIGRATIONS.length).toBe(6);
+    expect(VAULT_MIGRATIONS.length).toBe(7);
     await cutRow();
     expect(listRawSources(vault).map((r) => r.cutRanges)).toEqual([JSON.stringify([[A, B]]), null]);
     refillRawSource(vault, FILE, await pack(enc('whole again')), 11, null, true); // the cut of a stored text keeps its holes

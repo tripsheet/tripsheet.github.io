@@ -1,8 +1,10 @@
 // STO-09 (design 0022): which older raw sources may add nothing, and whether two results are the same outcome.
 // Pure: the caller runs the pipeline twice and decides.
+import { rowKey } from './card';
+import { tapKey } from './gpay';
 import type { PipelineInput, PipelineResult } from './pipeline';
 
-export type SourceFiles = Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms'>;
+export type SourceFiles = Pick<PipelineInput, 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay'>;
 
 /**
  * Walks `files` newest first; a file other than the newest is a candidate when everything it holds is held by a
@@ -44,10 +46,12 @@ export function supersededCandidates(input: SourceFiles, result: PipelineResult)
     if (used.has(f.fileId)) return;
     if (positional.has(f.fileId)) trim.add(f.fileId); else out.add(f.fileId);
   });
-  // SRC-04 order ids, SRC-06 (f) fix keys, SRC-09 text records.
+  // SRC-04 order ids, SRC-06 (f) fix keys, SRC-09 text records, SRC-13 fuel rows, SRC-14 taps.
   coveredByNewer(input.doordash, (f) => f.orders.map((o) => o.id), out);
   coveredByNewer(input.dashcam, (f) => [...f.fixes, ...f.glitches].map((x) => `${x.epoch},${x.lat},${x.lng}`), out);
   coveredByNewer(input.sms, (f) => f.texts.map((t) => `${t.kind}|${t.time}|${t.store ?? ''}`), out);
+  coveredByNewer(input.card ?? [], (f) => f.rows.map(rowKey), out);
+  coveredByNewer(input.gpay ?? [], (f) => f.taps.map(tapKey), out);
   return { remove: out, trim };
 }
 

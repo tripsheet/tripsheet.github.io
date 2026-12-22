@@ -33,7 +33,7 @@ export type DoorDashParse = { ok: true; file: DoorDashFile } | { ok: false; warn
 
 // ---- CSV (RFC 4180) ----
 /** Records of fields; null on an unclosed quote. A final empty line is not a record. */
-function parseCsv(text: string, spans?: [number, number][]): string[][] | null {
+export function parseCsv(text: string, spans?: [number, number][]): string[][] | null {
   const bom = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const s = text.slice(bom);
   let recStart = 0;

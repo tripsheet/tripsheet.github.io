@@ -1,10 +1,12 @@
 // The whole pipeline in one call (design 0016): parsed files in, classified timeline out.
 // Pure: no DOM, storage, clock or randomness. The order of steps is fixed by designs 0011, 0013 and 0015.
 import type { PickedVenue } from './candidates';
+import type { CardFile } from './card';
 import { classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
 import type { LatLng } from './geo';
+import type { GpayFile } from './gpay';
 import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
@@ -46,6 +48,9 @@ export interface PipelineInput {
   dashcam: readonly DashcamFile[];
   /** SRC-09: DoorDash's texts, read by readSmsFile; [] when there are none. */
   sms: readonly SmsFile[];
+  /** SRC-13, SRC-14: card statements and Google Pay activity; absent means none (golden runs carry none). */
+  card?: readonly CardFile[];
+  gpay?: readonly GpayFile[];
   /** `vehicles`: VEH-01 to VEH-04; absent or empty means the assumed car alone (VEH-01; golden runs). */
   given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[]; vehicles?: VehicleInput; /** STO-13: what stands for removed history; null or absent when none was removed. */ preserved?: PreservedFacts | null };
   answers: PipelineAnswers;

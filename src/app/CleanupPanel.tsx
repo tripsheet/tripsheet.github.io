@@ -7,9 +7,9 @@ import { checkAdvancedCleanup, clearMapAnswers, downloadBackup, getCleanupMenu, 
 import { bytesText, cleanupDone, cleanupParagraphs } from './cleanupText';
 
 const button = { minHeight: 44, padding: '0 1rem' } as const;
-type Kinds = 'all' | 'timeline' | 'doordash' | 'dashcam' | 'sms';
-const KINDS: [Kinds, string][] = [['all', 'All kinds'], ['timeline', 'Timeline'], ['doordash', 'DoorDash'], ['dashcam', 'Dashcam'], ['sms', 'Texts']];
-const KIND_NAME: Record<string, string> = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'Dashcam', sms: 'Texts' };
+type Kinds = 'all' | 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay';
+const KINDS: [Kinds, string][] = [['all', 'All kinds'], ['timeline', 'Timeline'], ['doordash', 'DoorDash'], ['dashcam', 'Dashcam'], ['sms', 'Texts'], ['card', 'Card statements'], ['gpay', 'Google Pay']];
+const KIND_NAME: Record<string, string> = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'Dashcam', sms: 'Texts', card: 'Card statement', gpay: 'Google Pay' };
 
 export function CleanupPanel({ disabled, onRunning }: { disabled: boolean; onRunning: (b: boolean) => void }) {
   const [menu, setMenu] = useState<CleanupMenu | null>(null);

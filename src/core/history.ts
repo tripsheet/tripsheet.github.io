@@ -1,8 +1,10 @@
 // STO-13 (design 0041): what stands in for removed history. Pure: no DOM, network, storage, clock or randomness.
+import { cutCard } from './card';
 import type { CutRange } from './cleanup';
 import { tooManyGlitches, type DashcamFacts, type DashcamFile, type DayOffset, type FixKey } from './dashcam';
 import { cutDoorDash } from './doordash';
 import type { LatLng } from './geo';
+import { cutGpay } from './gpay';
 import type { PipelineResult } from './pipeline';
 import { startsAtNight } from './places';
 import { cutCopy, localYearStart } from './timelineCompact';
@@ -12,7 +14,7 @@ export { localYearStart };
 /** SRC-06 (c): a vote looks this far (ms) on each side of a fix, so a Timeline cut keeps this much before the seam. */
 export const VOTE_WINDOW_MS = 12 * 3_600_000;
 
-export type HistorySourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms';
+export type HistorySourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay';
 
 /** STO-13: the file a removal cut or removed, kept for evidence and origins. */
 export interface PreservedFile { fileId: string; kind: HistorySourceKind; fileName: string }
@@ -211,6 +213,8 @@ export function cutSource(
     case 'timeline': return cutTimelineText(text, range);
     case 'doordash': return cutDoorDashText(text, range);
     case 'sms': return cutSmsText(text, range);
+    case 'card': return outcome(cutCard(text, range));
+    case 'gpay': return outcome(cutGpay(text, range));
     case 'dashcam': return dashcam === undefined ? { kind: 'whole' } : cutDashcamText(text, range, fileId, dashcam.parsed, dashcam.facts);
   }
 }

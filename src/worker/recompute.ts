@@ -277,8 +277,8 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
   if (remove.size > 0 || cut.size > 0) {
     try {
       const keep = <T extends { fileId: string }>(fs: readonly T[]): T[] => fs.filter((f) => !remove.has(f.fileId));
-      const { timeline, doordash, dashcam, sms } = l.files;
-      const r = runPipeline({ ...input, timeline: keep(timeline).map((f) => cut.get(f.fileId)?.file ?? f), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms) });
+      const { timeline, doordash, dashcam, sms, card = [], gpay = [] } = l.files;
+      const r = runPipeline({ ...input, timeline: keep(timeline).map((f) => cut.get(f.fileId)?.file ?? f), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms), card: keep(card), gpay: keep(gpay) });
       if (sameOutcome(full, r)) proof = r;
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
