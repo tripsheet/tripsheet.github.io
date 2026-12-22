@@ -959,21 +959,16 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
 }
 
 /**
- * SEG-13 d (issue #307): the drives of a moved silence's stretch when SEG-05 (or SEG-04 a) would absorb every one of them,
- * else []. They do not show the car's move, so the stretch counts as holding no Google drive. Only a drive at the
- * stretch's edge, next to a dashcam stop, is still to be judged: buildGoogleRange judged the others, and a drive next to
- * a trip is never absorbed.
+ * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb
+ * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
+ * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
  */
-function onlyShortDrives(items: readonly WItem[], prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
-  const drives = items.filter(isDriveTrip);
-  const absorbed = drives.every((t) => {
-    const i = items.indexOf(t), b = items[i + 1] ?? next;
-    // The stops as append will have them: a stop that starts the stretch is one with the stop before it, and holes go to the stops.
-    const a = i === 0 || (i === 1 && prev?.kind === 'stop') ? prev : items[i - 1];
-    return (i === 0 || i === items.length - 1) && a?.kind === 'stop' && b?.kind === 'stop'
-      && absorbs(ctx, { ...a, end: t.start }, t, { ...b, start: t.end }) !== null;
-  });
-  return absorbed ? drives : [];
+function onlyShortDrives(block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
+  const drives = block.items.filter(isDriveTrip);
+  if (drives.length === 0 || prev?.kind !== 'stop' || next?.kind !== 'stop') return [];
+  const out: WItem[] = [structuredClone(prev)];
+  for (const it of [...block.items, next]) append(out, structuredClone(it), block, ctx);
+  return out.some(isDriveTrip) ? [] : drives;
 }
 
 function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
@@ -985,7 +980,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const s = block.silence;
       const prev = out[out.length - 1];
       const next = blocks[bi + 1]?.items[0];
-      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(items, prev, next, ctx) : [];
+      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(block, prev, next, ctx) : [];
       if (short.length > 0) items = items.filter((i) => !short.some((t) => t === i));
       const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
@@ -1058,6 +1053,8 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           }
           items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
+        // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
+        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') it.carryMeters = 0;
       }
     }
     for (const it of items) append(out, it, block, ctx);

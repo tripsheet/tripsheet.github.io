@@ -788,8 +788,9 @@ describe('rule details', () => {
     // The whole move counts once: the short drive's own meters are not added to it.
     expect(meters('3 km, a 3 min drive of 400 m')).toEqual([3000]);
     expect(meters('3 km, a short drive and a walk')).toEqual([3000]);
-    for (const name of ['600 m, a short drive, then a visit', '600 m, a visit, then a short drive']) expect(meters(name), name).toEqual([600]);
-    // With another drive to show the move, SEG-05 absorbs the short one as before; a drive between two order events is a drive (D-42).
+    for (const name of ['600 m, a short drive, then a visit', '600 m, a visit, then a short drive', '600 m, two short drives between visits', '600 m, a drive short once its standing is cut']) expect(meters(name), name).toEqual([600]);
+    // With another drive to show the move, SEG-05 absorbs the short one as before; a drive between two order events (D-42) or one the user answered about is a drive.
+    expect(trips(run(F, '200 m, a walk and a drive of 5 m answered own car'))[0]).toMatchObject({ route: null, start: at(45), end: at(58) });
     expect(trips(run(F, '3 km, a short drive, a visit and the real drive'))[0]).toMatchObject({ route: null, start: at(38), end: at(46) });
     expect(trips(run(F, '3 km, a short drive between two order events'))[0]).toMatchObject({ route: null, start: at(35), end: at(38) });
   });
