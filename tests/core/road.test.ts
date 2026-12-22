@@ -226,3 +226,18 @@ describe('DIST-09 the drawn route of a saved answer (issue #266)', () => {
     expect(decodePolyline6('_c`|@_c`|@_ibE_ibE_ibE_ibE', 2)).toHaveLength(2);
   });
 });
+
+describe('DIST-09 after an absorbed drive (SEG-05, issue #314)', () => {
+  it('routes from where the absorbed drive ended and adds its meters; the answer keeps the stop', () => {
+    const from: Stop = { ...stop(0, 0, 10), leave: { ...plane(400, 0), time: T0 + 5 * MIN } };
+    const plan = roadPlan({ ...trip(10, 20, 3000), carryInMeters: 400 }, from, stop(20, 3000, 30), pts([]), [])!;
+    expect(plan.path).toContain(`/${plane(400, 0).lng.toFixed(5)},`);
+    expect(plan).toMatchObject({ from: plane(0, 0), carry: 400 });
+    // The floor never counts the carried meters again: routed 2500 is raised to the 3000 m between the stops, 2800 is not.
+    const last = plan.coordinates - 1;
+    for (const [routed, total] of [[2500, 3000], [2800, 3200]] as const) {
+      const r = readMatch(plan, answer(plan, routed / last));
+      expect(r.ok && r.meters).toBeCloseTo(total, -1);
+    }
+  });
+});

@@ -125,9 +125,27 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
 }
 
+/**
+ * SEG-05 (issue #314): the meters of a measured drive `t` that lie past `arrive`, where the absorbed drive in the stop
+ * `to` began: a drive measured to the stop's position already counts them. Negative when that position lies back along
+ * the way in, so the drive was measured short of where it ended. Google's own distance (DIST-01) holds only what a
+ * floor at the straight line added, never less than 0.
+ */
+export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx): number {
+  if (t.distance === null) return 0;
+  const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
+  // The parent's end (DIST-05) moves only with its last part.
+  const whole = t.whole && t.end >= t.whole.end ? { ...t.whole, to: arrive } : t.whole;
+  const short = measureTrip({ ...t, ...(whole ? { whole } : {}) }, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
+  const past = t.distance.value - short;
+  return google ? Math.max(0, past) : past;
+}
+
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */
 export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { distance: Distance; reviews: Review[] } {
-  const A = from.position.value, B = to.position.value;
+  // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
+  // where that one ended, so its carried meters are not part of this path too.
+  const A = from.leave ?? from.position.value, B = to.position.value;
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = [];
@@ -209,6 +227,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
 
   // SEG-05: absorbed drives carry their meters into this one.
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added`)); }
+  const stopLine = haversineMeters(from.position.value, B);
+  if (from.leave && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
   // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
   // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
   if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && !routeUnknown) {

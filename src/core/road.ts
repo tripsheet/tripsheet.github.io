@@ -77,7 +77,8 @@ export interface RoadPoints { points: readonly TimedPoint[]; track: readonly Tim
 
 /** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
 function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
-  const A: Vertex = { p: from.position.value, time: t.start, kind: 'stop' };
+  // SEG-05: like DIST-01 to DIST-08, from where an absorbed drive ended; its own meters are added on top (`carry`).
+  const A: Vertex = { p: from.leave ?? from.position.value, time: t.start, kind: 'stop' };
   const B: Vertex = { p: to.position.value, time: t.end, kind: 'stop' };
   if (t.distance?.source !== 'track_gaps') {
     // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.
@@ -116,7 +117,9 @@ const sec = (ms: number): number => Math.round(ms / 1000);
 export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadPlan | null {
   if (!roadEligible(t) || from?.kind !== 'stop' || to?.kind !== 'stop') return null;
   const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, pts, periods);
-  const line = haversineMeters(from.position.value, to.position.value);
+  const stopLine = haversineMeters(from.position.value, to.position.value);
+  // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
+  const line = from.leave ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
   const base = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, kept, track: trackLen, line, carry: t.carryInMeters, current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
