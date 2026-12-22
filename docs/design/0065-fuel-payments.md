@@ -3,7 +3,8 @@
 Issue #25 (spec). Rules: SRC-13, SRC-14, LOC-07 (new); LOC-04 (b), SRC-10, SRC-07, STO-01, STO-09,
 STO-10 (changed). Builds on designs 0005 (gas stations), 0018 (texts: a filtered stored copy),
 0062 (gas station suggestions). Decisions read: D-12, D-33, D-45, D-49, D-53, D-65, D-72, D-84.
-New: D-87, Kirill's answers of 2026-12-22 (section 8). Follow-up: #299. All examples are invented.
+New: D-87, Kirill's answers of 2026-12-22 (section 8). Uses #299's findings (D-88).
+Examples are invented.
 
 ## 1. Context
 
@@ -38,9 +39,10 @@ the "Gas station?" question. A paid-for stop Google missed is offered as a quest
 
 The mark changes no stop type and no category. Only the user's answer does (D-33 (2), D-87).
 
-Non-goals: fuel costs; other banks' formats (no sample yet); geocoding statement addresses; telling
-the DoorDash card's taps apart (#299); finding missed refuels from the miles between marks (Kirill
-refuels every 300 to 500 miles; a possible follow-up, not designed here).
+Non-goals: fuel costs; other banks' formats (no sample yet); geocoding statement addresses; order
+payment taps as evidence of store visits (D-88); Google Pay exports in other languages; finding
+missed refuels from the miles between marks (Kirill refuels every 300 to 500 miles; a possible
+follow-up, not designed here).
 
 ## 3. Rules
 
@@ -88,19 +90,18 @@ Parsing (once per file, linear):
 
 Matching, in the pipeline (LOC-07):
 
-3. **Card-like amounts.** Over all stored taps, an amount is card-like when it was tapped at two or
-   more places (more than 150 m apart) on the same local day, on 3 or more days. That is the pattern
-   of the probable DoorDash card (one amount, several stores a day). A pump pre-authorization repeats
-   at the same few stations, about once in several days. Taps of a card-like amount are never fuel
-   taps; they are left for #299.
+3. **Order payments** (#299, SOURCES.md). Most frequent round taps pay for shop-and-pay orders,
+   and the amount is set by the store chain. A tap is an order payment when a DoorDash pickup
+   confirmation lies from 1 min before it to 5 min after it (the order window: 97% of the order
+   taps at a pickup stop fell in it, median 34 s before), or when its amount is a **store amount**:
+   at least 5 of its taps lie in the order window and they are at least half of its taps. The second
+   test drops the user's own purchases at such a chain. Order payments are never fuel (D-88).
 4. A tap is **at a stop** when its time lies from 2 min before the stop's start to 2 min after its
    end, and its position (when it has one) is within 250 m of the stop (SEG-14).
 5. A tap **pairs** with a fuel row when its local date (user's time zone) is the row's date or one
    day either side.
-6. **Fuel tap**: any tap not of a card-like amount, except an unpaired tap at a stop holding an
-   order event. That one is the open case of #299 (DoorDash card at a store, or fuel at a pickup
-   station?): no mark, only an evidence line on the stop. A paired tap at a pickup stop is a fuel
-   tap, so with the statement imported a real refuel at a pickup station is not lost.
+6. **Fuel tap**: any tap that is not an order payment, at a pickup stop too. A refuel at the
+   station where the user picks up is kept when it is outside the order window.
 7. **Mark**: every fuel tap gets a mark in the day view, on the stop that holds it, else at its own
    position: "F<n> Fuel payment <time>, about $N (Google Pay)", plus "fuel at <merchant> on <date>
    (card statement)" when paired. The merchant is shown as text.
@@ -136,18 +137,23 @@ local dates; a month holds tens of rows and a few hundred taps, so the cost is n
   flag; statement rows by `Reference`, else by date, amount and description (SRC-07). A file that
   adds nothing is removed after an import (STO-09).
 - **History cutoff** (STO-13): rows and taps before the cutoff are cut at import, as DoorDash.
-- **A pre-authorization equal to a card-like amount**: those fuel taps are lost too. Safe side: a
-  missing mark changes nothing; #299 can refine step 3 against DoorDash orders.
-- **A one-off round DoorDash-card tap** (not card-like) at a stop with no order event: it gets a
-  mark and maybe a question. The user answers "Not a gas station"; nothing changed meanwhile.
+- **On the month checked for #299** step 3 keeps all 8 fuel purchases, 2 of them at a pickup stop,
+  and 9 other round taps that match no fuel row. Those 9 get marks too (Q3 c); a question there is
+  answered "Not a gas station", and nothing changes meanwhile.
+- **A pump tap 1 to 2 min before a pickup at a gas station** (seen 3 times): it is in the order
+  window, so it is an order payment and gets no mark. Safe side: a missing mark changes nothing.
+- **A pre-authorization equal to a store amount**: lost the same way, for the same reason.
+- **Russian (or other) export**: the wording, date order and clock differ; it is refused with a
+  message asking for the English export (SRC-14).
 
 ## 7. Test plan
 
 Main path (tests/core/fuel.test.ts): a 6-min stop with a tap 80 m away and a fuel row on the same
 date gets a mark and LOC-07 at 0.9 in its "Gas station?" item; categories unchanged.
 
-Critical failure paths: taps of a card-like amount give no mark; an unpaired tap at a pickup stop
-gives no mark, only the evidence line; a paired one there gives a mark and no question.
+Critical failure paths: a tap 30 s before a pickup confirmation gives no mark; a tap of a store
+amount away from any pickup gives no mark; a tap at a pickup stop 10 min before its confirmation
+gives a mark and no question.
 
 Missed stop: a fuel tap inside a Google drive raises the question; with a `gas` answer with `tap`,
 the drive becomes trip, stop, trip with distances adding up (DIST-05); inside a dashcam drive,
@@ -156,11 +162,12 @@ nothing but the evidence line.
 Parsers (tests/core/card.test.ts, tests/core/gpay.test.ts): fuel filter, negative amounts, quoted
 multi-line fields; `EST` in summer and winter, comma decimal with a no-break space before `$`, the
 narrow no-break space before `AM`/`PM`, cents dropped, no-place entry, failed entry,
-enriched-merchant entry; merging two overlapping exports; SRC-10 recognition of both.
+enriched-merchant entry; a non-English export refused; merging two overlapping exports; SRC-10
+recognition of both.
 
 Synthetic fixtures (tests/fixtures/synthetic/): `SRC-13-card-statement.csv`,
 `SRC-14-gpay-activity.html`, `SRC-14-gpay-overlap.html`, `LOC-07-fuel-pair.json`,
-`LOC-07-card-like.json`, `LOC-07-pickup-station.json`, `LOC-07-tap-in-drive.json`.
+`LOC-07-order-payment.json`, `LOC-07-pickup-station.json`, `LOC-07-tap-in-drive.json`.
 
 Golden impact: none. No category or distance changes without an answer, and the golden runs carry
 no payment files.
@@ -176,5 +183,5 @@ Kirill, 2026-12-22 (D-87; issue #25):
 - Q4 (a): the existing "Import files", recognized by content.
 - Q5 (b): only whole-dollar taps are kept.
 
-Left to #299, with the safe default of step 6: an unpaired round tap at a stop holding an order
-event (no mark). Step 3's card-like test is a starting value; #299 checks it against DoorDash orders.
+Kirill, 2026-12-22 (D-88; issue #299): order payment taps are not a source of their own. Step 3
+uses #299's findings only to keep them out of the fuel marks. Nothing is left open.
