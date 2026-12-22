@@ -297,6 +297,20 @@ describe('rule details', () => {
     expect(carried('the same after standing at the first stop')).toBeCloseTo(440, 0);
   });
 
+  it("SEG-04 a, DIST-05: a merged piece of a split drive carries its share of Google's distance (issue #321)", () => {
+    const items = (name: string) => run('SEG-05-short-movement', `${name} (issue #321)`);
+    // The 3000 m loop goes whole to the 5000 m drive; with no later drive a question names it.
+    expect(trips(items('SEG-04 a merges both pieces of a split loop')).map((t) => Math.round(t.distance!.value))).toEqual([8000]);
+    const alone = stops(items('the same with no later drive'))[0]!;
+    expect(alone.carryMeters).toBeCloseTo(3000, 0);
+    expect(alone.reviews.find((r) => r.rule === 'SEG-05')!.question).toContain('1.86 mi');
+    // SEG-12: a piece that waits for an answer is never merged, so none of its miles reach the next drive.
+    const t = trips(items('the same split loop, waiting for the SEG-12 answer'));
+    expect(t.map((x) => x.awaiting)).toEqual(['SEG-12', 'SEG-12', null]);
+    expect(t[2]!).toMatchObject({ carryInMeters: 0 });
+    expect(t[2]!.distance!.value).toBeCloseTo(5000, 0);
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);
