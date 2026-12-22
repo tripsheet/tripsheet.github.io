@@ -709,13 +709,13 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const sil = silenceOf(a);
         const answered = answerFor(a);
-        if (sil) {
+        if (sil && answered?.answer !== 'own_car') {
           // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts.
           if (sil.verdict === 'not_moved' && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
             questions.push({ at: sil.start, review: { rule: 'SEG-12', question: 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?', key: { start: a.start, end: a.end } } });
           }
         } else if (answered) {
-          // (c) answered: the drive's time becomes a Google stretch with the answered mode.
+          // (c) answered, or (b) answered own car (issue #306): the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
           if (e <= s || taken.some((x) => x.start < e && x.end > s)) continue;
           taken.push({ start: s, end: e });
@@ -724,7 +724,8 @@ export function buildTimeline(input: BuildInput): Timeline {
             // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
             // The silence counts from its own start: the drive says when the car left, not SEG-13 e's departure.
             const over = gPieces.filter((g) => Math.min(g.start, g.silences[0]?.start ?? g.start) < e && g.end > s);
-            const facts = fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
+            // A drive inside one silence lies over no recorded standing: the fixes at the silence's two ends are no contradiction.
+            const facts = sil && s >= sil.start && e <= sil.end ? [] : fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
             gPieces = gPieces.filter((g) => !over.includes(g));
             gPieces.push({
               start: Math.min(s, ...over.map((g) => g.start)), end: Math.max(e, ...over.map((g) => g.end)),
@@ -755,6 +756,12 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
       const lastG = gPieces[gPieces.length - 1];
       if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silences.at(-1)?.open[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
+      // SEG-12: a question whose moment an answered stretch covers goes to the next stop piece of the halt, or the last one before a run (issue #306).
+      const stopPieces = piecesOf.filter((p) => !p.google);
+      for (const q of questions) {
+        const on = stopPieces.find((p) => p.end >= q.at) ?? stopPieces.at(-1);
+        if (on) q.at = Math.min(Math.max(q.at, on.start), on.end);
+      }
       let firstPiece = true;
       let haltId = haltCounter++;
       for (const p of piecesOf) {

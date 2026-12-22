@@ -877,6 +877,546 @@
    "reviews": [
     "DIST-06"
    ]
+  },
+  {
+   "name": "0 m, no answer, 4 min into the silence",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "0 m, own car, 4 min into the silence",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 34,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "0 m, taxi, 4 min into the silence",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 34,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "0 m, own car, from 4 min before the end of the silence",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 46,
+     "end": 68,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      46,
+      68
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "0 m, own car, past a 2 min silence",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 2,
+     "east": 0
+    },
+    {
+     "stand": 28
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 32,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "0 m, own car, inside a 40 min silence with no points",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 35,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000,
+     "points": false
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-08"
+   ]
+  },
+  {
+   "name": "3 km, own car, 6 min into the silence",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 36,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "0 m, own car into the next silence, whose drive has no answer",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 10,
+     "east": 0
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 42,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    },
+    {
+     "drive": [
+      45,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "0 m, own car, a drive with no answer from the end of the silence",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 0
+    },
+    {
+     "stand": 25
+    }
+   ],
+   "drives": [
+    {
+     "start": 35,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000,
+     "points": false
+    },
+    {
+     "drive": [
+      68,
+      85
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000,
+     "points": false
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-08",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "0 m, own car, one drive over two silences",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 10,
+     "east": 0
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 60,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "0 m, own car, a drive with no answer up to a run",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 10,
+     "east": 0
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "drive": 8,
+     "east": 5000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 42,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    },
+    {
+     "drive": [
+      43,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 8000
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12"
+   ]
   }
  ]
 }
