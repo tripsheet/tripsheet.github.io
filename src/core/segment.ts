@@ -993,7 +993,16 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const prev = out[out.length - 1];
       const next = blocks[bi + 1]?.items[0];
       const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(block, prev, next, ctx) : [];
-      if (short.length > 0) items = items.filter((i) => !short.some((t) => t === i));
+      if (short.length > 0) {
+        // The stops a dropped drive stood between are one, as when SEG-05 absorbs it inside the range (issue #322).
+        const kept: WItem[] = [];
+        for (const i of items) {
+          if (short.some((t) => t === i)) continue;
+          const l = kept[kept.length - 1];
+          if (i.kind === 'stop' && l?.kind === 'stop') mergeStops(l, i); else kept.push(i);
+        }
+        items = kept;
+      }
       const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
         kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
@@ -1139,11 +1148,12 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
 
 /**
  * SEG-05: an absorbed drive's meters, less what the drive into the stop already counts of them (issue #314), go to the
- * next drive trip anywhere after it; none: the stop is reviewed.
+ * next drive trip anywhere after it; none: the stop is reviewed. A drive waiting for an SRC-07 answer counts nowhere, so it
+ * neither takes these meters nor holds any of them (issue #322).
  */
 function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx): void {
   const into = items[i - 1];
-  const counted = stop.arrive && into?.kind === 'trip' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
+  const counted = stop.arrive && into?.kind === 'trip' && into.awaiting !== 'SRC-07' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
   if (Math.abs(counted) >= 1) {
     stop.carryMeters -= counted;
     stop.evidence.push(evidence('SEG-05', counted > 0
@@ -1151,7 +1161,7 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx)
       : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
-  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive');
+  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting !== 'SRC-07');
   if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
   stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
   stop.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(stop.carryMeters)} has no later drive trip to carry into.`, key: { start: stop.start, end: stop.end } });

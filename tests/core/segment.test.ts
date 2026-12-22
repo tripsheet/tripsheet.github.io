@@ -333,6 +333,36 @@ describe('rule details', () => {
     const open = build({ ...c, pending: [[0, 1000]] }).items;
     expect(shape(open)).toEqual(shape(build(c).items));
     expect(trips(open).every((t) => t.awaiting === 'SRC-07')).toBe(true);
+    // Between two Google stops of the silence: the stops are one again, and the move drives outside the stretch count as before.
+    const between = (x1: number, x2: number, from: number, meters: number): DayScenario => ({
+      car: [{ stand: 30 }, { off: 40, east: 3000 }, { stand: 20 }],
+      google: [{ visit: [from, 45], at: [x1, 0] }, { drive: [45, 48], from: [x1, 0], to: [x2, 0], meters }, { visit: [48, 60], at: [x2, 0] }],
+    });
+    for (const [sc, want] of [[between(0, -400, 30, 450), [3000]], [between(2000, 2400, 35, 400), [2000, 1000]]] as const) {
+      const waiting = build({ ...sc, pending: [[45, 48]] }).items;
+      expect(shape(waiting)).toEqual(shape(build(sc).items));
+      expect(trips(waiting).map((t) => [t.awaiting, Math.round(t.distance!.value)])).toEqual(want.map((m) => [null, m]));
+    }
+  });
+
+  it('SRC-07, SEG-05: a drive absorbed outside a pending stretch counts past the waiting drive, whole (issue #322)', () => {
+    const counted = (sc: DayScenario) => trips(build(sc).items).map((t) => [t.awaiting, Math.round(t.distance!.value), Math.round(t.carryInMeters)]);
+    const before: DayScenario = {
+      google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 13], from: [0, 0], to: [450, 0], meters: 450, points: false }, { visit: [13, 20], at: [450, 0] },
+        { drive: [20, 23], from: [450, 0], to: [900, 0], meters: 450, points: false }, { visit: [23, 40], at: [900, 0] },
+        { drive: [40, 50], from: [900, 0], to: [5900, 0], meters: 5000, points: false }, { visit: [50, 60], at: [5900, 0] }],
+      pending: [[19, 24]],
+    };
+    const got = counted(before);
+    expect(got.map(([a]) => a)).toEqual(['SRC-07', null]);
+    expect(got[0]![2]).toBe(0);
+    expect(got[1]).toEqual([null, 5450, 450]);
+    // The drive before the stop, measured to it, holds the absorbed 400 m; waiting, it holds none that count.
+    const raw = fixture('SEG-05-short-movement', 'the drive before is measured to the stop by raw positions (issue #314)');
+    expect(counted(raw).map((x) => x[2])).toEqual([0, 0]);
+    const first = trips(build(raw).items)[0]!;
+    const waits = counted({ ...raw, pending: [[(first.start - at(0)) / 60_000, (first.start - at(0)) / 60_000 + 1]] });
+    expect(waits.map(([a, , c]) => [a, c])).toEqual([['SRC-07', 0], [null, 400]]);
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
