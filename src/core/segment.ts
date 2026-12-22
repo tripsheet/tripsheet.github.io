@@ -217,7 +217,7 @@ export interface WStop extends Stop {
   split: boolean;
   /** SEG-05: where the car came to this stop, when an absorbed drive began away from `position`; absent means at `position`. */
   arrive?: LatLng;
-  /** SEG-05, DIST-05 (issue #318): the absorbed pieces of split drives, with the meters each put in `carryMeters`; `finish` replaces those by the piece's share. */
+  /** SEG-04 a, SEG-05, DIST-05 (issues #318, #321): the absorbed pieces of split drives, with the meters each put in `carryMeters`; `finish` replaces those by the piece's share. */
   pieces?: { trip: WTrip; meters: number }[];
 }
 export interface WTrip extends Trip {
@@ -1278,7 +1278,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended, or to where its last piece joined a run (issue #318). The last part's value stays.
     t.whole.to = t.whole.tail && (t.whole.tail.time > t.end || t.end > t.whole.end) ? t.whole.tail.p : e.arrive ?? e.position.value;
   });
-  // DIST-05, SEG-05 (issue #318): an absorbed piece of a split drive carries its share of the parent's distance, so the parts add up to it.
+  // DIST-05, SEG-04 a, SEG-05 (issues #318, #321): an absorbed piece of a split drive carries its share of the parent's distance, so the parts add up to it.
   for (const s of stops) for (const { trip, meters } of s.pieces ?? []) {
     const w = trip.whole!;
     // Every piece was absorbed: the parent runs from where its first piece began to where its last one ended (issue #316).

@@ -300,6 +300,8 @@ function holdsEvent(ctx: GoogleCtx, s: WStop, t: Pick<WTrip, 'start' | 'end'>, s
 export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
   // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
   if (t.activities.length === 0) return null;
+  // SEG-12 (issue #321): a piece of a split drive, or a drive SEG-15 trimmed, that waits for an answer stays, so its question stays and its miles count nowhere.
+  if (t.whole && t.awaiting !== null) return null;
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
   if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
@@ -465,8 +467,8 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
         }
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         mergeStops(before, s, absorbed);
-        // DIST-05 (issue #318): a piece of a split drive carries its share of the parent, known once every position is final.
-        if (last.whole && absorbed > 0) before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];
+        // DIST-05 (issues #318, #321): a piece of a split drive, merged by SEG-04 a too, carries its share of the parent, known once every position is final.
+        if (last.whole && last.mode === 'drive') before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];
         return;
       }
     }
