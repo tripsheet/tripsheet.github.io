@@ -176,6 +176,36 @@ Texts (examples invented):
 
 Never paste a real message, number or time here.
 
+## Google Pay activity: what the amounts mean
+
+Not imported yet; the format and the rules belong to #25. Measured for #299 on one real export (2,002
+entries, about six months) against the DoorDash export, the pipeline's stops and one month of the user's own
+card statement. Aggregates only. "The order window" below: a pickup confirmation comes within 5 min after the
+tap, or came at most 1 min before it.
+
+- **The frequent round amounts are mostly payments for shop-and-pay orders** (inferred from timing; the
+  export names no card). Six whole-dollar amounts ($51, $21, $25, $11, $399, $101) make up 1,373 of the 1,459
+  whole-dollar taps in the period both exports cover; 1,141 of them (83%) lie at a stop with a pickup, and 97%
+  of those are in the order window (median 34 s before the confirmation). With the times shifted by an hour
+  either way, the share in the window falls from 80% to about 14% (the three most frequent amounts, summer
+  time), which also confirms that `EST` is UTC-5 in summer.
+- **The amount follows the store chain, not the card.** At several chains nearly every tap shows the same
+  fixed amount, whatever the basket ($100.01 is one too, so it need not be whole dollars); other stores show
+  exact cents. The user's own purchase there shows it as well: in the statement's month all 40 taps of $51
+  outside a pickup stop have a purchase at that chain on the statement the same day, while most of the 141 at
+  a pickup stop cannot be on it (it has far fewer purchases there). So another card pays for the orders, as
+  expected of the DoorDash card. The statement check covers the $51 chain only.
+- **Telling them from fuel.** All 8 fuel purchases of the statement's month have a whole-dollar tap on their
+  date ($1, $2, $70, $75, $100), and none is in the order window, though 2 are at a pickup stop and one misses
+  the window by about 1 min. Leaving out the fixed store amounts and the taps in the order window keeps 17 taps
+  of that month: these 8 and 9 others. The 9 match no fuel purchase on this statement (fuel paid with another
+  card would not show there), and none has one of those five amounts; 8 purchases are too few to make the
+  amounts a rule. One case stays open: 3 taps of $100 in other months are 1 to 2 min before a pickup at a gas
+  station, either an order payment or fuel.
+- **The text is in a language of the user's choice.** The same activity was exported once in English and once
+  in Russian: other sentences and labels, day before month, a 24-hour clock, a localized file name. A parser
+  that looks for English sentences reads nothing from the second.
+
 ## Amazon Flex
 
 There is no export to read. Flex trips come from the user's marks: time ranges marked in bulk as Flex
