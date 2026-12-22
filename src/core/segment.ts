@@ -217,6 +217,8 @@ export interface WStop extends Stop {
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
   noMode: boolean; lost: boolean; meters: number | null;
+  /** SEG-05, SEG-12 c: a drive the user answered about; never absorbed into a stop. */
+  kept?: boolean;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
   /**
@@ -697,11 +699,11 @@ export function buildTimeline(input: BuildInput): Timeline {
       const silenceOf = (a: TimeRange) => sils.map(({ s }) => s).find((s) => a.start < s.end && a.end > s.start && !cutOff(s, a));
       const questions: { at: number; review: Review }[] = [];
       // A Google stretch of the halt: the moved silences in it (none for a drive over standing alone) and the own-car answers over standing.
-      interface GPiece { start: number; end: number; silences: Silence[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
+      interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
       let gPieces: GPiece[] = [];
       const taken: TimeRange[] = []; // the answered drives already in a stretch
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
-      for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], standing: [] });
+      for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], answered: [], standing: [] });
       for (const { a, idx } of driveActs) {
         if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
@@ -717,24 +719,25 @@ export function buildTimeline(input: BuildInput): Timeline {
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
           if (e <= s || taken.some((x) => x.start < e && x.end > s)) continue;
           taken.push({ start: s, end: e });
-          const over = gPieces.filter((g) => g.start < e && g.end > s);
           if (answered.answer === 'own_car') {
             // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).
             // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
+            // The silence counts from its own start: the drive says when the car left, not SEG-13 e's departure.
+            const over = gPieces.filter((g) => Math.min(g.start, g.silences[0]?.start ?? g.start) < e && g.end > s);
             const facts = fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
             gPieces = gPieces.filter((g) => !over.includes(g));
             gPieces.push({
               start: Math.min(s, ...over.map((g) => g.start)), end: Math.max(e, ...over.map((g) => g.end)),
-              silences: over.flatMap((g) => g.silences), standing: [...over.flatMap((g) => g.standing), { idx, answer: answered, facts }],
+              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing: [...over.flatMap((g) => g.standing), { idx, answer: answered, facts }],
             });
           } else {
             // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).
             let at = s;
-            for (const g of [...over].sort((x, y) => x.start - y.start)) {
-              if (g.start > at) gPieces.push({ start: at, end: g.start, silences: [], standing: [] });
+            for (const g of gPieces.filter((x) => x.start < e && x.end > s).sort((x, y) => x.start - y.start)) {
+              if (g.start > at) gPieces.push({ start: at, end: g.start, silences: [], answered: [idx], standing: [] });
               at = g.end;
             }
-            if (e > at) gPieces.push({ start: at, end: e, silences: [], standing: [] });
+            if (e > at) gPieces.push({ start: at, end: e, silences: [], answered: [idx], standing: [] });
           }
         } else {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
@@ -756,11 +759,11 @@ export function buildTimeline(input: BuildInput): Timeline {
       let haltId = haltCounter++;
       for (const p of piecesOf) {
         if (p.google) {
-          const { silences: moved, standing } = p.google;
+          const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
           const items = buildGoogleRange({
             start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
-            awaiting: new Set<number>(),
+            awaiting: new Set<number>(), kept: new Set(answered),
             // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
             ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
           }, ctx);

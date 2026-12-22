@@ -710,6 +710,15 @@ describe('rule details', () => {
     expect(span('3 km, taxi')).toEqual([['taxi', at(12), at(30)], ['drive', at(30), at(50)]]);
     expect(span('3 km, other')).toEqual([['other', at(12), at(30)], ['drive', at(30), at(50)]]);
     expect(span('0 m, taxi')).toEqual([['taxi', at(12), at(32)]]);
+    // Miles: the own car's 3 km counts once, on the answered drive; after a taxi only the car's own move counts.
+    const km = (name: string) => trips(run(F, name)).map((t) => (t.distance === null ? null : Math.round(t.distance.value / 100) / 10));
+    expect(km('3 km, own car')).toEqual([3]);
+    expect(km('3 km, own car, the drive starts at the end of the silence')).toEqual([3]);
+    expect(km('3 km, own car, a 40 min silence')).toEqual([3]);
+    expect(km('3 km, taxi')).toEqual([null, 3]);
+    expect(km('3 km, taxi, 4 min of it before the silence')).toEqual([null, 3]);
+    // SEG-05 never absorbs an answered drive, so the car's move is not lost with it.
+    for (const name of ['3 km, own car, a 4 min drive of 400 m', '3 km, own car, a 4 min drive of 400 m, then a visit', '3 km, own car, a 4 min drive of 400 m at the end of the silence']) expect(km(name), name).toEqual([3]);
     // REV-07 (b): each answer's item sits on its own drive.
     expect(trips(run(F, '3 km, two own car drives at both ends')).map((t) => t.reviews.filter((r) => r.rule === 'REV-07').map((r) => r.key.start))).toEqual([[at(12)], [at(48)]]);
   });
