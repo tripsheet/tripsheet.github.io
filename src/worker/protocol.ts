@@ -272,6 +272,8 @@ export interface QueueIndex {
   vehicles: { id: string; name: string }[];
   /** Design 0039: open items outside every work day. */
   unplaced: number;
+  /** LOC-04 (c), design 0062: the Overpass request paths of the map tiles still to look up for gas stations, newest stop first. */
+  gasTiles: string[];
 }
 
 // ---- STO-13: removing old history (design 0041) ----
