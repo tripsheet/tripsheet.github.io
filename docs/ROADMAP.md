@@ -80,7 +80,8 @@ Started 2026-12-19 (Kirill).
 - [ ] City and neighborhood names in the IRS log from Nominatim (#276, LOC-06)
 - [x] Gas station suggestions from OpenStreetMap fuel features (#277, LOC-04 c)
 - [x] Candidate venues for unexplained stops; venue lookup (#278, VEN-06, D-85)
-- [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (#279, D-06): design first, then follow-ups
+- [ ] In-app assistant (#279, D-06, D-86): designed (design 0064); chat bubble with copy and paste first (#292, #293, #294, #295),
+      the route with the user's own API key later
 - [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33);
       waits for Kirill's check of his bank export
 - [x] Gap trips are routed only on request, never automatically (#280, DIST-06, D-81; Kirill 2026-12-21)
