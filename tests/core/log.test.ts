@@ -12,13 +12,13 @@ const MI = 1609.344;
 const P = { lat: 40, lng: -75 };
 const STORE_AT = { lat: 40.01, lng: -75.01 };
 let clock = 0;
-interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; personal?: 'short' | 'long'; at?: typeof P }
+interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; personal?: 'short' | 'long'; picked?: { name: string; id: string | null }; at?: typeof P }
 function stop(o: S = {}): Item {
   const start = clock; clock += 300_000;
   return {
     kind: 'stop', start, end: clock, position: { value: o.at ?? P, confidence: 1, evidence: [], source: 'timeline_visit' },
     type: { value: o.kind ?? 'stop', confidence: 1, evidence: [], place: o.place ?? null }, visit: null, halt: null, carryMeters: 0,
-    offer: null, offerPoint: o.offerPoint ?? false, personal: o.personal ?? null,
+    offer: null, offerPoint: o.offerPoint ?? false, personal: o.personal ?? null, ...(o.picked ? { picked: o.picked } : {}),
     events: o.event ? [{ time: start, kind: o.event, order: `p1|d1|${o.store ?? 'Store'}`, rule: 'EVT-01', confidence: 1, evidence: [] }] : [],
     confidence: 1, evidence: [], reviews: [],
   } as unknown as Item;
@@ -166,6 +166,15 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     const { log } = logOf(items);
     expect(log.rows.map((r) => [r.destination, r.named])).toEqual([['Burger Barn', 'cancelled_store'], ['DoorDash store', 'cancelled_store'], ['DoorDash customer', 'customer'], ['DoorDash customer', 'customer']]);
     expect(log.rows.some((r) => r.destination === 'Stop during DoorDash deliveries')).toBe(false);
+  });
+
+  it('LOC-06, D-85: the place the user picked names a cancelled order before the nearest venue; miles do not change; no other category reads it', () => {
+    at('2026-07-07');
+    const day = (picked?: { name: string; id: string | null }) => [stop({ event: 'delivery' }), trip({ cat: 'cancelled_order' }), stop({ at: STORE_AT, ...(picked ? { picked } : {}) }), trip({ cat: 'to_pickup' }), stop({ event: 'pickup', store: 'Pho Place' })];
+    const plain = logOf(day()).log, store = logOf(day({ name: 'Taco Town', id: null })).log, map = logOf(day({ name: 'Map Diner', id: 'node/1' })).log;
+    expect([plain, store, map].map((l) => [l.rows[0]!.destination, l.rows[0]!.named])).toEqual([['Burger Barn', 'cancelled_store'], ['Taco Town', 'picked'], ['Map Diner', 'picked_map']]);
+    expect(store.total).toEqual(plain.total);
+    expect(logOf([stop({ event: 'delivery' }), trip({ cat: 'between_orders' }), stop({ picked: { name: 'Taco Town', id: null } })]).log.rows[0]!.destination).toBe('DoorDash store');
   });
 
   it('OUT-05: a between_gigs trip is "Between orders" (design 0035 Q1 a)', () => {

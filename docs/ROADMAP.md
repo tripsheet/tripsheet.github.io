@@ -79,7 +79,7 @@ Started 2026-12-19 (Kirill).
 - [x] Placing a store on the map by hand from review and the day view (#231, VEN-07, D-77)
 - [ ] City and neighborhood names in the IRS log from Nominatim (#276, LOC-06)
 - [x] Gas station suggestions from OpenStreetMap fuel features (#277, LOC-04 c)
-- [ ] Candidate venues for unexplained stops; venue lookup (#278, VEN-06)
+- [x] Candidate venues for unexplained stops; venue lookup (#278, VEN-06, D-85)
 - [ ] Assistant tools, chat window, subscription bridge, BYOK adapter (#279, D-06): design first, then follow-ups
 - [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33);
       waits for Kirill's check of his bank export

@@ -1,5 +1,6 @@
 // The whole pipeline in one call (design 0016): parsed files in, classified timeline out.
 // Pure: no DOM, storage, clock or randomness. The order of steps is fixed by designs 0011, 0013 and 0015.
+import type { PickedVenue } from './candidates';
 import { classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
@@ -34,7 +35,7 @@ export interface PipelineAnswers {
 /** REV-08: the rules whose review item "Leave as computed" closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, which only the queue reads). */
 export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true }
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
 export const NO_ANSWERS: PipelineAnswers = {
   clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [], roads: [],
 };

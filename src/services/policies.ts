@@ -2,6 +2,7 @@
 // A host is allowed in the CSP (vite.config.ts) by the task that first calls it (CLAUDE.md, rule 6).
 
 import { keepPlace } from './nominatim';
+import { keepElements } from './overpass';
 
 export interface ServicePolicy {
   id: string;
@@ -32,7 +33,7 @@ const DAY_MS = 24 * 3600 * 1000;
 
 export const POLICIES: Readonly<Record<string, ServicePolicy>> = {
   nominatim: { id: 'nominatim', label: 'Nominatim', base: 'https://nominatim.openstreetmap.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [], keep: keepPlace },
-  overpass: { id: 'overpass', label: 'Overpass', base: 'https://overpass-api.de/api', method: 'GET', intervalMs: 1000, budget: { queries: 100, bytes: 10_000_000 }, cacheMs: 180 * DAY_MS, timeoutMs: 60_000, addHeaders: {}, allowHeaders: [] },
+  overpass: { id: 'overpass', label: 'Overpass', base: 'https://overpass-api.de/api', method: 'GET', intervalMs: 1000, budget: { queries: 100, bytes: 10_000_000 }, cacheMs: 180 * DAY_MS, timeoutMs: 60_000, addHeaders: {}, allowHeaders: [], keep: keepElements },
   osrm: { id: 'osrm', label: 'OSRM', base: 'https://router.project-osrm.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [] },
   anthropic: {
     id: 'anthropic', label: 'Anthropic', base: 'https://api.anthropic.com', method: 'POST', intervalMs: 0, budget: null, cacheMs: null, timeoutMs: 120_000,

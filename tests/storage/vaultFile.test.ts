@@ -85,6 +85,14 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(SHAPES.kept({ ...can, waiting: false })).toBe(false);
     expect(SHAPES.kept({ rule: 'CAN-07', start: 1, end: 2, waiting: true })).toBe(false);
     expect(SHAPES.kept({ ...ok, waiting: true })).toBe(false);
+    // CAN-07 (d), VEN-06 (design 0063): a picked place only on a CAN-07 answer, with a bounded name and an OSM id or null.
+    const venue = { name: 'Taco Town', id: null }, range = { start: 1, end: 2 };
+    expect(SHAPES.kept({ ...can, venue })).toBe(true);
+    expect(SHAPES.kept({ ...ok, venue })).toBe(false);
+    expect(SHAPES.categories({ ...range, category: 'cancelled_order', venue: { name: 'Shop', id: 'way/12' } })).toBe(true);
+    expect(SHAPES.categories({ ...range, category: 'delivery', venue })).toBe(false);
+    expect(SHAPES.gas({ ...range, position: pt, placeId: null, venue })).toBe(true);
+    for (const bad of [null, 'x', { name: 'x' }, { name: ' ', id: null }, { name: 'x'.repeat(201), id: null }, { name: 'x', id: 'node/1/..' }, { name: 'x', id: null, more: 1 }]) expect(SHAPES.kept({ ...can, venue: bad })).toBe(false);
     expect(SHAPES.kept({ rule: 'CAN-07', start: 1, end: 2 })).toBe(false); // a CAN-07 answer is the stop's: a position is required
     putAnswer(vault, 'kept', { rule: 'CAN-07', start: 1, end: 2, position: pt });
     putAnswer(vault, 'kept', { rule: 'CAN-07', start: 1, end: 2, position: pt, waiting: true });

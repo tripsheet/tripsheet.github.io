@@ -10,6 +10,8 @@ import { pointsIn } from '../core/track';
 import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
+import { registryCandidates } from '../core/candidates';
+import type { Registry } from '../core/venues';
 import type { GasStop } from '../core/gas';
 import type { PreservedFacts } from '../core/history';
 import { keptMatches, type KeptAnswer, type PipelineResult } from '../core/pipeline';
@@ -21,7 +23,7 @@ import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettin
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import { gasCarrier, readGas } from './gas';
 import { markDay, readAppliedSet } from './pending';
-import type { DayText, Offer, StopAnswers, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
+import type { DayText, Offer, StopAnswers, StopPlaces, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
 const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
@@ -347,23 +349,30 @@ export function stopOffers(stop: Stop, into: Trip): Offer[] {
   ];
 }
 
+type PlaceRegistry = Pick<Registry, 'venues' | 'pins'>;
+const NO_STORES: PlaceRegistry = { venues: [], pins: [] };
+/** The run's venue registry (VEN-01); empty when the working DB holds none. */
+export const registryOf = (work: Database): PlaceRegistry => outputOf<{ registry?: Registry }>(work, 'timeline')?.registry ?? NO_STORES;
+/** VEN-06 (a), (b): what an unexplained stop's place list starts from. */
+export const stopPlaces = (stop: Stop, registry: PlaceRegistry): StopPlaces => ({ at: stop.position.value, stores: registryCandidates(registry, stop.position.value) });
+
 /**
  * CAN-07, REV-05 (design 0050): the stored answers of each unexplained stop (a `kept` CAN-07, a gas station or a cancelled-order answer),
  * each on the row of the stop it matches, keyed by seq, with Undo. An answer that matches no such stop goes to no row (the Review page lists it).
  */
-export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StopAnswers> {
+export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string, registry: PlaceRegistry = NO_STORES): Record<number, StopAnswers> {
   const stopOf = stopFinder(items);
   const out: Record<number, StopAnswers> = {};
   // Q1 (b): a short window has no question, and its row still offers the answers.
   items.forEach((it, i) => {
     const into = items[i - 1];
-    if (it.kind === 'stop' && into?.kind === 'trip' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [] };
+    if (it.kind === 'stop' && into?.kind === 'trip' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
   });
   for (const s of stored) {
     const v = s.value as Record<string, unknown>;
     if (!isStopAnswer(s.kind, v)) continue;
     const i = stopOf(s.kind, v);
-    if (i >= 0) (out[first + i] ??= { offers: [], answers: [] }).answers.push({ kind: s.kind, key: s.key, value: s.value, day: localDate((v as { start: number }).start, timeZone) });
+    if (i >= 0) (out[first + i] ??= { offers: [], answers: [], places: null }).answers.push({ kind: s.kind, key: s.key, value: s.value, day: localDate((v as { start: number }).start, timeZone) });
   }
   return out;
 }
@@ -495,7 +504,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   return markDay({ items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
-    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone),
+    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone, registryOf(work)),
     ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) }, readAppliedSet(work));
 }
 

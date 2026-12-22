@@ -17,3 +17,7 @@
 .golden .legend span { padding: 0 0.4rem; border-radius: 4px; }
 .golden .row.picked { background: #e3d5f5; box-shadow: inset 6px 0 0 #6a1b9a; }
 .golden .marks { margin: 0 0 0.75rem; padding-left: 1.25rem; }
+/* VEN-06 (design 0063): one place per line, easy to tap; the marked one stands out. */
+.golden .places { list-style: none; padding: 0; margin: 0 0 0.5rem; }
+.golden .places button { width: 100%; text-align: left; margin: 0 0 0.25rem; padding: 0.4rem 0.75rem; overflow-wrap: anywhere; }
+.golden .places button[aria-pressed='true'] { font-weight: 700; outline: 2px solid currentColor; outline-offset: -2px; }

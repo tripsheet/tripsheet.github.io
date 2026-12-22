@@ -11,11 +11,12 @@ import { ROAD_RESOLVES } from '../core/road';
 import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import type { HomeResult } from '../core/places';
+import type { Registry } from '../core/venues';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, reportInput } from './days';
+import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
 import { gasCarrier, gasExclusions, readGas, type GasIndex } from './gas';
@@ -48,6 +49,8 @@ export interface QueueInput {
   applied?: AppliedSet;
   /** LOC-04 (b), (c): the gas station suggestions and the map tiles still to look up. */
   gas?: GasIndex;
+  /** VEN-06: the stores a CAN-07 item lists. */
+  registry?: Pick<Registry, 'venues' | 'pins'>;
 }
 
 /** The "Why" lines of an item, as the day view shows them. */
@@ -272,7 +275,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
-      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(r.clock !== undefined ? { clock: r.clock } : {}) });
+      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(r.rule === 'CAN-07' && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
   items.forEach((it, seq) => {
     const gas = it.kind === 'stop' ? input.gas?.found.get(seq) : undefined;
@@ -329,6 +332,7 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
     roads: new Set(roadSeqs(work, 0, items.length - 1)),
     applied: readAppliedSet(work),
     gas: readGas(vault, work, items, outputOf<GasStop[]>(work, 'gasStops') ?? [], now),
+    registry: registryOf(work),
   });
 }
 

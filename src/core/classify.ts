@@ -1,5 +1,6 @@
 // Trip classification (design 0015; rules CLS-01 to CLS-14, FLX-01 to FLX-03, CAN-01 to CAN-05, CAN-07, REV-01 to REV-04).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; distances meters.
+import type { PickedVenue } from './candidates';
 import type { DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
@@ -79,7 +80,7 @@ export interface FlexBlock {
   evidence: Evidence[];
 }
 /** `keptFacts`: REV-07's kept facts, `order:<SRC-04 id>` each. */
-export interface CategoryAnswer extends TimeRange { category: Category; keptFacts?: string[] }
+export interface CategoryAnswer extends TimeRange { category: Category; keptFacts?: string[]; /** CAN-07 (d), VEN-06: only with `cancelled_order`. */ venue?: PickedVenue }
 export interface ClassifyInput {
   items: readonly Item[];
   orders: readonly Order[];
@@ -577,6 +578,7 @@ export function classify(input: ClassifyInput): Item[] {
   // ---- Pass 5: CLS-13 answers ----
   const answered = new Set<number>();
   const orphans: CategoryAnswer[] = [];
+  const picked = new Map<number, PickedVenue>(); // VEN-06 (design 0063): by the stop after the answered trip
   const targets = answerTargets(answers, drives.map((k) => items[k]!));
   for (const [ai, a] of answers.entries()) {
     const hit = targets[ai]! >= 0 ? drives[targets[ai]!]! : -1;
@@ -591,6 +593,7 @@ export function classify(input: ClassifyInput): Item[] {
         ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];
       cat.set(hit, { value: a.category, confidence: 1, rule: 'CLS-13', reviews: rev07 === null ? [] : [rev07], evidence: [ev('CLS-13', `the user answered ${a.category}; computed ${old.value} (${old.confidence})`), ...facts, ...old.evidence] });
       answered.add(hit);
+      if (a.category === 'cancelled_order' && a.venue !== undefined) picked.set(hit + 1, a.venue); else picked.delete(hit + 1); // a later answer wins whole
       continue;
     }
     orphans.push(a);
@@ -824,8 +827,10 @@ export function classify(input: ClassifyInput): Item[] {
   return items.map((it, i): Item => {
     if (it.kind === 'stop') {
       const more = stopReviews.get(i), tev = textEv.get(i), can = canEvidence.get(i);
-      const evidence = tev || can ? [...it.evidence, ...(can ?? []), ...(tev ?? [])] : it.evidence;
-      return { ...it, evidence, personal: personal.get(i) ?? null, reviews: more ? [...it.reviews, ...more] : it.reviews };
+      const venue = picked.get(i);
+      const pick = venue === undefined ? [] : [ev('VEN-06', `you picked "${venue.name}" (${venue.id === null ? 'a store from your DoorDash pickups' : `OpenStreetMap ${venue.id}`}) for this cancelled order`)];
+      const evidence = [...it.evidence, ...(can ?? []), ...(tev ?? []), ...pick];
+      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, reviews: more ? [...it.reviews, ...more] : it.reviews };
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }

@@ -1,5 +1,6 @@
 // Timeline builder: stop -> trip -> stop, dashcam first (design 0011; rules SEG-01 to SEG-14).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
+import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
 import { measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
@@ -137,6 +138,8 @@ export interface Stop {
   offerPoint: boolean;
   /** CAN-07 (e): set by classify from the user's "Personal stop" answer: `short` is passed through (the IRS log joins its trips), `long` splits the dash session; null elsewhere. */
   personal: 'short' | 'long' | null;
+  /** VEN-06, LOC-06 (design 0063): the place the user picked with "Cancelled order" on the trip into this stop; absent when none. */
+  picked?: PickedVenue;
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */
   events: AttachedEvent[];
   confidence: number; evidence: Evidence[]; reviews: Review[];
