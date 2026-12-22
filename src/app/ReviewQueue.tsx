@@ -7,7 +7,7 @@ import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
 import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
-import { OsmCredit, fromOsm } from './OsmCredit';
+import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
@@ -54,6 +54,11 @@ export function ReviewQueue() {
 
   const items = queue?.items ?? [];
   const shown = useMemo(() => items.filter((i) => (dayFilter === ALL || i.day === dayFilter) && (ruleFilter === ALL || i.rule === ruleFilter)), [items, dayFilter, ruleFilter]);
+  // By content, not by place in the list: a place marked on a row (VEN-06) must outlive items leaving or joining above it. Equal items are numbered.
+  const rowKeys = useMemo(() => {
+    const seen = new Map<string, number>();
+    return shown.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
+  }, [shown]);
   const approvable = shown.filter((i) => i.approve !== null && i.answered === null); // STO-16 (e): an item with an answer waiting is left out
   const dayKeys = [...new Set(items.map((i) => i.day).filter((d): d is string => d !== null))].sort();
   const rules = [...new Set(items.map((i) => i.rule))].sort();
@@ -94,7 +99,7 @@ export function ReviewQueue() {
           {items.length === 0 ? <p>Nothing to review.</p> : <p>{shown.length} of {items.length} items shown.</p>}
           <ul className="rows">
             {shown.map((i, n) => (
-              <li key={`${i.rule}-${i.key.start}-${n}`} className="row">
+              <li key={rowKeys[n]} className="row">
                 <p><strong>{i.rule}</strong> {i.question}</p>
                 <details className="why" open>
                   <summary>Why</summary>
@@ -112,6 +117,7 @@ export function ReviewQueue() {
           </ul>
           {fromOsm(shown) ? <OsmCredit /> : null}
           <h2>Your answers</h2>
+          {answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
           {answers.length === 0 ? <p>None yet.</p> : (
             <ul className="rows">
               {answers.map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} vehicles={queue?.vehicles ?? []} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}

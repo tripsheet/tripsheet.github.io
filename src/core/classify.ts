@@ -593,7 +593,7 @@ export function classify(input: ClassifyInput): Item[] {
         ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];
       cat.set(hit, { value: a.category, confidence: 1, rule: 'CLS-13', reviews: rev07 === null ? [] : [rev07], evidence: [ev('CLS-13', `the user answered ${a.category}; computed ${old.value} (${old.confidence})`), ...facts, ...old.evidence] });
       answered.add(hit);
-      if (a.category === 'cancelled_order' && a.venue !== undefined) picked.set(hit + 1, a.venue);
+      if (a.category === 'cancelled_order' && a.venue !== undefined) picked.set(hit + 1, a.venue); else picked.delete(hit + 1); // a later answer wins whole
       continue;
     }
     orphans.push(a);

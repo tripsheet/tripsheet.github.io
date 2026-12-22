@@ -174,6 +174,11 @@ describe('CAN-07 (d): the other two answers explain the stop', () => {
     expect(s!.evidence.some((e) => e.rule === 'VEN-06' && e.note.includes('"Taco"'))).toBe(true);
     expect(stops(plain).every((x) => x.picked === undefined)).toBe(true);
     expect(drives(items)).toEqual(drives(plain));
+    // Two stored answers match the trip (an old vault file): the later one wins whole, so the first one's place does not stay.
+    for (const category of ['cancelled_order', 'delivery'] as const) {
+      const both = run(day('long-time', { answers: [{ start: 13, end: 17, category: 'cancelled_order', venue }, { start: 15, end: 18, category }] })).items;
+      expect(stops(both).every((x) => x.picked === undefined && !x.evidence.some((e) => e.rule === 'VEN-06'))).toBe(true);
+    }
   });
 
   it('"Cancelled order": a CLS-13 answer on the trip in; no item, the trip is cancelled_order, the others keep their categories', () => {

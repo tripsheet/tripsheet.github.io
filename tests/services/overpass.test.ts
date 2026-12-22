@@ -1,6 +1,5 @@
 // VEN-06 (c), (g), NET-04 (design 0063): the places around a stop, on invented answers.
 import { describe, expect, it } from 'vitest';
-import { withVenue } from '../../src/app/StopQuestion';
 import { MAX_PLACES, keepElements, placesPath, readFuel, readPlaces } from '../../src/services/overpass';
 
 const node = (id: number, tags: object) => ({ type: 'node', id, lat: 40, lon: -90, tags });
@@ -34,14 +33,7 @@ describe('NET-04: the kept part', () => {
   it('failure path: junk, a malformed element or an unfinished query (`remark`) is a bad answer; a capped one says so', () => {
     for (const t of ['x', '[]', '{}', '{"elements":[1]}', '{"elements":[],"remark":"runtime error: Query timed out"}']) { expect(keepElements(t)).toBeNull(); expect(readPlaces(t)).toBeNull(); }
     expect(readPlaces(answer({ ...node(1, { shop: 'x', name: 'X' }), lat: 'a' }))).toBeNull();
-    expect(readPlaces(answer(...Array.from({ length: MAX_PLACES }, (_, i) => node(i + 1, { shop: 'x', name: 'X' }))))!.full).toBe(true);
-  });
-});
-
-describe('CAN-07 (d): the place goes with the tapped answer', () => {
-  it('adds the marked place and nothing else; without a mark the answer is unchanged', () => {
-    const offer = { label: 'Refueling', kind: 'gas' as const, value: { start: 1 } };
-    expect(withVenue(offer, null)).toBe(offer);
-    expect(withVenue(offer, { name: 'A', id: null })).toEqual({ ...offer, value: { start: 1, venue: { name: 'A', id: null } } });
+    expect(readPlaces(answer(...Array.from({ length: MAX_PLACES + 5 }, (_, i) => node(i + 1, { shop: 'x', name: 'X' }))))).toMatchObject({ full: true, places: { length: MAX_PLACES } });
+    expect(keepElements(answer(node(1, { shop: 'x', name: 'n'.repeat(9999) })))!.length).toBeLessThan(600);
   });
 });

@@ -69,7 +69,7 @@ export interface Review {
   /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
   facts?: string[];
   /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). */
-  about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[]; venue?: PickedVenue } } | { kind: 'drives'; value: DriveAnswer };
+  about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
   computed?: string | null;
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
   clock?: ClockQuestion;

@@ -40,6 +40,8 @@ function elementsOf(text: string): Record<string, unknown>[] | null {
   return list.every((e): e is Record<string, unknown> => isObject(e) && (e['type'] === 'node' || e['type'] === 'way' || e['type'] === 'relation') && Number.isSafeInteger(e['id'])) ? list : null;
 }
 const KEPT_TAGS = ['amenity', 'shop', 'name', 'brand'] as const;
+/** Far over the 80 characters a reader shows; it only bounds what a wrong answer can store. */
+const MAX_TAG = 400;
 
 /** NET-04: the policy's `keep`: each element's type, id, position and the four tags the readers use, in Overpass's own form. */
 export function keepElements(text: string): string | null {
@@ -47,7 +49,7 @@ export function keepElements(text: string): string | null {
   return elements === null ? null : JSON.stringify({ elements: elements.map((e) => {
     const tags = isObject(e['tags']) ? e['tags'] : {}, c = e['center'];
     return { type: e['type'], id: e['id'], lat: e['lat'], lon: e['lon'], ...(isObject(c) ? { center: { lat: c['lat'], lon: c['lon'] } } : {}),
-      tags: Object.fromEntries(KEPT_TAGS.filter((k) => typeof tags[k] === 'string').map((k) => [k, tags[k]])) };
+      tags: Object.fromEntries(KEPT_TAGS.filter((k) => typeof tags[k] === 'string').map((k) => [k, (tags[k] as string).slice(0, MAX_TAG)])) };
   }) });
 }
 
@@ -80,7 +82,7 @@ export function readPlaces(text: string): { places: MapPlace[]; full: boolean } 
   const elements = elementsOf(text);
   if (elements === null) return null;
   const places: MapPlace[] = [];
-  for (const e of elements) {
+  for (const e of elements.slice(0, MAX_PLACES)) { // the server may ignore the cap
     const tags = isObject(e['tags']) ? e['tags'] : {};
     const asked = AMENITIES.find((a) => a === tags['amenity']);
     const shop = cleanName(tags['shop']);

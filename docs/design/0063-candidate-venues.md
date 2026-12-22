@@ -74,7 +74,7 @@ category and no other confidence.
 store (ignoring case) is dropped; other spellings stay as two lines (VEN-05: names are not parsed).
 The first 8 show; "Show all N" opens the rest.
 
-(f) Each line reads: name, distance, "N pickups before" or its map kind, confidence. With no place:
+(f) Each line reads: name, distance, "N pickups" or its map kind, confidence. With no place:
 "No known places near this stop."
 
 (g) The map request: `/interpreter?data=` with this query, URL-encoded, at the cell center (LOC-06 a:
@@ -163,8 +163,7 @@ budget, the `overpass` policy and its `keep`. The CSP host is already there.
 
 ## 7. Test plan
 
-Synthetic only: tests/fixtures/synthetic/VEN-06-candidates.json (invented stores around an
-invented point) and inline Overpass answers.
+Synthetic only, written inline: invented stores around an invented point and invented Overpass answers.
 
 - tests/core/candidates.test.ts, main path: the bands, the pickup bonus, ties, a same name, the
   200 m cut from the exact position. A stop with no candidates gives an empty list.

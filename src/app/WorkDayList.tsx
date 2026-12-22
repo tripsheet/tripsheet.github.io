@@ -8,7 +8,7 @@ import { describe, ItemAnswers, venueText } from './ItemAnswers';
 import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
-import { OsmCredit, fromOsm } from './OsmCredit';
+import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { pendingNote } from './pendingText';
 import { StopQuestion } from './StopQuestion';
 
@@ -193,6 +193,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 {detail.stopAnswerRows[seq].answers.filter((a) => !onItem(a)).map((a) => (
                   <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
+                {detail.stopAnswerRows[seq].answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
                 {rowItems.some((q) => q.rule === 'CAN-07') || detail.stopAnswerRows[seq].places === null ? null : (
                   <details>
                     <summary>What was this stop?</summary>
