@@ -68,13 +68,22 @@ describe('LOC-07 through the app', () => {
     const q = queue().items;
     const gas = q.find((i) => i.rule === 'LOC-04')!;
     expect(gas.seq).toBe(2);
-    expect(gas.evidence.filter((e) => e.rule === 'LOC-07').map((e) => e.note).join()).toContain('confidence 0.75'); // step 8: the one row's taps lie at two places
+    // Step 5: one row, two payments on its date: neither is paired.
+    const notes = gas.evidence.filter((e) => e.rule === 'LOC-07').map((e) => e.note).join();
+    expect(notes).toContain('could be any of 2 payments');
+    expect(notes).toContain('confidence 0.7)');
     const asked = q.find((i) => i.rule === 'LOC-07')!;
     expect(asked).toMatchObject({ seq: 5, question: 'You paid for fuel here at 06:10. Add a gas station stop?', approve: null });
     const index = readWorkDays(vault, work);
     const day = index.days[0]!;
     expect(readWorkDay(vault, work, { computedAt: index.computedAt, first: day.first, last: day.last })!.fuel.map((f) => [f.seq, f.atStop, f.row?.merchant ?? null]))
-      .toEqual([[2, true, 'IMAGINARY FUEL'], [5, false, 'IMAGINARY FUEL']]);
+      .toEqual([[2, true, null], [5, false, null]]);
+  });
+  it('pairs a row with the only payment of its date', async () => {
+    await add([['t.json', TIMELINE], ['a.csv', CARD], ['b.html', `<html><body>${entry('Jan 5, 2032, 4:03:00 AM EST', '75,00', 10.1007)}</body></html>`]]);
+    const notes = queue().items.find((i) => i.rule === 'LOC-04')!.evidence.map((e) => e.note).join();
+    expect(notes).toContain('IMAGINARY FUEL');
+    expect(notes).toContain('confidence 0.9');
   });
   it('"Add a gas station stop" splits the drive on the next run and is exportable', async () => {
     await add([['t.json', TIMELINE], ['b.html', GPAY]]);

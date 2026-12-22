@@ -78,6 +78,64 @@ function locate(items: readonly Item[], ends: readonly number[], t: Tap): Where 
   return { seq: holder, atStop: false, meters: null, camera, ask: drive && !camera && !stopNear && t.position !== null };
 }
 
+/** One payment as the user made it: its taps (a failed one and its retry). */
+type Payment = Tap[];
+
+/** Step 5: taps within 2 min and 250 m are one payment; a tap with no place joins by time. */
+function paymentsOf(taps: readonly Tap[]): Payment[] {
+  const out: Payment[] = [];
+  for (const t of taps) {
+    let same: Payment | undefined;
+    for (let i = out.length - 1; i >= 0 && same === undefined; i--) {
+      const last = out[i]![out[i]!.length - 1]!;
+      if (t.time - last.time > STOP_MS) continue;
+      if (t.position === null || last.position === null || haversineMeters(t.position, last.position) <= STOP_METERS) same = out[i];
+      else if (i === 0 || t.time - out[i - 1]![0]!.time > STOP_MS) break;
+    }
+    if (same) same.push(t); else out.push([t]);
+  }
+  return out;
+}
+
+/**
+ * Step 5: one row to one payment, and only where there is no choice: exactly one payment on the row's date, or, with none on it,
+ * exactly one a day either side. The amount never decides (a pre-authorization can be below the charge). Two rows that claim the
+ * same payment pair with nothing. `doubts` says why an unpaired payment stayed so.
+ */
+function pair(taps: readonly Tap[], rows: readonly FuelRow[], dayOf: (ms: number) => number) {
+  const payments = paymentsOf(taps);
+  const byDay = new Map<number, Payment[]>();
+  for (const p of payments) {
+    const d = dayOf(p[0]!.time);
+    byDay.set(d, [...(byDay.get(d) ?? []), p]);
+  }
+  const rowOf = new Map<Payment, FuelRow>();
+  const doubts = new Map<Payment, string[]>();
+  const claimed = new Set<Payment>();
+  const doubt = (p: Payment, text: string): void => { if (!doubts.get(p)?.includes(text)) doubts.set(p, [...(doubts.get(p) ?? []), text]); };
+  const dated = rows.map((row) => ({ row, day: Date.parse(`${row.date}T00:00:00Z`) / DAY_MS }));
+  // The same date first, then the days next to it.
+  for (const pass of [
+    { rows: dated.filter((r) => byDay.has(r.day)), candidates: (day: number) => byDay.get(day)! },
+    { rows: dated.filter((r) => !byDay.has(r.day)), candidates: (day: number) => [day - 1, day + 1].flatMap((d) => byDay.get(d) ?? []).filter((p) => !claimed.has(p)) },
+  ]) {
+    const claims = new Map<Payment, FuelRow[]>();
+    for (const { row, day } of pass.rows) {
+      const found = pass.candidates(day);
+      if (found.length === 1) claims.set(found[0]!, [...(claims.get(found[0]!) ?? []), row]);
+      else for (const p of found) doubt(p, `a fuel purchase on ${row.date} could be any of ${found.length} payments, so it is paired with none`);
+    }
+    for (const [p, by] of claims) {
+      claimed.add(p);
+      if (by.length === 1) rowOf.set(p, by[0]!);
+      else doubt(p, `${by.length} fuel purchases could be this payment, so none is paired`);
+    }
+  }
+  for (const p of rowOf.keys()) doubts.delete(p);
+  const paymentOf = new Map<Tap, Payment>(payments.flatMap((p) => p.map((t) => [t, p] as const)));
+  return { paymentOf, rowOf, doubts };
+}
+
 /** LOC-07: every fuel tap, in time order. `items` are the final timeline; `taps` and `rows` are merged (SRC-07). */
 export function fuelPayments(items: readonly Item[], taps: readonly Tap[], rows: readonly FuelRow[], orders: readonly Order[], timeZone: string): FuelPayment[] {
   if (taps.length === 0) return [];
@@ -88,30 +146,25 @@ export function fuelPayments(items: readonly Item[], taps: readonly Tap[], rows:
     for (const x of format.formatToParts(ms)) if (x.type !== 'literal') p[x.type] = Number(x.value);
     return Date.UTC(p.year!, p.month! - 1, p.day!) / DAY_MS;
   };
-  const rowsByDay = new Map<number, FuelRow[]>();
-  for (const r of rows) {
-    const d = Date.parse(`${r.date}T00:00:00Z`) / DAY_MS;
-    rowsByDay.set(d, [...(rowsByDay.get(d) ?? []), r]);
-  }
   const ends = items.map((i) => i.end);
-  // Steps 5 and 6: every tap that is not an order payment is a fuel tap; it pairs with a row of its local date or a day either side.
-  const fuel = taps.filter((t) => !orderTaps.has(t)).map((tap) => {
-    const day = dayOf(tap.time);
-    const near = [day, day - 1, day + 1].flatMap((d) => rowsByDay.get(d) ?? []);
-    return { tap, where: locate(items, ends, tap), row: near[0] ?? null, rows: near };
-  });
-  const tapsOf = new Map<FuelRow, Where[]>();
-  for (const f of fuel) for (const r of f.rows) tapsOf.set(r, [...(tapsOf.get(r) ?? []), f.where]);
+  // Step 6: every tap that is not an order payment is a fuel tap.
+  const fuel = taps.filter((t) => !orderTaps.has(t)).map((tap) => ({ tap, where: locate(items, ends, tap) }));
+  const { paymentOf, rowOf, doubts } = pair(fuel.map((f) => f.tap), rows, dayOf);
 
+  const whereOf = new Map(fuel.map((f) => [f.tap, f.where]));
   const asked: Tap[] = [];
-  return fuel.map(({ tap, where, row }): FuelPayment => {
-    // Step 8: stops are counted, not taps (a failed tap and its retry).
-    const oneStop = row !== null && where.atStop && tap.position !== null && tapsOf.get(row)!.every((w) => w.atStop && w.seq === where.seq);
+  return fuel.map(({ tap, where }): FuelPayment => {
+    const payment = paymentOf.get(tap)!;
+    const row = rowOf.get(payment) ?? null;
+    // Step 8: every tap of this payment (a failed one and its retry) is at this one stop.
+    const oneStop = row !== null && where.atStop && tap.position !== null
+      && payment.every((t) => { const w = whereOf.get(t)!; return w.atStop && w.seq === where.seq; });
     const confidence = row === null ? UNPAIRED : oneStop ? PAIRED_AT_ONE_STOP : PAIRED;
     const note = (text: string): Evidence => ({ rule: 'LOC-07', note: text });
     const evidence = [note(`a Google Pay tap of $${tap.cents / 100}${tap.failed ? ' (a failed attempt)' : ''}, not an order payment${
       where.atStop ? where.meters === null ? ', at the time of this stop (no place recorded)' : `, ${distanceText(where.meters)} from this stop` : ''} (confidence ${confidence})`)];
     if (row !== null) evidence.push(note(`a fuel purchase at "${row.merchant}" on ${row.date} (card statement, SRC-13)`));
+    for (const d of doubts.get(payment) ?? []) evidence.push(note(d));
     if (where.camera) evidence.push(note('the camera showed the car moving at this tap, so it adds no stop'));
     // Step 10: one question for taps of one moment and place.
     const ask = where.ask && !asked.some((a) => Math.abs(a.time - tap.time) <= STOP_MS && haversineMeters(a.position!, tap.position!) <= STOP_METERS);

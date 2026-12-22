@@ -98,14 +98,17 @@ Matching, in the pipeline (LOC-07):
    test drops the user's own purchases at such a chain. Order payments are never fuel (D-88).
 4. A tap is **at a stop** when its time lies from 2 min before the stop's start to 2 min after its
    end, and its position (when it has one) is within 250 m of the stop (SEG-14).
-5. A tap **pairs** with a fuel row when its local date (user's time zone) is the row's date or one
-   day either side.
+5. **Pairing** is one row to one payment, only where there is no choice. Fuel taps within 2 min and
+   250 m are one payment. A row pairs with the only payment of its date (user's time zone), or, when
+   its date has none, with the only unclaimed one a day either side. Several candidates, or two rows
+   claiming one payment, pair nothing, and the evidence says so. The amount never breaks a tie: a
+   pre-authorization can be below the charge.
 6. **Fuel tap**: any tap that is not an order payment, at a pickup stop too. A refuel at the
    station where the user picks up is kept when it is outside the order window.
 7. **Mark**: every fuel tap gets a mark in the day view, on the stop that holds it, else at its own
    position: "F<n> Fuel payment <time>, about $N (Google Pay)", plus "fuel at <merchant> on <date>
    (card statement)" when paired. The merchant is shown as text.
-8. **Confidence**: paired, with a position, and the row's paired taps all at this one stop: 0.9.
+8. **Confidence**: paired, with a position, and every tap of the payment at this one stop: 0.9.
    Paired otherwise: 0.75. Unpaired: 0.7. Starting values for golden data.
 9. **Suggestion**: a stop with a fuel tap that is not home, has no order event within 2 min and lasts
    3 to 30 min gets "Gas station?" with LOC-07 as a source (LOC-04 b). LOC-04 (b)'s 15 min is too
@@ -123,7 +126,9 @@ local dates; a month holds tens of rows and a few hundred taps, so the cost is n
 
 ## 6. Edge cases
 
-- **Failed tap then a retry** at the same pump: two taps, one stop; step 8 counts stops, not taps.
+- **Failed tap then a retry** at the same pump: two taps, one payment (step 5).
+- **Two payments and one statement row** on a date (the other was not by this card, or was not fuel):
+  neither is paired; a false "card statement" line would feed a bulk-approvable suggestion.
 - **Late-evening purchase**: the statement date is a day off; the one-day window covers it.
 - **Summer time**: in July an `EST` 10:40 PM tap is 11:40 PM local, and an 11:30 PM one is
   00:30 local the next day. Step 5 takes the local date from the UTC instant, so it is right.

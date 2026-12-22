@@ -37,11 +37,28 @@ describe('LOC-07 fuel payments', () => {
     expect(s.evidence.every((e) => e.rule === 'LOC-07')).toBe(true);
     expect(items[2]).toMatchObject({ kind: 'stop', type: { value: 'stop' } });
   });
-  it('step 8: unpaired 0.7; paired with no place 0.75; a row whose taps lie at two places 0.75', () => {
+  it('step 8: unpaired 0.7; paired with no place 0.75', () => {
     const c = pair as unknown as Case;
     expect(run({ ...c, rows: [] }).fuel[0]).toMatchObject({ confidence: 0.7, row: null });
     expect(run(c, tapsOf(c).map((t) => ({ ...t, position: null }))).fuel[0]).toMatchObject({ atStop: true, confidence: 0.75 });
-    expect(run({ ...c, taps: [...c.taps, { minute: 1, x: 0, y: 0, cents: 200 }] }).fuel.map((f) => f.confidence)).toEqual([0.75, 0.75]);
+  });
+  it('step 5 (failure path): one row and two payments on its date pair with neither, whatever the amounts', () => {
+    const c = pair as unknown as Case;
+    const { fuel } = run({ ...c, taps: [...c.taps, { minute: 1, x: 0, y: 0, cents: 200 }] });
+    expect(fuel.map((f) => [f.row, f.confidence])).toEqual([[null, 0.7], [null, 0.7]]);
+    expect(fuel[0]!.evidence.map((e) => e.note).join()).toContain('could be any of 2 payments');
+  });
+  it('step 5: a failed tap and its retry are one payment; a payment on the row\'s date is preferred to one a day off', () => {
+    const c = pair as unknown as Case;
+    const retry = run({ ...c, taps: [...c.taps, { minute: 23, x: 6080, y: 0, cents: 7500 }] });
+    expect(retry.fuel.map((f) => f.confidence)).toEqual([0.9, 0.9]);
+    const nextDay = run({ ...c, taps: [...c.taps, { minute: 1440 + 22, x: 0, y: 0, cents: 7500 }] });
+    expect(nextDay.fuel.map((f) => f.row !== null)).toEqual([true, false]);
+  });
+  it('step 5: two rows that could only be the same payment pair with nothing', () => {
+    const c = pair as unknown as Case;
+    const { fuel } = run({ ...c, rows: [...c.rows!, { date: '2026-01-05', cents: 1000, merchant: 'OTHER' }] });
+    expect(fuel[0]).toMatchObject({ row: null, confidence: 0.7 });
   });
   it('step 5: a row a day off still pairs, two days off does not', () => {
     const c = pair as unknown as Case;
