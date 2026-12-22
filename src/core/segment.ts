@@ -756,6 +756,12 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
       const lastG = gPieces[gPieces.length - 1];
       if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silences.at(-1)?.open[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
+      // SEG-12: a question whose moment an answered stretch covers goes to the next stop piece of the halt, or the last one before a run (issue #306).
+      const stopPieces = piecesOf.filter((p) => !p.google);
+      for (const q of questions) {
+        const on = stopPieces.find((p) => p.end >= q.at) ?? stopPieces.at(-1);
+        if (on) q.at = Math.min(Math.max(q.at, on.start), on.end);
+      }
       let firstPiece = true;
       let haltId = haltCounter++;
       for (const p of piecesOf) {

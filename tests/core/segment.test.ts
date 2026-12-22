@@ -734,6 +734,12 @@ describe('rule details', () => {
     expect(drives('0 m, own car, inside a 40 min silence with no points')).toEqual([['drive', at(35), at(45), false]]);
     // Miles: the path from the car's place to the drive's end 8 km away and back to the car's place.
     for (const name of ['0 m, own car, 4 min into the silence', '0 m, own car, past a 2 min silence']) expect(trips(run(F, name))[0]!.distance!.value / 1000, name).toBeCloseTo(16, 1);
+    // One drive over two silences is one drive.
+    expect(drives('0 m, own car, one drive over two silences')).toEqual([['drive', at(12), at(60), true]]);
+    // The question about another drive stays, on the stop after the confirmed drive.
+    for (const [name, start] of [['0 m, own car into the next silence, whose drive has no answer', 45], ['0 m, own car, a drive with no answer from the end of the silence', 68]] as const) {
+      expect(stops(run(F, name))[1]!.reviews.map((r) => [r.rule, r.key.start]), name).toEqual([['SEG-12', at(start)]]);
+    }
     // A taxi changes nothing: the car stood.
     expect(drives('0 m, taxi, 4 min into the silence')).toEqual([]);
   });
