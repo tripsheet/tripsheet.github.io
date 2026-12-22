@@ -194,7 +194,9 @@ tap, or came at most 1 min before it.
   exact cents. The user's own purchase there shows it as well: in the statement's month all 40 taps of $51
   outside a pickup stop have a purchase at that chain on the statement the same day, while most of the 141 at
   a pickup stop cannot be on it (it has far fewer purchases there). So another card pays for the orders, as
-  expected of the DoorDash card. The statement check covers the $51 chain only.
+  expected of the DoorDash card. The statement check rests mostly on the $51 chain; four others have 3 to 5
+  purchases each. A chain can also mix: at the $11 one about half of the taps show the exact amount.
+- **Not a source of its own** (D-88): the taps are not used as evidence of store visits.
 - **Telling them from fuel.** All 8 fuel purchases of the statement's month have a whole-dollar tap on their
   date ($1, $2, $70, $75, $100), and none is in the order window, though 2 are at a pickup stop and one misses
   the window by about 1 min. Leaving out the fixed store amounts and the taps in the order window keeps 17 taps
