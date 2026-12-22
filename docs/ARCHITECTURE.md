@@ -8,7 +8,7 @@ GitHub Pages (static files)
         │ page code
         ▼
 ┌──────────────────────── Browser on the user's device ────────────────────────┐
-│  UI (React)  ─────────────  AI chat (tools over local data) ── model API (BYOK)│
+│  UI (React)  ─────────────  AI chat (question text, D-86) ── model API (later) │
 │      │                              │                                         │
 │      ▼                              ▼                                         │
 │  Web Worker: core pipeline (pure TypeScript)  ── shared client ── map services │
@@ -28,7 +28,7 @@ GitHub Pages (static files)
 | src/worker | The storage worker: holds the single-tab lock, opens SQLite and serves the page's requests (design 0020). The pipeline worker (`pipeline.worker.ts`, started by the storage worker; design 0060, STO-16) parses raw sources, keeps each file's parse result between runs (STO-11) and runs the pipeline, so the storage worker keeps reading and saving while a run goes on; it asks the storage worker for one raw row at a time and never touches a database. The same code (`compute.ts`) runs in the storage worker where a worker cannot start one | Thin glue around src/core and src/storage |
 | src/storage | SQLite on OPFS: vault, raw sources, working DB, import/export; `persist()` | Only layer that touches storage |
 | src/services | Shared client for external services | Rate limits, cache in the vault, usage policies |
-| src/ai | Assistant tools and model adapters | Read-only or propose-only tools |
+| src/ai | The assistant's question text and reply reader (design 0064) | Pure; the reply can only name an answer the app offers |
 | src/app | React UI | Untrusted text rendered as text only |
 
 Folders appear when the first code needs them; do not create empty structure ahead of time.
@@ -125,9 +125,11 @@ If a single user's history would exceed a policy, the fallback is a provider wit
   it never stores user data or a service's answer, and never touches cross-origin requests such as the map's.
   Cached files are not re-checked when served: overwriting them needs script already running in the origin.
 - No HTML from strings: React text rendering only. No `eval`.
-- The AI assistant gets read tools and propose tools; nothing changes until the user accepts. Tool
-  results are size-limited, and untrusted text (place names, notes) is delimited as data in prompts.
-- Only the data needed for a question leaves the browser; coordinates can be rounded.
+- The AI assistant has no tools (D-86, design 0064): it gets one text the user has seen, and may suggest only answers the
+  app already offers; nothing changes until the user accepts. Texts are size-limited, and untrusted text (store names) is
+  delimited as data.
+- Only the data needed for a question leaves the browser: no coordinates or addresses for the assistant, and vehicles and
+  files under neutral names. Map services get the positions their rows above name.
 - The repository and its issues are public: no real data, keys or personal details anywhere in git.
 
 ## Hosting
