@@ -176,6 +176,71 @@ Texts (examples invented):
 
 Never paste a real message, number or time here.
 
+## Card statement (American Express activity CSV)
+
+Design 0065; rules SRC-13, LOC-07. Documented from one real month (issue #25); never paste a real
+row here. Other banks are not read until a sample exists.
+
+The header is one line:
+
+```
+Date,Description,Amount,Extended Details,Appears On Your Statement As,Address,City/State,Zip Code,Country,Reference,Category
+```
+
+An invented fuel row (fields are quoted and `Extended Details` can hold line breaks):
+
+```
+01/05/2026,FUEL STOP 0123 SPRINGFIELD,42.17,"Pay at pump
+Store 0123",FUEL STOP 0123,1 MAIN ST,"SPRINGFIELD
+XX",00000,UNITED STATES,'320260060000000000',Transportation-Fuel
+```
+
+| Column | Meaning |
+| --- | --- |
+| `Date` | Purchase date, MM/DD/YYYY, no time. Can be one day off the local date for a late-evening purchase. |
+| `Description` | Merchant text. Unreliable: one chain appears as a bare "STORE"; sometimes a store number or city. |
+| `Amount` | Dollars with a dot. Payments and credits are negative. |
+| `Address`, `City/State`, `Zip Code` | The station's address for most fuel rows; for some a corporate or processor address. Not kept. |
+| `Reference` | Transaction reference; digits 2 to 8 encode a processing date (YYYYDDD) 0 to 3 days after the purchase. Used only to collapse overlapping files. |
+| `Category` | `Transportation-Fuel` selects every fuel row, with no false positive in the sample. There is no MCC column. |
+
+- No card number and no holder name; one file covers every card on the account.
+- The file holds every purchase, so only fuel rows are stored (SRC-13); the original is not kept.
+
+## Google Pay activity (Google My Activity, Takeout HTML)
+
+Design 0065; rules SRC-14, LOC-07. Documented from one real export (issue #25). A JSON form of
+the same export may exist; it is unchecked and not read.
+
+One HTML page, "My Activity History". Each entry is a `div` block with class `outer-cell`, titled
+`Google Pay`. Its text, with invented values:
+
+```
+Used Google Pay to attempt contactless payment at a place
+Mar 4, 2026, 6:05:09 PM EST
+Products: Google Pay
+Locations: At this place - From your Google Pay transaction
+Details: Estimated amount: 75,00 $
+```
+
+"this place" is a link `https://www.google.com/maps/search/?api=1&query=12.345678,-45.678901`.
+
+- **Kinds of entry**: "... contactless payment at a place" (almost all), "... contactless payment
+  that failed at a place", and a few "Used Google Pay in <merchant>" or "on <app>" for merchants
+  Google enriches (fast food, apps; never fuel in the sample).
+- **Time**: to the second, with U+202F before `AM`/`PM`. The label was `EST` on every entry, also in
+  summer: the time is UTC-5, one hour behind local time under daylight saving.
+- **Amount**: "Estimated amount", comma decimal, U+00A0 before `$`. At the pump it is the
+  pre-authorization, a round amount that differs by chain (for example $1, $2, $75, $100), not the
+  final charge. About 5% of entries have no amount.
+- **Place**: about 83% of entries carry the map link; the rest have no `Locations` line.
+- **No merchant, no category, no card.** Taps from every card in Google Pay are mixed; frequent
+  round amounts several times a day are likely the DoorDash card (unconfirmed).
+- **Size limit**: the export held exactly 2000 entries (about six months), so it looks capped. The
+  user exports every few months; overlapping exports are merged (SRC-07, SRC-14).
+- The Google Wallet `Transactions.json` from Takeout holds only enriched merchants and no fuel; it is
+  not read.
+
 ## Amazon Flex
 
 There is no export to read. Flex trips come from the user's marks: time ranges marked in bulk as Flex
