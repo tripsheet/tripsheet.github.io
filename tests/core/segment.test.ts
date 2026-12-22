@@ -312,6 +312,69 @@ describe('rule details', () => {
     expect(trips(items('a short drive trimmed by SEG-15, waiting for the SEG-12 answer')).map((x) => [x.awaiting, x.carryInMeters])).toEqual([['SEG-12', 0], [null, 0]]);
   });
 
+  it('SRC-07, SEG-05, SEG-04 a: a drive inside a pending stretch is never absorbed, so its miles reach no counted drive (issue #322)', () => {
+    const counted = (name: string, over: Partial<DayScenario> = {}) => trips(build({ ...fixture('SEG-05-short-movement', name), ...over }).items)
+      .map((t) => [t.awaiting, Math.round(t.distance!.value), Math.round(t.carryInMeters)]);
+    const short = 'a short drive inside a pending stretch (issue #322)';
+    expect(counted(short)).toEqual([['SRC-07', 450, 0], [null, 5000, 0]]);
+    // Answered, or the stretch elsewhere: absorbed as before, its miles in the next drive.
+    expect(counted(short, { pending: [] })).toEqual([[null, 5450, 450]]);
+    expect(counted(short, { pending: [[52, 58]] })).toEqual([[null, 5450, 450]]);
+    const loop = counted('a split loop inside a pending stretch (issue #322)');
+    expect(loop.map(([a]) => a)).toEqual(['SRC-07', 'SRC-07', null]);
+    expect(loop[2]).toEqual([null, 5000, 0]);
+    // An unsplit drive under 20 m carries no meters (SEG-04 a): still noise.
+    expect(counted('noise inside a pending stretch (issue #322)')).toEqual([[null, 5000, 0]]);
+  });
+
+  it('SRC-07, SEG-13 d: a short drive inside a pending stretch still does not hide a move across a dashcam silence (issues #307, #322)', () => {
+    const c = fixture('SEG-13-moved-short-drive', '3 km, a 3 min drive of 400 m');
+    const shape = (items: readonly Item[]) => items.map((i) => [i.kind, i.start, i.end, i.kind === 'trip' && i.distance ? Math.round(i.distance.value) : null]);
+    const open = build({ ...c, pending: [[0, 1000]] }).items;
+    expect(shape(open)).toEqual(shape(build(c).items));
+    expect(trips(open).every((t) => t.awaiting === 'SRC-07')).toBe(true);
+    // Between two Google stops of the silence: the stops are one again, and the move drives outside the stretch count as before.
+    const between = (x1: number, x2: number, from: number, meters: number): DayScenario => ({
+      car: [{ stand: 30 }, { off: 40, east: 3000 }, { stand: 20 }],
+      google: [{ visit: [from, 45], at: [x1, 0] }, { drive: [45, 48], from: [x1, 0], to: [x2, 0], meters }, { visit: [48, 60], at: [x2, 0] }],
+    });
+    for (const [sc, want] of [[between(0, -400, 30, 450), [3000]], [between(2000, 2400, 35, 400), [2000, 1000]]] as const) {
+      const waiting = build({ ...sc, pending: [[45, 48]] }).items;
+      expect(shape(waiting)).toEqual(shape(build(sc).items));
+      expect(trips(waiting).map((t) => [t.awaiting, Math.round(t.distance!.value)])).toEqual(want.map((m) => [null, m]));
+    }
+    // The same with a run on one side of the silence (issue #327).
+    const google = (x: number, to: number, from: number): DayScenario['google'] => [{ visit: [from, 35], at: [x, 0] }, { drive: [35, 38], from: [x, 0], to: [to, 0], meters: 450 }, { visit: [38, 50], at: [to, 0] }];
+    const runBefore: DayScenario = { car: [{ stand: 10 }, { drive: 10, east: 5000 }, { off: 40, east: 3000 }, { stand: 20 }], google: google(5000, 4600, 21) };
+    const runAfter: DayScenario = { car: [{ stand: 20 }, { off: 40, east: 3000 }, { drive: 10, east: 5000 }, { stand: 10 }], google: google(2600, 3000, 25) };
+    for (const sc of [runBefore, runAfter]) expect(shape(build({ ...sc, pending: [[35, 38]] }).items)).toEqual(shape(build(sc).items));
+    // No drive is made next to the run: the short drive stays and waits, and its 450 m do not reach the run.
+    const beside: DayScenario = { ...runAfter, google: google(0, 400, 21) };
+    const kept = trips(build({ ...beside, pending: [[35, 38]] }).items);
+    expect(kept.map((t) => t.awaiting)).toEqual(['SRC-07', null]);
+    expect(kept[1]!.carryInMeters).toBe(0);
+  });
+
+  it('SRC-07, SEG-05: a drive absorbed outside a pending stretch counts past the waiting drive, whole (issue #322)', () => {
+    const counted = (sc: DayScenario) => trips(build(sc).items).map((t) => [t.awaiting, Math.round(t.distance!.value), Math.round(t.carryInMeters)]);
+    const before: DayScenario = {
+      google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 13], from: [0, 0], to: [450, 0], meters: 450, points: false }, { visit: [13, 20], at: [450, 0] },
+        { drive: [20, 23], from: [450, 0], to: [900, 0], meters: 450, points: false }, { visit: [23, 40], at: [900, 0] },
+        { drive: [40, 50], from: [900, 0], to: [5900, 0], meters: 5000, points: false }, { visit: [50, 60], at: [5900, 0] }],
+      pending: [[19, 24]],
+    };
+    const got = counted(before);
+    expect(got.map(([a]) => a)).toEqual(['SRC-07', null]);
+    expect(got[0]![2]).toBe(0);
+    expect(got[1]).toEqual([null, 5450, 450]);
+    // The drive before the stop, measured to it, holds the absorbed 400 m; waiting, it holds none that count.
+    const raw = fixture('SEG-05-short-movement', 'the drive before is measured to the stop by raw positions (issue #314)');
+    expect(counted(raw).map((x) => x[2])).toEqual([0, 0]);
+    const first = trips(build(raw).items)[0]!;
+    const waits = counted({ ...raw, pending: [[(first.start - at(0)) / 60_000, (first.start - at(0)) / 60_000 + 1]] });
+    expect(waits.map(([a, , c]) => [a, c])).toEqual([['SRC-07', 0], [null, 400]]);
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);

@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, mergeStops, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -467,7 +467,7 @@ function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; ove
   return { ranges: kept, overlaps };
 }
 
-interface Block { kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence }
+interface Block { kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence; /** SRC-07 (issue #322): a silence's items built as if no file question were open; absent when none reaches it. */ settled?: WItem[] }
 
 const isDriveTrip = (i: WItem): i is WTrip => i.kind === 'trip' && i.mode === 'drive';
 
@@ -778,25 +778,29 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (p.google) {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
-          const items = buildGoogleRange({
-            start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
-            awaiting: new Set<number>(), kept: new Set(answered),
-            // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
-            ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
-          }, ctx);
-          for (const it of items) {
-            if (it.kind !== 'trip' || it.mode !== 'drive') continue;
-            if (first) {
-              // SEG-13 d: each drive of a stretch is a drive of the car, confidence 0.8, evidence both fixes and the distance.
-              if (!it.lost && it.evidence.every((e) => e.rule !== 'SEG-03')) it.confidence = Math.min(it.confidence, GOOGLE_CONFIDENCE);
-              for (const s of moved) it.evidence.push(evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
+          const google = (c: GoogleCtx): WItem[] => {
+            const items = buildGoogleRange({
+              start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
+              awaiting: new Set<number>(), kept: new Set(answered),
+              // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
+              ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
+            }, c);
+            for (const it of items) {
+              if (it.kind !== 'trip' || it.mode !== 'drive') continue;
+              if (first) {
+                // SEG-13 d: each drive of a stretch is a drive of the car, confidence 0.8, evidence both fixes and the distance.
+                if (!it.lost && it.evidence.every((e) => e.rule !== 'SEG-03')) it.confidence = Math.min(it.confidence, GOOGLE_CONFIDENCE);
+                for (const s of moved) it.evidence.push(evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
+              }
             }
-          }
-          for (const x of standing) {
-            const on = items.filter((it) => it.kind === 'trip' && it.activities.includes(x.idx));
-            standingReview(on.length > 0 ? on : items, x.answer, x.facts);
-          }
-          blocks.push({ kind: first ? 'silence' : 'answered', start: p.start, end: p.end, items, ...(first ? { silence: first } : {}) });
+            for (const x of standing) {
+              const on = items.filter((it) => it.kind === 'trip' && it.activities.includes(x.idx));
+              standingReview(on.length > 0 ? on : items, x.answer, x.facts);
+            }
+            return items;
+          };
+          const settled = first && inPending(ctx, p) ? google(settledCtx(ctx)) : null;
+          blocks.push({ kind: first ? 'silence' : 'answered', start: p.start, end: p.end, items: google(ctx), ...(first ? { silence: first } : {}), ...(settled ? { settled } : {}) });
           firstPiece = false;
           haltId = haltCounter++;
           continue;
@@ -968,16 +972,20 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
   };
 }
 
+/** SRC-07 (issue #322): the same facts read as if no file question were open. */
+const settledCtx = (ctx: GoogleCtx): GoogleCtx => ({ ...ctx, facts: { ...ctx.facts, stretches: [] } });
+
 /**
  * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb
  * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
  * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
+ * Read as if no SRC-07 question were open: a drive kept only because it waits (issue #322) does not explain the move either.
  */
-function onlyShortDrives(block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
-  const drives = block.items.filter(isDriveTrip);
+function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
+  const drives = items.filter(isDriveTrip);
   if (drives.length === 0 || prev?.kind !== 'stop' || next?.kind !== 'stop') return [];
   const out: WItem[] = [structuredClone(prev)];
-  for (const it of [...block.items, next]) append(out, structuredClone(it), block, ctx);
+  for (const it of [...items, next]) append(out, structuredClone(it), block, settledCtx(ctx));
   return out.some(isDriveTrip) ? [] : drives;
 }
 
@@ -987,10 +995,11 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
     let items = block.items;
     // SEG-13 d: a moved silence with no drive trip.
     if (block.kind === 'silence' && block.silence) {
+      if (block.settled) items = block.settled;
       const s = block.silence;
       const prev = out[out.length - 1];
       const next = blocks[bi + 1]?.items[0];
-      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(block, prev, next, ctx) : [];
+      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(items, block, prev, next, ctx) : [];
       if (short.length > 0) items = items.filter((i) => !short.some((t) => t === i));
       const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
@@ -1025,6 +1034,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
         if (gone) return farOpen ? [] : [drive];
         return gives === 'later' ? [drive, only] : [only, drive];
       };
+      let made = false;
       if (!items.some(isDriveTrip)) {
         const stops = items.filter((i): i is WStop => i.kind === 'stop');
         const posOf = (it: WItem | undefined, side: 'prev' | 'next'): LatLng | null =>
@@ -1063,9 +1073,12 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           }
           items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
+        made = items.some(isDriveTrip);
         // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
-        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; }
+        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; }
       }
+      // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
+      if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
     }
     for (const it of items) append(out, it, block, ctx);
   });
@@ -1137,11 +1150,12 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
 
 /**
  * SEG-05: an absorbed drive's meters, less what the drive into the stop already counts of them (issue #314), go to the
- * next drive trip anywhere after it; none: the stop is reviewed.
+ * next drive trip anywhere after it; none: the stop is reviewed. A drive waiting for an SRC-07 answer counts nowhere, so it
+ * neither takes these meters nor holds any of them (issue #322).
  */
 function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx): void {
   const into = items[i - 1];
-  const counted = stop.arrive && into?.kind === 'trip' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
+  const counted = stop.arrive && into?.kind === 'trip' && into.awaiting !== 'SRC-07' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
   if (Math.abs(counted) >= 1) {
     stop.carryMeters -= counted;
     stop.evidence.push(evidence('SEG-05', counted > 0
@@ -1149,7 +1163,7 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx)
       : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
-  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive');
+  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting !== 'SRC-07');
   if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
   stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
   stop.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(stop.carryMeters)} has no later drive trip to carry into.`, key: { start: stop.start, end: stop.end } });
@@ -1166,7 +1180,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
   for (const st of ctx.facts.stretches) {
     if (st.resolution !== 'pending') continue;
-    const over = (i: WItem) => i.start < st.end && i.end > st.start;
+    const over = (i: WItem) => overStretch(i, st);
     const drives = items.filter((i): i is WTrip => i.kind === 'trip' && i.mode === 'drive' && over(i));
     for (const t of drives) {
       t.awaiting = t.awaiting ?? 'SRC-07';
