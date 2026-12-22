@@ -3529,6 +3529,206 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "an absorbed drive before a waiting drive (issue #323)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      13
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      450,
+      0
+     ],
+     "meters": 450,
+     "points": false
+    },
+    {
+     "visit": [
+      13,
+      25
+     ],
+     "at": [
+      450,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      29.5
+     ],
+     "from": [
+      450,
+      0
+     ],
+     "to": [
+      880,
+      0
+     ],
+     "meters": 430,
+     "points": false
+    },
+    {
+     "visit": [
+      29.5,
+      60
+     ],
+     "at": [
+      880,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      880,
+      0
+     ],
+     "to": [
+      5880,
+      0
+     ],
+     "meters": 5000,
+     "points": false
+    },
+    {
+     "visit": [
+      70,
+      80
+     ],
+     "at": [
+      5880,
+      0
+     ]
+    }
+   ],
+   "carStart": 26,
+   "carAt": [
+    880,
+    0
+   ],
+   "car": [
+    {
+     "stand": 13.5
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "an absorbed drive after a waiting drive (issue #323)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 2500,
+     "points": false
+    },
+    {
+     "drive": [
+      21,
+      24
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      3400,
+      0
+     ],
+     "meters": 400,
+     "points": false
+    },
+    {
+     "visit": [
+      24,
+      40
+     ],
+     "at": [
+      3400,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      3400,
+      0
+     ],
+     "to": [
+      8400,
+      0
+     ],
+     "meters": 5000,
+     "points": false
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      8400,
+      0
+     ]
+    }
+   ],
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 14
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12"
+   ]
   }
  ]
 }

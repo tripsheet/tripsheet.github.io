@@ -319,11 +319,17 @@ describe('rule details', () => {
     // Measured by DIST-07 g over camera time: 430 m straight, not Google's 450.
     expect(counted()).toEqual([['SEG-12', 430, 0, 'SEG-12'], [null, 5000, 0, '']]);
     // Answered own car: absorbed as before, its miles in the next drive. Taxi: they count nowhere.
-    const answered = (answer: 'own_car' | 'taxi') => counted({ drives: [{ start: 10, end: 14.5, answer }] }).filter((t) => t[1] !== 0);
+    const answered = (answer: 'own_car' | 'taxi') => counted({ drives: [{ start: 10, end: 14.5, answer }] });
     expect(answered('own_car')).toEqual([[null, 5450, 450, '']]);
     expect(answered('taxi')).toEqual([[null, 5000, 0, '']]);
     // An unsplit drive under 20 m carries no meters (SEG-04 a): still noise, with no question.
     expect(trips(run('SEG-05-short-movement', 'noise waiting for the SEG-12 answer (issue #323)')).map((t) => [t.awaiting, t.carryInMeters])).toEqual([[null, 0]]);
+  });
+
+  it('SEG-05, SEG-12: a drive waiting for the SEG-12 answer neither takes nor holds the miles of an absorbed drive (issue #323)', () => {
+    const f = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #323)`)).map((t) => [t.awaiting, Math.round(t.carryInMeters)]);
+    expect(f('an absorbed drive before a waiting drive')).toEqual([['SEG-12', 0], [null, 450]]);
+    expect(f('an absorbed drive after a waiting drive')).toEqual([['SEG-12', 0], [null, 400]]);
   });
 
   it('SRC-07, SEG-05, SEG-04 a: a drive inside a pending stretch is never absorbed, so its miles reach no counted drive (issue #322)', () => {
