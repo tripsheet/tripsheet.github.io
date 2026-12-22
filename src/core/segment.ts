@@ -217,6 +217,8 @@ export interface WStop extends Stop {
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
   noMode: boolean; lost: boolean; meters: number | null;
+  /** SEG-05, SEG-12 c: a drive the user answered about; never absorbed into a stop. */
+  kept?: boolean;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
   /**
@@ -415,6 +417,10 @@ function growTrip(t: WTrip, start: number, end: number): void {
   if (start < t.start) { t.parts.unshift({ source: 'timeline', start, end: t.start }); t.start = start; }
 }
 
+/** SEG-13 b: a Google drive the silence cuts off: from a closed side it reaches at most 3 min in, so it is a drive over standing (SEG-12 c). */
+const cutOff = (s: Silence, a: TimeRange): boolean =>
+  (!s.open[0] && a.start < s.start && a.end <= s.start + CUT_MS) || (!s.open[1] && a.end > s.end && a.start >= s.end - CUT_MS);
+
 // ---- Build ----
 interface DashRange { start: number; end: number; period: number; first: number; last: number }
 
@@ -568,11 +574,12 @@ export function buildTimeline(input: BuildInput): Timeline {
         const meters = haversineMeters(a, b);
         const open: [boolean, boolean] = [h.prev !== null && k === h.prev.last, h.next !== null && k + 1 === h.next.first];
         // SEG-12 b answered "own car": the silence becomes a Google stretch.
-        const own = driveActs.some(({ a: d }) => d.start < b.time && d.end > a.time && answerFor(d)?.answer === 'own_car');
+        // A drive this silence cuts off is a SEG-12 c drive with a stretch of its own: it says nothing about the silence.
         const s: Silence = {
           start: a.time, end: b.time, before: { period: D.period, index: k }, after: { period: D.period, index: k + 1 },
-          open, meters, verdict: meters > MOVED_METERS || own ? 'moved' : 'not_moved',
+          open, meters, verdict: meters > MOVED_METERS ? 'moved' : 'not_moved',
         };
+        if (driveActs.some(({ a: d }) => d.start < s.end && d.end > s.start && !cutOff(s, d) && answerFor(d)?.answer === 'own_car')) s.verdict = 'moved';
         list.push({ s, k });
       }
       return list;
@@ -689,17 +696,15 @@ export function buildTimeline(input: BuildInput): Timeline {
       // SEG-12 b and c: Google drives with the camera saying the car stood.
       const overlapsRun = (a: { start: number; end: number }) =>
         (h.prev !== null && a.start < h.prev.end && a.end > h.prev.start) || (h.next !== null && a.start < h.next.end && a.end > h.next.start);
-      const silenceOf = (a: { start: number; end: number }) => sils.map(({ s }) => s).find((s) => {
-        if (a.start >= s.end || a.end <= s.start) return false;
-        if (!s.open[0] && a.start < s.start && a.end <= s.start + CUT_MS) return false; // SEG-13 b: cut off
-        if (!s.open[1] && a.end > s.end && a.start >= s.end - CUT_MS) return false;
-        return true;
-      });
+      const silenceOf = (a: TimeRange) => sils.map(({ s }) => s).find((s) => a.start < s.end && a.end > s.start && !cutOff(s, a));
       const questions: { at: number; review: Review }[] = [];
-      const gPieces: { start: number; end: number; silence?: Silence; standing?: { answer: DriveAnswer; facts: string[] } }[] = [];
+      // A Google stretch of the halt: the moved silences in it (none for a drive over standing alone) and the own-car answers over standing.
+      interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
+      let gPieces: GPiece[] = [];
+      const taken: TimeRange[] = []; // the answered drives already in a stretch
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
-      for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silence: s });
-      for (const { a } of driveActs) {
+      for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], answered: [], standing: [] });
+      for (const { a, idx } of driveActs) {
         if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const sil = silenceOf(a);
@@ -712,46 +717,69 @@ export function buildTimeline(input: BuildInput): Timeline {
         } else if (answered) {
           // (c) answered: the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
-          // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
-          const standing = answered.answer === 'own_car' ? { answer: answered, facts: fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1)) } : undefined;
-          if (e > s && !gPieces.some((g) => g.start < e && g.end > s)) gPieces.push({ start: s, end: e, ...(standing ? { standing } : {}) });
+          if (e <= s || taken.some((x) => x.start < e && x.end > s)) continue;
+          taken.push({ start: s, end: e });
+          if (answered.answer === 'own_car') {
+            // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).
+            // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
+            // The silence counts from its own start: the drive says when the car left, not SEG-13 e's departure.
+            const over = gPieces.filter((g) => Math.min(g.start, g.silences[0]?.start ?? g.start) < e && g.end > s);
+            const facts = fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
+            gPieces = gPieces.filter((g) => !over.includes(g));
+            gPieces.push({
+              start: Math.min(s, ...over.map((g) => g.start)), end: Math.max(e, ...over.map((g) => g.end)),
+              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing: [...over.flatMap((g) => g.standing), { idx, answer: answered, facts }],
+            });
+          } else {
+            // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).
+            let at = s;
+            for (const g of gPieces.filter((x) => x.start < e && x.end > s).sort((x, y) => x.start - y.start)) {
+              if (g.start > at) gPieces.push({ start: at, end: g.start, silences: [], answered: [idx], standing: [] });
+              at = g.end;
+            }
+            if (e > at) gPieces.push({ start: at, end: e, silences: [], answered: [idx], standing: [] });
+          }
         } else {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
         }
       }
       gPieces.sort((x, y) => x.start - y.start);
       // Pieces of the halt: stop pieces and Google stretches in between.
-      const piecesOf: { start: number; end: number; silence?: Silence; google?: boolean; standing?: { answer: DriveAnswer; facts: string[] } }[] = [];
+      const piecesOf: { start: number; end: number; google?: GPiece }[] = [];
       let at = hs;
       for (const g of gPieces) {
-        const openLeft = g.silence?.open[0] ?? false;
+        const openLeft = g.silences[0]?.open[0] ?? false;
         if (g.start > at || !openLeft) piecesOf.push({ start: at, end: Math.max(at, g.start) });
-        piecesOf.push({ ...g, google: true });
+        piecesOf.push({ start: g.start, end: g.end, google: g });
         at = g.end;
       }
       const lastG = gPieces[gPieces.length - 1];
-      if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silence?.open[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
+      if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silences.at(-1)?.open[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
       let firstPiece = true;
       let haltId = haltCounter++;
       for (const p of piecesOf) {
         if (p.google) {
-          const s = p.silence;
+          const { silences: moved, answered, standing } = p.google;
+          const first = moved[0], last = moved.at(-1);
           const items = buildGoogleRange({
-            start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: s ? !s.open[0] : false, rightClosed: s ? !s.open[1] : false,
-            awaiting: new Set<number>(),
+            start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
+            awaiting: new Set<number>(), kept: new Set(answered),
             // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
-            ...(s ? { rightFix: fx[s.after!.index]! } : {}),
+            ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
           }, ctx);
           for (const it of items) {
             if (it.kind !== 'trip' || it.mode !== 'drive') continue;
-            if (s) {
+            if (first) {
               // SEG-13 d: each drive of a stretch is a drive of the car, confidence 0.8, evidence both fixes and the distance.
               if (!it.lost && it.evidence.every((e) => e.rule !== 'SEG-03')) it.confidence = Math.min(it.confidence, GOOGLE_CONFIDENCE);
-              it.evidence.push(evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
+              for (const s of moved) it.evidence.push(evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} between fixes ${fmtPos(fx[s.before!.index]!)} and ${fmtPos(fx[s.after!.index]!)}`));
             }
           }
-          if (p.standing) standingReview(items, p.standing.answer, p.standing.facts);
-          blocks.push({ kind: s ? 'silence' : 'answered', start: p.start, end: p.end, items, ...(s ? { silence: s } : {}) });
+          for (const x of standing) {
+            const on = items.filter((it) => it.kind === 'trip' && it.activities.includes(x.idx));
+            standingReview(on.length > 0 ? on : items, x.answer, x.facts);
+          }
+          blocks.push({ kind: first ? 'silence' : 'answered', start: p.start, end: p.end, items, ...(first ? { silence: first } : {}) });
           firstPiece = false;
           haltId = haltCounter++;
           continue;
@@ -759,7 +787,9 @@ export function buildTimeline(input: BuildInput): Timeline {
         // A stop piece, with Google walks and the like inside it as trips of the same halt (SEG-11 b).
         const startsAfterRun = firstPiece && h.prev !== null && p.start === h.prev.extEnd;
         // SEG-14 b: the standing fix is looked for inside the stop piece only, never in the run after it.
-        const pFrom = Math.min(D.last, idxAtOrAfter(p.start));
+        // A piece that starts and ends inside a moved silence (an answered drive ended there, the car left later) has no fix: the car is at the last fix before it.
+        const inside = sils.find(({ s }) => s.verdict === 'moved' && p.start > s.start && p.end < s.end);
+        const pFrom = inside ? inside.k : Math.min(D.last, idxAtOrAfter(p.start));
         const pTo = Math.max(pFrom, Math.min(D.last, lowerBoundBy(fx, p.end + 1, (f) => f.time) - 1));
         const fixAt = startsAfterRun && arrival ? arrival : fx[standingFix(fx, pFrom, pTo)]!;
         const pos: LatLng = { lat: fixAt.lat, lng: fixAt.lng };
@@ -806,10 +836,11 @@ export function buildTimeline(input: BuildInput): Timeline {
         // SEG-13 e: the standing before a silence belongs to this stop, with evidence of where the departure was placed.
         for (const { s } of sils) {
           const d = departures.get(s);
-          if (!d || s.start < p.start || d.at > p.end) continue;
-          const target = stopAt(s.start);
+          if (!d || d.at <= p.start || d.at > p.end) continue;
+          const from = Math.max(s.start, p.start); // an answered drive may have used the silence's first minutes
+          const target = stopAt(from);
           target.confidence = Math.min(target.confidence, SILENCE_STOP_CONFIDENCE);
-          target.evidence.push(evidence('SEG-13', `the car stood at ${d.known ? 'the known place' : 'a place'} ${fmtPos(d.last)} until it left: ${Math.round((d.at - s.start) / MINUTE_MS)} min of the silence belong to the stop; the departure was placed by ${d.why} ${fmtPos(d.vertex)}`));
+          target.evidence.push(evidence('SEG-13', `the car stood at ${d.known ? 'the known place' : 'a place'} ${fmtPos(d.last)} until it left: ${Math.round((d.at - from) / MINUTE_MS)} min of the silence belong to the stop; the departure was placed by ${d.why} ${fmtPos(d.vertex)}`));
         }
         for (const q of questions) {
           if (q.at < p.start || q.at > p.end) continue;
@@ -974,7 +1005,7 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           else if (pl && pr) {
             const from = items.length > 0 ? (items[0] as WTrip).from : pl;
             const to = items.length > 0 ? (items[items.length - 1] as WTrip).to : pr;
-            items = [mk(block.start, s.end, from, to)];
+            items = [mk(block.start, block.end, from, to)];
           }
         } else if (stops.length === 1 && pl && pr) {
           // SEG-13 d: the car moved, so a drive joins the Google stop to the dashcam side farther from it; an open far side keeps the stop alone.
@@ -986,8 +1017,8 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
             else if (block.start === only.start && haversineMeters(pl, only.position.value) > 0) items = seamDriveAt(only, 'later', pl, openR);
             else items = [mk(block.start, only.start, pl, only.position.value), only];
           } else if (openR) items = [only];
-          else if (only.end === s.end && haversineMeters(pr, only.position.value) > 0) items = seamDriveAt(only, 'earlier', pr, openL);
-          else items = [only, mk(only.end, s.end, only.position.value, pr)];
+          else if (only.end === block.end && haversineMeters(pr, only.position.value) > 0) items = seamDriveAt(only, 'earlier', pr, openL);
+          else items = [only, mk(only.end, block.end, only.position.value, pr)];
         } else if (stops.length >= 2) {
           const first = stops[0]!, last = stops[stops.length - 1]!;
           const a = items.indexOf(first), b = items.indexOf(last);

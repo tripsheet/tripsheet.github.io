@@ -86,6 +86,8 @@ export interface RangeSpec {
   leftClosed: boolean; rightClosed: boolean;
   /** SEG-12 a: activities (by index) whose drive waits for an answer. */
   awaiting: ReadonlySet<number>;
+  /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
+  kept?: ReadonlySet<number>;
   /** SEG-13 b (D-43): the dashcam fix at the right side of the range, where the camera starts up; a Google stop that reaches it from over 150 m away ends 3 min before it. */
   rightFix?: LatLng;
 }
@@ -286,6 +288,7 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
   if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
+  if (t.kept) return null; // SEG-12 c: the user said this drive happened (issue #304)
   // SEG-05: a drive between two stops that each hold an order event stays a trip, whatever its length (D-42, issue #98).
   if (t.mode === 'drive') {
     const hA = holdsEvent(ctx, a, t, 'start'), hB = holdsEvent(ctx, b, t, 'end');
@@ -549,6 +552,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     confidence: c.lost || c.awaiting ? REVIEW_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
     reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
+    ...(spec.kept?.has(c.idx) ? { kept: true } : {}),
   });
   // SEG-12: the one place that records an own-car answer; VEH-04 reads it so such a drive is never silently taxi.
   const withAnswer = (t: WTrip, c: ActC): WTrip => { if (c.ownCar) t.evidence.push(ev('SEG-12', SEG12_ANSWERED)); return t; };
@@ -576,6 +580,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
         last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
         last.reviews.push(...trip.reviews);
         last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
+        if (trip.kept) last.kept = true;
         continue;
       }
       seq.push(stopFor(last.end, last.to, 'the end of the activity'));

@@ -699,6 +699,41 @@ describe('rule details', () => {
     expect(trips(run('SEG-12-standing-drive', 'own car'))[0]!.mode).toBe('drive');
   });
 
+  it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
+    const F = 'SEG-12-drive-into-silence';
+    const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);
+    // Own car: the drive and the moved silence are one stretch, so the move is not a second drive.
+    expect(span('3 km, own car')).toEqual([['drive', at(12), at(32)]]);
+    expect(span('0 m, own car')).toEqual([['drive', at(12), at(32)]]);
+    expect(span('3 km, own car, the drive starts at the end of the silence')).toEqual([['drive', at(48), at(68)]]);
+    // Taxi or other: the car moved by itself too, so the silence keeps its time and its reviewed drive.
+    expect(span('3 km, taxi')).toEqual([['taxi', at(12), at(30)], ['drive', at(30), at(50)]]);
+    expect(span('3 km, other')).toEqual([['other', at(12), at(30)], ['drive', at(30), at(50)]]);
+    expect(span('0 m, taxi')).toEqual([['taxi', at(12), at(32)]]);
+    // Miles: the own car's 3 km counts once, on the answered drive; after a taxi only the car's own move counts.
+    const km = (name: string) => trips(run(F, name)).map((t) => (t.distance === null ? null : Math.round(t.distance.value / 100) / 10));
+    expect(km('3 km, own car')).toEqual([3]);
+    expect(km('3 km, own car, the drive starts at the end of the silence')).toEqual([3]);
+    expect(km('3 km, own car, a 40 min silence')).toEqual([3]);
+    expect(km('3 km, taxi')).toEqual([null, 3]);
+    expect(km('3 km, taxi, 4 min of it before the silence')).toEqual([null, 3]);
+    // SEG-05 never absorbs an answered drive, so the car's move is not lost with it.
+    for (const name of ['3 km, own car, a 4 min drive of 400 m', '3 km, own car, a 4 min drive of 400 m, then a visit', '3 km, own car, a 4 min drive of 400 m at the end of the silence']) expect(km(name), name).toEqual([3]);
+    // REV-07 (b): each answer's item sits on its own drive.
+    expect(trips(run(F, '3 km, two own car drives at both ends')).map((t) => t.reviews.filter((r) => r.rule === 'REV-07').map((r) => r.key.start))).toEqual([[at(12)], [at(48)]]);
+  });
+
+  it('SEG-12 c, SEG-13 e: after a taxi the car stands where the camera last saw it until it leaves', () => {
+    const items = run('SEG-12-drive-into-silence', '3 km, taxi, the car left 25 min into the silence');
+    const waiting = stops(items)[1]!;
+    expect(waiting.start).toBe(at(32));
+    // 3 km at 25 mph (4.5 min) before the first fix at minute 70.
+    expect(waiting.end).toBeGreaterThan(at(65));
+    expect(waiting.end).toBeLessThan(at(66));
+    expect(waiting.evidence.some((e) => e.rule === 'SEG-13' && e.note.includes('until it left'))).toBe(true);
+    expect(haversineMeters(waiting.position.value, plane(0, 0))).toBeLessThan(1);
+  });
+
   it('SEG-12 and D-37: the time between two dashcam files is Google time; its drive is plain', () => {
     const tl = build(fixture('SEG-12-file-gap', 'two files 2 h apart'));
     expect(tl.dashcamTime.length).toBe(2);
