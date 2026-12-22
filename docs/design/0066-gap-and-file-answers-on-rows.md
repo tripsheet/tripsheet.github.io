@@ -24,19 +24,23 @@ would have to survive every merge, split and absorption after the point where th
 a span needs none of that, because the final items tile time (SEG-01).
 
 - `buildTimeline` returns `answerSpans`: `{ start, end, answer, made }`, `made` being the trip mode
-  the answer gave, or `stop`. Three places add one:
+  the answer gave, or `stop`. Four places add one:
   1. `buildGoogleRange`, for each answered Google drive: cases (a) and (c), (b) answered own car,
      a drive over a whole standing range, and a drive outside dashcam time;
   2. case (b) answered taxi or other: the silence, `stop` (the stop stays, the question is closed);
-  3. a camera run a taxi or other answer applies to (REV-07 c).
+  3. case (c) whose piece is dropped because another Google stretch holds its time: `stop` (the
+     answer only closes the question there);
+  4. a camera run a taxi or other answer applies to (REV-07 c).
 - `mergeTimelines` puts the deciding answer's range on the stretch (`ConflictStretch.answer`).
 - `answerRows(items, spans, stretches)` (src/core/answer-rows.ts), the pipeline's last step, gives
   one `{ kind, start, end, seq }` per applied answer; `start` and `end` are its vault key.
   - SEG-12: the first item of the kind made that shares time with the span; with none (SEG-05
-    absorbed the trip), the first item there. Several spans: the earliest row.
+    absorbed the trip, or VEH-03 changed its mode), the first trip there, else the first item.
+    Several spans: the best match wins, then the earliest row.
   - SRC-07: the stretch's first drive trip, else its first item: where the open item was.
 - Worker: `undoRows` places the two kinds by `answerRows`. The UI block of design 0052 shows them;
-  it skips an answer whose Undo an open REV-07 item on the row already has.
+  it skips an answer whose Undo an open REV-07 item on the row already has (`undoHidden`,
+  src/app/rowAnswers.ts).
 - `PIPELINE_VERSION` 26 → 27: the output changes. No vault change, no new table.
 
 STO-09: `sameOutcome` ignores the rows of `stretches` answers, as it ignores answered stretches: the
@@ -50,8 +54,10 @@ file that lost must stay removable.
 - **Saved but not applied yet** (STO-16): the open item shows it; a changed answer keeps its row,
   marked as pending.
 - **An answer that matches nothing** (an activity re-segmented by a new export): no row.
-- **An own-car answer whose Google drive reaches at most 3 min into the silence** (SEG-13 b cuts it
-  off): no drive is built from it, so no row. Such a drive never asks the question.
+- **A drive over recorded standing that reaches at most 3 min into a moved silence**: it asks the
+  case (c) question, but its answered piece is dropped because the silence's stretch holds part of
+  its time. The answer is on the stop. That the drive is then not built is an older bug (#304), not
+  changed here.
 
 ## 5. Tests
 

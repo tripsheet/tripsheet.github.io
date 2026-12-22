@@ -45,6 +45,19 @@ describe('answerRows, SEG-12', () => {
     expect(shown({ ...own, drives: [{ start: 18, end: 35, answer: 'taxi' }] })).toEqual([]);
     expect(shown({ ...pick(notMoved, '0.4 mi is nothing'), drives: [{ start: 15, end: 35, answer: 'taxi' }] })).toEqual([]);
   });
+  it('several spans, the first absorbed into a stop: the trip a later span made wins over that stop', () => {
+    const sc: DayScenario = { car: [{ stand: 3 }, { off: 12, file: true }, { stand: 10 }], carStart: 6, google: [{ drive: [2, 15], from: [0, 0], to: [8000, 0] }] };
+    expect(shown({ ...sc, drives: [{ start: 2, end: 15, answer: 'taxi' }] })).toEqual(['taxi']);
+    expect(shown({ ...sc, drives: [{ start: 2, end: 15, answer: 'own_car' }] })).toEqual(['drive']);
+  });
+  it('(c) an answer whose piece another Google stretch holds: the stop whose question it closed', () => {
+    const sc: DayScenario = { car: [{ stand: 30 }, { off: 20, east: 3000 }, { stand: 20 }], google: [{ drive: [12, 32], from: [0, 0], to: [8000, 0] }] };
+    for (const answer of ['own_car', 'taxi', 'other'] as const) expect(shown({ ...sc, drives: [{ start: 12, end: 32, answer }] })).toEqual(['stop']);
+  });
+  it('a drive another rule gave a new mode: the trip, not the stop before it', () => {
+    const items = [{ kind: 'stop', start: 0, end: 100 }, { kind: 'trip', mode: 'taxi', start: 100, end: 200 }] as unknown as Item[];
+    expect(answerRows(items, [{ start: 90, end: 200, answer: { start: 1, end: 2 }, made: 'drive' }], [])[0]!.seq).toBe(1);
+  });
   it('a trip that was absorbed later: the item that holds its time', () => {
     const items = [{ kind: 'stop', start: 0, end: 100 }, { kind: 'trip', mode: 'walk', start: 100, end: 200 }, { kind: 'stop', start: 200, end: 300 }] as unknown as Item[];
     expect(answerRows(items, [{ start: 220, end: 240, answer: { start: 1, end: 2 }, made: 'taxi' }], [])).toEqual([{ kind: 'drives', start: 1, end: 2, seq: 2 }]);

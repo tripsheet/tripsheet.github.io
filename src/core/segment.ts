@@ -719,6 +719,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
           const standing = answered.answer === 'own_car' ? { answer: answered, facts: fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1)) } : undefined;
           if (e > s && !gPieces.some((g) => g.start < e && g.end > s)) gPieces.push({ start: s, end: e, ...(standing ? { standing } : {}) });
+          else ctx.answerSpans.push({ start: s, end: e, answer: answered, made: 'stop' }); // REV-05: another piece holds the time; the answer only closes the question on the stop
         } else {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
         }
