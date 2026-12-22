@@ -229,7 +229,7 @@ describe('DIST-09 the drawn route of a saved answer (issue #266)', () => {
 
 describe('DIST-09 after an absorbed drive (SEG-05, issue #314)', () => {
   it('routes from where the absorbed drive ended and adds its meters; the answer keeps the stop', () => {
-    const from: Stop = { ...stop(0, 0, 10), leave: { ...plane(400, 0), time: T0 + 5 * MIN } };
+    const from: Stop = { ...stop(0, 0, 10), leave: plane(400, 0) };
     const plan = roadPlan({ ...trip(10, 20, 3000), carryInMeters: 400 }, from, stop(20, 3000, 30), pts([]), [])!;
     expect(plan.path).toContain(`/${plane(400, 0).lng.toFixed(5)},`);
     expect(plan).toMatchObject({ from: plane(0, 0), carry: 400 });

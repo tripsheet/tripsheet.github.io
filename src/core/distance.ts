@@ -134,9 +134,7 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
 export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx): number {
   if (t.distance === null) return 0;
   const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
-  // The parent's end (DIST-05) moves only with its last part.
-  const whole = t.whole && t.end >= t.whole.end ? { ...t.whole, to: arrive } : t.whole;
-  const short = measureTrip({ ...t, ...(whole ? { whole } : {}) }, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
+  const short = measureTrip(t, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
   const past = t.distance.value - short;
   return google ? Math.max(0, past) : past;
 }

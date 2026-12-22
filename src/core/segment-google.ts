@@ -218,7 +218,7 @@ export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
   const ca = absorbed > 0 || a.carryMeters > 0, cb = absorbed > 0 || b.carryMeters > 0;
   if (ca || cb) {
     const arrive = ca ? a.arrive ?? (keep === b ? a.position.value : undefined) : keep === a ? undefined : b.arrive;
-    const leave = cb ? b.leave ?? (keep === a ? { ...b.position.value, time: b.start } : undefined) : keep === b ? undefined : a.leave;
+    const leave = cb ? b.leave ?? (keep === a ? b.position.value : undefined) : keep === b ? undefined : a.leave;
     if (arrive) a.arrive = arrive; else delete a.arrive;
     if (leave) a.leave = leave; else delete a.leave;
   }
@@ -449,6 +449,11 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       if (rule !== null) {
         out.pop();
         const absorbed = last.mode === 'drive' && rule === 'SEG-05' ? last.meters ?? haversineMeters(before.leave ?? before.position.value, s.position.value) : 0;
+        // DIST-05 (issue #316): the earliest absorbed piece keeps the parent's start, the latest its end. By time: stitching absorbs pieces before the event pass does.
+        if (last.whole) {
+          if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: before.leave ?? before.position.value };
+          if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: s.arrive ?? s.position.value };
+        }
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         mergeStops(before, s, absorbed);
         return;
