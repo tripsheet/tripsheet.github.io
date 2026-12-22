@@ -238,6 +238,8 @@ Details: Estimated amount: 75,00 $
   round amounts several times a day are likely the DoorDash card (unconfirmed).
 - **Size limit**: the export held exactly 2000 entries (about six months), so it looks capped. The
   user exports every few months; overlapping exports are merged (SRC-07, SRC-14).
+- **What is stored** (D-87, SRC-14): only taps with a whole-dollar amount, as time, amount, place and
+  failed flag; the original file and every other entry are dropped at import.
 - The Google Wallet `Transactions.json` from Takeout holds only enriched merchants and no fuel; it is
   not read.
 
