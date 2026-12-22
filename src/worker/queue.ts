@@ -10,7 +10,8 @@ import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
 import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
-import type { HomeResult } from '../core/places';
+import { haversineMeters } from '../core/geo';
+import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
 import type { Registry } from '../core/venues';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
@@ -28,7 +29,6 @@ const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'fl
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
-const HOME_RADIUS_METERS = 150; // LOC-01
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07']);
 const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
@@ -231,6 +231,14 @@ function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): Stor
   return cats.filter((_, k) => targets[k]! < 0);
 }
 
+/** LOC-01 (issue #291): the stored home labels within 150 m of a home label, newest first: the same home, which an answer replaces. Homes farther away are other homes (D-38). */
+function sameHome(stored: readonly StoredRow[], home: PlaceLabel): StoredRow[] {
+  return stored.filter((s) => {
+    const l = s.value as PlaceLabel;
+    return s.kind === 'labels' && l.kind === 'home' && haversineMeters(l.center, home.center) <= HOME_RADIUS_METERS;
+  });
+}
+
 /** Design 0027, section 5: every open review item with its day, offers and approve, the stored answers and the weekly counts. */
 export function buildQueue(input: QueueInput): QueueIndex {
   const { items, days } = input;
@@ -271,7 +279,9 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // DIST-09, D-32: the distance items of a trip that offers Road distance, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && (ROAD_RULES.has(r.rule) || r.road !== undefined) ? seq : null;
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
-    const answered = waiting.size === 0 ? null : answers.offers.map((o) => waiting.get(`${o.kind}/${answerKey(o.kind, o.value as AnswerTypes[typeof o.kind])}`)).find((a) => a !== undefined) ?? null;
+    // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
+    const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
+    const answered = waiting.size === 0 ? null : answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined) ?? null;
     const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
@@ -387,6 +397,14 @@ export async function applyAnswer(
     const named = new Set(readItems(work).flatMap((it) => (it.kind === 'stop' ? it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)) : [])));
     if (placed.some((s) => s === '' || s.length > MAX_NAME_CHARS || !named.has(s))) throw new Error('This store is not on any stop now. Reload the list.');
   }
+  // LOC-01 (issue #291): a home label replaces the stored home labels at its place. It keeps the newest one's id, so an Undo already on screen still finds it.
+  const homes = put.filter((p) => p.kind === 'labels' && p.value.kind === 'home');
+  const storedLabels = homes.length > 0 ? readAnswers(vault, ['labels']) : [];
+  const replacedHomes = homes.flatMap((p) => {
+    const same = sameHome(storedLabels, p.value as unknown as PlaceLabel);
+    if (same.length > 0) p.value = { ...p.value, id: same[0]!.key };
+    return same;
+  });
   const remove = req.remove.map((r: unknown): { kind: AnswerKind; key: string } => {
     // DIST-09: a road answer is removed here (Undo, Keep the current distance) and only stored by acceptRoad (src/worker/road.ts).
     if (!isObject(r) || !(written(r.kind) || r.kind === 'roads') || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
@@ -448,7 +466,7 @@ export async function applyAnswer(
   const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
-    for (const r of [...remove, ...exclusive]) deleteAnswer(vault, r.kind, r.key);
+    for (const r of [...remove, ...exclusive, ...replacedHomes]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
     // never an answer that still matches another trip; all deletes run before any put.
     const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });
