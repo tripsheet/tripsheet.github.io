@@ -21,19 +21,19 @@ const stop = (start: number, end: number, position: { lat: number; lng: number }
   kind: 'stop', start, end, type: { value: 'stop', confidence: 1, evidence: [], place: null }, position: { value: position, confidence: 1, evidence: [], source: 'dashcam_fix' },
   events: [], reviews: [], confidence: 1, evidence: [], offerPoint: false, personal: null, visit: null, ...extra,
 }) as unknown as Item;
-const trip = (start: number, end: number): Item => ({
+const trip = (start: number, end: number, category = 'between_orders'): Item => ({
   kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null, vehicle: null, chain: null,
-  category: { value: 'between_orders', confidence: 1, evidence: [] }, distance: { value: 1000, confidence: 1, evidence: [], source: 'line' }, reviews: [], confidence: 1, evidence: [],
+  category: { value: category, confidence: 1, evidence: [] }, distance: { value: 1000, confidence: 1, evidence: [], source: 'line' }, reviews: [], confidence: 1, evidence: [],
 }) as unknown as Item;
 const reviewOf = (rule: string): Review => ({ rule, question: `q ${rule}`, key: { start: at(9), end: at(9, 6), position: A } });
 const osm = (p: { lat: number; lng: number }, id = 7) => JSON.stringify({ version: 0.6, elements: [{ type: 'node', id, lat: p.lat + 0.0003, lon: p.lng, tags: { amenity: 'fuel', name: 'Imaginary Fuel' } }] });
 
 let vault: Database, work: Database, now: number, computedAt = 1000;
 /** Writes the day; every stored answer counts as applied, as after a run. */
-const write = (extraA: object = {}): void => {
-  const items = [stop(at(0), at(8), { lat: 41, lng: -91 }), trip(at(8), at(9)), stop(at(9), at(9, 6), A, extraA), trip(at(9, 6), at(10)), stop(at(10), at(10, 5), B), trip(at(10, 5), at(11)), stop(at(11), at(20), { lat: 41, lng: -91 })];
+const write = (extraA: object = {}, tripIn = 'between_orders', visits: { placeId: string }[] = []): void => {
+  const items = [stop(at(0), at(8), { lat: 41, lng: -91 }), trip(at(8), at(9), tripIn), stop(at(9), at(9, 6), A, extraA), trip(at(9, 6), at(10)), stop(at(10), at(10, 5), B), trip(at(10, 5), at(11)), stop(at(11), at(20), { lat: 41, lng: -91 })];
   const home = { homes: [], warnings: [], reviews: [] };
-  writeWork(work, { items, home, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
+  writeWork(work, { items, home, timeline: { unattached: [] }, facts: { visits } } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
 };
 beforeEach(async () => {
   vault = await memoryDb(); work = await memoryDb();
@@ -96,13 +96,17 @@ describe('LOC-04 (c) tiles', () => {
     let n = 0;
     const failure = await lookUp(async (u) => (n++ === 0 ? new Response(JSON.stringify({ elements: [], remark: 'runtime error: timed out' })) : both(u)));
     expect(failure?.kind).toBe('bad-answer');
+    const ask = vi.fn();
+    expect(await lookupTiles([fuelPath(B)], ask, () => {}, new AbortController().signal, new Map([[fuelPath(B), failure!]]))).toBe(failure); // a loop started again skips it and still reports it
+    expect(ask).not.toHaveBeenCalled();
     expect(queue().gasTiles).toEqual([fuelPath(B)]);
     expect(gasItems()).toHaveLength(1);
   });
   it('readFuel: an area by its center, untrusted names cleaned, malformed answers refused', () => {
-    const way = { type: 'way', id: 5, center: { lat: 40, lon: -90 }, tags: { name: ' Fuel\u202e \n Co ' } };
-    expect(readFuel(JSON.stringify({ elements: [way] }))).toEqual([{ id: 'way/5', name: 'Fuel Co', position: { lat: 40, lng: -90 } }]);
-    for (const t of ['x', '[]', '{}', '{"elements":[{"type":"node","id":"1"}]}', '{"elements":[{"type":"node","id":1,"lat":"a","lon":2}]}']) expect(readFuel(t)).toBeNull();
+    const way = { type: 'way', id: 5, center: { lat: 40, lon: -90 }, tags: { amenity: 'fuel', name: ' Fuel\u202e\u061c \n Co ' } };
+    const bench = { type: 'node', id: 6, lat: 40, lon: -90, tags: { amenity: 'bench' } };
+    expect(readFuel(JSON.stringify({ elements: [way, bench] }))).toEqual([{ id: 'way/5', name: 'Fuel Co', position: { lat: 40, lng: -90 } }]);
+    for (const t of ['x', '[]', '{}', '{"elements":[{"type":"node","id":"1"}]}', '{"elements":[{"type":"node","id":1,"lat":"a","lon":2,"tags":{"amenity":"fuel"}}]}']) expect(readFuel(t)).toBeNull();
   });
 });
 
@@ -154,6 +158,31 @@ describe('LOC-04 (d), (e) answers', () => {
     expect(gasItems().map((i) => i.seq)).toEqual([2, 4]);
     putAnswer(vault, 'kept', { rule: 'CAN-07', start: at(9), end: at(9, 6), position: A });
     expect(gasItems().map((i) => i.seq)).toEqual([4]);
+  });
+  it('REV-06: never approved in bulk where the answer could add deductible miles; it can still be tapped', () => {
+    write({}, 'commute_to_dash');
+    expect(gasItems().map((i) => [i.seq, i.approve !== null, i.offers.length])).toEqual([[2, false, 2], [4, true, 2]]);
+  });
+  it('a saved answer keeps its item when its source is gone, so "Leave as computed" cannot be approved over it', async () => {
+    write({ reviews: [reviewOf('CAN-01')] });
+    await save([queue().items.find((i) => i.seq === 2)!.offers[0]!]);
+    vault.exec('DELETE FROM service_cache');
+    expect(queue().items.find((i) => i.seq === 2)).toMatchObject({ rule: 'CAN-01', approve: null, answered: { kind: 'gas' } });
+  });
+  it('"Waiting" and "Cancelled order" silence the suggestion too', () => {
+    putAnswer(vault, 'kept', { rule: 'CAN-07', start: at(9), end: at(9, 6), position: A, waiting: true });
+    putAnswer(vault, 'categories', { start: at(9, 6), end: at(10), category: 'cancelled_order' });
+    expect(gasItems()).toEqual([]);
+  });
+  it('STO-13: a stop before the history cutoff asks nothing and suggests nothing', () => {
+    vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('historyCutoff', ?)", bind: [JSON.stringify({ date: '2027-01-01', removedAt: 1 })] });
+    vault.exec('DELETE FROM service_cache');
+    expect(queue()).toMatchObject({ gasTiles: [], items: [] });
+  });
+  it('the Google visit\'s place id reaches the stored answer', async () => {
+    write({ visit: 0 }, 'between_orders', [{ placeId: 'g1' }]);
+    await save([gasItems()[0]!.approve!]);
+    expect(readAnswers(vault, ['gas'])[0]!.value).toMatchObject({ placeId: 'g1' });
   });
   it('failure path: a "Not a gas station" answer without a position is refused and nothing is stored', async () => {
     await expect(save([{ kind: 'kept', value: { rule: 'LOC-04', start: at(9), end: at(9, 6) } }])).rejects.toThrow('wrong shape');

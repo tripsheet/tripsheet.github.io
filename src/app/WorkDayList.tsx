@@ -8,6 +8,7 @@ import { describe, ItemAnswers } from './ItemAnswers';
 import { controlHidden, stopAnswerText } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
+import { OsmCredit, fromOsm } from './OsmCredit';
 import { pendingNote } from './pendingText';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
@@ -126,8 +127,8 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const rules = [...new Set(why.map((e) => e.rule))];
         const color = rowColor(detail.items, i);
         const rowItems = (queueItems ?? []).filter((q) => q.seq === seq);
-        // LOC-04 (d): an answer waiting on the suggestion's own item is shown there, not a second time by the row's controls.
-        const onItem = (a: { kind: string; key: string }): boolean => rowItems.some((q) => q.rule === 'LOC-04' && q.answered?.kind === a.kind && q.answered.key === a.key);
+        // LOC-04 (d): an answer waiting on an item of the row is shown there, not a second time by the row's controls.
+        const onItem = (a: { kind: string; key: string }): boolean => rowItems.some((q) => q.answered?.kind === a.kind && q.answered.key === a.key);
         // REV-07 (design 0045): evidence of the row's items that "Why" lacks, such as the camera file names.
         const known = new Set(why.map((e) => `${e.rule}: ${e.note}`));
         const extra = [...new Set(rowItems.flatMap((q) => q.evidence.map((e) => `${e.rule}: ${e.note}`)).filter((t) => !known.has(t)))];
@@ -215,6 +216,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             ))}
             <details className="why">
               <summary>Why</summary>
+              {fromOsm(rowItems) ? <OsmCredit /> : null}
               <ul>{[...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>
             </details>
           </li>

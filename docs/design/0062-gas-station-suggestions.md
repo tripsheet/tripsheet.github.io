@@ -20,6 +20,7 @@ The full pipeline ran on the raw exports in the private fixtures (about 18 month
 | Candidate stops (LOC-04 b, before any source) | 385 |
 | Of them passed through by CAN-07 with no question | 118 |
 | Of them with an open CAN-07 item | 58 |
+| Of the 385, never approved in bulk because the answer could add miles or CAN-07 is open (section 5) | 116 |
 | Distinct 0.1 degree tiles | 31 |
 
 31 queries fit the 100 a day budget in one visit, and later imports add a tile only for a new area.
@@ -65,6 +66,12 @@ only (STO-16 e); a saved one shows as "not applied yet" on its item.
 - Stop already explained (Personal, Waiting, Cancelled order, CAN-01/02 left as computed): no
   suggestion, so a bulk approve can never replace such an answer.
 - OSM names are untrusted: cleaned, at most 80 characters, shown as text.
+
+- Miles: most answers only rename a drive that is already deductible. Between a dash and a Flex
+  block (D-33), or where the drive in is in review, a "gas station" answer adds miles. REV-06 never
+  adds miles in bulk from a suspicion, so `gasMayAddMiles` leaves those out of bulk approve.
+- Source gone while an answer waits (saved map answers cleared, tile expired): the item stays with
+  the answer, so "Leave as computed" cannot be approved over it.
 
 ## 6. Tests
 

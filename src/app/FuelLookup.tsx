@@ -13,6 +13,7 @@ export function FuelLookup({ tiles, onFound }: { tiles: readonly string[]; onFou
   const key = tiles.join('\n');
   const paths = useMemo(() => (key === '' ? [] : key.split('\n')), [key]);
   const halted = useRef(false); // after a failure nothing is asked again in this visit until "Try again"
+  const failed = useRef(new Map<string, ServiceFailure>()); // tiles with a bad answer, not asked again until then
   const found = useRef(onFound);
   found.current = onFound;
   useEffect(() => {
@@ -21,7 +22,7 @@ export function FuelLookup({ tiles, onFound }: { tiles: readonly string[]; onFou
     const stop = new AbortController();
     let got = 0;
     setFailure(null);
-    void lookupTiles(paths, (r) => services.request(r), () => { got++; setDone(got); }, stop.signal).then((f) => {
+    void lookupTiles(paths, (r) => services.request(r), () => { got++; setDone(got); }, stop.signal, failed.current).then((f) => {
       if (stop.signal.aborted) return;
       halted.current = f !== null;
       setFailure(f);
@@ -36,7 +37,7 @@ export function FuelLookup({ tiles, onFound }: { tiles: readonly string[]; onFou
   return (
     <p className="note" role="status">
       Gas stations: {areas} still waiting, so some stops may lack a suggestion. {failure.message}{' '}
-      <button type="button" onClick={() => { halted.current = false; setAttempt((n) => n + 1); }}>Try again</button>
+      <button type="button" onClick={() => { halted.current = false; failed.current.clear(); setAttempt((n) => n + 1); }}>Try again</button>
     </p>
   );
 }

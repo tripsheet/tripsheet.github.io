@@ -7,6 +7,7 @@ import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
 import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worker/client';
 import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
+import { OsmCredit, fromOsm } from './OsmCredit';
 import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
@@ -109,7 +110,7 @@ export function ReviewQueue() {
               </li>
             ))}
           </ul>
-          {shown.some((i) => i.evidence.some((e) => e.rule === 'LOC-04')) ? <p className="note">Gas stations © <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">OpenStreetMap contributors</a></p> : null}
+          {fromOsm(shown) ? <OsmCredit /> : null}
           <h2>Your answers</h2>
           {answers.length === 0 ? <p>None yet.</p> : (
             <ul className="rows">

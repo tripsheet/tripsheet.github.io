@@ -2,7 +2,9 @@
 // Pure: no DOM, network, storage, clock or randomness. Nothing here types a stop: only the user's answer does (LOC-04 d).
 import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
+import { DEDUCTIBLE } from './golden';
 import { stationAt, type Station } from './places';
+import { clearDrive } from './report';
 import type { Evidence, Item } from './segment';
 
 const MINUTE_MS = 60_000;
@@ -54,4 +56,21 @@ export function suggestGas(stop: Pick<GasStop, 'position' | 'placeId'>, stations
     evidence.push({ rule: 'LOC-04', note: `OpenStreetMap has a gas station ${distanceText(near.meters)} away${near.fuel.name === null ? '' : `, "${near.fuel.name}"`} (${near.fuel.id}, amenity=fuel; confidence ${FUEL_CONFIDENCE})` });
   }
   return evidence.length === 0 ? null : { confidence, evidence };
+}
+
+/**
+ * REV-06 (design 0062): whether a "gas station" answer on this stop could add deductible miles, so it is never given in bulk. CLS-14 can only
+ * act between two stops that are not home; there, every drive in and out must already be deductible with nothing in review.
+ */
+export function gasMayAddMiles(items: readonly Item[], seq: number): boolean {
+  let open = false;
+  for (const step of [-1, 1]) {
+    for (let i = seq + step; ; i += step) {
+      const it = items[i];
+      if (it === undefined || (it.kind === 'stop' && !it.offerPoint && it.type.value === 'home')) return false;
+      if (it.kind === 'stop') { if (it.offerPoint) continue; break; } // EVT-08 c: an offer point is passed over
+      if (it.mode === 'drive' && !(clearDrive(it) && (DEDUCTIBLE as readonly string[]).includes(it.category.value))) open = true;
+    }
+  }
+  return open;
 }

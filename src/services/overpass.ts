@@ -23,11 +23,13 @@ export function readFuel(text: string): Fuel[] | null {
   const out: Fuel[] = [];
   for (const e of o['elements'] as unknown[]) {
     if (!isObject(e) || (e['type'] !== 'node' && e['type'] !== 'way' && e['type'] !== 'relation') || !Number.isSafeInteger(e['id'])) return null;
+    const tags = e['tags'];
+    if (!isObject(tags) || tags['amenity'] !== 'fuel') continue; // only what was asked for can suggest a station
     const at = e['type'] === 'node' ? e : e['center'];
     if (!isObject(at)) continue; // an area with no geometry has no center
     const lat = at['lat'], lng = at['lon'];
     if (typeof lat !== 'number' || typeof lng !== 'number' || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-    out.push({ id: `${e['type']}/${String(e['id'])}`, name: isObject(e['tags']) ? cleanName(e['tags']['name']) : null, position: { lat, lng } });
+    out.push({ id: `${e['type']}/${String(e['id'])}`, name: cleanName(tags['name']), position: { lat, lng } });
   }
   return out;
 }

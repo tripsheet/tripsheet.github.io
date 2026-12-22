@@ -33,6 +33,8 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
   const kept = (rows: readonly StoredRow[], rule: KeptAnswer['rule']): KeptAnswer[] => rows.filter((s) => s.kind === 'kept').map((s) => s.value as KeptAnswer).filter((k) => k.rule === rule);
   const no = kept(read, 'LOC-04'), explained = kept(stored, 'CAN-07');
   const cancelled = stored.filter((s) => s.kind === 'categories' && (s.value as { category: string }).category === 'cancelled_order').map((s) => s.value as TimeRange);
+  const pending = stored.filter((s) => isUnapplied(applied, s));
+  const pendingYes = pending.filter((s) => s.kind === 'gas').map((s) => s.value as GasYes), pendingNo = kept(pending, 'LOC-04');
   const stations = learnStations(yes);
   const from = cutoffMs(readVaultInputs(vault)); // STO-13 (i): removed history asks nothing and sends nothing
   const answers = freshServiceAnswers(vault, 'overpass', now - POLICIES['overpass']!.cacheMs!); // NET-04: an expired tile is not read
@@ -54,7 +56,10 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
       fuel = read ?? [];
       tiles.set(path, fuel);
     }
-    const s = suggestGas(stop, stations, fuel);
+    // STO-16 (e), REV-06: a saved answer keeps its item until a run applies it, even when its source is gone (a cleared or expired tile), so nothing
+    // else can be approved over it. A CAN-07 stop's own row shows its answer.
+    const waits = !it.evidence.some((e) => e.rule === 'CAN-07') && (gasAnswerAt(pendingYes, it) !== null || pendingNo.some((k) => keptKeyMatches(k, stopKey(it))));
+    const s = suggestGas(stop, stations, fuel) ?? (waits ? { confidence: 1, evidence: [{ rule: 'LOC-04', note: 'you answered this; the answer is not applied yet' }] } : null);
     if (s !== null) found.set(stop.seq, { ...s, stop });
   }
   return { found, waiting: [...waiting] };

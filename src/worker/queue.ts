@@ -9,7 +9,7 @@ import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
 import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
-import type { GasStop } from '../core/gas';
+import { gasMayAddMiles, type GasStop } from '../core/gas';
 import type { HomeResult } from '../core/places';
 import type { Evidence, Item, Review } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
@@ -125,8 +125,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   const range = { start: r.key.start, end: r.key.end };
   const gas = seq === null || carrier?.kind !== 'stop' ? undefined : input.gas?.found.get(seq);
   const isGas: Offer | null = gas === undefined ? null : { label: 'Gas station', kind: 'gas', value: { start: gas.stop.start, end: gas.stop.end, position: gas.stop.position, placeId: gas.stop.placeId } };
-  if (r.rule === 'LOC-04' && isGas !== null) { // LOC-04 (d), REV-06: "Gas station" is the suggested answer, so it can be approved in bulk
-    return { offers: [isGas, { label: 'Not a gas station', kind: 'kept', value: { rule: 'LOC-04', ...range, position: r.key.position } }], approve: isGas };
+  if (r.rule === 'LOC-04' && isGas !== null) { // LOC-04 (d), REV-06: "Gas station" is the suggested answer, so it can be approved in bulk, unless it could add miles
+    return { offers: [isGas, { label: 'Not a gas station', kind: 'kept', value: { rule: 'LOC-04', ...range, position: r.key.position } }], approve: gasMayAddMiles(input.items, seq!) ? null : isGas };
   }
   if (r.rule === 'CAN-07') { // design 0050: before the REV-08 branch; no default, never bulk (REV-06)
     const into = seq === null ? undefined : input.items[seq - 1];
@@ -339,13 +339,14 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
 export function stopExclusions(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
   const stopOf = stopFinder(items);
   const out = new Map<string, { kind: AnswerKind; key: string }>();
+  // Each stored answer's stop is found once: a bulk approve can hold hundreds of answers (LOC-04).
+  const own = put.some((p) => isStopAnswer(p.kind, p.value)) ? stored.filter((s) => isStopAnswer(s.kind, s.value as Record<string, unknown>)).map((s) => ({ s, stop: stopOf(s.kind, s.value as Record<string, unknown>) })) : [];
   for (const p of put) {
     if (!isStopAnswer(p.kind, p.value)) continue;
     const at = stopOf(p.kind, p.value);
     if (at < 0) continue;
-    for (const s of stored) {
-      const v = s.value as Record<string, unknown>;
-      if ((s.kind === p.kind && s.key === answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) || !isStopAnswer(s.kind, v) || stopOf(s.kind, v) !== at) continue; // the same key is replaced by the save itself
+    for (const { s, stop } of own) {
+      if ((s.kind === p.kind && s.key === answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) || stop !== at) continue; // the same key is replaced by the save itself
       out.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key });
     }
   }

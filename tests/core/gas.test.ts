@@ -1,6 +1,6 @@
 // LOC-04 (b), designs 0005 and 0062: candidate stops and what a suggestion says. Synthetic positions only.
 import { describe, expect, it } from 'vitest';
-import { gasStops, suggestGas, type Fuel } from '../../src/core/gas';
+import { gasMayAddMiles, gasStops, suggestGas, type Fuel } from '../../src/core/gas';
 import { learnStations } from '../../src/core/places';
 import type { Item } from '../../src/core/segment';
 
@@ -47,5 +47,20 @@ describe('LOC-04 (b) sources', () => {
     const far = { lat: P.lat + 1, lng: P.lng };
     expect(suggestGas({ position: far, placeId: 'g1' }, stations, [])!.evidence[0]!.note).toContain("Google's place id");
     expect(suggestGas({ position: far, placeId: null }, stations, [])).toBeNull();
+  });
+});
+
+describe('REV-06 gasMayAddMiles', () => {
+  const drive = (category: string, reviews: object[] = []): Item => ({ kind: 'trip', mode: 'drive', awaiting: null, reviews, category: { value: category }, distance: { value: 1 } }) as unknown as Item;
+  const S = stop(0, 5), H = stop(0, 5, { type: 'home' }), offer = { ...S, offerPoint: true } as Item;
+  it('is true between two stops that are not home when a drive in or out is not already deductible and clear', () => {
+    expect(gasMayAddMiles([S, drive('between_orders'), S, drive('to_pickup'), S], 2)).toBe(false);
+    expect(gasMayAddMiles([S, drive('delivery', [{ rule: 'FLX-03' }]), S, drive('to_pickup'), S], 2)).toBe(true);
+    expect(gasMayAddMiles([S, drive('flex'), S, drive('commute_to_dash'), S], 2)).toBe(true);
+    expect(gasMayAddMiles([S, drive('flex'), S, drive('to_pickup'), offer, drive('commute_to_dash'), S], 2)).toBe(true);
+  });
+  it('is false next to home, where CLS-14 never acts', () => {
+    expect(gasMayAddMiles([H, drive('commute_to_dash'), S, drive('commute_to_dash'), S], 2)).toBe(false);
+    expect(gasMayAddMiles([S, drive('commute_from_dash'), S, drive('commute_from_dash'), H], 2)).toBe(false);
   });
 });
