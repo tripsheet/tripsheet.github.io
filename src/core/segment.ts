@@ -1150,12 +1150,12 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
 
 /**
  * SEG-05: an absorbed drive's meters, less what the drive into the stop already counts of them (issue #314), go to the
- * next drive trip anywhere after it; none: the stop is reviewed. A drive waiting for an SRC-07 answer counts nowhere, so it
- * neither takes these meters nor holds any of them (issue #322).
+ * next drive trip anywhere after it; none: the stop is reviewed. A drive waiting for an SRC-07 or SEG-12 answer counts nowhere,
+ * so it neither takes these meters nor holds any of them (issues #322, #323).
  */
 function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx): void {
   const into = items[i - 1];
-  const counted = stop.arrive && into?.kind === 'trip' && into.awaiting !== 'SRC-07' ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
+  const counted = stop.arrive && into?.kind === 'trip' && into.awaiting === null ? Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist)) : 0;
   if (Math.abs(counted) >= 1) {
     stop.carryMeters -= counted;
     stop.evidence.push(evidence('SEG-05', counted > 0
@@ -1163,7 +1163,7 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx)
       : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
-  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting !== 'SRC-07');
+  const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting === null);
   if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
   stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
   stop.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(stop.carryMeters)} has no later drive trip to carry into.`, key: { start: stop.start, end: stop.end } });
