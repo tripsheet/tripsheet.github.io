@@ -5,7 +5,8 @@ import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop,
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
-import { dist02Applies, googleMeters, pointsIn } from './track';
+import { routeUnknownOf } from './distance';
+import { dist02Applies, googleMeters, pathMeters, pointsIn } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -192,7 +193,7 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
   // DIST-05: both pieces share one record of the trip as it was before its first split. The stop's own time (a SEG-07
   // dwell) is standing: it carries no distance under a DIST-01 total (issue #126).
   const w = t as Trip & Partial<WTrip>;
-  const whole = w.from && w.to ? w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to } : undefined;
+  const whole = w.from && w.to ? w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to, ...(routeUnknownOf(t) ? { routeUnknown: true as const } : {}) } : undefined;
   if (whole) addStanding(whole, stop);
   const piece = (s: number, e: number, to: 'to' | 'from'): Trip => {
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
@@ -232,6 +233,7 @@ export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
   // EVT-01: events stay in time order.
   a.events = [...a.events, ...b.events].sort((x, y) => x.time - y.time);
   a.carryMeters += b.carryMeters + absorbed;
+  if (b.pieces) a.pieces = [...(a.pieces ?? []), ...b.pieces];
   a.confidence = Math.min(a.confidence, b.confidence);
   a.evidence.push(...b.evidence);
   a.reviews.push(...b.reviews);
@@ -448,7 +450,10 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        const absorbed = last.mode === 'drive' && rule === 'SEG-05' ? last.meters ?? haversineMeters(before.leave ?? before.position.value, s.position.value) : 0;
+        const from = before.leave ?? before.position.value;
+        // A piece of a split drive carries its own path until `finish` knows its share: `meters` may still be the whole drive's (a SEG-07 dwell).
+        const absorbed = last.mode !== 'drive' || rule !== 'SEG-05' ? 0
+          : last.whole ? pathMeters([from, ...pointsIn(ctx.facts.points, last.start, last.end), s.arrive ?? s.position.value]) : last.meters ?? haversineMeters(from, s.position.value);
         // DIST-05 (issue #316): the earliest absorbed piece keeps the parent's start, the latest its end. By time: stitching absorbs pieces before the event pass does.
         if (last.whole) {
           if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: before.leave ?? before.position.value };
@@ -456,6 +461,8 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
         }
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         mergeStops(before, s, absorbed);
+        // DIST-05 (issue #318): a piece of a split drive carries its share of the parent, known once every position is final.
+        if (last.whole && absorbed > 0) before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];
         return;
       }
     }
