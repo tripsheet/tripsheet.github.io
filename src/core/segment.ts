@@ -958,6 +958,19 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
   };
 }
 
+/**
+ * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb
+ * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
+ * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
+ */
+function onlyShortDrives(block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
+  const drives = block.items.filter(isDriveTrip);
+  if (drives.length === 0 || prev?.kind !== 'stop' || next?.kind !== 'stop') return [];
+  const out: WItem[] = [structuredClone(prev)];
+  for (const it of [...block.items, next]) append(out, structuredClone(it), block, ctx);
+  return out.some(isDriveTrip) ? [] : drives;
+}
+
 function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
   const out: WItem[] = [];
   blocks.forEach((block, bi) => {
@@ -967,10 +980,13 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const s = block.silence;
       const prev = out[out.length - 1];
       const next = blocks[bi + 1]?.items[0];
+      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(block, prev, next, ctx) : [];
+      if (short.length > 0) items = items.filter((i) => !short.some((t) => t === i));
+      const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
         kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
         awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
-        evidence: [evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and Google shows no drive`), evidence('DIST-06', 'route unknown')],
+        evidence: [evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and ${shown}`), evidence('DIST-06', 'route unknown')],
         reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
         from, to, noMode: false, lost: false, meters: null,
       });
@@ -1037,6 +1053,8 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
           }
           items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
+        // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
+        if (s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip)) for (const it of items) if (it.kind === 'stop') it.carryMeters = 0;
       }
     }
     for (const it of items) append(out, it, block, ctx);
