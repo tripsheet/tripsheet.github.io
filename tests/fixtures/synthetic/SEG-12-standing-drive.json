@@ -2780,6 +2780,460 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "own car over a run and a silence the car stood in, a taxi in the silence (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 22,
+     "end": 28,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car over a run and a silence the car stood in, a taxi around the silence (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 15,
+     "end": 35,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car over a run and a silence the car stood in, a taxi over the standing before it (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 12,
+     "end": 18,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      12,
+      18
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "own car over a run and a silence the car stood in, a second own car drive in it (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 22,
+     "end": 28,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "own car from before the camera over a run and a silence the car stood in, a taxi in it (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 22,
+     "end": 28,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-04",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car from a run into its open silence, a taxi in it (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 38,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 32,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car over a run and a silence the car stood in, a taxi reaching 2 min into the silence (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 15,
+     "end": 22,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
