@@ -11,6 +11,9 @@ export function controlHidden(
   };
 }
 
+/** A saved gas station answer: "Gas station" (LOC-04) and "Refueling" (CAN-07) store the same value, so the text holds both buttons' words. */
+export const GAS_ANSWER = 'Gas station (refueling)';
+
 /** The fields that tell the answers of one question apart; a picked place, kept facts and a stored id do not. */
 const CHOICE = ['vehicle', 'category', 'answer', 'fileId', 'offsetMs', 'noStop', 'waiting'] as const;
 
@@ -29,7 +32,7 @@ export const undoHidden = (rowItems: readonly { undo: readonly { kind: string; k
  * (a "Personal stop" answer on a window with an order in hand is passed through as well).
  */
 export function stopAnswerText(a: { kind: string; value: unknown }, personal: 'short' | 'long' | null): string {
-  if (a.kind === 'gas') return 'Refueling';
+  if (a.kind === 'gas') return GAS_ANSWER;
   if (a.kind === 'categories') return 'Cancelled order';
   if ((a.value as { waiting?: boolean }).waiting === true) return 'Waiting for the next order: ignored in the IRS log';
   return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? 'Personal stop: ignored in the IRS log' : 'Personal stop: saved, but the question above stays open';

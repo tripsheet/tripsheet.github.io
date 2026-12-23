@@ -1,7 +1,7 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, askedBy, isSuggested, itemWhen } from '../../src/app/itemText';
+import { acceptText, askedBy, askedOnRow, isSuggested, itemWhen } from '../../src/app/itemText';
 import type { Offer, StoredAnswer } from '../../src/worker/protocol';
 
 const TZ = 'America/New_York';
@@ -34,7 +34,8 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
     expect(isSuggested({ approve: keep, answered: { kind: 'categories', key: 'k', value: keep.value, day: null, pending: true } }, keep)).toBe(false);
   });
   it('names the rule under "Why" and counts the answers on the button', () => {
-    expect(askedBy({ rule: 'SEG-07', question: 'Was there a stop?' })).toBe('SEG-07: asks "Was there a stop?"');
+    expect(askedBy({ rule: 'SEG-07' })).toBe('SEG-07: asks this question');
+    expect(askedOnRow({ rule: 'SEG-07', question: 'Was there a stop?' })).toBe('SEG-07: asks "Was there a stop?"');
     expect([0, 1, 2].map(acceptText)).toEqual(['Accept 0 suggested answers', 'Accept 1 suggested answer', 'Accept 2 suggested answers']);
   });
 });
@@ -50,6 +51,7 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
   });
   it('names the chosen file, the home and the odometer answer as their buttons do', () => {
     expect(text('stretches', { fileId: 'f' }, { file: 'Timeline.json, imported 2026-04-01' })).toContain('Timeline.json, imported 2026-04-01');
+    expect(text('gas', { placeId: null })).toContain('Gas station (refueling)');
     expect(text('labels', { kind: 'home', name: 'Home' })).toContain('Yes, this is my home');
     expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, this is not my home');
     expect(text('odometerIntervals', { answer: 'computed' })).toContain('Not explained: these are my own trips the app missed; keep the computed factor');

@@ -9,7 +9,7 @@ import { buttonWords, controlHidden, stopAnswerText, undoHidden } from './rowAns
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
-import { askedBy } from './itemText';
+import { askedOnRow } from './itemText';
 import { pendingNote } from './pendingText';
 import { fuelLine } from './dayTexts';
 import { StopQuestion } from './StopQuestion';
@@ -138,7 +138,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const known = new Set(why.map((e) => `${e.rule}: ${e.note}`));
         const extra = [...new Set(rowItems.flatMap((q) => q.evidence.map((e) => `${e.rule}: ${e.note}`)).filter((t) => !known.has(t)))];
         // REV-05: the rule behind each question shown on the row, those answered on another row included.
-        const asks = [...rowItems, ...it.reviews.filter((r) => !rowItems.some((q) => same(q, r)))].map(askedBy);
+        const asks = [...rowItems, ...it.reviews.filter((r) => !rowItems.some((q) => same(q, r)))].map(askedOnRow);
         return (
           <li key={seq} className={`row${color ? ` c-${color}` : ''}${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
@@ -160,14 +160,12 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {queueItems === null ? it.reviews.map((r, k) => (
               <p key={k} className="reviewitem">
                 <ItemQuestion item={r} zone={timeZone} computedAt={road.computedAt} />
-                {r.rule === 'FLX-02' ? ` Suggested block ${timeText(r.key.start, timeZone)} - ${timeText(r.key.end, timeZone)}` : ''}
               </p>
             )) : null}
             {queueItems !== null ? rowItems.map((q, k) => (
               <div key={k} className="reviewitem">
                 <p>
                   <ItemQuestion item={q} zone={timeZone} computedAt={road.computedAt} />
-                  {q.rule === 'FLX-02' && !q.offers.some((o) => o.remove) /* D-106: that question names the range itself */ ? ` Suggested block ${timeText(q.key.start, timeZone)} - ${timeText(q.key.end, timeZone)}` : ''}
                 </p>
                 <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)}>
                   {/* DIST-09, D-32: the button inside the first item of the row that doubts the distance. */}

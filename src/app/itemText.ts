@@ -21,8 +21,10 @@ export function itemWhen({ key, clock }: Asked, timeZone: string, computedAt: nu
   return `${from} - ${date(key.end) === date(key.start) ? '' : `${date(key.end)}, `}${time(key.end)}${note}`;
 }
 
-/** REV-05: the "Why" line that names the rule behind a question. */
-export const askedBy = (r: { rule: string; question: string }): string => `${r.rule}: asks "${r.question}"`;
+/** REV-05: the "Why" line that names the rule behind the question above it. */
+export const askedBy = (r: { rule: string }): string => `${r.rule}: asks this question`;
+/** The same on a day-view row, whose one "Why" covers every question of the row. */
+export const askedOnRow = (r: { rule: string; question: string }): string => `${r.rule}: asks "${r.question}"`;
 
 /** REV-06: whether bulk approve would store this offer of the item now; an item with an answer waiting is left out (STO-16 e). */
 export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Offer): boolean =>

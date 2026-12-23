@@ -6,7 +6,7 @@ import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { isSuggested, itemWhen } from './itemText';
 import { pendingNote } from './pendingText';
-import { buttonWords } from './rowAnswers';
+import { GAS_ANSWER, buttonWords } from './rowAnswers';
 import { StopQuestion } from './StopQuestion';
 
 export const words = (c: string): string => c.replaceAll('_', ' ');
@@ -44,7 +44,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       if ((a.value as { rule?: string }).rule === 'LOC-07') return `Add a gas station stop? No: ${when(v.start!, timeZone)}`; // LOC-07
       if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers
       return (a.value as { noStop?: boolean }).noStop === true ? `No stop here: ${span}` : `Leave as computed (${LEFT[(a.value as { rule?: string }).rule ?? ''] ?? 'an earlier question'}): ${span}`;
-    case 'gas': return (a.value as { tap?: true }).tap === true ? `Add a gas station stop: ${when(v.start!, timeZone)}` : `Refueling${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
+    case 'gas': return (a.value as { tap?: true }).tap === true ? `Add a gas station stop: ${when(v.start!, timeZone)}` : `${GAS_ANSWER}${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
       const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
       return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'keep the computed offsets'}`;
