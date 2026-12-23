@@ -619,6 +619,11 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const pts = pointsIn(facts.points, rs, re);
   const answerFor = (a: Activity) => driveAnswer(ctx.drives, a);
 
+  // SEG-12 (D-91): over the time of a disputed drive an answered drive wins, and one with no answer never counts instead of it.
+  const disputedActs = [...(spec.disputed ?? [])].map((i) => facts.activities[i]!);
+  const driveRank = (a: Activity, disputed: boolean, answered: boolean): number =>
+    disputed ? 2.5 : !answered && disputedActs.some((d) => d.start < a.end && d.end > a.start) ? 2.4 : 3;
+
   // Clip the facts.
   const cands: Cand[] = [];
   facts.activities.forEach((a, idx) => {
@@ -635,8 +640,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const c: ActC = {
       kind: 'act', idx, start: s, end: e, from: a.from, to: a.to, mode, noMode: a.mode === null, lost: false,
       meters: whole ? googleMeters(a, facts.points, a.from, a.to) : null,
-      // A disputed drive (D-90) never hides another drive over the same time.
-      prio: disputed ? 2.5 : drive ? 3 : 1, awaiting: disputed || (drive && spec.awaiting.has(idx) && !ans), ownCar: ans?.answer === 'own_car',
+      prio: drive ? driveRank(a, disputed, ans !== undefined) : 1, awaiting: disputed || (drive && spec.awaiting.has(idx) && !ans), ownCar: ans?.answer === 'own_car',
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);

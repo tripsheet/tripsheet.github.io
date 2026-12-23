@@ -511,7 +511,7 @@ function edgeDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRa
       const { D } = r;
       if (a.end <= D.start || a.start >= D.end || (a.start >= D.start && a.end <= D.end)) continue;
       const { left, right } = edgeDrive(r, a);
-      if (left?.cuts || right?.cuts) edge = true;
+      if (left || right) edge = true;
       const s = a.start < D.start ? (left?.cuts ? left.to : D.start) : a.start;
       const e = a.end > D.end ? (right?.cuts ? right.from : D.end) : a.end;
       if (e > s) time = time.flatMap((t) => [{ start: t.start, end: Math.min(t.end, s) }, { start: Math.max(t.start, e), end: t.end }].filter((x) => x.end > x.start));
@@ -520,9 +520,13 @@ function edgeDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRa
     return [{ answer, edge, time }];
   });
   const out = new Set<DriveAnswer>();
-  for (const x of timed) for (const y of timed) {
-    if (!x.edge || x.answer.answer === y.answer.answer) continue;
-    if (x.time.some((s) => y.time.some((t) => s.start < t.end && s.end > t.start))) out.add(x.answer).add(y.answer);
+  // Until nothing is added: a disputed answer settles nothing about a third drive either, so that pair is asked about too.
+  for (let size = -1; size !== out.size; ) {
+    size = out.size;
+    for (const x of timed) for (const y of timed) {
+      if (!(x.edge || out.has(x.answer)) || x.answer.answer === y.answer.answer) continue;
+      if (x.time.some((s) => y.time.some((t) => s.start < t.end && s.end > t.start))) out.add(x.answer).add(y.answer);
+    }
   }
   return out;
 }

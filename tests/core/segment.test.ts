@@ -936,6 +936,15 @@ describe('rule details', () => {
     expect(built('the same answer')).toEqual([['drive', at(-10), at(20), null]]);
     // An answer nobody disputes still applies under the waiting drive.
     expect(built('a third drive inside the disputed one')[1]).toEqual(['drive', at(-8), at(-2), null]);
+    // No miles come back through a drive cut off at the edge, a drive with no answer, or a third answer; every answer is asked about.
+    for (const [name, answers] of [
+      ['2 min over the left edge, a taxi before the camera', 2], ['2 min over the right edge, a taxi after the camera', 2], ['two drives cut off at the edge, a third own car', 3],
+      ['a drive with no answer under the disputed one', 2], ['a disputed taxi over a third drive', 3],
+    ] as const) {
+      expect(trips(items(name)).filter((t) => t.awaiting !== 'SEG-12'), name).toEqual([]);
+      expect(new Set(asked(name).map((x) => x.slice(1).join())).size, name).toBe(answers);
+      expect(asked(name), name).toHaveLength(answers);
+    }
     // The car's own move across a silence stays, in review.
     expect(built('into a silence the car moved across')).toEqual([waits, ['drive', at(5), at(30), null]]);
   });

@@ -1076,6 +1076,384 @@
     "SEG-12",
     "DIST-06"
    ]
+  },
+  {
+   "name": "2 min over the left edge, a taxi before the camera (issue #349)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": -10,
+     "end": 2,
+     "answer": "own_car"
+    },
+    {
+     "start": -8,
+     "end": -2,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -60,
+      -10
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -10,
+      2
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -8,
+      -2
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "2 min over the right edge, a taxi after the camera (issue #349)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 58,
+     "end": 70,
+     "answer": "own_car"
+    },
+    {
+     "start": 62,
+     "end": 68,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      58,
+      70
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      62,
+      68
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "two drives cut off at the edge, a third own car (issue #349)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": -13,
+     "end": 1,
+     "answer": "own_car"
+    },
+    {
+     "start": -13,
+     "end": 3,
+     "answer": "taxi"
+    },
+    {
+     "start": -4,
+     "end": 20,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -60,
+      -13
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -13,
+      1
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -13,
+      3
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -4,
+      20
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a drive with no answer under the disputed one (issue #349)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": -10,
+     "end": 20,
+     "answer": "taxi"
+    },
+    {
+     "start": 5,
+     "end": 15,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -60,
+      -10
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -10,
+      20
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      15
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -8,
+      -2
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a disputed taxi over a third drive (issue #349)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": -14,
+     "end": -1,
+     "answer": "taxi"
+    },
+    {
+     "start": -13,
+     "end": -1,
+     "answer": "own_car"
+    },
+    {
+     "start": -5,
+     "end": 20,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      -60,
+      -14
+     ],
+     "at": [
+      -3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -14,
+      -1
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -13,
+      -1
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -5,
+      20
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
