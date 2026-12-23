@@ -1014,6 +1014,21 @@ describe('rule details', () => {
     expect(built('a longer own car drive over a run and a silence the car stood in')).toEqual([['drive', at(0), at(10), [0]], ['drive', at(20), at(30), [0]]]);
   });
 
+  it('SEG-12: a question stays when one drive joins the runs on both sides of its halt (issue #346)', () => {
+    const items = (name: string) => run('SEG-12-standing-drive', `${name} (issue #346)`);
+    const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end]);
+    const asked = (name: string) => items(name).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, r.key.start, r.key.end, r.about?.kind === 'drives' ? r.about.value.answer : null]));
+    const standing = 'own car joins two moved silences to the runs, a drive with no answer over the standing';
+    expect(built(standing)).toEqual([['drive', at(0), at(50)]]);
+    expect(asked(standing)).toEqual([['stop', at(20), at(30), null]]);
+    const opened = 'own car opens a silence between two runs, a drive with no answer in it';
+    expect(built(opened)).toEqual([['drive', at(0), at(70)]]);
+    expect(asked(opened)).toEqual([['stop', at(35), at(45), null]]);
+    for (const name of ['own car opens a silence between two runs, two disputed answers in it', 'drives with no answer join two runs, two disputed answers under them']) {
+      expect(asked(name).map((x) => [x[0], x[3]]).sort(), name).toEqual([['stop', 'own_car'], ['stop', 'taxi']]);
+    }
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);
