@@ -3,9 +3,8 @@
 import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
-import { SHORT_METERS, SHORT_MS } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS, trackMeters, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0014, section 4) ----
 const SECOND_MS = 1000;

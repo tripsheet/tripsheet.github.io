@@ -8,9 +8,9 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, SHORT_METERS, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
@@ -990,9 +990,9 @@ function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | un
     const a = items[i - 1], b = items[i + 1];
     return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value) >= SHORT_METERS;
   });
-  if (between) return [];
   const out: WItem[] = [structuredClone(prev)];
-  const byGoogle = { ...settledCtx(ctx), byGoogleDistance: true };
+  // The join still decides: a Google stop that merges into the dashcam stop may leave even such a drive short.
+  const byGoogle = { ...settledCtx(ctx), byGoogleDistance: !between };
   for (const it of [...items, next]) append(out, structuredClone(it), block, byGoogle);
   return out.some(isDriveTrip) ? [] : drives;
 }

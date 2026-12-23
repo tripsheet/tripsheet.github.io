@@ -4172,6 +4172,76 @@
     "DIST-04",
     "SEG-07"
    ]
+  },
+  {
+   "name": "a drive cut at the dashcam's start after an absorbed one (issue #311)",
+   "carStart": 50,
+   "carAt": [
+    900,
+    0
+   ],
+   "car": [
+    {
+     "stand": 30
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      450,
+      0
+     ],
+     "meters": 450
+    },
+    {
+     "visit": [
+      33,
+      47
+     ],
+     "at": [
+      450,
+      0
+     ]
+    },
+    {
+     "drive": [
+      47,
+      52
+     ],
+     "from": [
+      450,
+      0
+     ],
+     "to": [
+      900,
+      0
+     ],
+     "meters": 450,
+     "points": false
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04"
+   ]
   }
  ]
 }

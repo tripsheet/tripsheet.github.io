@@ -93,6 +93,9 @@ const FIX_STEP_MAX_MPS = 60;
 /** DIST-02: the path must be over this long and `distanceMeters` under this share of it. */
 const DIST02_MIN_PATH_METERS = 500;
 const DIST02_MAX_RATIO = 0.1;
+/** SEG-05: short movement is under both; DIST-03 reads them too (issue #311). */
+export const SHORT_MS = 5 * 60_000;
+export const SHORT_METERS = 500;
 /** DIST-03: the straight line must be at least this long for the check to run. */
 const DIST03_MIN_LINE_METERS = 100;
 
