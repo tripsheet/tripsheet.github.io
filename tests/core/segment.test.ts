@@ -999,8 +999,8 @@ describe('rule details', () => {
     const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end, t.activities]);
     const kept = (name: string) => items(name).flatMap((i) => i.reviews.flatMap((r) => (r.rule === 'REV-07' && r.about?.kind === 'drives' ? [[i.start, r.about.value.answer]] : [])));
     expect(built('a longer own car drive over a run at the edge, a taxi')).toEqual([['drive', at(-20), at(10), [0]], ['taxi', at(15), at(30), [1]]]);
-    expect(built('a longer taxi over a run at the edge, an own car drive')).toEqual([['taxi', at(-20), at(0), [0]], ['drive', at(0), at(10), [0]], ['drive', at(15), at(30), [1]]]);
-    expect(kept('a longer taxi over a run at the edge, an own car drive')).toEqual([[at(15), 'own_car']]);
+    expect(built('a longer taxi over a run at the edge, an own car drive')).toEqual([['taxi', at(-20), at(0), [0]], ['taxi', at(0), at(10), [0]], ['drive', at(15), at(30), [1]]]);
+    expect(kept('a longer taxi over a run at the edge, an own car drive')).toEqual([[at(0), 'taxi'], [at(15), 'own_car']]);
     expect(built('a longer own car drive over a run after the standing, a taxi')).toEqual([['taxi', at(15), at(30), [1]], ['drive', at(40), at(60), [0]]]);
     expect(built('a longer own car drive inside dashcam time over a run, a taxi')).toEqual([['drive', at(10), at(20), [0]], ['taxi', at(25), at(40), [1]]]);
     // The longer drive's own answer goes to the run, which the camera contradicts (REV-07 c).
@@ -1071,16 +1071,16 @@ describe('rule details', () => {
     // Two runs: each drive has its own, and they share only the silence between.
     expect(built('a taxi over a run into a silence, an own car drive from it over the next run')).toEqual([['taxi', at(0), at(10)], ['drive', at(40), at(60)]]);
     const edge = 'a taxi from before the camera and an own car drive over a run and a silence the car stood in';
-    expect(built(edge)).toEqual([['taxi', at(-20), at(0)], ['drive', at(0), at(10)]]);
+    expect(built(edge)).toEqual([['taxi', at(-20), at(0)], ['taxi', at(0), at(10)]]); // D-93, issue #366
     expect(asked(edge, 'SEG-12').map((x) => x[2]).sort()).toEqual(['own_car', 'taxi']);
     // A taxi that barely reaches the run does not apply to it, and is asked about all the same.
     expect(built('a taxi that reaches 1 min into a run and an own car drive over a silence the car stood in')).toEqual([['drive', at(0), at(10)]]);
     // At a silence's open side the run is not extended over the shared time either.
     const car = (name: string) => trips(items(name)).filter((t) => t.mode === 'drive').map((t) => [t.start, t.end]);
     expect(car('open silence after a run, a taxi from its last minute and own car')).toEqual([[at(0), at(10)]]);
-    expect(car('open silence after a run, a taxi from before the camera and own car')).toEqual([[at(0), at(10)]]);
+    expect(built('open silence after a run, a taxi from before the camera and own car')).toContainEqual(['taxi', at(0), at(10)]);
     expect(car('open silence before a run, a taxi into its first minute and own car')).toEqual([[at(30), at(40)]]);
-    expect(car('open silence before a run, a taxi past the camera and own car')).toEqual([[at(30), at(40)]]);
+    expect(built('open silence before a run, a taxi past the camera and own car')).toContainEqual(['taxi', at(30), at(40)]);
     expect(built('open silence after a run, a taxi over the run and own car')).toEqual([['taxi', at(0), at(10)]]);
     // No shared time in the silence: the own-car answer still opens it.
     expect(built('a taxi over a run that ends before the silence own car opens')).toEqual([['taxi', at(0), at(10)], ['drive', at(20), at(30)]]);
@@ -1090,17 +1090,15 @@ describe('rule details', () => {
     const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #370)`)).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 100) / 10]);
     // The run keeps its own 6 km; the silence stays the stop's.
     expect(built('open silence after a run, a taxi from its last minute')).toEqual([['drive', at(0), at(10), 6]]);
-    expect(built('open silence after a run, a taxi from before the camera')).toEqual([['taxi', at(-20), at(0), null], ['drive', at(0), at(10), 6]]);
+    expect(built('open silence after a run, a taxi from before the camera')).toEqual([['taxi', at(-20), at(0), null], ['taxi', at(0), at(30), null]]);
     expect(built('open silence before a run, a taxi into its first minute')).toEqual([['drive', at(30), at(40), 6]]);
-    expect(built('open silence before a run, a taxi past the camera')).toEqual([['drive', at(30), at(40), 6], ['taxi', at(40), at(75), null]]);
-    // The latest answer about the run reaches past the camera, so neither taxi applies to the run.
-    expect(built('open silence before a run, a taxi into the run and a later one past the camera')).toEqual([['drive', at(30), at(40), 6], ['taxi', at(40), at(75), null]]);
+    expect(built('open silence before a run, a taxi past the camera')).toEqual([['taxi', at(15), at(40), null], ['taxi', at(40), at(75), null]]);
+    expect(built('open silence before a run, a taxi into the run and a later one past the camera')).toEqual([['taxi', at(15), at(40), null], ['taxi', at(40), at(75), null]]);
     // An answer that applies to the run still extends it.
     expect(built('open silence after a run, a taxi over the run')).toEqual([['taxi', at(0), at(30), null]]);
     expect(built('open silence between two runs, a taxi from the last minute of one over the other')).toEqual([['drive', at(0), at(10), 6], ['taxi', at(10), at(40), null]]);
-    // Whether the answer applies is decided by the trips outside dashcam time, not by where its drive reaches.
     expect(built('a taxi over two runs, another drive takes the time past the camera').map((t) => t.slice(0, 3))).toEqual([['taxi', at(0), at(40)], ['drive', at(40), at(60)]]);
-    expect(built('two taxis over two runs, a drive with no answer in the silence between')).toEqual([['taxi', at(0), at(20), null], ['drive', at(20), at(28), 4.8], ['taxi', at(28), at(48), null]]);
+    expect(built('two taxis over two runs, a drive with no answer in the silence between')).toEqual([['taxi', at(0), at(28), null], ['taxi', at(28), at(48), null]]);
   });
 
   it('SEG-13 b, SEG-12 b: a drive with no answer does not extend a run over time answered as a taxi, and is asked about (D-94, issue #373)', () => {
@@ -1428,7 +1426,7 @@ describe('review fixes (design 0011)', () => {
     const long = trips(run('SEG-12-edge-run', 'long overhang stays its own trip'));
     expect(long.map((t) => t.awaiting)).toEqual(['SEG-12', null]);
     const taxi = trips(run('SEG-12-edge-run', 'long overhang answered taxi'));
-    expect(taxi.map((t) => t.mode)).toEqual(['taxi', 'drive']);
+    expect(taxi.map((t) => t.mode)).toEqual(['taxi', 'taxi']); // it covers most of the run (issue #366)
     expect(taxi[0]!.awaiting).toBeNull();
   });
 
@@ -1446,8 +1444,8 @@ describe('review fixes (design 0011)', () => {
       const { start, end } = waiting[0]!.reviews.find((r) => r.rule === 'SEG-12')!.key;
       for (const answer of ['own_car', 'taxi', 'other'] as const) {
         const after = trips(build({ ...day, drives: [{ start: (start - at(0)) / 60_000, end: (end - at(0)) / 60_000, answer }] }).items);
-        // Own car joins the recorded run (SEG-02); after another answer the run stays the car's drive (REV-07 c).
-        expect(after.map((t) => [t.mode, t.awaiting]), `${name}, ${answer}`).toEqual(answer === 'own_car' ? [['drive', null]] : open.map((t) => [t.awaiting === null ? 'drive' : answer, null]));
+        // Own car joins the recorded run (SEG-02); another answer applies to the run too (REV-07 c, issue #366).
+        expect(after.map((t) => [t.mode, t.awaiting]), `${name}, ${answer}`).toEqual(answer === 'own_car' ? [['drive', null]] : open.map(() => [answer, null]));
         if (answer === 'own_car') expect(after[0], name).toMatchObject({ start: at(whole[0]), end: Math.max(at(whole[1]), at(25)) });
         expect(after.flatMap((t) => t.reviews.filter((r) => r.rule === 'SEG-12')), `${name}, ${answer}`).toEqual([]);
       }
