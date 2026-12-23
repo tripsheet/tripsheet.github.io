@@ -214,7 +214,7 @@ const iso = (t: number): string => new Date(t).toISOString();
 export interface PlaceInput {
   items: readonly Item[]; orders: readonly Order[]; sessions: readonly Session[]; places: readonly KnownPlace[];
   blocks: readonly FlexBlock[]; offers: readonly Offer[]; ctx: DistCtx;
-  /** The user's answers: a trip they touch is never split (CLS-13, SEG-12, DIST-09: an accepted road distance; VEH-03 is not in the code yet). */
+  /** The user's answers: a trip they touch is never split (CLS-13, SEG-12, DIST-09: an accepted road distance). A VEH-03 answer does not stop a split: each part keeps it (issue #436). */
   answers: { categories: readonly CategoryAnswer[]; drives: readonly DriveAnswer[]; roads?: readonly TimeRange[] };
 }
 

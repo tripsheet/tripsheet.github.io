@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
 import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
-import { checkTimeline, type Stop } from '../../src/core/segment';
+import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import { expand } from '../helpers/dashcamScenario';
@@ -338,5 +338,55 @@ describe('CAN-07 through runPipeline: personalBreaks, SES-02, EVT-08, classify a
     const personal = r.items.filter((i) => i.kind === 'trip' && i.category?.evidence[0]?.rule === 'CAN-07');
     expect(personal.length).toBeGreaterThanOrEqual(2);
     expect(personal.every((i) => i.kind === 'trip' && i.category!.value === 'personal' && !i.reviews.some((x) => x.rule === 'CAN-07'))).toBe(true);
+  });
+});
+
+describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split at an offer point (issue #436)', () => {
+  // An invented straight drive from 08:30 to 08:50 into a pickup, with a path point every minute; the offer comes at 08:40.
+  const time = (m: number): string => new Date(Date.UTC(2026, 2, 2, 8, m)).toISOString();
+  const at = (m: number): number => Date.parse(time(m));
+  const ll = (lng: number): string => `10.000000°, ${(20 + lng).toFixed(6)}°`;
+  const visit = (a: number, b: number, lng: number) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(lng) } } } });
+  const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
+    visit(0, 30, 0),
+    { startTime: time(30), endTime: time(50), activity: { start: { latLng: ll(0) }, end: { latLng: ll(0.1) }, distanceMeters: '11000', topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } },
+    { startTime: time(30), endTime: time(50), timelinePath: Array.from({ length: 21 }, (_, i) => ({ point: ll(i * 0.005), time: time(30 + i) })) },
+    visit(50, 60, 0.1),
+  ] }));
+  const d = parseDoorDash('in2', 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 08:35:00,2026-03-02 08:55:00,2026-03-02 08:58:00,Test Burger,1,900,Order Delivered\n');
+  const sms = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Test Burger', time: at(40), type: 1 }] }), 'in3');
+  if (!t.ok || !d.ok || !sms.ok) throw new Error('fixture does not parse');
+  const car = (id: string) => ({ id, name: id, ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null });
+  const vehicles = { vehicles: [car('a'), car('b')], periods: [{ id: 'p', vehicle: 'a', first: '2026-03-01', last: null }], defaults: [] };
+  const go = (tripVehicles: PipelineInput['answers']['tripVehicles'], texts = true) =>
+    runPipeline({ ...base, given: { ...given, vehicles }, timeline: [t.file], doordash: [d.file], sms: texts ? [sms.file] : [], answers: { ...NO_ANSWERS, tripVehicles } });
+  const parts = (r: ReturnType<typeof go>) => {
+    expect(checkTimeline(r.items)).toEqual([]);
+    return r.items.filter((i): i is Trip => i.kind === 'trip').map((x) => [x.start, x.end, x.vehicle?.value ?? x.mode]);
+  };
+  const answer = (a: number, b: number, vehicle: string) => ({ start: at(a), end: at(b), vehicle });
+
+  it('an answer for one part applies to that part only, whichever it is, and the drive stays split', () => {
+    expect(parts(go([]))).toEqual([[at(30), at(40), 'a'], [at(40), at(50), 'a']]);
+    for (const v of ['taxi', 'b']) {
+      expect(parts(go([answer(30, 40, v)]))).toEqual([[at(30), at(40), v], [at(40), at(50), 'a']]);
+      const second = go([answer(40, 50, v)]);
+      expect(parts(second)).toEqual([[at(30), at(40), 'a'], [at(40), at(50), v]]);
+      expect(second.vehicleReviews).toEqual([]); // the answer is not lost
+    }
+    expect(parts(go([answer(30, 50, 'a'), answer(30, 40, 'taxi')]))).toEqual([[at(30), at(40), 'taxi'], [at(40), at(50), 'a']]);
+  });
+  it('an answer for the whole drive holds every part; "no car" keeps the drive whole', () => {
+    expect(parts(go([answer(30, 50, 'b')]))).toEqual([[at(30), at(40), 'b'], [at(40), at(50), 'b']]);
+    expect(parts(go([answer(30, 50, 'taxi')]))).toEqual([[at(30), at(50), 'taxi']]);
+  });
+  it('without a split, an answer that holds the start of the drive applies to it', () => {
+    expect(parts(go([answer(30, 40, 'taxi')], false))).toEqual([[at(30), at(50), 'taxi']]);
+  });
+  it('a split changes only the vehicle fields of an answered part', () => {
+    const plain = go([]).items, r = go([answer(30, 40, 'b')]).items;
+    const strip = (items: typeof plain) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
+    expect(strip(r)).toEqual(strip(plain));
   });
 });

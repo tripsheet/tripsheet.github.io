@@ -179,7 +179,7 @@ export function overlapRanges(period: { id?: string; vehicle: string; first: Dat
 
 // ---- VEH-03 (a): trip vehicle answers (design 0033) ----
 /**
- * VEH-03 (a), STO-02: the user's answer for the drives starting in `start` to `end` (epoch ms UTC, ends included).
+ * VEH-03 (a), STO-02: the user's answer for the drives `holds` finds in `start` to `end` (epoch ms UTC).
  * `vehicle` is a vehicle id, `taxi` ("no car") or `other`. `keptFacts` are REV-07's kept facts, `dashcam:<sha256>` each.
  */
 export interface TripVehicleAnswer { start: number; end: number; vehicle: string; keptFacts?: string[] }
@@ -213,19 +213,31 @@ export function dateOf(timeZone: string): (ms: number) => DateText {
 }
 export const covers = (r: { first: DateText; last: DateText | null }, d: DateText): boolean => r.first <= d && (r.last === null || d <= r.last);
 const span = (r: { first: DateText; last: DateText | null }): string => `${r.first} to ${r.last ?? 'still in use'}`;
-const inRange = (a: { start: number; end: number }, t: number): boolean => a.start <= t && t <= a.end;
 /** VEH-03 (a): of answers in save order, those that may match a trip: `taxi`, `other` or a vehicle in `vehicles`. */
 export const validAnswers = <T extends TripVehicleAnswer>(answers: readonly T[], vehicles: readonly Vehicle[]): T[] =>
   answers.filter((a) => isReserved(a.vehicle) || vehicles.some((v) => v.id === a.vehicle));
 type Range = { start: number; end: number };
 /**
+ * VEH-03 (a) (issue #436): whether a range is about drive `t`: it contains the drive's start. A range that only ends where the drive
+ * starts is about the drive before it. A drive of no duration shares its instant with its neighbours' ends, so it is held only by its
+ * own range or by one that reaches past the instant on both sides; `questionRange` reaches 1 ms past such a drive, which holds no other drive.
+ */
+export function holds(a: Range, t: Range): boolean {
+  if (t.start === t.end) return (a.start < t.start && t.end < a.end) || (a.start === t.start && a.end === t.end);
+  return a.start <= t.start && (t.start + 1 < a.end || t.end <= a.end);
+}
+/** VEH-04: the range of one question about several drives in time order: the first one's start to the last one's end, holding each of them. */
+function questionRange(drives: readonly Range[]): Range {
+  const first = drives[0]!, last = drives.at(-1)!;
+  if (drives.length === 1) return { start: first.start, end: first.end };
+  return { start: first.start === first.end ? first.start - 1 : first.start, end: last.start === last.end ? last.end + 1 : last.end };
+}
+/**
  * VEH-03 (a), D-107 (8): whether a later answer leaves drive `t` to an earlier one that also holds its start. The later one wins,
  * unless it covers more than this drive and its range holds the earlier one's: an answer for many drives does not replace a
- * drive's own answer. (A new VEH-04 question's range runs from one open drive to another, so it always holds the answers given in between.) A range that only ends at the drive's start is about the drive before it, so it gives way to any other.
+ * drive's own answer. (A new VEH-04 question's range runs from one open drive to another, so it always holds the answers given in between.)
  */
 function yieldsTo(later: Range, earlier: Range, t: Range): boolean {
-  const before = (a: Range): boolean => a.start < t.start && a.end === t.start;
-  if (before(earlier) || before(later)) return !before(earlier);
   const own = later.start >= t.start && later.end <= t.end;
   const wider = later.start <= earlier.start && later.end >= earlier.end && (later.start !== earlier.start || later.end !== earlier.end);
   return !own && wider;
@@ -233,14 +245,14 @@ function yieldsTo(later: Range, earlier: Range, t: Range): boolean {
 /** VEH-03 (a): the one of the valid answers (save order) that applies to a drive; the queue and the day view read it too (design 0038). */
 export function answerFor<T extends TripVehicleAnswer>(valid: readonly T[], t: Range): T | undefined {
   let best: T | undefined;
-  for (const a of valid) if (inRange(a, t.start) && (best === undefined || !yieldsTo(a, best, t))) best = a;
+  for (const a of valid) if (holds(a, t) && (best === undefined || !yieldsTo(a, best, t))) best = a;
   return best;
 }
 /** D-107 (8): how many drives in `range` keep their own answer when one is saved for the whole range; `valid` in save order. */
 export function drivesKeepingAnswer(valid: readonly TripVehicleAnswer[], range: Range, trips: readonly Trip[]): number {
   const whole: TripVehicleAnswer = { start: range.start, end: range.end, vehicle: 'other' }; // which answer it is does not matter
   const all = [...valid.filter((a) => a.start !== range.start || a.end !== range.end), whole]; // the same range is replaced (STO-02)
-  return trips.filter((t) => isVehicleTrip(t) && inRange(range, t.start) && answerFor(all, t) !== whole).length;
+  return trips.filter((t) => isVehicleTrip(t) && holds(range, t) && answerFor(all, t) !== whole).length;
 }
 
 /**
@@ -263,7 +275,7 @@ export const isVehicleTrip = (t: Trip): boolean =>
 /** VEH-03 (a), design 0033, 5.5: the local start dates, ascending, of the trips in `range` that VEH-03 reads as drive trips. */
 export function answerDates(trips: readonly Trip[], range: { start: number; end: number }, timeZone: string): DateText[] {
   const date = dateOf(timeZone);
-  return [...new Set(trips.filter((t) => isVehicleTrip(t) && inRange(range, t.start)).map((t) => date(t.start)))].sort();
+  return [...new Set(trips.filter((t) => isVehicleTrip(t) && holds(range, t)).map((t) => date(t.start)))].sort();
 }
 
 const nextDay = (d: DateText): DateText => dayText(dayNumber(d) + 1);
@@ -314,9 +326,14 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const valid = validAnswers(answers, vehicles);
   const validSet = new Set(valid);
   const ignored = answers.filter((a) => !validSet.has(a));
-  // The drive trips' starts, sorted once, so "does this answer contain a drive" is a binary search.
-  const starts = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').map((t) => t.start).sort((x, y) => x - y);
-  const containsDrive = (a: TripVehicleAnswer): boolean => { let lo = 0, hi = starts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m]! < a.start) lo = m + 1; else hi = m; } return lo < starts.length && starts[lo]! <= a.end; };
+  // The drive trips by start, sorted once, so "does this answer hold a drive" looks only at those starting in its range.
+  const drives = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').sort((x, y) => x.start - y.start);
+  const containsDrive = (a: TripVehicleAnswer): boolean => {
+    let lo = 0, hi = drives.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (drives[m]!.start < a.start) lo = m + 1; else hi = m; }
+    for (; lo < drives.length && drives[lo]!.start <= a.end; lo++) if (holds(a, drives[lo]!)) return true;
+    return false;
+  };
   const lost = new Set(answers.filter((a) => !containsDrive(a)));
   /** The answer that governs each drive trip (by item index), found once. */
   const gov = new Map<number, TripVehicleAnswer>();
@@ -397,13 +414,12 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   // VEH-04: one question per local date, on each of that date's exception trips (design 0033, 5.2).
   const out = [...pass];
   for (const [d, g] of exceptions) {
-    const first = pass[g.at[0]!]!, last = pass[g.at.at(-1)!]!;
-    const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on ${d}, but ${reasonsText(g.why)}. Which vehicle did you use for these drives?`, key: { start: first.start, end: last.end } };
+    const review: Review = { rule: 'VEH-04', question: `No vehicle was in use on ${d}, but ${reasonsText(g.why)}. Which vehicle did you use for these drives?`, key: questionRange(g.at.map((i) => pass[i]!)) };
     for (const i of g.at) out[i] = { ...(pass[i] as Trip), reviews: [...(pass[i] as Trip).reviews, review] };
   }
   // VEH-04 b: the bulk items are built from the trips as they stand.
   const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
-    .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: { start: l[0]!.start, end: l.at(-1)!.end } }));
+    .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: questionRange(l) }));
 
   // VEH-03 (a): deleted vehicle (an ignored answer the drive would follow if its vehicle still existed), then REV-07 (c).
   const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once
@@ -421,7 +437,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     const extra: Review[] = [];
     const mine = gov.get(i);
     for (const a of ignored) {
-      if (!inRange(a, it.start)) continue;
+      if (!holds(a, it)) continue;
       // Not asked where the drive follows the valid answer whichever vehicle the ignored one names.
       if (mine !== undefined && (order.get(mine)! > order.get(a)! ? !yieldsTo(mine, a, it) : yieldsTo(a, mine, it))) continue;
       extra.push(answerReview(a, `You answered that these drives were in ${nameOf(a.vehicle)}, which you deleted. Which vehicle was it?`));
@@ -436,6 +452,32 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     return extra.length === 0 ? it : { ...it, reviews: [...it.reviews, ...extra], evidence: [...it.evidence, ...(extra.some((r) => r.rule === 'REV-07') ? [note('REV-07', 'the camera recorded this drive (D-19)')] : [])] };
   });
   return { items: finish, reviews: [...reviews, ...lostReviews] };
+}
+
+/**
+ * VEH-03 (a), EVT-08 (issue #436): the answers without their hold on `drives`, of which each covers only the beginning. An answer
+ * may be about one part of a drive that an offer point splits, and vehicles are set before that split as well as after it.
+ */
+export function withoutPartHold(answers: readonly TripVehicleAnswer[], drives: readonly Range[]): TripVehicleAnswer[] {
+  return answers.flatMap((a) => {
+    const d = drives.find((t) => endsInside(a, t));
+    return d === undefined ? [a] : a.start < d.start ? [{ ...a, end: d.start }] : [];
+  });
+}
+/** VEH-03 (a): the answer holds the drive's start and ends before the drive does. */
+export const endsInside = (a: Range, t: Range): boolean => holds(a, t) && a.end < t.end;
+
+/**
+ * EVT-08, VEH-03 (issue #436): the items after offer points were placed, with the trips as they were before `assignVehicles`, so that
+ * it can run on the parts of a split drive. `before` are the items it first ran on; only a drive with no review is ever split.
+ */
+export function unassigned(placed: readonly Item[], before: readonly Item[]): Item[] {
+  const whole = new Map(before.flatMap((it) => (it.kind === 'trip' ? [[`${it.start}/${it.end}`, it] as const] : [])));
+  return placed.map((it) => {
+    if (it.kind !== 'trip') return it;
+    const was = whole.get(`${it.start}/${it.end}`);
+    return was !== undefined ? { ...was, offerAt: it.offerAt } : { ...it, vehicle: null, evidence: it.evidence.filter((e) => e.rule !== 'VEH-04') };
+  });
 }
 
 /** REV-07 (c): the fact keys of the camera files a trip's dashcam parts read. */

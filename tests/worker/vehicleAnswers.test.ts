@@ -170,6 +170,19 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     expect(readAnswers(vault, ['tripVehicles'])).toHaveLength(2);
   });
 
+  it('an answer for one drive replaces an older one that only reaches the start of the next trip (issue #436)', async () => {
+    const t = drive();
+    const seq = work.selectValue('SELECT MAX(seq) FROM item') as number;
+    const cols = work.selectObject('SELECT * FROM item WHERE seq = ?', [work.selectValues('SELECT json FROM item ORDER BY seq').findIndex((j) => (JSON.parse(j as string) as Item).start === t.start && (JSON.parse(j as string) as Item).kind === 'trip')])!;
+    const row = { ...cols, seq: seq + 1, json: JSON.stringify({ ...t, start: t.end, end: t.end + H }) };
+    const names = Object.keys(row);
+    work.exec({ sql: `INSERT INTO item (${names.join(',')}) VALUES (${names.map(() => '?').join(',')})`, bind: Object.values(row) as (string | number)[] });
+    putAnswer(vault, 'tripVehicles', { start: t.start - 1000, end: t.end, vehicle: 'taxi' });
+    const value = { start: t.start, end: t.end, vehicle: 'other' };
+    await save(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value }], remove: [] });
+    expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual([value]);
+  });
+
   it('Undo of a drive\'s own answer adds its date to the vehicle of the wider answer it then follows (issue #434)', async () => {
     const t = drive();
     putAnswer(vault, 'tripVehicles', { start: t.start - H, end: t.end + H, vehicle: 'a' });
