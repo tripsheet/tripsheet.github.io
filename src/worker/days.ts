@@ -18,7 +18,7 @@ import type { PreservedFacts } from '../core/history';
 import { keptMatches, type KeptAnswer, type PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop, Trip } from '../core/segment';
-import { answerAt, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerFor, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
@@ -275,7 +275,7 @@ function vehicleRows(vault: Database, items: readonly Item[], first: number, tim
   const out: Record<number, TripAnswers> = {};
   items.forEach((it, i) => {
     if (it.kind !== 'trip' || it.awaiting !== null || !isVehicleTrip(it)) return;
-    const a = answerAt(valid, it.start);
+    const a = answerFor(valid, it);
     const text = a === undefined ? '' : a.vehicle === 'taxi' ? 'no car' : a.vehicle === 'other' ? 'another vehicle' : named.get(a.vehicle)!;
     out[first + i] = {
       offers: [...pickable.map((v) => vehicleOffer(it, v)), noCarOffer(it), otherOffer(it)],

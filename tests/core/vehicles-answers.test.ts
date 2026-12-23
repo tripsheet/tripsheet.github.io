@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { ClockPeriod } from '../../src/core/dashcam';
 import {
-  ASSUMED_CAR, assignVehicles, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
+  ASSUMED_CAR, assignVehicles, drivesKeepingAnswer, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
 } from '../../src/core/vehicles';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 
@@ -54,6 +54,42 @@ describe('VEH-03 a: veh-answer-matching', () => {
     expect(t[0]!.vehicle!.evidence.map((e) => [e.rule, e.note])).toEqual([['VEH-03', 'your answer: Car a'], ['VEH-03', 'without your answer: a question']]);
     expect(trips(assignVehicles(items, v, ctx()).items)[0]!.reviews).toHaveLength(1);
   });
+  it('D-107 (8): an answer for many drives leaves a drive with its own answer alone, in either order (issue #434)', () => {
+    const t = trips(items);
+    const own = { start: t[1]!.start, end: t[1]!.end, vehicle: 'taxi' }, many = { start: t[0]!.start, end: t[2]!.end, vehicle: 'a' };
+    for (const answers of [[own, many], [many, own]]) {
+      const r = trips(run(items, v, answers).items);
+      expect(r.map((x) => [x.mode, x.vehicle?.value])).toEqual([['drive', 'a'], ['taxi', undefined], ['drive', 'a']]);
+      expect(r.every((x) => x.reviews.length === 0)).toBe(true);
+    }
+  });
+  it('a later answer for the drive itself wins, also when an older one had a shorter range', () => {
+    const t = trips(items)[1]!;
+    const older = { start: t.start, end: t.end - 60_000, vehicle: 'taxi' }, newer = { start: t.start, end: t.end, vehicle: 'b' };
+    expect(trips(run(items, v, [older, newer]).items)[1]!.vehicle?.value).toBe('b');
+  });
+  it('a correction for one drive holds after the drive gets shorter, against an older answer that also holds its neighbour (issue #434)', () => {
+    const at = (end: number): Item[] => [stop(-100, 0), trip(0, 20), stop(20, 25), trip(25, end), stop(end, 200)];
+    const older = { start: 0, end: 40, vehicle: 'taxi' }, fix = { start: 25, end: 90, vehicle: 'a' };
+    for (const end of [90, 89]) expect(trips(assignVehicles(at(end), v, ctx(), [older, fix]).items).map((x) => x.vehicle?.value ?? x.mode)).toEqual(['taxi', 'a']);
+  });
+  it('a later wide answer whose vehicle was deleted asks nothing on a drive with its own answer', () => {
+    const t = trips(items);
+    const own = { start: t[1]!.start, end: t[1]!.end, vehicle: 'b' }, gone = { start: t[0]!.start, end: t[2]!.end, vehicle: 'gone' };
+    expect(trips(run(items, v, [own, gone]).items).map((x) => x.reviews.filter((r) => r.answer !== undefined).length)).toEqual([1, 0, 1]);
+  });
+  it('an answer that only ends where a drive starts does not replace that drive\'s own answer', () => {
+    const touching: Item[] = [stop(0, 1000), trip(1000, 2000), stop(2000, 2000), trip(2000, 3000), stop(3000, 4000)];
+    const own = { start: 2000, end: 3000, vehicle: 'taxi' }, before = { start: 1000, end: 2000, vehicle: 'a' };
+    for (const answers of [[own, before], [before, own]]) expect(trips(assignVehicles(touching, v, ctx(), answers).items).map((x) => x.mode)).toEqual(['drive', 'taxi']);
+  });
+  it('drivesKeepingAnswer counts the drives an answer for the range leaves alone, not those of the range\'s own answer', () => {
+    const t = trips(items), range = { start: t[0]!.start, end: t[2]!.end };
+    const own = { start: t[1]!.start, end: t[1]!.end, vehicle: 'taxi' };
+    expect(drivesKeepingAnswer([own], range, t)).toBe(1);
+    expect(drivesKeepingAnswer([{ ...range, vehicle: 'a' }], range, t)).toBe(0);
+    expect(drivesKeepingAnswer([{ start: range.start - 1, end: range.end + 1, vehicle: 'a' }], range, t)).toBe(0);
+  });
   it('taxi and other set the mode, with no vehicle', () => {
     const r = run(items, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'taxi'), ans('2026-03-05T16:30:00Z', '2026-03-05T18:00:00Z', 'other')]);
     expect(trips(r.items).map((x) => [x.mode, x.vehicle, x.reviews.length])).toEqual([['taxi', null, 0], ['other', null, 0], ['drive', null, 1]]);
@@ -95,11 +131,13 @@ describe('VEH-03 a: veh-deleted-vehicle and veh-lost-answer', () => {
     for (const x of trips(r.items)) expect(x.reviews).toMatchObject([{ rule: 'VEH-03', answer: a, key: { start: a.start, end: a.end } }]);
     expect(r.reviews).toEqual([]);
   });
-  it('a deleted-vehicle answer still asks when an older valid answer governs the drive; a newer valid one silences it', () => {
+  it('a deleted-vehicle answer still asks when an older valid answer governs the drive; a newer valid one for the drive silences it, one for many drives does not (issue #434)', () => {
     const older = ans('2026-03-05T00:00:00Z', '2026-03-05T23:00:00Z', 'taxi'), gone = ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'gone');
     const asks = trips(run(items, v, [older, gone]).items)[0]!;
     expect(asks).toMatchObject({ mode: 'taxi', reviews: [{ rule: 'VEH-03', answer: gone }] });
-    expect(trips(run(items, v, [gone, older]).items)[0]!.reviews).toEqual([]);
+    const t = trips(items)[0]!;
+    expect(trips(run(items, v, [gone, { start: t.start, end: t.end, vehicle: 'taxi' }]).items)[0]!.reviews).toEqual([]);
+    expect(trips(run(items, v, [gone, older]).items)[0]!.reviews).toMatchObject([{ rule: 'VEH-03', answer: gone }]);
   });
   it('an answer that contains no drive is one standalone item, never also a deleted item', () => {
     const a = ans('2026-03-06T14:00:00Z', '2026-03-06T18:00:00Z', 'gone');

@@ -217,10 +217,30 @@ const inRange = (a: { start: number; end: number }, t: number): boolean => a.sta
 /** VEH-03 (a): of answers in save order, those that may match a trip: `taxi`, `other` or a vehicle in `vehicles`. */
 export const validAnswers = <T extends TripVehicleAnswer>(answers: readonly T[], vehicles: readonly Vehicle[]): T[] =>
   answers.filter((a) => isReserved(a.vehicle) || vehicles.some((v) => v.id === a.vehicle));
-/** VEH-03 (a): the latest of the valid answers (save order) whose range contains the instant; the day view reads it too (design 0038). */
-export function answerAt<T extends TripVehicleAnswer>(valid: readonly T[], t: number): T | undefined {
-  for (let i = valid.length - 1; i >= 0; i--) if (inRange(valid[i]!, t)) return valid[i];
-  return undefined;
+type Range = { start: number; end: number };
+/**
+ * VEH-03 (a), D-107 (8): whether a later answer leaves drive `t` to an earlier one that also holds its start. The later one wins,
+ * unless it covers more than this drive and its range holds the earlier one's: an answer for many drives does not replace a
+ * drive's own answer. (A new VEH-04 question's range runs from one open drive to another, so it always holds the answers given in between.) A range that only ends at the drive's start is about the drive before it, so it gives way to any other.
+ */
+function yieldsTo(later: Range, earlier: Range, t: Range): boolean {
+  const before = (a: Range): boolean => a.start < t.start && a.end === t.start;
+  if (before(earlier) || before(later)) return !before(earlier);
+  const own = later.start >= t.start && later.end <= t.end;
+  const wider = later.start <= earlier.start && later.end >= earlier.end && (later.start !== earlier.start || later.end !== earlier.end);
+  return !own && wider;
+}
+/** VEH-03 (a): the one of the valid answers (save order) that applies to a drive; the queue and the day view read it too (design 0038). */
+export function answerFor<T extends TripVehicleAnswer>(valid: readonly T[], t: Range): T | undefined {
+  let best: T | undefined;
+  for (const a of valid) if (inRange(a, t.start) && (best === undefined || !yieldsTo(a, best, t))) best = a;
+  return best;
+}
+/** D-107 (8): how many drives in `range` keep their own answer when one is saved for the whole range; `valid` in save order. */
+export function drivesKeepingAnswer(valid: readonly TripVehicleAnswer[], range: Range, trips: readonly Trip[]): number {
+  const whole: TripVehicleAnswer = { start: range.start, end: range.end, vehicle: 'other' }; // which answer it is does not matter
+  const all = [...valid.filter((a) => a.start !== range.start || a.end !== range.end), whole]; // the same range is replaced (STO-02)
+  return trips.filter((t) => isVehicleTrip(t) && inRange(range, t.start) && answerFor(all, t) !== whole).length;
 }
 
 /**
@@ -294,14 +314,13 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const valid = validAnswers(answers, vehicles);
   const validSet = new Set(valid);
   const ignored = answers.filter((a) => !validSet.has(a));
-  const latest = (t: number): TripVehicleAnswer | undefined => answerAt(valid, t);
   // The drive trips' starts, sorted once, so "does this answer contain a drive" is a binary search.
   const starts = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive').map((t) => t.start).sort((x, y) => x - y);
   const containsDrive = (a: TripVehicleAnswer): boolean => { let lo = 0, hi = starts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m]! < a.start) lo = m + 1; else hi = m; } return lo < starts.length && starts[lo]! <= a.end; };
   const lost = new Set(answers.filter((a) => !containsDrive(a)));
   /** The answer that governs each drive trip (by item index), found once. */
   const gov = new Map<number, TripVehicleAnswer>();
-  items.forEach((it, i) => { if (it.kind === 'trip' && it.mode === 'drive') { const g = latest(it.start); if (g !== undefined) gov.set(i, g); } });
+  items.forEach((it, i) => { if (it.kind === 'trip' && it.mode === 'drive') { const g = answerFor(valid, it); if (g !== undefined) gov.set(i, g); } });
   const answerReview = (a: TripVehicleAnswer, question: string, extra: Partial<Review> = {}): Review =>
     ({ rule: 'VEH-03', question, key: { start: a.start, end: a.end }, answer: a, ...extra });
   // VEH-03 (a): a stored answer that matches no drive is shown once, with no carrier trip.
@@ -357,7 +376,6 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
       tag = lo === null || d < lo ? 'before' : 'after';
       t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle entered for ${d}`)] };
     }
-    // VEH-03 (a): the latest answer containing the start applies.
     const a = gov.get(idx);
     if (a !== undefined) {
       const was = t.kind === 'trip' && t.vehicle !== null ? nameOf(t.vehicle.value) : t.kind === 'trip' && t.mode === 'taxi' ? 'no car' : 'a question';
@@ -387,7 +405,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
     .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: { start: l[0]!.start, end: l.at(-1)!.end } }));
 
-  // VEH-03 (a): deleted vehicle (an ignored answer on a drive no later valid answer governs), then REV-07 (c).
+  // VEH-03 (a): deleted vehicle (an ignored answer the drive would follow if its vehicle still existed), then REV-07 (c).
   const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once
   const allFacts = new Map<TripVehicleAnswer, Set<string>>(); // and their union per answer
   for (const [i, g] of gov) {
@@ -403,7 +421,9 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     const extra: Review[] = [];
     const mine = gov.get(i);
     for (const a of ignored) {
-      if (!inRange(a, it.start) || (mine !== undefined && order.get(mine)! > order.get(a)!)) continue; // a later valid answer governs
+      if (!inRange(a, it.start)) continue;
+      // Not asked where the drive follows the valid answer whichever vehicle the ignored one names.
+      if (mine !== undefined && (order.get(mine)! > order.get(a)! ? !yieldsTo(mine, a, it) : yieldsTo(a, mine, it))) continue;
       extra.push(answerReview(a, `You answered that these drives were in ${nameOf(a.vehicle)}, which you deleted. Which vehicle was it?`));
     }
     const facts = factsOf.get(i) ?? [];

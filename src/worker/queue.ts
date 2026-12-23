@@ -9,12 +9,12 @@ import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
-import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
 import type { Registry } from '../core/venues';
-import type { Evidence, Item, Review } from '../core/segment';
+import type { Evidence, Item, Review, Trip } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
@@ -138,6 +138,15 @@ function marksInside(r: Review, input: QueueInput): { key: string; start: number
   const marks = input.stored.filter((s) => s.kind === 'flexMarks').map((s) => ({ key: s.key, ...(s.value as { start: number; end: number }) }));
   const yes = marks.some((m) => m.key === own) ? suggestedBlocks(input.items) : null;
   return marks.filter((m) => m.start < r.key.end && m.end > r.key.start && m.key !== own && yes?.has(m.key) !== true).sort((a, b) => a.start - b.start);
+}
+
+/** VEH-03 (a), D-107 (8): the drives in a vehicle question's range that have their own answer, applied or not, which its answer leaves alone. */
+function keptDrivesText(r: Review, valid: readonly TripVehicleAnswer[], trips: readonly Trip[]): string {
+  const n = drivesKeepingAnswer(valid, r.key, trips);
+  if (n === 0) return '';
+  // An item about a stored answer says "your answer" for that one, so the others are told apart from it.
+  if (r.answer !== undefined) return n === 1 ? ' 1 other drive in this time has its own answer from you and stays as it is.' : ` ${n} other drives in this time have their own answers from you and stay as they are.`;
+  return n === 1 ? ' 1 drive already has your answer and stays as it is.' : ` ${n} drives already have your answer and stay as they are.`;
 }
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
@@ -315,6 +324,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
       return a.kind === 'flexMarks' && suggested.has(a.key) && v.start <= r.key.start && v.end >= r.key.end;
     }) ?? null;
   };
+  const trips = items.filter((it): it is Trip => it.kind === 'trip');
+  const vehicleAnswers = validAnswers(input.stored.filter((s) => s.kind === 'tripVehicles').map((s) => s.value as TripVehicleAnswer).reverse(), vehiclesOf(input.vehicles)); // save order; the assumed car counts, as in the run
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = r.odometer !== undefined ? null : seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq); // VEH-09: an interval covers weeks, so no work day
@@ -343,8 +354,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
     const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
     const answered = waiting.size === 0 ? null : covering ?? answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined) ?? null;
+    const kept = answers.offers.some((o) => o.kind === 'tripVehicles') ? keptDrivesText(r, vehicleAnswers, trips) : '';
+    const asked = kept === '' || /[.?!]$/.test(r.question) ? r.question : `${r.question}.`;
     const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
-    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
+    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
       place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(r.rule === 'CAN-07' && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}) });
   };
@@ -480,22 +493,51 @@ export async function applyAnswer(
   // VEH-03 (a), design 0033, 5.5: an answer naming a vehicle puts that vehicle in use on the dates of the drives it covers.
   // Checked first, so a refusal writes nothing; written in the transaction below.
   const periodPuts: VehiclePeriod[] = [];
+  const superseded: string[] = [];
   const tripPuts = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer);
   if (tripPuts.length > 0) { // VEH-03 (a): a cap on the rows, so the vault stays within the import limit
-    const stored = new Set(readAnswers(vault, ['tripVehicles']).map((s) => s.key));
+    const rows = readAnswers(vault, ['tripVehicles']);
+    const stored = new Set(rows.map((s) => s.key));
     const added = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)).filter((k) => !stored.has(k)));
     if (stored.size + added.size > MAX_TRIP_VEHICLE_ANSWERS) throw new Error('Too many vehicle answers are stored. Undo some first.');
+    // A new answer for one drive replaces the stored ones on it that hold no other trip's start, so an older one cannot come back when a
+    // later run moves or splits the drive (issue #434). One that also covers another trip stays for it, even while that trip is no drive.
+    const moves = readItems(work).filter((it): it is Trip => it.kind === 'trip' && it.mode !== 'walk');
+    for (const a of tripPuts) {
+      if (!moves.some((t) => t.start === a.start && t.end === a.end)) continue;
+      const own = answerKey('tripVehicles', a);
+      for (const s of rows) {
+        const v = s.value as TripVehicleAnswer;
+        if (s.key !== own && v.start < a.end && v.end > a.start && !moves.some((t) => t.start !== a.start && v.start <= t.start && t.start <= v.end)) superseded.push(s.key);
+      }
+    }
   }
-  const named = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer).filter((a) => a.vehicle !== 'taxi' && a.vehicle !== 'other');
-  if (named.length > 0) {
+  const gone = new Set([...remove.filter((r) => r.kind === 'tripVehicles').map((r) => r.key), ...superseded]);
+  if (tripPuts.length > 0 || gone.size > 0) {
     const inputs = readVaultInputs(vault);
-    const trips = readItems(work).filter((it) => it.kind === 'trip');
+    const vehicles = inputs.vehicles.vehicles;
+    for (const a of tripPuts) if (a.vehicle !== 'taxi' && a.vehicle !== 'other' && !vehicles.some((v) => v.id === a.vehicle)) throw new Error('This vehicle no longer exists.');
+    // The answers as they stand before and after this save, in save order.
+    const stored = readAnswers(vault, ['tripVehicles']).reverse();
+    const puts = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)));
+    const before = validAnswers(stored.map((s) => s.value as TripVehicleAnswer), vehicles);
+    const after = validAnswers([...stored.filter((s) => !puts.has(s.key) && !gone.has(s.key)).map((s) => s.value as TripVehicleAnswer), ...tripPuts], vehicles);
+    // The drives that now follow an answer naming a vehicle, by answer: a new one, or an older wider one after an Undo. A drive that
+    // keeps its own answer adds no date (D-107 (8)).
+    const follows = new Map<TripVehicleAnswer, Trip[]>();
+    // VEH-01: the only car is in use on every date already; a period would end that and take the car off all other dates.
+    const one = onlyCar(vehiclesOf(vehicles), inputs.vehicles.periods) !== null;
+    for (const t of one ? [] : readItems(work)) {
+      if (t.kind !== 'trip' || !isVehicleTrip(t)) continue;
+      const a = answerFor(after, t);
+      if (a === undefined || a.vehicle === 'taxi' || a.vehicle === 'other' || (!tripPuts.includes(a) && answerFor(before, t) === a)) continue;
+      follows.set(a, [...(follows.get(a) ?? []), t]);
+    }
     const periods = [...inputs.vehicles.periods];
-    for (const a of named) {
-      if (!inputs.vehicles.vehicles.some((v) => v.id === a.vehicle)) throw new Error('This vehicle no longer exists.');
+    for (const [a, trips] of follows) {
       const changed = extendPeriods(a.vehicle, answerDates(trips, a, inputs.timeZone), periods, newId);
       for (const p of changed) {
-        const bad = checkRange(p, inputs.vehicles.vehicles); // the setup write check
+        const bad = checkRange(p, vehicles); // the setup write check
         if (bad !== null) throw new Error(bad);
         const at = periods.findIndex((x) => x.id === p.id);
         if (at >= 0) periods[at] = p; else periods.push(p);
@@ -533,6 +575,7 @@ export async function applyAnswer(
   const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
+    for (const key of superseded) deleteAnswer(vault, 'tripVehicles', key); // VEH-03 (a)
     for (const r of [...remove, ...exclusive, ...replacedHomes, ...replacedOpposites]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
     // never an answer that still matches another trip; all deletes run before any put.

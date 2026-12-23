@@ -1,8 +1,18 @@
 // REV-05, CLS-13, VEH-03 (design 0045): a review item's buttons on a row hide the same buttons of the per-trip control.
 import { describe, expect, it } from 'vitest';
-import { controlHidden, stopAnswerText, undoHidden } from '../../src/app/rowAnswers';
+import { buttonWords, controlHidden, stopAnswerText, undoHidden } from '../../src/app/rowAnswers';
 
 const item = (offers: string[], undo: [string, string][]) => ({ offers: offers.map((kind) => ({ kind })), undo: undo.map(([kind, key]) => ({ kind, key })) });
+
+describe('buttonWords (REV-09, issue #434)', () => {
+  const offers = [{ label: 'Mark all as no car', kind: 'tripVehicles', value: { start: 1, end: 9, vehicle: 'taxi' } }];
+  const answer = { kind: 'tripVehicles', value: { start: 1, end: 9, vehicle: 'taxi' } };
+  it('gives a waiting vehicle answer its button\'s words, and nothing for an applied or unmatched one', () => {
+    expect(buttonWords(offers, { ...answer, pending: true })).toBe('Mark all as no car');
+    expect(buttonWords(offers, answer)).toBeNull();
+    expect(buttonWords(offers, { ...answer, value: { ...answer.value, vehicle: 'gone' }, pending: true })).toBeNull();
+  });
+});
 
 describe('controlHidden', () => {
   it('shows both parts when no row item offers anything of the kind', () => {
