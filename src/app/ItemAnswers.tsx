@@ -5,6 +5,7 @@ import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { pendingNote } from './pendingText';
+import { buttonWords } from './rowAnswers';
 import { StopQuestion } from './StopQuestion';
 
 export const words = (c: string): string => c.replaceAll('_', ' ');
@@ -26,7 +27,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
     case 'stretches': return `Which file is right, ${span}: a file you chose`;
     case 'flexMarks': return `Flex block ${span}`;
     case 'tripVehicles': { // VEH-03 (a): a vehicle's name is the user's text, shown as text
-      const who = v.vehicle === 'taxi' ? 'no car' : v.vehicle === 'other' ? 'another vehicle' : vehicles.find((x) => x.id === v.vehicle)?.name ?? 'a deleted vehicle';
+      const who = v.vehicle === 'taxi' ? 'No car (taxi or ride-share)' : v.vehicle === 'other' ? 'Another vehicle, or on foot' : vehicles.find((x) => x.id === v.vehicle)?.name ?? 'a deleted vehicle';
       return `Drives ${span}: ${who}`;
     }
     case 'kept': // REV-08; design 0048: "No stop here" names its time range; design 0050: CAN-07 is "Personal stop" or, marked, "Waiting for the next order"
@@ -66,7 +67,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
   return (
     <>
       {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it. */}
-      {item.answered !== null ? <p>Your answer: {describe(item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
+      {item.answered !== null ? <p>Your answer: {buttonWords(item.offers, item.answered) ?? describe(item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
       {item.places !== undefined && item.offers.length > 0 ? <StopQuestion key={JSON.stringify(item.key)} places={item.places} offers={item.offers} busy={busy} onOffer={onOffer} /> : null}
       <div className="bar">
         {item.places !== undefined ? null : item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}

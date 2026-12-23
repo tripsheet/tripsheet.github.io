@@ -5,7 +5,7 @@ import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { describe, ItemAnswers, venueText } from './ItemAnswers';
-import { controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
+import { buttonWords, controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
@@ -73,8 +73,8 @@ function TripAnswer({ row, trip, timeZone, onOffer, onRemove, busy, summary, you
     <div className="vehicleanswer">
       {a !== null ? (
         <p>
-          {yours}: {a.text}{pendingNote(a.stored)}
-          {differs ? ` (saved for ${a.stored.day ?? ''} ${timeText(range!.start, timeZone)} - ${timeText(range!.end, timeZone)}; Undo removes it for every drive starting in that range)` : ''}{' '}
+          {yours}: {buttonWords(row.offers, a.stored) ?? a.text}{pendingNote(a.stored)}
+          {differs ? ` (saved for ${a.stored.day ?? ''} ${timeText(range!.start, timeZone)} - ${timeText(range!.end, timeZone)}; Undo removes it for every drive that follows it)` : ''}{' '}
           <button type="button" disabled={busy} onClick={() => onRemove(a.stored)}>Undo</button>
         </p>
       ) : null}

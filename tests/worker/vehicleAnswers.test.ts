@@ -41,6 +41,20 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     expect(q.items[0]!.offers[0]!.value).toEqual({ ...block.key, vehicle: 'a' });
     expect(q.vehicles).toEqual([{ id: 'a', name: 'Car a' }, { id: 'b', name: 'Car b' }]);
   });
+  it('D-107 (8): the question says how many drives keep their own answer, applied or waiting (issue #434)', () => {
+    const items = [stopAt(0), trip(0, [block]), stopAt(1), trip(1, []), stopAt(2), trip(2, [block])];
+    const own = { start: T0 + 2 * H, end: T0 + 3 * H, vehicle: 'taxi' };
+    const row = (v: { start: number; end: number; vehicle: string }) => ({ kind: 'tripVehicles' as const, key: `${v.start}/${v.end}`, value: v });
+    const ask = (stored: ReturnType<typeof row>[], applied = new Set<string>()) => buildQueue(input(items, { stored, applied })).items[0]!;
+    expect(ask([]).question).toBe('block');
+    expect(ask([row(own)]).question).toBe('block. 1 drive already has your answer and stays as it is.');
+    const last = { start: T0 + 4 * H, end: T0 + 5 * H, vehicle: 'b' };
+    expect(ask([row(last), row(own)]).question).toBe('block. 2 drives already have your answer and stay as they are.');
+    // The waiting answer of the question itself is shown as its answer and is not counted.
+    const mine = ask([row({ ...block.key, vehicle: 'a' }), row(own)]);
+    expect(mine.question).toBe('block. 1 drive already has your answer and stays as it is.');
+    expect(mine.answered).toMatchObject({ value: { ...block.key, vehicle: 'a' }, pending: true });
+  });
   it('SEG-12 a: a drive that waits at both edges of the camera record is one queue item (issue #377)', () => {
     const whole: Review = { rule: 'SEG-12', question: 'your car?', key: { start: T0, end: T0 + 3 * H } };
     const q = buildQueue(input([stopAt(0), trip(0, [whole]), stopAt(1), trip(1, [whole])]));
@@ -113,6 +127,24 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     expect(readAnswers(vault, ['vehiclePeriods']).map((r) => r.value)).toContainEqual({ id: 'p1', vehicle: 'a', first: '2026-03-01', last: '2026-03-02' });
     expect(readAnswers(vault, ['tripVehicles'])).toHaveLength(1);
     expect(drive()).toMatchObject({ mode: 'drive', vehicle: { value: 'a', confidence: 1 } });
+  });
+
+  it('a wider vehicle answer adds no date for a drive that keeps its own answer (issue #434)', async () => {
+    const t = drive();
+    putAnswer(vault, 'tripVehicles', { start: t.start, end: t.end, vehicle: 'taxi' });
+    await recompute(vault, work, 1500);
+    const before = readAnswers(vault, ['vehiclePeriods']);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start - H, end: t.end + H, vehicle: 'a' } }], remove: [] });
+    expect(drive()).toMatchObject({ mode: 'taxi', vehicle: null });
+    expect(readAnswers(vault, ['vehiclePeriods'])).toEqual(before);
+  });
+
+  it('an answer for one drive replaces an older one of the same drive with another range (issue #434)', async () => {
+    const t = drive();
+    putAnswer(vault, 'tripVehicles', { start: t.start, end: t.end - 60_000, vehicle: 'taxi' });
+    const value = { start: t.start, end: t.end, vehicle: 'other' };
+    await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value }], remove: [] });
+    expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual([value]);
   });
 
   it('a put naming a deleted vehicle writes nothing', async () => {

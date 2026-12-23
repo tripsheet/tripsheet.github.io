@@ -11,6 +11,13 @@ export function controlHidden(
   };
 }
 
+/** REV-09 (issue #434): a vehicle answer not applied yet, in the words of its button; null for any other answer or when no button matches. */
+export function buttonWords(offers: readonly { label: string; kind: string; value: unknown }[], a: { kind: string; value: unknown; pending?: true }): string | null {
+  const vehicle = (v: unknown): unknown => (v as { vehicle?: unknown }).vehicle;
+  if (a.kind !== 'tripVehicles' || a.pending !== true) return null;
+  return offers.find((o) => o.kind === a.kind && vehicle(o.value) === vehicle(a.value))?.label ?? null;
+}
+
 /** REV-05 (design 0066): a review item on the row already has the Undo of this saved answer (REV-07). */
 export const undoHidden = (rowItems: readonly { undo: readonly { kind: string; key: string }[] }[], a: { kind: string; key: string }): boolean =>
   rowItems.some((q) => q.undo.some((u) => u.kind === a.kind && u.key === a.key));
