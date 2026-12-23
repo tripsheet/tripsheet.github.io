@@ -93,7 +93,7 @@ const FIX_STEP_MAX_MPS = 60;
 /** DIST-02: the path must be over this long and `distanceMeters` under this share of it. */
 const DIST02_MIN_PATH_METERS = 500;
 const DIST02_MAX_RATIO = 0.1;
-/** SEG-05: short movement is under both; DIST-03 reads them too (issue #311). */
+/** SEG-05: short movement is under both. */
 export const SHORT_MS = 5 * 60_000;
 export const SHORT_METERS = 500;
 /** DIST-03: the straight line must be at least this long for the check to run. */
@@ -146,7 +146,7 @@ export function dist02Applies(leg: GoogleLeg, points: readonly TimedPoint[]): bo
   return path > DIST02_MIN_PATH_METERS && leg.distanceMeters < DIST02_MAX_RATIO * path;
 }
 
-/** DIST-03: the straight line must be at least this long, and the trip must have waypoints (or be a short drive between far stops, issue #311, in distance.ts), for the check to run. */
+/** DIST-03: the straight line must be at least this long for the check to run. */
 export const DIST03_MIN_LINE_M = DIST03_MIN_LINE_METERS;
 
 /**
@@ -160,7 +160,8 @@ export function activityMeters(leg: GoogleLeg, points: readonly TimedPoint[]): {
 
 /**
  * DIST-01 to DIST-03 for one whole activity between two given ends (the stops): Google's distance, or the
- * waypoint path when DIST-02 says so, never shorter than the straight line between the ends (DIST-03).
+ * waypoint path when DIST-02 says so, and with waypoints never shorter than the straight line between the ends
+ * (DIST-03; the SEG rules that read this test Google's own distance when there are none, and distance.ts floors the trip).
  */
 export function googleMeters(leg: GoogleLeg, points: readonly TimedPoint[], from: LatLng, to: LatLng): number {
   const waypoints = pointsIn(points, leg.start, leg.end);

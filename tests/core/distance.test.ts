@@ -130,11 +130,31 @@ describe('DIST-03: the straight-line floor', () => {
     expect(t.distance!.evidence.map((e) => e.rule)).toContain('DIST-03');
     expect(t.reviews).toEqual([]);
   });
-  it('a straight line of 90 m is not checked; no waypoints is not checked', () => {
+  it('a straight line of 90 m is not checked', () => {
     expectDistance(drive('DIST-03-straight-line-floor', 'line 90 m'), 85, 'activity', 0.5);
-    const t = drive('DIST-03-straight-line-floor', 'no waypoints');
-    expectDistance(t, 300, 'activity', 0.5);
-    expect(t.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-03');
+  });
+  it('D-104: without recorded points the straight line is used; a raise over 300 m goes to review (issue #330)', () => {
+    const of = (name: string) => drive('DIST-03-straight-line-floor', name);
+    const note = (t: Trip) => t.distance!.evidence.find((e) => e.rule === 'DIST-03')!.note;
+    const big = of('1.5 km by Google');
+    expectDistance(big, 3000, 'points', 0.5);
+    expect(big.reviews[0]!.question).toMatch(/^Google's distance \(0\.93 mi\) is shorter than the straight line between the drive's stops \(1\.86 mi\), so the app used the straight line between the stops instead: 1\.86 mi\./);
+    expect(rules(of('raised by 310 m'))).toEqual(['DIST-04']);
+    // A small raise stands: no review, and the evidence names the change.
+    const small = of('raised by 290 m');
+    expectDistance(small, 3000, 'points', 0.7);
+    expect(small.reviews).toEqual([]);
+    expect(note(small)).toContain('raised by 0.18 mi, a small change, so not reviewed');
+    expect(note(big)).not.toContain('small change');
+    // Issue #311's short drives follow the same threshold.
+    const short = of('a drive under 5 min and 500 m');
+    expectDistance(short, 600, 'points', 0.7);
+    expect(short.reviews).toEqual([]);
+  });
+  it('a short drive kept for its line is still floored after the camera moves its stop (issue #330)', () => {
+    const t = drive('DIST-03-straight-line-floor', 'a short drive kept');
+    expectDistance(t, 450, 'points', 0.5);
+    expect(rules(t)).toEqual(['DIST-04']);
   });
   it('D-40 keeps the ratio test for DIST-03: a dense path over 1.8 x the line still goes to DIST-04 review', () => {
     const t = drive('DIST-03-straight-line-floor', 'a dense zigzag');
