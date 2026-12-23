@@ -33,6 +33,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? 'Waiting for the next order' : 'Personal stop'}${venueText(v)}: ${span}`;
       if ((a.value as { rule?: string }).rule === 'LOC-04') return `Not a gas station: ${span}`; // LOC-04 (d)
       if ((a.value as { rule?: string }).rule === 'LOC-07') return `No gas station stop: ${when(v.start!, timeZone)}`; // LOC-07
+      if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers
       return (a.value as { noStop?: boolean }).noStop === true ? `No stop here: ${span}` : `Left as computed: ${(a.value as { rule?: string }).rule ?? ''}`;
     case 'gas': return (a.value as { tap?: true }).tap === true ? `Gas station stop added: ${when(v.start!, timeZone)}` : `Refueling${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC

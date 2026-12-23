@@ -147,3 +147,15 @@ Golden impact: none from code (no core change). Results change only when the use
 
 None blocking. For Kirill to confirm when he tries it: marking is by tapping the first and last
 row, with no typed time range (section 3 explains why it gives the same blocks).
+
+## 9. A block already marked in the suggested range (issue #419, D-106)
+
+Added 2026-12-23. The queue compares the suggestion with the stored marks, not with the last run's
+blocks, so a mark not applied yet counts (STO-16). Marks of other ranges that overlap it change the
+question and its answers as FLX-02 says. No core change.
+
+- `Offer` gains `remove`: the stored answers it deletes in the same request. It holds the keys the
+  question named, so an answer never deletes a mark the user was not shown.
+- A mark of exactly the suggested range is the "Yes" itself, shown as the item's answer.
+- A mark that overlaps another mark but not the suggestion stays: the question does not name it.
+- Undo of an answer that deleted a mark does not bring the mark back; it is marked again by hand.

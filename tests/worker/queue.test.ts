@@ -8,7 +8,7 @@ import { addRawSource, answerKey, migrateVault, putAnswer, readAnswers } from '.
 import { writeWork } from '../../src/storage/work';
 import { readItems, readWorkDays } from '../../src/worker/days';
 import { readReport } from '../../src/worker/report';
-import { MSG_CHANGED } from '../../src/worker/protocol';
+import { MSG_CHANGED, type Offer } from '../../src/worker/protocol';
 import { applyAnswer as save, readQueue } from '../../src/worker/queue';
 import type { StorageStatus } from '../../src/worker/protocol';
 import { recompute, startStorage } from '../../src/worker/recompute';
@@ -454,6 +454,59 @@ describe('FLX-02, STO-02: "Yes" and "No" of a suggested block replace each other
     await send([no]);
     await send([yes]);
     expect(stored().map((r) => r.kind)).toEqual(['flexMarks', 'kept', 'flexMarks']);
+  });
+
+  describe('D-106 (issue #419): a block of another range is already marked there', () => {
+    const H = 3_600_000;
+    const tap = (o: Offer) => save(vault, work, 9000, newId, { computedAt: 5000, put: [{ kind: o.kind, value: o.value }], remove: o.remove ?? [] });
+    let range: { start: number; end: number }, own: { start: number; end: number }, away: { start: number; end: number };
+    beforeEach(() => {
+      range = { start: flx().key.start, end: flx().key.end };
+      own = { start: range.start - H, end: range.end };
+      away = { start: range.end, end: range.end + H }; // only touches the suggestion
+      putAnswer(vault, 'flexMarks', own);
+      putAnswer(vault, 'flexMarks', away);
+    });
+    const marks = () => readAnswers(vault, ['flexMarks']).map((r) => r.value as { start: number; end: number }).sort((a, b) => a.start - b.start);
+
+    it('the question names both ranges, has three answers and is left out of bulk approve', () => {
+      const q = flx();
+      const hm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+      expect(q.question).toContain(`should be ${hm(range.start)} - ${hm(range.end)}, not ${hm(own.start)} - ${hm(own.end)} as`);
+      expect(q.offers.map((o) => o.label)).toEqual(['Yes, redefine it', 'No, leave it as it is', 'There is no Flex here at all, remove the existing one']);
+      expect(q.approve).toBeNull();
+      expect(q.answered).toBeNull();
+    });
+
+    it('"Yes" replaces the overlapping block; a block that only touches the range stays', async () => {
+      await tap(flx().offers[0]!);
+      expect(marks()).toEqual([range, away]);
+      expect(flx()).toMatchObject({ answered: { kind: 'flexMarks', pending: true } });
+      expect(flx().offers).toHaveLength(2);
+    });
+
+    it('"No, leave it" keeps every block and closes the question', async () => {
+      await tap(flx().offers[1]!);
+      expect(marks()).toEqual([own, away]);
+      expect(flx().answered).toMatchObject({ kind: 'kept', pending: true });
+    });
+
+    it('"There is no Flex here" deletes every overlapping block and closes the question', async () => {
+      putAnswer(vault, 'flexMarks', { start: range.start, end: range.end - 1 });
+      expect(flx().offers[2]!.remove).toHaveLength(2);
+      await tap(flx().offers[2]!);
+      expect(marks()).toEqual([away]);
+      expect(flx().answered).toMatchObject({ kind: 'kept', pending: true });
+    });
+
+    it('the reported case: a "Yes" edited to another range before the run is asked about, not ignored', async () => {
+      await tap(flx().offers[0]!);
+      const edited = { start: range.start, end: range.end + 60_000 };
+      await save(vault, work, 9000, newId, { computedAt: 5000, put: [{ kind: 'flexMarks', value: edited }], remove: [{ kind: 'flexMarks', key: `${range.start}/${range.end}` }] });
+      expect(flx().answered).toBeNull();
+      await tap(flx().offers[2]!);
+      expect(marks()).toEqual([away]);
+    });
   });
 });
 
