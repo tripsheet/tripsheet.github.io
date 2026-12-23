@@ -1163,11 +1163,11 @@ describe('rule details', () => {
   it('SEG-12 b: a silence an own-car answer opened leaves the time of a disputed answer to the stop, so no car miles cover it (D-90, D-94, issue #385)', () => {
     const items = (name: string) => run('SEG-12-standing-drive', `${name} (issue #385)`);
     const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end, t.awaiting, t.distance === null ? null : Math.round(t.distance.value)]);
-    // The opened stretch ends where the taxi drive starts; its minutes before the run stay a stop, and the run keeps only its own time and miles.
+    // The opened stretch stops before the taxi drive; the minutes up to the run stay a stop, and the run keeps only its own time and miles.
     const before = 'own car opens a silence before a run, a disputed taxi from the silence over the run';
     expect(built(before).slice(1, 2)).toEqual([['drive', at(34), at(44), null, 6000]]);
-    expect(built(before)[0]!.slice(0, 3)).toEqual(['drive', at(14), at(30)]);
-    expect(items(before).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12' && r.about?.kind === 'drives').map((r) => [i.kind, i.start, i.end]))).toContainEqual(['stop', at(30), at(34)]);
+    expect(built(before)[0]).toEqual(['drive', at(14), at(20), null, 6000]);
+    expect(items(before).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12' && r.about?.kind === 'drives').map((r) => [i.kind, i.start, i.end]))).toContainEqual(['stop', at(20), at(34)]);
     // The same after a run: the stretch starts where the taxi drive ends.
     const after = 'own car opens a silence after a run, a disputed taxi over the run into the silence';
     expect(built(after).map((t) => t.slice(0, 4))).toEqual([['drive', at(-31), at(0), 'SEG-12'], ['drive', at(24), at(34), null], ['drive', at(47), at(53), null]]);
@@ -1175,8 +1175,15 @@ describe('rule details', () => {
     // The opening answer before the disputed pair: the stretch does not reach across the held time to the run, which keeps its own miles.
     expect(built('own car opens a silence, a disputed pair later in it').slice(1)).toEqual([['drive', at(60), at(70), null, 6000]]);
     // Parts of the silence that held time cuts off from the opening answer stay the stop's: no drive where the car stood.
-    expect(built('own car opens a silence, a disputed pair earlier in it').map((t) => [t[1], t[2]])).toEqual([[at(40), at(70)]]);
+    expect(built('own car opens a silence, a disputed pair earlier in it').map((t) => [t[1], t[2]])).toEqual([[at(50), at(70)]]);
     expect(built('own car opens a silence, two disputed pairs earlier in it').map((t) => [t[1], t[2]])).toEqual([[at(50), at(70)]]);
+    // A disputed drive that ends far from the car lends none of its points to the stretch that starts where it ends.
+    // The stretch starts 1 ms after the held drive, so that drive's end point stays its own.
+    expect(built('own car opens a silence where a disputed pair ends far away')).toEqual([['drive', at(40) + 1, at(70), null, 12000]]);
+    // A drive with no answer in a part the held time cuts off from the opening answer counts nothing and is asked about.
+    const unanswered = 'own car opens a silence, a disputed pair cuts off a drive with no answer into the run';
+    expect(built(unanswered).map((t) => t.slice(1))).toEqual([[at(18), at(22), null, 6000], [at(60), at(70), null, 6000]]);
+    expect(items(unanswered).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12' && r.about === undefined).map((r) => [i.kind, r.key.start, r.key.end]))).toEqual([['stop', at(50), at(65)]]);
     // Two disputed answers inside a silence another own-car answer opened: neither drive's time or Google miles reach the run (issue #346).
     const inside = trips(run('SEG-12-standing-drive', 'own car opens a silence between two runs, two disputed answers in it (issue #346)'));
     expect(inside.map((t) => [t.start, t.end])).toEqual([[at(0), at(20)], [at(35), at(70)]]);

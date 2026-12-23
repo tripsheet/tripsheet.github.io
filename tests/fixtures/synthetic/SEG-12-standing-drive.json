@@ -6799,7 +6799,6 @@
    "expect": "S T S T S T S",
    "reviews": [
     "REV-07",
-    "SEG-06",
     "SEG-12",
     "SEG-12"
    ]
@@ -7059,7 +7058,6 @@
    "expect": "S T S",
    "reviews": [
     "DIST-07",
-    "SEG-06",
     "SEG-12",
     "SEG-12"
    ]
@@ -7185,6 +7183,192 @@
    "reviews": [
     "DIST-07",
     "SEG-12",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car opens a silence where a disputed pair ends far away (issue #385)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 15
+    },
+    {
+     "off": 45
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 25,
+     "end": 35,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 40,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car opens a silence, a disputed pair cuts off a drive with no answer into the run (issue #385)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 15
+    },
+    {
+     "off": 45
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 18,
+     "end": 22,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 35,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      18,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      65
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
     "SEG-12",
     "SEG-12",
     "SEG-12"

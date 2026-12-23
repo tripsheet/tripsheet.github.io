@@ -943,10 +943,11 @@ export function buildTimeline(input: BuildInput): Timeline {
         // halt's stop: neither answer counts, and the opened stretch neither carries the run's drive over it nor reaches across it.
         const held = carMoved(s) ? [] : driveActs.map(({ a }) => a).filter((a) => { const d = answerFor(a); return d !== undefined && disputed.has(d) && a.start < s.end && a.end > from; })
           .sort((x, y) => x.start - y.start);
+        // A cut side lies 1 ms off the held drive, as Timeline points are taken with both ends included: the held drive's own end points stay its own.
         let cutLeft = false;
         for (const a of held) {
-          if (a.start > from) gPieces.push({ start: from, end: a.start, silences: [s], answered: [], standing: [], cut: [cutLeft, true] });
-          from = Math.max(from, a.end);
+          if (a.start - 1 > from) gPieces.push({ start: from, end: a.start - 1, silences: [s], answered: [], standing: [], cut: [cutLeft, true] });
+          from = Math.max(from, a.end + 1);
           cutLeft = true;
         }
         if (s.end > from) gPieces.push({ start: from, end: s.end, silences: [s], answered: [], standing: [], cut: [cutLeft, false] });
@@ -995,10 +996,13 @@ export function buildTimeline(input: BuildInput): Timeline {
             const same = known.find((x) => x.answer === answered);
             const standing = same ? known.map((x) => (x === same ? { ...x, facts: [...new Set([...x.facts, ...facts])].sort() } : x)) : [...known, { idx, answer: answered, facts }];
             gPieces = gPieces.filter((g) => !over.includes(g));
-            const start = Math.min(s, ...over.map((g) => g.start)), end = Math.max(e, ...over.map((g) => g.end));
+            // A cut side stays where it is: the drive's time past it is held time (issue #385).
+            const L = over.reduce<GPiece | undefined>((x, g) => (x && x.start <= g.start ? x : g), undefined);
+            const R = over.reduce<GPiece | undefined>((x, g) => (x && x.end >= g.end ? x : g), undefined);
+            const start = L?.cut?.[0] ? L.start : Math.min(s, L?.start ?? s), end = R?.cut?.[1] ? R.end : Math.max(e, R?.end ?? e);
             gPieces.push({
               start, end, silences: [...new Set(over.flatMap((g) => g.silences))], answered: [...over.flatMap((g) => g.answered), idx], standing,
-              cut: [over.some((g) => g.start === start && g.cut?.[0]) && s > start, over.some((g) => g.end === end && g.cut?.[1]) && e < end],
+              cut: [L?.cut?.[0] ?? false, R?.cut?.[1] ?? false],
             });
           } else {
             // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).
@@ -1021,7 +1025,14 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
       // Issue #385: a part of an opened silence that held time cuts off from every own-car answer has no answer saying the car drove
       // there: it stays the stop's and counts no miles.
-      gPieces = gPieces.filter((g) => !(g.cut?.[0] || g.cut?.[1]) || g.answered.length > 0);
+      const cutOffParts = gPieces.filter((g) => (g.cut?.[0] || g.cut?.[1]) && g.answered.length === 0);
+      gPieces = gPieces.filter((g) => !cutOffParts.includes(g));
+      // A Google drive with no answer in such a part is asked about, never counted or dropped unasked.
+      for (const { a } of driveActs) {
+        if (answerFor(a) || !cutOffParts.some((g) => a.start < g.end && a.end > g.start)) continue;
+        if (questions.some((q) => q.review.key.start === a.start && q.review.key.end === a.end && q.review.about === undefined)) continue;
+        questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'The camera was off and the car did not move, and Google shows this drive next to drives whose answers disagree. Was this your car, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
+      }
       gPieces.sort((x, y) => x.start - y.start);
       // Pieces of the halt: stop pieces and Google stretches in between.
       const piecesOf: { start: number; end: number; google?: GPiece }[] = [];
