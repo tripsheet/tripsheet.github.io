@@ -93,6 +93,9 @@ const FIX_STEP_MAX_MPS = 60;
 /** DIST-02: the path must be over this long and `distanceMeters` under this share of it. */
 const DIST02_MIN_PATH_METERS = 500;
 const DIST02_MAX_RATIO = 0.1;
+/** SEG-05: short movement is under both; DIST-03 reads them too (issue #311). */
+export const SHORT_MS = 5 * 60_000;
+export const SHORT_METERS = 500;
 /** DIST-03: the straight line must be at least this long for the check to run. */
 const DIST03_MIN_LINE_METERS = 100;
 
@@ -143,7 +146,7 @@ export function dist02Applies(leg: GoogleLeg, points: readonly TimedPoint[]): bo
   return path > DIST02_MIN_PATH_METERS && leg.distanceMeters < DIST02_MAX_RATIO * path;
 }
 
-/** DIST-03: the straight line must be at least this long, and the trip must have waypoints, for the check to run. */
+/** DIST-03: the straight line must be at least this long, and the trip must have waypoints (or be a short drive between far stops, issue #311, in distance.ts), for the check to run. */
 export const DIST03_MIN_LINE_M = DIST03_MIN_LINE_METERS;
 
 /**

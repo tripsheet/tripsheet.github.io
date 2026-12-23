@@ -247,6 +247,18 @@ describe('rule details', () => {
     expect(none.carryMeters).toBeGreaterThan(400);
   });
 
+  it('SEG-05, DIST-03: a drive Google calls short between stops kilometers apart stays a drive with at least the straight line (issue #311)', () => {
+    const only = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #311)`)).map((t) => [t.start, t.end, Math.round(t.distance!.value), t.reviews.map((r) => r.rule).join()]);
+    expect(only('a drive of 400 m between visits 3 km apart')).toEqual([[at(35), at(38), 3000, 'DIST-04']]);
+    expect(only('the same with recorded points')).toEqual([[at(35), at(38), 3000, '']]);
+    expect(only('a drive of 400 m between two dashcam files 3 km apart')).toEqual([[at(35), at(38), 3000, 'DIST-04']]);
+    // The last piece of a split drive: its share of Google's distance is no less impossible.
+    expect(only('a dwell inside a drive, its last piece 100 m by Google to a visit 2 km on')[1]).toEqual([at(60), at(63), 2000, 'DIST-04']);
+    // No usable distance for the cut drive: the line between the stops keeps it.
+    expect(only("a drive cut at the dashcam's start after an absorbed one")).toEqual([[at(47), at(50), 900, 'DIST-04']]);
+    expect(stops(run('SEG-05-short-movement', 'a drive of 400 m between visits 490 m apart (issue #311)'))[0]!.carryMeters).toBe(400);
+  });
+
   it('SEG-05: each part of a move counts once, whichever drive already holds the absorbed part (issue #314)', () => {
     const meters = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #314)`)).map((t) => Math.round(t.distance!.value));
     expect(meters('3 km across a silence, a short drive, then a visit')).toEqual([1500, 1500]);
@@ -937,6 +949,10 @@ describe('rule details', () => {
     expect(meters('3 km, a 3 min drive of 400 m')).toEqual([3000]);
     expect(meters('3 km, a short drive and a walk')).toEqual([3000]);
     for (const name of ['600 m, a short drive, then a visit', '600 m, a visit, then a short drive', '600 m, two short drives between visits', '600 m, a drive short once its standing is cut']) expect(meters(name), name).toEqual([600]);
+    // A drive between two Google stops of the silence 3 km apart shows the move, whatever Google's distance (issue #311).
+    expect(trips(run(F, '3 km, a drive of 400 m between visits 3 km apart (issue #311)')).map((t) => [t.route, t.start, t.end, Math.round(t.distance!.value)])).toEqual([[null, at(35), at(38), 3000]]);
+    // The first visit joins the camera's stop, which leaves that drive short: the move gets its own drive.
+    expect(meters("700 m, a drive of 400 m between visits 650 m apart, the first at the camera's stop (issue #311)")).toEqual([700]);
     // With another drive to show the move, SEG-05 absorbs the short one as before; a drive between two order events (D-42) or one the user answered about is a drive.
     expect(trips(run(F, '200 m, a walk and a drive of 5 m answered own car'))[0]).toMatchObject({ route: null, start: at(45), end: at(58) });
     expect(trips(run(F, '3 km, a short drive, a visit and the real drive'))[0]).toMatchObject({ route: null, start: at(38), end: at(46) });

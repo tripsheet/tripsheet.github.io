@@ -6,7 +6,7 @@ import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
 import { routeUnknownOf } from './distance';
-import { dist02Applies, googleMeters, pathMeters, pointsIn } from './track';
+import { dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -34,9 +34,6 @@ const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
 const SAME_PLACE_METERS = 150;
 /** EVT-03: an event this close to a trip's start or end moves that boundary (read by SEG-05 too). */
 export const EVENT_EDGE_MS = 60_000;
-/** SEG-05 */
-const SHORT_MS = 5 * MINUTE_MS;
-const SHORT_METERS = 500;
 /** SEG-07, SEG-08, SEG-15; DWELL_MIN_MS is SEG-13 e's and SEG-15's minimum away from known places (SEG-07 b uses AWAY_DWELL_MIN_MS) */
 export const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
@@ -68,6 +65,8 @@ export interface GoogleCtx {
   drives: readonly DriveAnswer[];
   /** SEG-07, REV-08: the stays the user answered "No stop here" to. */
   noStops: readonly NoStop[];
+  /** SEG-13 d (issues #307, #311): test a drive by Google's own distance alone, to ask whether it explains the car's move. */
+  byGoogleDistance?: boolean;
 }
 /** REV-08: an answer's (or an item's) time range and position. */
 export interface KeptKey { start: number; end: number; position?: LatLng }
@@ -299,7 +298,7 @@ export const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): bo
 
 /**
  * SEG-04 a and SEG-05: does the trip between two stops belong to the stop? Returns the rule or null.
- * Short movement (under 5 min and 500 m) of any mode, except between a venue stop and a customer stop; inside a
+ * Short movement (under 5 min and 500 m; a drive also by the line between its stops) of any mode, except between a venue stop and a customer stop; inside a
  * session any non-drive movement under 5 min; a non-drive loop at home or one labeled place. Never a drive between
  * two stops that each hold an order event (D-42).
  */
@@ -328,7 +327,9 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   }
   if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return null;
   if (t.mode !== 'drive' && dur < SHORT_MS && ctx.sessions.some((s) => s.start <= t.start && t.end <= s.end)) return 'SEG-05';
-  const meters = t.meters ?? straight;
+  // SEG-05 (issue #311): a drive is never shorter than the line from where the car left the one stop to where it came to the other (DIST-03), whatever Google's distance.
+  const line = haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value);
+  const meters = t.mode === 'drive' && !ctx.byGoogleDistance ? Math.max(t.meters ?? straight, line) : t.meters ?? straight;
   return dur < SHORT_MS && meters < SHORT_METERS ? 'SEG-05' : null;
 }
 

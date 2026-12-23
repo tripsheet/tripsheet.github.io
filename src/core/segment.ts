@@ -10,7 +10,7 @@ import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE } from './segment-events';
 import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { googleMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
@@ -979,13 +979,22 @@ const settledCtx = (ctx: GoogleCtx): GoogleCtx => ({ ...ctx, facts: { ...ctx.fac
  * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb
  * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
  * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
+ * A drive short by Google's distance alone does not explain the move either, however far the camera saw the car go; one between
+ * two of the stretch's own Google stops over 500 m apart does, unless joining those
+ * to the dashcam stops leaves it short (issue #311).
  * Read as if no SRC-07 question were open: a drive kept only because it waits (issue #322) does not explain the move either.
  */
 function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
   const drives = items.filter(isDriveTrip);
   if (drives.length === 0 || prev?.kind !== 'stop' || next?.kind !== 'stop') return [];
+  const between = items.some((t, i) => {
+    const a = items[i - 1], b = items[i + 1];
+    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value) >= SHORT_METERS;
+  });
   const out: WItem[] = [structuredClone(prev)];
-  for (const it of [...items, next]) append(out, structuredClone(it), block, settledCtx(ctx));
+  // The join still decides: a Google stop that merges into the dashcam stop may leave even such a drive short.
+  const byGoogle = { ...settledCtx(ctx), byGoogleDistance: !between };
+  for (const it of [...items, next]) append(out, structuredClone(it), block, byGoogle);
   return out.some(isDriveTrip) ? [] : drives;
 }
 

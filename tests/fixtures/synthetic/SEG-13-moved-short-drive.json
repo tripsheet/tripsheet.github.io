@@ -680,6 +680,118 @@
     "DIST-08",
     "REV-07"
    ]
+  },
+  {
+   "name": "3 km, a drive of 400 m between visits 3 km apart (issue #311)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      35
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400,
+     "points": false
+    },
+    {
+     "visit": [
+      38,
+      49
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "700 m, a drive of 400 m between visits 650 m apart, the first at the camera's stop (issue #311)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 700
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      35
+     ],
+     "at": [
+      -200,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400,
+     "points": false
+    },
+    {
+     "visit": [
+      38,
+      49
+     ],
+     "at": [
+      450,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
   }
  ]
 }
