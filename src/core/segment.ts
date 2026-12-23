@@ -493,7 +493,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
   if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry(input.preserved?.pickups ?? [], venues, []), unattached: events };
 
-  const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
+  const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE')
+    .sort((x, y) => x.a.start - y.a.start || y.a.end - x.a.end); // of drives that start together the longer first, as SEG-02
   const answerFor = (a: { start: number; end: number }) => driveAnswer(answers.drives, a);
 
   const blocks: Block[] = [];
@@ -764,10 +765,14 @@ export function buildTimeline(input: BuildInput): Timeline {
             const over = gPieces.filter((g) => Math.min(g.start, g.silences[0]?.start ?? g.start) < e && g.end > s);
             // A drive inside one silence lies over no recorded standing: the fixes at the silence's two ends are no contradiction.
             const facts = sil && s >= sil.start && e <= sil.end ? [] : fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
+            // One answer can match two near-equal drives: it is one item, with the camera files of both.
+            const known = over.flatMap((g) => g.standing);
+            const same = known.find((x) => x.answer === answered);
+            const standing = same ? known.map((x) => (x === same ? { ...x, facts: [...new Set([...x.facts, ...facts])].sort() } : x)) : [...known, { idx, answer: answered, facts }];
             gPieces = gPieces.filter((g) => !over.includes(g));
             gPieces.push({
               start: Math.min(s, ...over.map((g) => g.start)), end: Math.max(e, ...over.map((g) => g.end)),
-              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing: [...over.flatMap((g) => g.standing), { idx, answer: answered, facts }],
+              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing,
             });
           } else {
             // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).

@@ -923,6 +923,12 @@ describe('rule details', () => {
     }
     // REV-07 (b): each answer keeps its own item.
     expect(trips(run('SEG-12-standing-drive', 'two drives overlap in part, both own_car (issue #348)'))[0]!.reviews.map((r) => r.key.start)).toEqual([at(20), at(30)]);
+    // The miles of the shared time count once: the 16 km path, not the sum of the two drives.
+    expect(built('one path of 16 km under two own car drives')).toEqual([['drive', at(20), at(50), [0, 1], 16]]);
+    // A drive with no time of its own, or a second drive under one answer, adds no item.
+    const asked = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #348)`)).map((t) => [t.start, t.end, t.reviews.map((r) => [r.key.start, r.key.end])]);
+    expect(asked('own car drives that start together, the shorter first')).toEqual([[at(20), at(50), [[at(20), at(50)]]]]);
+    expect(asked('one own car answer on two drives a minute apart')).toEqual([[at(20), at(41), [[at(20), at(40)]]]]);
     // At a silence the car moved across: own car is one drive with the move; a taxi stops where the car's own move starts.
     expect(built('two own car drives overlap in part, the later reaches a moved silence').map((t) => t.slice(0, 3))).toEqual([['drive', at(10), at(32)]]);
     expect(built('two taxis overlap in part, the later reaches a moved silence')).toEqual([['taxi', at(10), at(30), [0, 1], null], ['drive', at(30), at(50), [], 3]]);
