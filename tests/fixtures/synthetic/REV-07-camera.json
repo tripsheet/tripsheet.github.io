@@ -1768,6 +1768,126 @@
      "answer": "own_car"
     }
    ]
+  },
+  {
+   "name": "a taxi into the first minutes of a run and an own car drive over the rest share 2 min",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      28,
+      43.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41.5,
+      100
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 28,
+     "end": 43.5,
+     "answer": "taxi"
+    },
+    {
+     "start": 41.5,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a taxi into the first minutes of a run and an own car drive over the rest share more than 2 min",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      28,
+      43.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41.4,
+      100
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 28,
+     "end": 43.5,
+     "answer": "taxi"
+    },
+    {
+     "start": 41.4,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
   }
  ]
 }

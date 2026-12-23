@@ -103,6 +103,12 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(rev07(items(two)[0]!)[0]!.question).not.toContain('own car');
     expect(built('own car over most of a run, a taxi from its last minutes over a short moved silence')).toEqual([['drive', at(10), at(74), 39, 1]]);
   });
+  it('(c) drives that share 2 min or less are weighed by D-100; with more overlap the run stays a taxi and both answers are asked about (D-93, D-101, issue #397)', () => {
+    const built = (name: string) => trips(run(pick(cameraFile, `a taxi into the first minutes of a run and an own car drive over the rest share ${name}`)))
+      .map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000), t.reviews.map((r) => [r.rule, r.about?.kind === 'drives' ? r.about.value.answer : null])]);
+    expect(built('2 min')).toEqual([['drive', at(40), at(100), 36, []]]);
+    expect(built('more than 2 min')).toEqual([['taxi', at(28), at(100), null, expect.arrayContaining([['REV-07', 'taxi'], ['SEG-12', 'own_car']])]]);
+  });
   it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {
     const built = (name: string) => trips(run(pick(cameraFile, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null, rev07(t).map((r) => (r.about?.kind === 'drives' ? r.about.value.answer : null))]);
     const own = ['drive', at(5), at(28), true, ['own_car']], ride = ['taxi', at(28), at(40), false, []];
