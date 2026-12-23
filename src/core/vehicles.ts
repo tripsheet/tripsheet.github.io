@@ -465,7 +465,9 @@ export function withoutPartHold(answers: readonly TripVehicleAnswer[], drives: r
   });
 }
 /** VEH-03 (a): the answer holds the drive's start and ends before the drive does. */
-export const endsInside = (a: Range, t: Range): boolean => holds(a, t) && a.end < t.end;
+const endsInside = (a: Range, t: Range): boolean => holds(a, t) && a.end < t.end;
+/** VEH-03 (a): the answer starts or ends inside the drive, so it may be about one part of it. */
+export const partOnly = (a: Range, t: Range): boolean => endsInside(a, t) || (t.start < a.start && a.start < t.end);
 
 /**
  * EVT-08, VEH-03 (issue #436): the items after offer points were placed, with the trips as they were before `assignVehicles`, so that

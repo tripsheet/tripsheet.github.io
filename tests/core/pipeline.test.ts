@@ -5,6 +5,7 @@ import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from 
 import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
+import type { VehiclePeriod } from '../../src/core/vehicles';
 import { expand } from '../helpers/dashcamScenario';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
@@ -359,8 +360,8 @@ describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split a
   if (!t.ok || !d.ok || !sms.ok) throw new Error('fixture does not parse');
   const car = (id: string) => ({ id, name: id, ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null });
   const vehicles = { vehicles: [car('a'), car('b')], periods: [{ id: 'p', vehicle: 'a', first: '2026-03-01', last: null }], defaults: [] };
-  const go = (tripVehicles: PipelineInput['answers']['tripVehicles'], texts = true) =>
-    runPipeline({ ...base, given: { ...given, vehicles }, timeline: [t.file], doordash: [d.file], sms: texts ? [sms.file] : [], answers: { ...NO_ANSWERS, tripVehicles } });
+  const go = (tripVehicles: PipelineInput['answers']['tripVehicles'], texts = true, periods = vehicles.periods as VehiclePeriod[], timeZone = 'UTC') =>
+    runPipeline({ ...base, given: { ...given, timeZone, vehicles: { ...vehicles, periods } }, timeline: [t.file], doordash: [d.file], sms: texts ? [sms.file] : [], answers: { ...NO_ANSWERS, tripVehicles } });
   const parts = (r: ReturnType<typeof go>) => {
     expect(checkTimeline(r.items)).toEqual([]);
     return r.items.filter((i): i is Trip => i.kind === 'trip').map((x) => [x.start, x.end, x.vehicle?.value ?? x.mode]);
@@ -383,6 +384,30 @@ describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split a
   });
   it('without a split, an answer that holds the start of the drive applies to it', () => {
     expect(parts(go([answer(30, 40, 'taxi')], false))).toEqual([[at(30), at(50), 'taxi']]);
+  });
+  it('an answer for one part also holds only that part where the drive would ask about its vehicle', () => {
+    const period = (id: string, vehicle: string, first: string, last: string | null): VehiclePeriod => ({ id, vehicle, first, last });
+    const two = [period('p', 'a', '2026-03-01', null), period('q', 'b', '2026-03-01', null)]; // VEH-03 (d)
+    const none = [period('p', 'a', '2026-02-01', '2026-02-10'), period('q', 'a', '2026-03-10', null)]; // VEH-04: a worked day inside the span
+    for (const [periods, rule] of [[two, 'VEH-03'], [none, 'VEH-04']] as const) {
+      const both = go([answer(40, 50, 'a'), answer(30, 40, 'taxi')], true, periods);
+      expect(parts(both)).toEqual([[at(30), at(40), 'taxi'], [at(40), at(50), 'a']]);
+      expect(both.vehicleReviews).toEqual([]);
+      for (const [mine, open] of [[[30, 40], [40, 50]], [[40, 50], [30, 40]]] as const) {
+        const r = go([answer(mine[0], mine[1], 'taxi')], true, periods);
+        expect(r.vehicleReviews).toEqual([]);
+        const trips = r.items.filter((i): i is Trip => i.kind === 'trip');
+        expect(trips.find((x) => x.start === at(mine[0]))).toMatchObject({ mode: 'taxi', end: at(mine[1]) });
+        const asked = trips.find((x) => x.start === at(open[0]))!;
+        expect([asked.mode, asked.vehicle, asked.reviews.filter((x) => x.rule === rule).map((x) => x.key)]).toEqual(['drive', null, [{ start: at(open[0]), end: at(open[1]) }]]);
+      }
+    }
+  });
+  it('a split across midnight changes no vehicle when no answer is about one part (D-45 (3))', () => {
+    // Local midnight falls inside the drive, at 08:35 UTC, before the offer.
+    const zone = '+15:25';
+    const periods: VehiclePeriod[] = [{ id: 'p', vehicle: 'a', first: '2026-03-01', last: '2026-03-02' }, { id: 'q', vehicle: 'b', first: '2026-03-03', last: null }];
+    expect(parts(go([], true, periods, zone))).toEqual([[at(30), at(40), 'a'], [at(40), at(50), 'a']]);
   });
   it('a split changes only the vehicle fields of an answered part', () => {
     const plain = go([]).items, r = go([answer(30, 40, 'b')]).items;

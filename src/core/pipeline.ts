@@ -15,8 +15,8 @@ import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
 import { applyRoadAnswers, type RoadAnswer } from './road';
 import { keptKeyMatches, type NoStop } from './segment-google';
-import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
-import { assignVehicles, endsInside, unassigned, vehicleGate, withoutPartHold, type TripVehicleAnswer, type VehicleInput } from './vehicles';
+import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline, type Trip } from './segment';
+import { answerFor, assignVehicles, partOnly, unassigned, validAnswers, vehicleGate, vehiclesOf, withoutPartHold, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
@@ -146,16 +146,24 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const { offers, info } = pairOffers(orders, mergeSms(input.sms));
   const dist = { facts, periods: dashcam.periods, dashcamTime: rest.dashcamTime, silences: rest.silences };
   const placeOn = (items: Item[]) => placeOffers({ items, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives, roads: answers.roads } });
-  // VEH-03 (a), EVT-08 (issue #436): an answer that ends inside a drive may be about one part of its split, so it must not decide
-  // the whole drive before the split. The offers are first placed without it; where that splits no drive, it applies to the whole one.
-  const partly = timelineItems.filter((it) => it.kind === 'trip' && it.mode === 'drive' && answers.tripVehicles.some((a) => endsInside(a, it)));
-  const without = (drives: readonly Item[]) => placeOn(vehiclesFor(timelineItems, withoutPartHold(answers.tripVehicles, drives)).items);
+  // VEH-03 (a), EVT-08 (issue #436): an answer that starts or ends inside a drive may be about one part of its split, so it must not
+  // decide the whole drive before the split. The offers are first placed without it, on the drive as built unless another answer holds
+  // it (a vehicle question would stop the split). Where that splits no drive, the answers apply to the whole one.
+  const partly = timelineItems.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive' && answers.tripVehicles.some((a) => partOnly(a, it)));
+  const without = (drives: readonly Trip[]) => {
+    const rest = withoutPartHold(answers.tripVehicles, drives), valid = validAnswers(rest, vehiclesOf(given.vehicles?.vehicles ?? []));
+    const open = new Set<Item>(drives.filter((d) => answerFor(valid, d) === undefined));
+    return placeOn(vehiclesFor(timelineItems, rest).items.map((it, i) => (open.has(timelineItems[i]!) ? timelineItems[i]! : it)));
+  };
   const trial = partly.length === 0 ? null : without(partly);
   const split = trial === null ? [] : partly.filter((d) => !trial.items.some((it) => it.kind === 'trip' && it.start === d.start && it.end === d.end));
   const placed = split.length === 0 ? placeOn(whole.items) : without(split);
-  // Where a drive was split, the vehicles are set again, so that each part follows its own answers and its own start.
-  const { items: built, reviews: vehicleReviews } = placed.items.length === timelineItems.length && split.length === 0 ? { items: placed.items, reviews: whole.reviews }
-    : vehiclesFor(unassigned(placed.items, timelineItems), answers.tripVehicles);
+  // The vehicles are set again on the parts of those drives. The parts of any other drive keep what the whole drive got (D-45 (3)).
+  const again = split.length === 0 ? null : vehiclesFor(unassigned(placed.items, timelineItems), answers.tripVehicles);
+  const wholeTrips = new Set(timelineItems.map((it) => `${it.kind}/${it.start}/${it.end}`));
+  const built = again === null ? placed.items : again.items.map((it, i) =>
+    (it.kind === 'stop' || wholeTrips.has(`trip/${it.start}/${it.end}`) || split.some((d) => d.start <= it.start && it.end <= d.end) ? it : placed.items[i]!));
+  const vehicleReviews = (again ?? whole).reviews;
   // 8c. DIST-09: the road distances the user accepted, on the trips they still fit; after EVT-08, so a part's answer meets that part
   // (the day's road plans are built from the same final items), and EVT-08 never splits a trip an answer fits whole.
   const roads = applyRoadAnswers(built, answers.roads, facts, dashcam.periods);
