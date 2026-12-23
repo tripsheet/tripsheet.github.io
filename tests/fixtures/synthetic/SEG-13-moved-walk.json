@@ -1009,6 +1009,378 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "a walk away, the walk back missing, then a drive",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      -800,
+      0
+     ]
+    },
+    {
+     "visit": [
+      42,
+      52
+     ],
+     "at": [
+      -800,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      66
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a drive, a gap drive on, then a long walk back",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      45,
+      52
+     ],
+     "at": [
+      2400,
+      0
+     ]
+    },
+    {
+     "walk": [
+      52,
+      64
+     ],
+     "from": [
+      2400,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a walk of 300 m, a gap drive, then a drive",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      37
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      37,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      48,
+      52
+     ],
+     "at": [
+      1200,
+      0
+     ]
+    },
+    {
+     "drive": [
+      55,
+      62
+     ],
+     "from": [
+      1200,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-08",
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a walk past the car and back",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      42,
+      55
+     ],
+     "from": [
+      600,
+      0
+     ],
+     "to": [
+      1700,
+      0
+     ]
+    },
+    {
+     "visit": [
+      55,
+      60
+     ],
+     "at": [
+      1700,
+      0
+     ]
+    },
+    {
+     "walk": [
+      60,
+      66
+     ],
+     "from": [
+      1700,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a pickup just after the walk began",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      35,
+      45
+     ],
+     "from": [
+      700,
+      0
+     ],
+     "to": [
+      800,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      60
+     ],
+     "from": [
+      800,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 35.5,
+     "delivery": 80
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a delivery just before the walk ended",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      55,
+      66
+     ],
+     "from": [
+      600,
+      0
+     ],
+     "to": [
+      700,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 10,
+     "delivery": 65.5
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }

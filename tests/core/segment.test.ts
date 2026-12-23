@@ -1056,6 +1056,13 @@ describe('rule details', () => {
     // The whole way, 900 m, over the stop between.
     expect(km('a foot delivery and back')).toEqual([600, 300, 600]);
     expect(km('a walk, a visit, then a gap')).toEqual([600, 300, 600]);
+    // Gap drives on the way count toward it: the stop next to one may be where the driver walked.
+    expect(km('a walk away, the walk back missing, then a drive')).toEqual(['walk', 1000, 1300]);
+    expect(km('a drive, a gap drive on, then a long walk back')).toEqual([1300, 1100, 'walk']);
+    expect(km('a walk of 300 m, a gap drive, then a drive')).toEqual([300, 900, 300]);
+    // No single leg is the way from 600 m to the camera: no miles, and the longest walk asks.
+    expect(km('a walk past the car and back')).toEqual([600, 'walk', 'walk']);
+    expect(trips(run('SEG-13-moved-walk', 'a walk past the car and back')).map((t) => t.reviews.length)).toEqual([0, 1, 0]);
   });
 
   it("SEG-13 d: the new drive leaves the camera's stop its order events (issue #336)", () => {
@@ -1063,6 +1070,9 @@ describe('rule details', () => {
     expect(stops(first)[0]).toMatchObject({ end: at(33), events: [{ kind: 'pickup' }] });
     const last = run('SEG-13-moved-walk', 'a delivery before the camera woke up');
     expect(stops(last).at(-1)).toMatchObject({ start: at(68), events: [{ kind: 'delivery' }] });
+    // EVT-03: an event in the walk's first or last 60 s is the camera stop's too.
+    expect(stops(run('SEG-13-moved-walk', 'a pickup just after the walk began'))[0]!.events).toHaveLength(1);
+    expect(stops(run('SEG-13-moved-walk', 'a delivery just before the walk ended')).at(-1)!.events).toHaveLength(1);
   });
 
   it('SEG-13 b: the trip starts at Google departure on an open side', () => {
