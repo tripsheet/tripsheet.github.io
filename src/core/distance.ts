@@ -97,6 +97,8 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   const moving = (s: number, e: number): number => e - s - still.reduce((sum, r) => sum + Math.max(0, Math.min(e, r.end) - Math.max(s, r.start)), 0);
   const at = (time: number): number => {
     if (time <= w.start) return 0;
+    // DIST-05 (issue #325): the parent's end is the end stop, even when a waypoint shares that time.
+    if (time >= w.end) return total;
     // DIST-05: at a moved stop's own time the position is the stop's vertex, not a waypoint sharing that time.
     const vi = verts.findIndex((v) => v.via && v.time === time);
     if (vi >= 0) return cum[vi]!;
