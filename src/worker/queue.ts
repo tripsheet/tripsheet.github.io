@@ -18,7 +18,7 @@ import type { Evidence, Item, Review, Trip } from '../core/segment';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces } from './days';
+import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
 import { fuelQuestions, gasCarrier, gasExclusions, readGas, type GasIndex } from './gas';
@@ -39,7 +39,7 @@ export interface QueueInput {
   computedAt: number; timeZone: string;
   items: readonly Item[]; others: readonly Review[]; homeEvidence: readonly Evidence[];
   days: readonly WorkDaySummary[]; weeks: readonly { week: string; monday: string; keys: string[] }[];
-  stored: readonly StoredRow[]; sources: ReadonlyMap<string, { fileName: string; importedAt: number }>;
+  stored: readonly StoredRow[]; sources: SourceNames;
   /** VEH-03, VEH-04: the vehicles in save order and their in-use periods, for the vehicle offers. */
   vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[];
   /** STO-13 (i): the history cutoff K in epoch ms while the setting is present; an item whose work day ends before it is hidden. */
@@ -233,10 +233,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       // D-90: on a disputed answer the other choices; keeping it is changing the other drive's answer.
       return { offers: DRIVE_OFFERS.filter(([k]) => r.about?.kind !== 'drives' || r.about.value.answer !== k).map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })), approve: null };
     case 'SRC-07':
-      return { offers: (r.files ?? []).map((id) => {
-        const s = input.sources.get(id);
-        return { label: s ? `${s.fileName}, imported ${localDate(s.importedAt, input.timeZone)}` : `File ${id.slice(0, 8)}`, kind: 'stretches' as const, value: { ...range, fileId: id } };
-      }), approve: null };
+      return { offers: (r.files ?? []).map((id): Offer => ({ label: fileText(id, input.sources, input.timeZone), kind: 'stretches', value: { ...range, fileId: id } })), approve: null };
     case 'LOC-01':
       if (r.key.position === undefined) return none;
       return { offers: [ // the id is assigned by the worker when it stores the label
@@ -310,7 +307,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
   // CLS-13: the stored category answers that match no drive trip; only these are offered for Undo.
   const lost = lostAnswers(input.stored, items);
   // STO-16 (e): a stored answer the working DB's run did not read is marked; `waiting` finds one by kind and key.
-  const mark = (a: StoredAnswer): StoredAnswer => (input.applied === undefined ? a : marked(input.applied, a));
+  const mark = (a: StoredAnswer): StoredAnswer => withFile(input.applied === undefined ? a : marked(input.applied, a), input.sources, input.timeZone);
   const waiting = new Map<string, StoredAnswer>();
   if (input.applied !== undefined) for (const s of input.stored) if (isUnapplied(input.applied, s)) waiting.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key, value: s.value, day: null, pending: true });
   const queue: QueueItem[] = [];

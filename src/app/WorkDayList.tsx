@@ -4,11 +4,12 @@ import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
-import { describe, ItemAnswers, venueText } from './ItemAnswers';
+import { describe, ItemAnswers, ItemQuestion, venueText } from './ItemAnswers';
 import { buttonWords, controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
+import { askedBy } from './itemText';
 import { pendingNote } from './pendingText';
 import { fuelLine } from './dayTexts';
 import { StopQuestion } from './StopQuestion';
@@ -136,6 +137,8 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         // REV-07 (design 0045): evidence of the row's items that "Why" lacks, such as the camera file names.
         const known = new Set(why.map((e) => `${e.rule}: ${e.note}`));
         const extra = [...new Set(rowItems.flatMap((q) => q.evidence.map((e) => `${e.rule}: ${e.note}`)).filter((t) => !known.has(t)))];
+        // REV-05: the rule behind each question shown on the row, those answered on another row included.
+        const asks = [...rowItems, ...it.reviews.filter((r) => !rowItems.some((q) => same(q, r)))].map(askedBy);
         return (
           <li key={seq} className={`row${color ? ` c-${color}` : ''}${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
@@ -156,14 +159,14 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             ) : null}
             {queueItems === null ? it.reviews.map((r, k) => (
               <p key={k} className="reviewitem">
-                <strong>{r.rule}</strong> {r.question}
+                <ItemQuestion item={r} zone={timeZone} computedAt={road.computedAt} />
                 {r.rule === 'FLX-02' ? ` Suggested block ${timeText(r.key.start, timeZone)} - ${timeText(r.key.end, timeZone)}` : ''}
               </p>
             )) : null}
             {queueItems !== null ? rowItems.map((q, k) => (
               <div key={k} className="reviewitem">
                 <p>
-                  <strong>{q.rule}</strong> {q.question}
+                  <ItemQuestion item={q} zone={timeZone} computedAt={road.computedAt} />
                   {q.rule === 'FLX-02' && !q.offers.some((o) => o.remove) /* D-106: that question names the range itself */ ? ` Suggested block ${timeText(q.key.start, timeZone)} - ${timeText(q.key.end, timeZone)}` : ''}
                 </p>
                 <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)}>
@@ -177,7 +180,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               const there = queueItems.find((q) => q.seq !== null && q.seq !== seq && same(q, r)); // REV-05: shown on an earlier row of the same key (design 0033, 5.4)
               return (
                 <p key={k} className="reviewitem">
-                  <strong>{r.rule}</strong> {r.question}{' '}
+                  <ItemQuestion item={r} zone={timeZone} computedAt={road.computedAt} />{' '}
                   {there ? <button type="button" onClick={() => onSelect(there.seq!)}>Answer it on row {there.seq}</button> : null}
                 </p>
               );
@@ -228,7 +231,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             <details className="why">
               <summary>Why</summary>
               {fromOsm(rowItems) ? <OsmCredit /> : null}
-              <ul>{[...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>
+              <ul>{[...asks, ...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>
             </details>
           </li>
         );

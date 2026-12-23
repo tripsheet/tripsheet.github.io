@@ -4,13 +4,19 @@ import { buttonWords, controlHidden, stopAnswerText, undoHidden } from '../../sr
 
 const item = (offers: string[], undo: [string, string][]) => ({ offers: offers.map((kind) => ({ kind })), undo: undo.map(([kind, key]) => ({ kind, key })) });
 
-describe('buttonWords (REV-09, issue #434)', () => {
+describe('buttonWords (REV-05, REV-09)', () => {
   const offers = [{ label: 'Mark all as no car', kind: 'tripVehicles', value: { start: 1, end: 9, vehicle: 'taxi' } }];
   const answer = { kind: 'tripVehicles', value: { start: 1, end: 9, vehicle: 'taxi' } };
-  it('gives a waiting vehicle answer its button\'s words, and nothing for an applied or unmatched one', () => {
-    expect(buttonWords(offers, { ...answer, pending: true })).toBe('Mark all as no car');
-    expect(buttonWords(offers, answer)).toBeNull();
-    expect(buttonWords(offers, { ...answer, value: { ...answer.value, vehicle: 'gone' }, pending: true })).toBeNull();
+  it('gives an answer its button\'s words, and nothing when no button matches', () => {
+    expect(buttonWords(offers, answer)).toBe('Mark all as no car');
+    expect(buttonWords(offers, { ...answer, value: { ...answer.value, vehicle: 'gone' } })).toBeNull();
+  });
+  it('tells answers with one key apart, and ignores the place and kept facts saved with one', () => {
+    const v = { rule: 'SEG-07', start: 1, end: 2 };
+    const stop = [{ label: 'Leave as computed', kind: 'kept', value: v }, { label: 'No stop here', kind: 'kept', value: { ...v, noStop: true } }];
+    expect(buttonWords(stop, { kind: 'kept', value: v })).toBe('Leave as computed');
+    expect(buttonWords(stop, { kind: 'kept', value: { ...v, noStop: true, venue: { name: 'A', id: null }, keptFacts: ['x'] } })).toBe('No stop here');
+    expect(buttonWords([{ label: 'Use +8:00', kind: 'clock', value: { offsetMs: 28_800_000 } }], { kind: 'clock', value: { offsetMs: 0 } })).toBeNull();
   });
 });
 
