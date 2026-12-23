@@ -88,7 +88,7 @@ export interface RangeSpec {
   awaiting: ReadonlySet<number>;
   /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
   kept?: ReadonlySet<number>;
-  /** SEG-12 c (issue #344): drives (by index) that are not built in this range: the camera recorded the car standing and the user has not said they happened. */
+  /** SEG-12 b, c (issue #344): drives (by index) that are not built in this range: the car stood by the camera's fixes and the user has not said they happened. */
   leftOut?: ReadonlySet<number>;
   /** SEG-13 b (D-43): the dashcam fix at the right side of the range, where the camera starts up; a Google stop that reaches it from over 150 m away ends 3 min before it. */
   rightFix?: LatLng;

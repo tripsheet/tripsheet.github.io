@@ -933,6 +933,12 @@ describe('rule details', () => {
     for (const [name, start] of [['0 m, own car into the next silence, whose drive has no answer', 45], ['0 m, own car, a drive with no answer from the end of the silence', 68]] as const) {
       expect(stops(run(F, name))[1]!.reviews.map((r) => [r.rule, r.key.start]), name).toEqual([['SEG-12', at(start)]]);
     }
+    // The answer speaks for its own drive only: another drive in the silence is not built and keeps its question (issue #344).
+    for (const [name, answered, other] of [['0 m, own car, an overlapping drive in the same silence has no answer', [34, 45, 1], 31], ['0 m, own car, a later drive in the same silence has no answer', [31, 36, 0], 40]] as const) {
+      const items = run(F, `${name} (issue #344)`);
+      expect(trips(items).map((t) => [t.start, t.end, t.activities]), name).toEqual([[at(answered[0]), at(answered[1]), [answered[2]]]]);
+      expect(stops(items).flatMap((s) => s.reviews.map((r) => [r.rule, r.key.start])), name).toEqual([['SEG-12', at(other)]]);
+    }
     // A taxi changes nothing: the car stood.
     expect(drives('0 m, taxi, 4 min into the silence')).toEqual([]);
   });
