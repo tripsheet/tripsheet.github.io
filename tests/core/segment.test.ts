@@ -330,7 +330,7 @@ describe('rule details', () => {
       .map((t) => [t.awaiting, Math.round(t.distance!.value), Math.round(t.carryInMeters), t.reviews.map((r) => r.rule).join()]);
     // Measured by DIST-07 g over camera time: 430 m straight, not Google's 450.
     expect(counted()).toEqual([['SEG-12', 430, 0, 'SEG-12'], [null, 5000, 0, '']]);
-    // Answered own car: absorbed as before, its miles in the next drive. Taxi: they count nowhere.
+    // Answered own car: absorbed as before, its miles in the next drive. Taxi: they carry nowhere.
     const answered = (answer: 'own_car' | 'taxi') => counted({ drives: [{ start: 10, end: 14.5, answer }] });
     expect(answered('own_car')).toEqual([[null, 5450, 450, '']]);
     // The next drive is then measured from the stop's position, 5430 m by the straight line, so DIST-04 asks (D-104).

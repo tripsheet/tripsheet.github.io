@@ -151,6 +151,15 @@ describe('DIST-03: the straight-line floor', () => {
     expectDistance(short, 600, 'points', 0.7);
     expect(short.reviews).toEqual([]);
   });
+  it('a raised drive before a stop that absorbed a drive back: each part counts once (issue #330, SEG-05)', () => {
+    // Out to 3400 m, back 400 m to the camera's place at 3000 m: 3800 m in all, on 2900 m by Google for the way out.
+    const items = buildTimeline(expandDay({ google: [
+      { visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3400, 0], meters: 2900, points: false }, { visit: [20, 30], at: [3400, 0] },
+      { drive: [30, 33], from: [3400, 0], to: [3000, 0], meters: 400, points: false }, { visit: [33, 60], at: [3000, 0] },
+    ], carStart: 40, carAt: [3000, 0], car: [{ stand: 20 }] })).items;
+    expect(trips(items).map((t) => Math.round(t.distance!.value))).toEqual([3000]);
+    expect(Math.round((items.at(-1) as Stop).carryMeters)).toBe(800);
+  });
   it('a short drive kept for its line is still floored after the camera moves its stop (issue #330)', () => {
     const t = drive('DIST-03-straight-line-floor', 'a short drive kept');
     expectDistance(t, 450, 'points', 0.5);
