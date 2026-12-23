@@ -904,6 +904,11 @@ describe('rule details', () => {
     expect(trips(items('overlapping drives, both own car')).map((t) => [t.mode, t.start, t.end])).toEqual([['drive', at(20), at(50)]]);
     expect(trips(items('overlapping drives, both taxi')).map((t) => [t.mode, t.start, t.end])).toEqual([['taxi', at(20), at(50)]]);
     expect(trips(items('a third drive apart from the disputed two still counts')).map((t) => [t.start, t.end])).toEqual([[at(5), at(15)]]);
+    // A disputed taxi never becomes the car's drive: only the car's own move is built, in review.
+    const move = trips(items('a disputed taxi reaches far into a moved silence'));
+    expect(move.map((t) => [t.mode, t.start, t.end, t.activities, t.reviews.map((r) => r.rule)])).toEqual([['drive', at(30), at(60), [], ['DIST-06']]]);
+    expect(move[0]!.distance!.value / 1000).toBeCloseTo(2.5, 1);
+    expect(asked('a drive that joined the run covers a disputed one')).toEqual([[at(22), at(30), 'taxi'], [at(28), at(45), 'own_car']]);
     // Across a silence the car did move: its own 3 km drive stays, whatever the disputed answers say.
     for (const name of ['own car into a moved silence, a taxi overlaps it over standing', 'taxi into a moved silence, own car overlaps it over standing']) {
       expect(trips(items(name)).map((t) => [t.mode, t.start >= at(30), Math.round(t.distance!.value / 100) / 10]), name).toEqual([['drive', true, 3]]);

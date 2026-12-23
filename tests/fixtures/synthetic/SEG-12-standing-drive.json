@@ -876,7 +876,8 @@
    "expect": "S T S",
    "reviews": [
     "SEG-12",
-    "SEG-12"
+    "SEG-12",
+    "DIST-06"
    ]
   },
   {
@@ -938,7 +939,8 @@
    "expect": "S T S",
    "reviews": [
     "SEG-12",
-    "SEG-12"
+    "SEG-12",
+    "DIST-06"
    ]
   },
   {
@@ -994,6 +996,147 @@
    "reviews": [
     "SEG-12",
     "SEG-12"
+   ]
+  },
+  {
+   "name": "a disputed taxi reaches far into a moved silence (issue #345)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 30,
+     "east": 2500
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 29,
+     "answer": "other"
+    },
+    {
+     "start": 27,
+     "end": 55,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      29
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      27,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "a drive that joined the run covers a disputed one (issue #345)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 40,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 30,
+     "answer": "taxi"
+    },
+    {
+     "start": 28,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      28,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "DIST-07"
    ]
   }
  ]

@@ -735,7 +735,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
       for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], answered: [], standing: [] });
       for (const { a, idx } of driveActs) {
-        if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
+        if (a.end <= h.start || a.start >= h.end || overlapsRun(a)) continue;
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const sil = silenceOf(a);
         const given = answerFor(a);
@@ -744,7 +744,8 @@ export function buildTimeline(input: BuildInput): Timeline {
           asked.add(given);
           continue;
         }
-        const answered = given;
+        if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b); a disputed answer above is asked about all the same
+        const answered = answerFor(a);
         if (sil && answered?.answer !== 'own_car') {
           // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts, also when an own-car answer about another drive made it a stretch (issue #344).
           if (!carMoved(sil) && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
@@ -804,10 +805,9 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (p.google) {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
-          // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b).
-          const leftOut = new Set(driveActs.filter(({ a }) => !settledAnswer(a) && !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
-          const google = (given: GoogleCtx): WItem[] => {
-            const c = disputed.size === 0 ? given : { ...given, drives: given.drives.filter((d) => !disputed.has(d)) }; // D-90: a disputed answer names no mode here either
+          // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b). One with a disputed answer is built nowhere (D-90): the car's own move there is SEG-13 d's.
+          const leftOut = new Set(driveActs.filter(({ a }) => !settledAnswer(a) && (answerFor(a) || !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a)))).map(({ idx }) => idx));
+          const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
               awaiting: new Set<number>(), kept: new Set(answered), leftOut,
