@@ -245,7 +245,7 @@ export function flexQuestion(r: Review, marked: readonly Range[], timeZone: stri
     return localDate(ms, timeZone) === day ? time : `${localDate(ms, timeZone)} ${time}`;
   };
   const text = (x: Range): string => `${at(x.start)} - ${at(x.end)}`;
-  return `It looks like the Flex block should be ${text(r.key)}, not ${marked.map(text).join(' and ')} as you marked it. Redefine it?`;
+  return `It looks like the Flex block should be ${text(r.key)}, not ${marked.map(text).join(' and ')} as you marked it. Redefine it? Undo does not bring back a block that was replaced or removed.`;
 }
 
 type Range = { start: number; end: number };

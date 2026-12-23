@@ -499,6 +499,23 @@ describe('FLX-02, STO-02: "Yes" and "No" of a suggested block replace each other
       expect(flx().answered).toMatchObject({ kind: 'kept', pending: true });
     });
 
+    it('a "Yes" to a suggestion that covers another one answers both; "Yes" to both keeps both marks', async () => {
+      const inner = { start: range.start + 60_000, end: range.end };
+      const items = readItems(work);
+      const from = items.findIndex((i) => i.reviews.some((r) => r.rule === 'FLX-02'));
+      const next = items.findIndex((i, k) => k > from && i.kind === items[from]!.kind);
+      items[next]!.reviews.push({ rule: 'FLX-02', question: 'q', key: inner });
+      writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+      vault.exec("DELETE FROM answer WHERE kind = 'flexMarks'");
+      const both = () => readQueue(vault, work).items.filter((i) => i.rule === 'FLX-02').sort((a, b) => a.key.start - b.key.start);
+      const [outerYes, innerYes] = both().map((q) => q.approve!);
+      await tap(outerYes!);
+      expect(both()[1]).toMatchObject({ question: 'q', offers: [], approve: null, noAnswer: null, answered: { kind: 'flexMarks', value: range, pending: true } });
+      await tap(innerYes!); // as bulk approve stores both
+      expect(marks()).toHaveLength(2);
+      expect(both().map((q) => [q.answered?.value, q.offers.length])).toEqual([[range, 2], [inner, 2]]);
+    });
+
     it('the reported case: a "Yes" edited to another range before the run is asked about, not ignored', async () => {
       await tap(flx().offers[0]!);
       const edited = { start: range.start, end: range.end + 60_000 };

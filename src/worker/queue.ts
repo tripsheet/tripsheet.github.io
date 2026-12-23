@@ -125,10 +125,11 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
   return out;
 }
 
-/** FLX-02 (D-106): the stored marks, applied or not, that overlap the suggested range, by start; a mark of exactly that range is the "Yes" itself. */
+/** FLX-02 (D-106): the stored marks, applied or not, that overlap the suggested range, by start; none when a mark of exactly that range is stored: that is the "Yes" itself. */
 function marksInside(r: Review, stored: readonly StoredRow[]): { key: string; start: number; end: number }[] {
-  return stored.filter((s) => s.kind === 'flexMarks').map((s) => ({ key: s.key, ...(s.value as { start: number; end: number }) }))
-    .filter((m) => m.start < r.key.end && m.end > r.key.start && !(m.start === r.key.start && m.end === r.key.end)).sort((a, b) => a.start - b.start);
+  const marks = stored.filter((s) => s.kind === 'flexMarks').map((s) => ({ key: s.key, ...(s.value as { start: number; end: number }) }));
+  if (marks.some((m) => m.start === r.key.start && m.end === r.key.end)) return [];
+  return marks.filter((m) => m.start < r.key.end && m.end > r.key.start).sort((a, b) => a.start - b.start);
 }
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
@@ -297,6 +298,15 @@ export function buildQueue(input: QueueInput): QueueIndex {
   if (input.applied !== undefined) for (const s of input.stored) if (isUnapplied(input.applied, s)) waiting.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key, value: s.value, day: null, pending: true });
   const queue: QueueItem[] = [];
   const seen = new Set<string>();
+  // FLX-02 (D-106): two suggestions can overlap (two visits to the station). A waiting "Yes" to one that covers another answers both.
+  const suggested = new Set(items.flatMap((it) => it.reviews).filter((r) => r.rule === 'FLX-02').map((r) => `${r.key.start}/${r.key.end}`));
+  const coveringYes = (r: Review): StoredAnswer | null => {
+    if (r.rule !== 'FLX-02' || waiting.has(`flexMarks/${answerKey('flexMarks', { start: r.key.start, end: r.key.end })}`)) return null;
+    return [...waiting.values()].find((a) => {
+      const v = a.value as { start: number; end: number };
+      return a.kind === 'flexMarks' && suggested.has(`${v.start}/${v.end}`) && v.start <= r.key.start && v.end >= r.key.end;
+    }) ?? null;
+  };
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;
     const day = r.odometer !== undefined ? null : seq === null ? dayOfTime(r.key.start) : dayOfSeq(seq); // VEH-09: an interval covers weeks, so no work day
@@ -315,16 +325,17 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
-    const answers = offersOf(r, carrier, input, seq);
-    const marked = r.rule === 'FLX-02' ? marksInside(r, input.stored) : [];
+    const covering = coveringYes(r);
+    const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
+    const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input.stored) : [];
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers Road distance, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && (ROAD_RULES.has(r.rule) || r.road !== undefined) ? seq : null;
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
     const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
-    const answered = waiting.size === 0 ? null : answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined) ?? null;
-    const answerless = answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
+    const answered = waiting.size === 0 ? null : covering ?? answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined) ?? null;
+    const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : r.question, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
       place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(r.rule === 'CAN-07' && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}) });
