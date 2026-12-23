@@ -250,6 +250,16 @@ describe('FLX-01, FLX-02, REV-08: a suggested Flex block answered (design 0036)'
     expect(flx02(kept)).toEqual([]);
     expect(flexTrips(kept)).toBe(0);
   });
+
+  it('D-106 (issue #419): an applied mark without the station is asked about; each of the three answers closes the item', () => {
+    const own = { start: Date.UTC(2026, 2, 2, 8, 46), end: Date.UTC(2026, 2, 2, 9, 0) }; // the last two short stops
+    const open = go([own]);
+    const { key } = flx02(open)[0]!;
+    const no = [{ rule: 'FLX-02' as const, ...key }];
+    const redefined = go([{ start: key.start, end: key.end }]), left = go([own], no), removed = go([], no);
+    expect([redefined, left, removed].map((r) => flx02(r).length)).toEqual([0, 0, 0]);
+    expect([open, redefined, left, removed].map(flexTrips)).toEqual([1, 3, 1, 0]);
+  });
 });
 
 describe('SRC-06 (e), REV-08: a clock item is returned and a kept answer never closes it (design 0039)', () => {

@@ -164,7 +164,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               <div key={k} className="reviewitem">
                 <p>
                   <strong>{q.rule}</strong> {q.question}
-                  {q.rule === 'FLX-02' ? ` Suggested block ${timeText(q.key.start, timeZone)} - ${timeText(q.key.end, timeZone)}` : ''}
+                  {q.rule === 'FLX-02' && !q.offers.some((o) => o.remove) /* D-106: that question names the range itself */ ? ` Suggested block ${timeText(q.key.start, timeZone)} - ${timeText(q.key.end, timeZone)}` : ''}
                 </p>
                 <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)}>
                   {/* DIST-09, D-32: the button inside the first item of the row that doubts the distance. */}

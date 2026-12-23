@@ -218,11 +218,34 @@ export const otherReviews = (work: Database): Review[] => [
   ...(outputOf<Review[]>(work, 'roadReviews') ?? []), // DIST-09: stale answers over no drive trip
 ];
 
-/** FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these. */
-export function flexOffers(r: Review): Offer[] {
+/**
+ * FLX-02 (design 0036): the two answers of a suggested Flex block, "Yes" first; the queue and the day view show these.
+ * D-106: with `marked` blocks of other ranges in the suggested range, three answers that say what happens to them.
+ */
+export function flexOffers(r: Review, marked: readonly { key: string }[]): Offer[] {
   const range = { start: r.key.start, end: r.key.end };
   const value: KeptAnswer = { rule: 'FLX-02', ...range, ...(r.key.position ? { position: r.key.position } : {}) };
+  if (marked.length > 0) {
+    const remove = marked.map((m) => ({ kind: 'flexMarks' as const, key: m.key }));
+    const one = marked.length === 1;
+    return [
+      { label: 'Yes, redefine it', kind: 'flexMarks', value: range, remove },
+      { label: one ? 'No, leave it as it is' : 'No, leave them as they are', kind: 'kept', value },
+      { label: `There is no Flex here at all, remove the existing ${one ? 'one' : 'ones'}`, kind: 'kept', value, remove },
+    ];
+  }
   return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
+}
+
+/** FLX-02 (D-106): the question when blocks of other ranges are already marked in the suggested range; it names every range. */
+export function flexQuestion(r: Review, marked: readonly Range[], timeZone: string): string {
+  const day = localDate(r.key.start, timeZone);
+  const at = (ms: number): string => {
+    const time = new Date(ms).toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return localDate(ms, timeZone) === day ? time : `${localDate(ms, timeZone)} ${time}`;
+  };
+  const text = (x: Range): string => `${at(x.start)} - ${at(x.end)}`;
+  return `It looks like the Flex block should be ${text(r.key)}, not ${marked.map(text).join(' and ')} as you marked it. Redefine it? Undo does not bring back a block that was replaced or removed.`;
 }
 
 type Range = { start: number; end: number };
