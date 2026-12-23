@@ -220,14 +220,15 @@ export const validAnswers = <T extends TripVehicleAnswer>(answers: readonly T[],
 type Range = { start: number; end: number };
 /**
  * VEH-03 (a), D-107 (8): whether a later answer leaves drive `t` to an earlier one that also holds its start. The later one wins,
- * unless it covers more than this drive and the earlier one has the shorter range: an answer for many drives does not replace a
- * drive's own answer. A range that only ends at the drive's start is about the drive before it, so it gives way to any other.
+ * unless it covers more than this drive and its range holds the earlier one's: an answer for many drives does not replace a
+ * drive's own answer. (A question's range runs from one open drive to another, so it always holds the answers given in between.) A range that only ends at the drive's start is about the drive before it, so it gives way to any other.
  */
 function yieldsTo(later: Range, earlier: Range, t: Range): boolean {
   const before = (a: Range): boolean => a.start < t.start && a.end === t.start;
   if (before(earlier) || before(later)) return !before(earlier);
   const own = later.start >= t.start && later.end <= t.end;
-  return !own && later.end - later.start > earlier.end - earlier.start;
+  const wider = later.start <= earlier.start && later.end >= earlier.end && (later.start !== earlier.start || later.end !== earlier.end);
+  return !own && wider;
 }
 /** VEH-03 (a): the one of the valid answers (save order) that applies to a drive; the queue and the day view read it too (design 0038). */
 export function answerFor<T extends TripVehicleAnswer>(valid: readonly T[], t: Range): T | undefined {
@@ -404,7 +405,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
     .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: { start: l[0]!.start, end: l.at(-1)!.end } }));
 
-  // VEH-03 (a): deleted vehicle (an ignored answer that no later valid answer replaced on the drive), then REV-07 (c).
+  // VEH-03 (a): deleted vehicle (an ignored answer the drive would follow if its vehicle still existed), then REV-07 (c).
   const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once
   const allFacts = new Map<TripVehicleAnswer, Set<string>>(); // and their union per answer
   for (const [i, g] of gov) {
@@ -420,7 +421,9 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     const extra: Review[] = [];
     const mine = gov.get(i);
     for (const a of ignored) {
-      if (!inRange(a, it.start) || (mine !== undefined && order.get(mine)! > order.get(a)! && !yieldsTo(mine, a, it))) continue; // a later valid answer replaced it
+      if (!inRange(a, it.start)) continue;
+      // Not asked where the drive follows the valid answer whichever vehicle the ignored one names.
+      if (mine !== undefined && (order.get(mine)! > order.get(a)! ? !yieldsTo(mine, a, it) : yieldsTo(a, mine, it))) continue;
       extra.push(answerReview(a, `You answered that these drives were in ${nameOf(a.vehicle)}, which you deleted. Which vehicle was it?`));
     }
     const facts = factsOf.get(i) ?? [];

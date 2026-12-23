@@ -68,6 +68,16 @@ describe('VEH-03 a: veh-answer-matching', () => {
     const older = { start: t.start, end: t.end - 60_000, vehicle: 'taxi' }, newer = { start: t.start, end: t.end, vehicle: 'b' };
     expect(trips(run(items, v, [older, newer]).items)[1]!.vehicle?.value).toBe('b');
   });
+  it('a correction for one drive holds after the drive gets shorter, against an older answer that also holds its neighbour (issue #434)', () => {
+    const at = (end: number): Item[] => [stop(-100, 0), trip(0, 20), stop(20, 25), trip(25, end), stop(end, 200)];
+    const older = { start: 0, end: 40, vehicle: 'taxi' }, fix = { start: 25, end: 90, vehicle: 'a' };
+    for (const end of [90, 89]) expect(trips(assignVehicles(at(end), v, ctx(), [older, fix]).items).map((x) => x.vehicle?.value ?? x.mode)).toEqual(['taxi', 'a']);
+  });
+  it('a later wide answer whose vehicle was deleted asks nothing on a drive with its own answer', () => {
+    const t = trips(items);
+    const own = { start: t[1]!.start, end: t[1]!.end, vehicle: 'b' }, gone = { start: t[0]!.start, end: t[2]!.end, vehicle: 'gone' };
+    expect(trips(run(items, v, [own, gone]).items).map((x) => x.reviews.filter((r) => r.answer !== undefined).length)).toEqual([1, 0, 1]);
+  });
   it('an answer that only ends where a drive starts does not replace that drive\'s own answer', () => {
     const touching: Item[] = [stop(0, 1000), trip(1000, 2000), stop(2000, 2000), trip(2000, 3000), stop(3000, 4000)];
     const own = { start: 2000, end: 3000, vehicle: 'taxi' }, before = { start: 1000, end: 2000, vehicle: 'a' };

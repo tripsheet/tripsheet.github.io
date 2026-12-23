@@ -50,6 +50,8 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     expect(ask([row(own)]).question).toBe('block. 1 drive already has your answer and stays as it is.');
     const last = { start: T0 + 4 * H, end: T0 + 5 * H, vehicle: 'b' };
     expect(ask([row(last), row(own)]).question).toBe('block. 2 drives already have your answer and stay as they are.');
+    // An answer naming the assumed car counts too, as in the run.
+    expect(buildQueue(input(items, { stored: [row({ ...own, vehicle: 'my-car' })], vehicles: [], periods: [] })).items[0]!.question).toContain('1 drive already');
     // The waiting answer of the question itself is shown as its answer and is not counted.
     const mine = ask([row({ ...block.key, vehicle: 'a' }), row(own)]);
     expect(mine.question).toBe('block. 1 drive already has your answer and stays as it is.');
@@ -145,6 +147,36 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     const value = { start: t.start, end: t.end, vehicle: 'other' };
     await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value }], remove: [] });
     expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual([value]);
+  });
+
+  it('an answer for one drive also replaces an older one that lost its drive, so a moved start cannot bring it back (issue #434)', async () => {
+    const t = drive();
+    putAnswer(vault, 'tripVehicles', { start: t.start + 1000, end: t.end, vehicle: 'taxi' }); // given when the drive started later
+    const value = { start: t.start, end: t.end, vehicle: 'other' };
+    await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value }], remove: [] });
+    expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual([value]);
+  });
+
+  it('an answer for one drive keeps an older one that also covers another trip, whatever its mode (issue #434)', async () => {
+    const t = drive();
+    const seq = work.selectValue('SELECT MAX(seq) FROM item') as number;
+    const cols = work.selectObject('SELECT * FROM item WHERE seq = ?', [work.selectValues('SELECT json FROM item ORDER BY seq').findIndex((j) => (JSON.parse(j as string) as Item).start === t.start && (JSON.parse(j as string) as Item).kind === 'trip')])!;
+    const next = { ...t, start: t.end + H, end: t.end + 2 * H, mode: 'other', evidence: [] };
+    const row = { ...cols, seq: seq + 1, json: JSON.stringify(next) };
+    const names = Object.keys(row);
+    work.exec({ sql: `INSERT INTO item (${names.join(',')}) VALUES (${names.map(() => '?').join(',')})`, bind: Object.values(row) as (string | number)[] });
+    putAnswer(vault, 'tripVehicles', { start: t.start, end: next.end, vehicle: 'taxi' });
+    await save(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'other' } }], remove: [] });
+    expect(readAnswers(vault, ['tripVehicles'])).toHaveLength(2);
+  });
+
+  it('Undo of a drive\'s own answer adds its date to the vehicle of the wider answer it then follows (issue #434)', async () => {
+    const t = drive();
+    putAnswer(vault, 'tripVehicles', { start: t.start - H, end: t.end + H, vehicle: 'a' });
+    putAnswer(vault, 'tripVehicles', { start: t.start, end: t.end, vehicle: 'taxi' });
+    await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [], remove: [{ kind: 'tripVehicles', key: `${t.start}/${t.end}` }] });
+    expect(drive()).toMatchObject({ mode: 'drive', vehicle: { value: 'a' } });
+    expect(readAnswers(vault, ['vehiclePeriods']).map((r) => r.value)).toContainEqual({ id: 'p1', vehicle: 'a', first: '2026-03-01', last: '2026-03-02' });
   });
 
   it('a put naming a deleted vehicle writes nothing', async () => {
