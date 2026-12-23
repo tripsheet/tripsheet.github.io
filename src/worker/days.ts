@@ -1,5 +1,6 @@
 // Work days, weekly summary and map tracks for the day view (design 0026; OUT-11, OUT-08, STO-03).
 // Pure: items in, summaries out. Runs in the worker and in Node tests.
+import type { AnswerRow } from '../core/answer-rows';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { keptKeyMatches } from '../core/segment-google';
@@ -287,9 +288,10 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
  * REV-05 (designs 0048, 0052): the stored answers no other row control shows, each on the row it acts on, keyed by seq, in save order:
  * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed" on the first item
  * whose `closed` has an entry REV-08 matches; a gas station answer on the first stop LOC-04 d matches, unless `stopAnswerRows` shows it
- * (a CAN-07 stop). An answer that matches no row goes to none (the Review page lists it).
+ * (a CAN-07 stop); a SEG-12 or SRC-07 answer on the item the run placed it on (`placed`, design 0066). An answer that matches no row goes
+ * to none (the Review page lists it).
  */
-export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string): Record<number, StoredAnswer[]> {
+export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string, placed: readonly AnswerRow[] = []): Record<number, StoredAnswer[]> {
   const out: Record<number, StoredAnswer[]> = {};
   const stopOf = stopFinder(items);
   for (const s of stored) {
@@ -307,6 +309,9 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
       i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);
+    } else {
+      const seq = placed.find((p) => p.kind === s.kind && p.start === v.start && p.end === v.end)?.seq;
+      if (seq !== undefined && seq >= first && seq < first + items.length) i = seq - first;
     }
     if (i >= 0) (out[first + i] ??= []).push({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) });
   }
@@ -507,7 +512,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // STO-16 (e): the answers the working DB's run did not read are marked.
   return markDay({ items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
-    undoRows: undoRows(readAnswers(vault, ['kept', 'gas']).reverse(), items, req.first, timeZone), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
+    undoRows: undoRows(readAnswers(vault, ['kept', 'gas', 'drives', 'stretches']).reverse(), items, req.first, timeZone, outputOf<AnswerRow[]>(work, 'answerRows') ?? []), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone, registryOf(work)),
     // LOC-07: the day's fuel marks, pickup stops included.
     fuel: (outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []).filter((p) => p.seq !== null && p.seq >= req.first && p.seq <= req.last),

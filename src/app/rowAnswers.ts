@@ -11,6 +11,10 @@ export function controlHidden(
   };
 }
 
+/** REV-05 (design 0066): a review item on the row already has the Undo of this saved answer (REV-07). */
+export const undoHidden = (rowItems: readonly { undo: readonly { kind: string; key: string }[] }[], a: { kind: string; key: string }): boolean =>
+  rowItems.some((q) => q.undo.some((u) => u.kind === a.kind && u.key === a.key));
+
 /**
  * CAN-07, REV-05 (design 0050): what an unexplained stop's row says about the answer it follows. `personal` is the stop's own `Stop.personal`
  * (a "Personal stop" answer on a window with an order in hand is passed through as well).

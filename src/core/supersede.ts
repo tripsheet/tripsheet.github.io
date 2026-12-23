@@ -84,6 +84,7 @@ function same(a: unknown, b: unknown): boolean {
 
 const normal = (r: PipelineResult): unknown => ({
   ...r,
+  answerRows: r.answerRows.filter((a) => a.kind !== 'stretches'), // an answered stretch goes with the file that lost it, as below
   facts: { ...r.facts, stretches: r.facts.stretches.filter((s) => s.resolution === 'pending') },
   dashcam: { ...r.dashcam, files: unionRanges(r.dashcam.files) },
 });

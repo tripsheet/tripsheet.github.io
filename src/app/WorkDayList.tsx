@@ -5,7 +5,7 @@ import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { describe, ItemAnswers, venueText } from './ItemAnswers';
-import { controlHidden, stopAnswerText } from './rowAnswers';
+import { controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
 import { RoadDistance } from './RoadDistance';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
@@ -220,8 +220,9 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 </p>
               );
             })() : null}
-            {/* REV-05 (designs 0048, 0052): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone). */}
-            {(detail.undoRows[seq] ?? []).filter((a) => !onItem(a)).map((a) => (
+            {/* REV-05 (designs 0048, 0052, 0066): saved answers that no other control on the row shows, with Undo ("No stop here" sits on the joined trip, its stop row being gone).
+                An open REV-07 item on the row has the Undo of the answer it is about. */}
+            {(detail.undoRows[seq] ?? []).filter((a) => !onItem(a) && !undoHidden(rowItems, a)).map((a) => (
               <p key={`${a.kind}/${a.key}`} className="reviewitem">{describe(a, timeZone, vehicles)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
             ))}
             <details className="why">
