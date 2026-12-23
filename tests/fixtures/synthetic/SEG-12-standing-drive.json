@@ -1953,6 +1953,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
+    "DIST-04",
     "REV-07",
     "SEG-12",
     "SEG-12"
@@ -2240,7 +2241,6 @@
    "expect": "S T S T S",
    "reviews": [
     "DIST-04",
-    "REV-07",
     "SEG-12",
     "SEG-12",
     "SEG-12",
@@ -3313,7 +3313,6 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "REV-07",
     "SEG-12",
     "SEG-12"
    ]
@@ -3380,7 +3379,6 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "REV-07",
     "SEG-12",
     "SEG-12"
    ]
@@ -3518,7 +3516,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "REV-07",
+    "DIST-04",
     "SEG-12",
     "SEG-12"
    ]
@@ -3585,7 +3583,6 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "REV-07",
     "SEG-12",
     "SEG-12"
    ]
@@ -3778,7 +3775,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "REV-07",
+    "DIST-04",
     "SEG-12",
     "SEG-12"
    ]
@@ -3911,7 +3908,6 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "REV-07",
     "SEG-12",
     "SEG-12"
    ]
@@ -3975,7 +3971,6 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "REV-07",
     "SEG-12",
     "SEG-12"
    ]
@@ -4362,10 +4357,9 @@
      ]
     }
    ],
-   "expect": "S T S T S T S T S",
+   "expect": "S T S T S T S",
    "reviews": [
     "DIST-04",
-    "REV-07",
     "REV-07"
    ]
   },
@@ -5634,7 +5628,7 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
+   "expect": "S T S T S",
    "reviews": [
     "REV-07",
     "SEG-12",
@@ -5729,7 +5723,7 @@
      ]
     }
    ],
-   "expect": "S T S T S T S T S",
+   "expect": "S T S T S T S",
    "reviews": [
     "REV-07",
     "SEG-12",
@@ -6803,6 +6797,7 @@
    "expect": "S T S T S",
    "reviews": [
     "DIST-04",
+    "REV-07",
     "SEG-12",
     "SEG-12",
     "SEG-12"
@@ -6892,6 +6887,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
+    "REV-07",
     "SEG-12",
     "SEG-12",
     "SEG-12"
