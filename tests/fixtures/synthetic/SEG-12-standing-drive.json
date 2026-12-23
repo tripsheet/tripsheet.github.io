@@ -3234,6 +3234,730 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "a taxi and an own car drive over a run and a silence the car stood in (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 2,
+     "end": 55,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "an own car drive and another vehicle over a run and a silence the car stood in (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 2,
+     "end": 55,
+     "answer": "own_car"
+    },
+    {
+     "start": 7,
+     "end": 50,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi over a run into a silence, an own car drive from it over the next run (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 10
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": 2,
+     "end": 28,
+     "answer": "taxi"
+    },
+    {
+     "start": 22,
+     "end": 58,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      58
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi from before the camera and an own car drive over a run and a silence the car stood in (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 55,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi over a run that ends before the silence own car opens (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 2,
+     "end": 18,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      18
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "a taxi that reaches 1 min into a run and an own car drive over a silence the car stood in (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 9,
+     "end": 55,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      9,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "open silence after a run, a taxi from its last minute and own car (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 9,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      9,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "open silence after a run, a taxi from before the camera and own car (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "open silence before a run, a taxi into its first minute and own car (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 31,
+     "answer": "taxi"
+    },
+    {
+     "start": 12,
+     "end": 36,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      31
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      12,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "open silence before a run, a taxi past the camera and own car (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 80,
+     "answer": "taxi"
+    },
+    {
+     "start": 12,
+     "end": 36,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      80
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      12,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "open silence after a run, a taxi over the run and own car (issue #364)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 2,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 7,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      2,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
