@@ -966,6 +966,12 @@ describe('rule details', () => {
     expect(shape('300 m, a short drive split at an order event')).toEqual(['pickup', [at(30), at(33), 0], 'delivery', [at(33), at(50), 300], '']);
     // The Google stops around the dropped drive are one stop, so the drive runs from it to the camera's next place.
     expect(shape('210 m, a split short drive, then a visit at the first stop')).toEqual(['pickup,delivery', [at(38), at(52.5), 210], '']);
+    // Google stops of two places stay two stops: an event during the second stays there.
+    const far = fixture('SEG-13-moved-short-drive', "700 m, a drive of 400 m between visits 650 m apart, the first at the camera's stop (issue #311)");
+    const apart = build({ ...far, orders: [{ pickup: 5, delivery: 45 }] }).items;
+    expect(apart.map((i) => [i.start, i.end])).toEqual([[at(0), at(35)], [at(35), at(38)], [at(38), at(70)]]);
+    expect(apart.map((i) => (i.kind === 'stop' ? i.events.map((e) => e.kind).join() : ''))).toEqual(['pickup', '', 'delivery']);
+    expect(trips(run('SEG-13-moved-short-drive', '600 m, a drive short once its standing is cut')).map((t) => [t.start, t.end])).toEqual([[at(63), at(66)]]);
     // A SEG-03 gap drive already shows the move: the short drive is absorbed as before.
     expect(shape('900 m, a split short drive, then a gap drive')).toEqual(['pickup,delivery', [at(41.5), at(44.5), 900], '']);
   });

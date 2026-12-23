@@ -1007,13 +1007,14 @@ function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | un
   return attachEvents(out, byGoogle).items.some(isDriveTrip) ? [] : drives;
 }
 
-/** SEG-13 d (issue #312): the stretch without `short`; the Google stops on both sides of such a drive are one stop, as SEG-05 joins them. */
+/** SEG-13 d (issue #312): the stretch without `short`; two Google stops of one place (at most 150 m apart) around such a drive are one stop, as SEG-05 joins them. */
 function withoutDrives(items: readonly WItem[], short: readonly WTrip[]): WItem[] {
   const out: WItem[] = [];
   items.forEach((it, i) => {
     if (short.some((t) => t === it)) return;
     const last = out[out.length - 1];
-    if (it.kind === 'stop' && last?.kind === 'stop' && short.some((t) => t === items[i - 1])) mergeStops(last, it);
+    if (it.kind === 'stop' && last?.kind === 'stop' && short.some((t) => t === items[i - 1])
+      && haversineMeters(last.position.value, it.position.value) <= MOVED_METERS) mergeStops(last, it);
     else out.push(it);
   });
   return out;
