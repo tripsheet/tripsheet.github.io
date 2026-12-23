@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToSeenStop, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -1111,7 +1111,13 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
     }
-    for (const it of items) append(out, it, block, ctx);
+    const before = blocks[bi - 1]?.silence;
+    const seen = before !== undefined && before.meters !== null && before.meters > MOVED_METERS;
+    items.forEach((it, i) => {
+      append(out, it, block, ctx);
+      // SEG-13 d (issue #332): the car moved, so the way from the silence's last Google stop to where the camera saw it next is a drive.
+      if (seen && i === 0 && it.kind === 'stop' && it.src === 'dash') driveToSeenStop(ctx, out);
+    });
   });
   const last = out[out.length - 1];
   if (last?.kind === 'trip') out.push(zeroStop(last.end, last.to, last.src === 'dash' ? 'dashcam_arrival' : 'timeline_activity', 'the end of the data', last.src));

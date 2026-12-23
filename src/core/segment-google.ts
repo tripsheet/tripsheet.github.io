@@ -447,6 +447,30 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
 }
 
 /**
+ * SEG-13 d (issue #332): the last stop of `out` is where the camera saw the car after a silence it moved across. A SEG-03
+ * gap trip without miles into it from more than 150 m away is a drive, from home too: the camera proves the car got there.
+ * Read after the join, because a Google stop that merged into the camera's stop took its position. The drive measures the
+ * way between the two places, so a short drive absorbed into that stop adds nothing to it (issue #307).
+ */
+export function driveToSeenStop(ctx: GoogleCtx, out: WItem[]): void {
+  const [a, t, b] = out.slice(-3);
+  if (a?.kind !== 'stop' || t?.kind !== 'trip' || b?.kind !== 'stop') return;
+  if (t.mode !== 'other' || t.activities.length > 0 || t.evidence.every((e) => e.rule !== 'SEG-03')) return;
+  const line = haversineMeters(a.position.value, b.position.value);
+  // SEG-16: a gap without time stays in review; a drive with distance needs time.
+  if (line <= SAME_PLACE_METERS || t.end <= t.start) return;
+  b.carryMeters = 0; delete b.pieces; delete b.arrive; delete b.leave;
+  t.mode = 'drive';
+  // SEG-03: raw points that show the move measure it; without them the route is unknown.
+  const shown = pointsMove(ctx, a, b) !== null;
+  t.route = shown ? null : 'DIST-06';
+  t.from = a.position.value; t.to = b.position.value;
+  t.evidence = t.evidence.filter((e) => e.rule !== 'SEG-03');
+  t.evidence.push(ev('SEG-03', shown ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`));
+  t.evidence.push(ev('SEG-13', `the car moved while the dashcam was silent, and the dashcam next saw it at the stop after this gap`));
+}
+
+/**
  * Appends a stop to `out`: after a stop, SEG-04 b or c merges them, else SEG-03 puts a gap trip between; after a
  * trip, SEG-04 a or SEG-05 may make stop, trip, stop one stop.
  */

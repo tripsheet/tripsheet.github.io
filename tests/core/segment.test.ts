@@ -993,6 +993,21 @@ describe('rule details', () => {
     expect(shape('900 m, a split short drive, then a gap drive')).toEqual(['pickup,delivery', [at(41.5), at(44.5), 900], '']);
   });
 
+  it('SEG-13 d: the way from the last Google stop to where the camera next saw the car is a drive (issue #332)', () => {
+    const last = (name: string) => trips(run('SEG-13-moved-last-part', name)).at(-1)!;
+    const seen = (name: string) => { const t = last(name); return [t.mode, t.route, t.start, t.end, t.distance && Math.round(t.distance.value), t.carryInMeters]; };
+    expect(seen('410 m, a kept drive and a visit at the first stop')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 410, 0]);
+    expect(last('410 m, a kept drive and a visit at the first stop').evidence.map((e) => e.rule)).toEqual(['SEG-03', 'SEG-13']);
+    // SEG-03's home exception does not apply: the camera saw the car away from home.
+    expect(seen('3.2 km, a drive to a visit at home 200 m short')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 200, 0]);
+    // The Google stop after the gap took the camera's place when they merged.
+    expect(seen("1.5 km, a visit after the gap joins the camera's stop")).toEqual(['drive', 'DIST-06', at(33.5), at(50), 220, 0]);
+    // The drive measures the whole way, so the short drive absorbed at its end is not counted again.
+    expect(seen("300 m, a short drive after the gap joins the camera's stop")).toEqual(['drive', 'DIST-06', at(54), at(65.5), 300, 0]);
+    // At most 150 m apart is the same place (SEG-13 a).
+    expect(seen('3.1 km, a drive to a visit 140 m short')).toEqual(['other', null, at(42.5), at(54.5), null, 0]);
+  });
+
   it('SEG-13 b: the trip starts at Google departure on an open side', () => {
     expect(trips(run('SEG-13-open-late-start', '90 s before the first moving fix'))[0]!.start).toBe(at(8.5));
   });
