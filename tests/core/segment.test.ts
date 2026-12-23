@@ -1132,8 +1132,28 @@ describe('rule details', () => {
     expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('the camera saw the car standing')))).toEqual([true, true]);
     // Both items are on the halt that shows the shared time, not on the stop before the run.
     expect(asked('own car over standing, a longer taxi from a stop before its run').filter((x) => x[0] === 'SEG-12').map((x) => x.slice(1))).toEqual([['stop', at(25), 'own_car'], ['stop', at(25), 'taxi']]);
-    // Time shared only in a silence the car moved across that cuts off neither drive: SEG-13 decides, nothing is disputed.
-    expect(built('own car in a moved silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(40), null]]);
+    // Time shared only in a silence the car moved across that cuts off neither drive: the move is the car's own drive, in review; the
+    // run keeps the taxi answer but the taxi does not take the move; both answers are asked about, without "standing" (D-99, issue #393).
+    const inMove = 'own car in a moved silence under a longer taxi from a run';
+    expect(built(inMove)).toEqual([['taxi', at(0), at(20), null], ['drive', at(20), at(40), 3]]);
+    expect(trips(items(inMove))[1]!.reviews.map((r) => r.rule)).toEqual(['DIST-06']);
+    expect(asked(inMove).filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort()).toEqual(['own_car', 'taxi']);
+    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('standing')))).toEqual([false, false]);
+    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, i.start]))).toEqual([['stop', at(20)], ['stop', at(20)]]);
+    const intoRun = run('SEG-12-standing-drive', 'own car in a moved silence under a longer taxi into a run (issue #393)');
+    expect(trips(intoRun).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000)])).toEqual([['drive', at(20), at(40), 3], ['taxi', at(40), at(60), null]]);
+    // An own-car drive anywhere inside the move, not only one that spans it, is about the move.
+    const mid = run('SEG-12-standing-drive', 'own car in the middle of a moved silence under a longer taxi from a run (issue #393)');
+    expect(trips(mid).map((t) => [t.mode, t.start, t.end])).toEqual([['taxi', at(0), at(20)], ['drive', at(20), at(40)]]);
+    // Between two runs (D-97 layout) both items go on the stop where the move starts.
+    const between = run('SEG-12-standing-drive', 'own car in a moved silence between runs, a taxi from before the record (issue #393)');
+    expect(between.flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, i.start]))).toEqual([['stop', at(20)], ['stop', at(20)]]);
+    // The disputed own-car answer does not decide the move (D-97's "answered" clause): it counts, in review, and does not wait.
+    const move = trips(between).find((t) => t.start === at(20))!;
+    expect([move.mode, move.awaiting, move.evidence.map((e) => e.rule)]).toEqual(['drive', null, ['SEG-13', 'DIST-06']]);
+    // No own-car answer about the move: a taxi run keeps the move as before, whatever other answers are disputed.
+    const noOwn = run('SEG-12-standing-drive', 'a taxi run, a moved silence, taxi and other disputed over the standing (issue #393)');
+    expect(trips(noOwn).map((t) => [t.mode, t.start, t.end])).toEqual([['taxi', at(0), at(40)]]);
     // A moved silence that cuts the own-car drive off is its time: both answers are asked about, and the move is SEG-13 (d)'s drive.
     expect(built('own car cut off by a moved silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(20), null], ['drive', at(30), at(45), 3]]);
     expect(asked('own car cut off by a moved silence under a longer taxi from a run').filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort()).toEqual(['own_car', 'taxi']);

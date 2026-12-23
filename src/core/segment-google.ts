@@ -70,6 +70,8 @@ export interface GoogleCtx {
   noStops: readonly NoStop[];
   /** SEG-13 d (issues #307, #311): test a drive by Google's own distance alone, to ask whether it explains the car's move. */
   byGoogleDistance?: boolean;
+  /** SEG-12 (D-90, D-99): drive answers that apply to nothing because an overlapping drive's answer differs; set once the build knows them. */
+  disputed?: ReadonlySet<DriveAnswer>;
 }
 /** REV-08: an answer's (or an item's) time range and position. */
 export interface KeptKey { start: number; end: number; position?: LatLng }
