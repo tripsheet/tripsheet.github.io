@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
-import { absorbedShare, countedBefore, measureInto, type DistCtx } from './distance';
+import { absorbedGoogle, absorbedShare, countedBefore, measureInto, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
@@ -1324,14 +1324,25 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     t.whole.to = t.whole.tail && (t.whole.tail.time > t.end || t.end > t.whole.end) ? t.whole.tail.p : e.arrive ?? e.position.value;
   });
   // DIST-05, SEG-04 a, SEG-05 (issues #318, #321): an absorbed piece of a split drive carries its share of the parent's distance, so the parts add up to it.
+  const uncounted = new Map<object, { stop: WStop; meters: number; start: number; end: number }>();
   for (const s of stops) for (const { trip, meters } of s.pieces ?? []) {
     const w = trip.whole!;
     // Every piece was absorbed: the parent runs from where its first piece began to where its last one ended (issue #316).
     if (!anchored.has(w)) { anchored.add(w); w.from = w.head!.p; w.to = w.tail!.p; }
     const share = absorbedShare(trip, dist);
-    if (share === null) continue;
+    if (share === null) {
+      const u = uncounted.get(w) ?? { stop: s, meters: 0, start: trip.start, end: trip.end };
+      uncounted.set(w, { ...u, meters: u.meters + Math.max(0, absorbedGoogle(trip, dist) - meters), start: Math.min(u.start, trip.start), end: Math.max(u.end, trip.end) });
+      continue;
+    }
     s.carryMeters += share - meters;
     if (Math.abs(share - meters) >= 1) s.evidence.push(evidence('DIST-05', `an absorbed piece of a split drive carries its share of that drive's distance, ${distanceText(share)}`));
+  }
+  // SEG-05 (issue #324): Google's distance for absorbed pieces with no share is counted nowhere; one question per drive names it when it is not short.
+  for (const { stop, meters, start, end } of uncounted.values()) {
+    if (meters < SHORT_METERS) continue;
+    stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
+    stop.reviews.push({ rule: 'SEG-05', question: `${distanceText(meters)} of Google's distance for a drive absorbed into this stop is not counted: the app cannot tell whether the car drove it. Did it?`, key: { start, end } });
   }
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.

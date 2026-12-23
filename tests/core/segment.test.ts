@@ -407,6 +407,19 @@ describe('rule details', () => {
     expect(waits.map(([a, , c]) => [a, c])).toEqual([['SRC-07', 0], [null, 400]]);
   });
 
+  it("SEG-05: Google's distance for an absorbed piece with no DIST-05 share is asked about, never counted (issue #324)", () => {
+    const asked = (name: string) => stops(run('SEG-05-short-movement', `${name} (issue #324)`)).flatMap((s) => s.reviews.filter((r) => r.rule === 'SEG-05').map((r) => ({ q: r.question, key: r.key, confidence: s.confidence })));
+    // The 3000 m loop: 750 m before the pickup are carried, the 2250 m over recorded standing are asked about.
+    const name = "a merged piece over recorded standing, answered own car, asks about Google's distance";
+    const [r, ...more] = asked(name);
+    expect(more).toEqual([]);
+    expect(r).toMatchObject({ key: { start: at(13), end: at(22) }, confidence: 0.5 });
+    expect(r!.q).toContain('1.40 mi');
+    expect(trips(run('SEG-05-short-movement', `${name} (issue #324)`)).map((t) => Math.round(t.distance!.value))).toEqual([5750]);
+    // Lost movement: 11% of 12000 m is Google's, the piece carries its own path of 440 m; 880 m are left.
+    expect(asked("an absorbed piece of a drive with lost movement asks about Google's distance")[0]!.q).toContain('0.55 mi');
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);

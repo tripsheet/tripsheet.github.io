@@ -151,6 +151,22 @@ export function absorbedShare(t: WTrip, ctx: DistCtx): number | null {
   return s && s.total * s.f;
 }
 
+/**
+ * SEG-05 (issue #324): Google's distance over the time of an absorbed piece that has no DIST-05 share (`absorbedShare` is
+ * null): each activity's distance by the piece's fraction of it, without the time the parent gave to its stops. It is
+ * never counted, only compared with what the piece carries. 0 where the dashcam or raw positions (DIST-11) measured the piece.
+ */
+export function absorbedGoogle(t: WTrip, ctx: DistCtx): number {
+  if (t.whole === undefined || t.parts.some((p) => p.source === 'dashcam') || positionsCover(t.whole, ctx)) return 0;
+  const still = t.whole.standing ?? [];
+  return legsOf(t, ctx).reduce((sum, { a, m }) => {
+    const start = Math.max(a.start, t.start), end = Math.min(a.end, t.end);
+    if (m.meters === null || end <= start) return sum;
+    const standing = still.map((r) => ({ start: Math.max(r.start, a.start), end: Math.min(r.end, a.end) })).filter((r) => r.end > r.start);
+    return sum + m.meters * pathFraction({ ...t, start, end }, { start: a.start, end: a.end, from: a.from, to: a.to, standing }, ctx.facts.points, m.dist02 ? [] : standing);
+  }, 0);
+}
+
 /** DIST-06: the route is unknown. D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it. */
 export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06'));
 const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
