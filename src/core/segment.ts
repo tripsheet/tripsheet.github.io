@@ -1027,13 +1027,13 @@ export function buildTimeline(input: BuildInput): Timeline {
     }
     outside.push({ kind: 'outside', start: r.start, end: r.end, items });
   }
-  // SEG-12, REV-07 (c): such an answer applies to the run's trip only when no Google trip outside the runs took it (design 0019 reading):
-  // an edge drive that only reaches a run keeps its answer on its own overhang, and the run stays the camera's drive.
-  const runTrips = new Set<WItem>(answeredRuns.map((x) => x.trip));
+  // SEG-12, REV-07 (c): such an answer applies to the run's trip only when no Google trip outside dashcam time took it (design 0019 reading):
+  // an edge drive that only reaches a run keeps its answer on its own overhang, and the run stays the camera's drive. A trip the
+  // answer made in a silence takes nothing from the run (issue #361).
   const used = new Set<DriveAnswer>();
-  for (const b of [...blocks, ...outside]) {
+  for (const b of outside) {
     for (const it of b.items) {
-      if (it.kind !== 'trip' || runTrips.has(it) || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
+      if (it.kind !== 'trip' || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
       for (const idx of it.activities) { // every answer that could match the activity, whichever of them applied
         const a = facts.activities[idx]!;
         for (const d of answers.drives) if (Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS) used.add(d);

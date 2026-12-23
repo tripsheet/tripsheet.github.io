@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { classify } from '../../src/core/classify';
 import { buildSessions } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Trip } from '../../src/core/segment';
-import { expandDay, type DayScenario } from '../helpers/dayScenario';
+import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 import orderFile from '../fixtures/synthetic/REV-07-order-in-hand.json';
 import cameraFile from '../fixtures/synthetic/REV-07-camera.json';
 import edgeFile from '../fixtures/synthetic/SEG-12-edge-run.json';
@@ -59,6 +59,15 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     const ts = trips(run(pick(edgeFile, 'long overhang answered taxi')));
     expect(ts.map((t) => t.mode)).toEqual(['taxi', 'drive']);
     expect(ts.flatMap(rev07)).toEqual([]);
+  });
+  it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {
+    const built = (name: string) => trips(run(pick(cameraFile, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null, rev07(t).map((r) => (r.about?.kind === 'drives' ? r.about.value.answer : null))]);
+    const own = ['drive', at(5), at(28), true, ['own_car']], ride = ['taxi', at(28), at(40), false, []];
+    expect(built('own car opens a silence, a taxi from it over the run')).toEqual([own, ride, ['taxi', at(40), at(60), false, ['taxi']]]);
+    expect(built('own car opens a silence, a taxi from it over the run, kept')).toEqual([own, ride, ['taxi', at(40), at(60), false, []]]);
+    expect(built('another vehicle over a run into a silence that own car opens')).toEqual([['other', at(0), at(20), false, ['other']], ['other', at(20), at(32), false, []], ['drive', at(32), at(55), true, ['own_car']]]);
+    expect(built('a taxi from a moved silence over the run')).toEqual([['taxi', at(20), at(60), false, ['taxi']]]);
+    expect(built('a taxi over two runs and the moved silence between them')).toEqual([['taxi', at(5), at(65), false, ['taxi']]]);
   });
 });
 
