@@ -935,7 +935,19 @@ export function buildTimeline(input: BuildInput): Timeline {
       let gPieces: GPiece[] = [];
       const taken: TimeRange[] = []; // the answered drives already in a stretch
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
-      for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], answered: [], standing: [] });
+      for (const { s } of sils) {
+        if (s.verdict !== 'moved') continue;
+        let from = departures.get(s)?.at ?? s.start;
+        // D-90, D-94 (issue #385): in a silence an own-car answer opened (SEG-12 b), the time of a taxi or other drive whose answer is
+        // disputed stays the halt's stop: neither answer counts, and the opened stretch does not carry the run's drive over it.
+        const held = carMoved(s) ? [] : driveActs.map(({ a }) => a).filter((a) => { const d = answerFor(a); return d !== undefined && d.answer !== 'own_car' && disputed.has(d) && a.start < s.end && a.end > from; })
+          .sort((x, y) => x.start - y.start);
+        for (const a of held) {
+          if (a.start > from) gPieces.push({ start: from, end: a.start, silences: [s], answered: [], standing: [] });
+          from = Math.max(from, a.end);
+        }
+        if (s.end > from) gPieces.push({ start: from, end: s.end, silences: [s], answered: [], standing: [] });
+      }
       for (const { a, idx } of driveActs) {
         if (a.end <= h.start || a.start >= h.end) continue;
         const out = sils.map(({ s }) => s).find((s) => keptOut(h, s, a));
