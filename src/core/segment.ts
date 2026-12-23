@@ -493,7 +493,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
   if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry(input.preserved?.pickups ?? [], venues, []), unattached: events };
 
-  const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
+  const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE')
+    .sort((x, y) => x.a.start - y.a.start || y.a.end - x.a.end); // of drives that start together the longer first, as SEG-02
   const answerFor = (a: { start: number; end: number }) => driveAnswer(answers.drives, a);
 
   const blocks: Block[] = [];
@@ -754,7 +755,8 @@ export function buildTimeline(input: BuildInput): Timeline {
         } else if (answered) {
           // (c) answered, or (b) answered own car (issue #306): the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
-          if (e <= s || taken.some((x) => x.start < e && x.end > s)) continue;
+          // Overlapping drives here carry the same answer (D-90 took the others): one with time of its own adds it, and SEG-02 joins them into one trip (issue #348).
+          if (e <= s || taken.some((x) => x.start <= s && x.end >= e)) continue;
           taken.push({ start: s, end: e });
           if (answered.answer === 'own_car') {
             // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).
@@ -763,19 +765,29 @@ export function buildTimeline(input: BuildInput): Timeline {
             const over = gPieces.filter((g) => Math.min(g.start, g.silences[0]?.start ?? g.start) < e && g.end > s);
             // A drive inside one silence lies over no recorded standing: the fixes at the silence's two ends are no contradiction.
             const facts = sil && s >= sil.start && e <= sil.end ? [] : fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
+            // One answer can match two near-equal drives: it is one item, with the camera files of both.
+            const known = over.flatMap((g) => g.standing);
+            const same = known.find((x) => x.answer === answered);
+            const standing = same ? known.map((x) => (x === same ? { ...x, facts: [...new Set([...x.facts, ...facts])].sort() } : x)) : [...known, { idx, answer: answered, facts }];
             gPieces = gPieces.filter((g) => !over.includes(g));
             gPieces.push({
               start: Math.min(s, ...over.map((g) => g.start)), end: Math.max(e, ...over.map((g) => g.end)),
-              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing: [...over.flatMap((g) => g.standing), { idx, answer: answered, facts }],
+              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing,
             });
           } else {
             // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).
             let at = s;
+            let mate: GPiece | undefined; // the stretch of an overlapping drive with the same answer: it grows by this drive's own time (issue #348)
+            const fill = (end: number): void => {
+              if (end <= at) return;
+              if (mate) { mate.end = end; mate.answered.push(idx); } else gPieces.push({ start: at, end, silences: [], answered: [idx], standing: [] });
+            };
             for (const g of gPieces.filter((x) => x.start < e && x.end > s).sort((x, y) => x.start - y.start)) {
-              if (g.start > at) gPieces.push({ start: at, end: g.start, silences: [], answered: [idx], standing: [] });
-              at = g.end;
+              fill(g.start);
+              at = Math.max(at, g.end);
+              mate = g.silences.length === 0 ? g : undefined;
             }
-            if (e > at) gPieces.push({ start: at, end: e, silences: [], answered: [idx], standing: [] });
+            fill(e);
           }
         } else {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
