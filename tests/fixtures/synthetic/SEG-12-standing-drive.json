@@ -6498,6 +6498,221 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "own car in the middle of a moved silence under a longer taxi from a run (issue #393)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 26,
+     "end": 34,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      26,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car in a moved silence between runs, a taxi from before the record (issue #393)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": -30,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 22,
+     "end": 38,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -30,
+      45
+     ],
+     "from": [
+      -20000,
+      0
+     ],
+     "to": [
+      25000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      38
+     ],
+     "from": [
+      10000,
+      0
+     ],
+     "to": [
+      19000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi run, a moved silence, taxi and other disputed over the standing (issue #393)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": 0,
+     "end": 20,
+     "answer": "taxi"
+    },
+    {
+     "start": 25,
+     "end": 70,
+     "answer": "taxi"
+    },
+    {
+     "start": 45,
+     "end": 70,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      12000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      70
+     ],
+     "from": [
+      12000,
+      0
+     ],
+     "to": [
+      15000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      45,
+      70
+     ],
+     "from": [
+      15000,
+      0
+     ],
+     "to": [
+      16000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
