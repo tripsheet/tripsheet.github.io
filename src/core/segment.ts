@@ -589,6 +589,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const disputed = outsideDisputes(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }));
   const isDisputed = (a: TimeRange): boolean => { const d = answerFor(a); return d !== undefined && disputed.has(d); };
   const asked = new Set<DriveAnswer>(); // a disputed answer is asked about once
+  const unplaced: Review[] = []; // SEG-12 (issue #346): questions about drives with no answer whose halt has no stop left
 
   for (const { D, myRuns } of rangeRuns) {
     const fx = periods[D.period]!.fixes;
@@ -864,6 +865,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       for (const q of questions) {
         const on = stopPieces.find((p) => p.end >= q.at) ?? stopPieces.at(-1);
         if (on) q.at = Math.min(Math.max(q.at, on.start), on.end);
+        else if (q.review.about === undefined) unplaced.push(q.review); // a disputed answer (`about`) is placed below, by `asked`
       }
       let firstPiece = true;
       let haltId = haltCounter++;
@@ -1045,17 +1047,26 @@ export function buildTimeline(input: BuildInput): Timeline {
   const eventCtx: EventCtx = { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) };
   const out = stitch(all, eventCtx);
   // D-90 (issue #349): a disputed answer no halt asked about is asked on its waiting trip, else on the camera's stop or another waiting trip over it, else on the nearest stop (never on a trip that counts).
+  const stops = out.filter((it): it is WStop => it.kind === 'stop');
+  const awayFrom = (t: TimeRange) => (it: WStop): number => Math.max(0, it.start - t.end, t.start - it.end);
+  const nearestStop = (t: TimeRange): WStop | undefined => { const away = awayFrom(t); return [...stops].sort((x, y) => away(x) - away(y))[0]; };
   for (const given of disputed) {
     if (asked.has(given)) continue;
-    const stops = out.filter((it): it is WStop => it.kind === 'stop');
-    const away = (it: WStop): number => Math.max(0, it.start - given.end, given.start - it.end);
+    const away = awayFrom(given);
     const on = out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && it.activities.some((i) => answerFor(facts.activities[i]!) === given))
       ?? stops.find((it) => it.src === 'dash' && away(it) === 0)
       ?? out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && it.start < given.end && it.end > given.start)
-      ?? stops.sort((x, y) => away(x) - away(y))[0];
+      ?? nearestStop(given);
     if (!on) continue;
     on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
     on.reviews.push(disputeReview(given, false));
+  }
+  // SEG-12 (issue #346): one drive joined the runs on both sides of the halt, so a question in it goes to the nearest stop, never to the trip that counts.
+  for (const review of unplaced) {
+    const on = nearestStop(review.key);
+    if (!on) continue;
+    on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
+    on.reviews.push(review);
   }
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, eventCtx);
