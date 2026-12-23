@@ -1143,17 +1143,18 @@ describe('rule details', () => {
     }
     // Drives that share 2 min: both answers apply (Q3).
     expect(built('own car cut off by a silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(20), null], ['drive', at(45), at(60), 22]]);
-    // The question says that the camera saw the car standing.
-    expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('the camera saw the car standing')))).toEqual([true, true]);
+    // Each question names its own answer and the other one.
+    expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.split('.')[0])).sort())
+      .toEqual(['You said this was a taxi, but you said another Google drive at that time was your own car', 'You said this was your own car, but you said another Google drive at that time was a taxi']);
     // Both items are on the halt that shows the shared time, not on the stop before the run.
-    expect(asked('own car over standing, a longer taxi from a stop before its run').filter((x) => x[0] === 'SEG-12').map((x) => x.slice(1))).toEqual([['stop', at(25), 'own_car'], ['stop', at(25), 'taxi']]);
-    // Time shared only in a silence the car moved across that cuts off neither drive: the move waits, with both items, without
-    // "standing"; the run keeps the taxi answer but the taxi does not take the move (Q1, D-103, issue #393).
+    expect(asked('own car over standing, a longer taxi from a stop before its run').filter((x) => x[0] === 'SEG-12').map((x) => x.slice(1))).toEqual([['stop', at(25), 'taxi'], ['stop', at(25), 'own_car']]);
+    // Time shared only in a silence the car moved across that cuts off neither drive: the move waits, with both items, which say
+    // that the car moved; the run keeps the taxi answer but the taxi does not take the move (Q1, D-103, issue #393).
     const inMove = 'own car in a moved silence under a longer taxi from a run';
     expect(built(inMove)).toEqual([['taxi', at(0), at(20), null], ['drive', at(20), at(40), 3]]);
     expect(trips(items(inMove))[1]!).toMatchObject({ awaiting: 'SEG-12', confidence: 0.5 });
     expect(asked(inMove).filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort()).toEqual(['own_car', 'taxi']);
-    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [r.question.includes('standing'), r.question.includes('that move counts no miles')]))).toEqual([[false, true], [false, true]]);
+    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('The camera shows your car moved then')))).toEqual([true, true]);
     expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, i.start]))).toEqual([['trip', at(20)], ['trip', at(20)]]);
     const intoRun = run('SEG-12-standing-drive', 'own car in a moved silence under a longer taxi into a run (issue #393)');
     expect(trips(intoRun).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000)])).toEqual([['drive', at(20), at(40), 3], ['taxi', at(40), at(60), null]]);
@@ -1276,18 +1277,39 @@ describe('rule details', () => {
       ['answers differ in a silence, a third own car drive half in it', ['drive 18.5 to 20'], ['REV-07 own_car', ...both]],
       // Both apply, so the taxi has no item about the move.
       ['own car and a later taxi share about 1 min in a move', ['drive -3 to 23.3', 'taxi 23.3 to 40'], []],
+      // (7): an own-car drive that takes time at an edge does not hide the question about a drive with no answer there, and a waiting drive does not hide an own-car answer (issue #356).
+      ['an own car drive at the edge over a drive with no answer (issue #356)', ['drive -10 to 20'], ['SEG-12 no answer']],
+      ['an own car drive past the end of the record over a drive with no answer (issue #356)', ['drive 40 to 75'], ['SEG-12 no answer']],
+      ['an own car drive at the edge over a drive with no answer that crosses it too (issue #356)', ['drive -15 to 20'], ['SEG-12 no answer']],
+      ['an own car drive at the edge over a drive with no answer in a silence (issue #356)', ['drive -10 to 30'], ['SEG-12 no answer']],
+      ['an own car drive at the edge over a short drive with no answer in a silence (issue #356)', ['drive -10 to 30'], []],
+      ['a drive with no answer at the edge over a taxi (issue #356)', ['drive waits -10 to 5', 'taxi 5 to 15', 'drive waits 15 to 20'], ['SEG-12 no answer', 'SEG-12 no answer']],
+      ['a drive with no answer at the edge over an own car drive (issue #356)', ['drive waits -10 to 20'], ['SEG-12 no answer', 'SEG-12 own_car']],
+      // (7): a short taxi beside a move keeps its trip, and every answer about a recorded drive that waits is asked about.
+      ['a short taxi in a move, a drive with no answer after it (issue #409)', ['drive 0 to 10', 'taxi 10 to 14', 'drive 14 to 30'], []],
+      ['answers differ on a recorded drive, another taxi and another own car drive on it (issue #409)', ['drive waits 10 to 70'], ['SEG-12 own_car', 'SEG-12 own_car', 'SEG-12 taxi', 'SEG-12 taxi']],
+      ['an own car drive over standing into the first 2 min of a recorded drive that is a taxi (issue #409)', ['taxi 22 to 46'], ['REV-07 taxi', 'SEG-12 own_car']],
+      // A counted drive that an own-car drive only touches is not its own: the answer still has its item.
+      ['an own car drive from a recorded drive that is a taxi into another own car drive (issue #409)', ['taxi 10 to 30', 'drive 44 to 55'], ['REV-07 own_car', 'REV-07 taxi', 'SEG-12 own_car']],
+      ['an own car drive under a drive with no answer, 2 min into a recorded drive (issue #409)', ['drive waits -10 to 29', 'drive 34 to 61'], ['SEG-12 no answer', 'SEG-12 own_car']],
+      ['answers differ on a recorded drive, an own car drive from its last 2 min (issue #409)', ['drive waits 10 to 30'], ['SEG-12 own_car', 'SEG-12 own_car', 'SEG-12 taxi']],
+      ['no answer beside a taxi in a silence the car did not move across, under 0.5 mi (issue #409)', ['drive 30 to 50'], ['SEG-12 no answer']],
       // An edge drive with no say in a silence leaves it to the answer there.
       ['a taxi from before the record, 2 min into a silence with an own car drive', ['taxi -20 to 4', 'drive 10 to 30'], []],
     ];
     for (const [name, built, asked] of table) expect(shown(name), name).toEqual([built, asked]);
+    // What the item says stands against the answer: a drive with no answer, or answers that differ.
+    const says = (name: string) => run('SEG-17-places', `${name} (issue #409)`).flatMap((i) => i.reviews.map((r) => r.question));
+    expect(says('an own car drive under a drive with no answer, 2 min into a recorded drive')[1]).toContain('another drive at the same time still waits for your answer');
+    expect(says('answers differ on a recorded drive, an own car drive from its last 2 min')[2]).toContain('your answers about other Google drives around the same time differ');
     // (6): miles count once. The move waits with its 3 km, and the own-car drive that reaches it by 2 min has only its distance after it, before and after the user answers the move.
     const reach = (name: string) => trips(run('SEG-17-places', `move, an own car drive reaches it by 2 min, a taxi has the rest${name}`)).map((t) => [t.awaiting, t.start, Math.round(t.distance!.value)]);
     expect(reach('')).toEqual([['SEG-12', at(20), 3000], [null, at(35), 353]]);
     expect(reach(', the user answered the move as own car')).toEqual([[null, at(20), 3000], [null, at(35), 353]]);
-    // A counted drive that starts inside a waiting one starts where it was itself: 400 m wait and 1600 m count of the 2 km the car moved.
-    const inside = (name: string) => trips(run('SEG-17-places', name)).map((t) => [t.awaiting, t.start, Math.round(t.distance!.value)]);
+    // A counted drive that starts inside a waiting one starts where it was itself: of the 2 km the car moved 1600 m count, and the rest waits (300 m of it were the taxi's in the second case).
+    const inside = (name: string) => trips(run('SEG-17-places', name)).map((t) => [t.mode === 'drive' ? t.awaiting : t.mode, t.start, t.distance && Math.round(t.distance.value)]);
     expect(inside('move, answers differ, a second own car drive starts inside the disputed one')).toEqual([['SEG-12', at(0), 6000], ['SEG-12', at(10), 400], [null, at(14), 1600]]);
-    expect(inside('move, an own car drive starts inside a drive with no answer beside a taxi')).toEqual([[null, at(0), 6000], ['SEG-12', at(13), 400], [null, at(14), 1600]]);
+    expect(inside('move, an own car drive starts inside a drive with no answer beside a taxi')).toEqual([[null, at(0), 6000], ['taxi', at(10), null], ['SEG-12', at(13), 100], [null, at(14), 1600]]);
   });
 
   it('SEG-17 (7): answers that differ about a move are asked about, also when the taxi drive only touches a recorded drive (issue #407)', () => {
@@ -1330,8 +1352,8 @@ describe('rule details', () => {
   });
 
   it('SEG-17 (3), (7): over all cases no counted drive covers time where answers differ, and no own-car answer disappears without an item', () => {
-    // Answers left without an item before SEG-17 too: SEG-05 absorbs the drive (issue #324), or a drive with no answer has all of its time (step 4, #409).
-    const known = /issue #324|own car inside a drive with no answer/;
+    // SEG-05 absorbs the pieces of this drive and carries their distance (issue #324); and a counted drive with no answer that holds an own-car drive is the car's too.
+    const known = /issue #324|own car inside a drive with no answer \(issue #376\)/;
     for (const c of all.filter((x) => x.drives?.length)) {
       const input = expandDay(c);
       const { items, runs, silences } = buildTimeline(input);
@@ -1367,6 +1389,22 @@ describe('rule details', () => {
         }
         const applied = counted.some((t) => t.activities.includes(x.idx)) || drives.some((y) => y !== x && y.answer.answer === 'own_car' && y.a.start <= x.a.start && y.a.end >= x.a.end);
         if (x.answer.answer === 'own_car' && !known.test(c.name)) expect(asked || applied, `${c.name}: own car dropped`).toBe(true);
+      }
+    }
+  });
+
+  it('SEG-17 (7): over all cases an item about an answer or a drive is never on a trip that counts, nor twice where nothing waits', () => {
+    for (const c of all.filter((x) => x.drives?.length)) {
+      const { items } = build(c);
+      const on = new Map<string, Item[]>();
+      for (const i of items) for (const r of i.reviews) if (r.rule === 'SEG-12') {
+        const key = `${r.about?.kind === 'drives' ? r.about.value.answer : 'no answer'} ${r.key.start} ${r.key.end}`;
+        on.set(key, [...(on.get(key) ?? []), i]);
+      }
+      for (const [key, where] of on) {
+        expect(where.filter((i) => i.kind === 'trip' && i.awaiting === null), `${c.name}: ${key}`).toEqual([]);
+        // On every trip that waits for it, or on one stop.
+        if (where.some((i) => i.kind === 'stop')) expect(where, `${c.name}: ${key}`).toHaveLength(1);
       }
     }
   });
