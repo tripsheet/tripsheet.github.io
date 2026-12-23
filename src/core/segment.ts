@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToSeenStop, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -1116,11 +1116,19 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
       kept = !made && s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip);
     }
+    // SEG-13 d (issues #332, #336): the car moved, so the way from where the camera last saw it to the silence's Google drive,
+    // and from there to where the camera next saw it, is a drive. A side that is a run has its stop at the run's fix.
+    const isCam = (i: WItem | undefined): boolean => i?.kind === 'stop' && i.src === 'dash';
+    const base = out.length, before = out[base - 1], leftTime = before?.end ?? block.start;
     items.forEach((it, i) => {
+      const last = out[out.length - 1], time = it.start;
       append(out, it, block, ctx);
-      // SEG-13 d (issue #332): the car moved, so the way from the silence's last Google stop to where the camera saw it next is a drive.
-      if (seen && i === 0 && it.kind === 'stop' && it.src === 'dash') driveToSeenStop(ctx, out);
+      if (!seen || i > 0) return;
+      const cam = it.kind === 'stop' ? out.length - 1 : out.length - 2;
+      if (isCam(out[cam])) driveToCamera(ctx, out, cam, -1, { time, trip: last });
     });
+    const cam = before?.kind === 'stop' ? base - 1 : base;
+    if (kept && isCam(out[cam])) driveToCamera(ctx, out, cam, 1, { time: leftTime, trip: items[0] });
   });
   const last = out[out.length - 1];
   if (last?.kind === 'trip') out.push(zeroStop(last.end, last.to, last.src === 'dash' ? 'dashcam_arrival' : 'timeline_activity', 'the end of the data', last.src));
