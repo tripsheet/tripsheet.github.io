@@ -127,6 +127,18 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(item.approve!.value).toEqual(value);
   });
 
+  it('SEG-12, D-90: a disputed answer is shown with Undo and offers the two other choices under its own key; never approved in bulk (issue #345)', () => {
+    const items = synthetic();
+    const mine = { start: at(5, 12), end: at(5, 13), answer: 'own_car' as const };
+    items[1]!.reviews = [{ rule: 'SEG-12', question: 'differ', key: { start: mine.start, end: mine.end }, about: { kind: 'drives', value: mine } }];
+    putAnswer(vault, 'drives', mine);
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const item = readQueue(vault, work).items.find((i) => i.question === 'differ')!;
+    expect(item.undo.map((u) => [u.kind, u.value])).toEqual([['drives', mine]]);
+    expect(item.offers.map((o) => o.value)).toEqual([{ ...mine, answer: 'taxi' }, { ...mine, answer: 'other' }]);
+    expect(item.approve).toBeNull();
+  });
+
   it('bulk approve covers only approve-eligible items: SEG-09, FLX-03, SEG-12, SRC-07 and LOC-01 stay', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);

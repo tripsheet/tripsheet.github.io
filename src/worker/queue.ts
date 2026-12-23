@@ -203,7 +203,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       return { offers: [...(live.length > 0 ? live : input.vehicles).map(pick), noCar, other], approve: null };
     }
     case 'SEG-12':
-      return { offers: DRIVE_OFFERS.map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })), approve: null };
+      // D-90: on a disputed answer the other choices; keeping it is changing the other drive's answer.
+      return { offers: DRIVE_OFFERS.filter(([k]) => r.about?.kind !== 'drives' || r.about.value.answer !== k).map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })), approve: null };
     case 'SRC-07':
       return { offers: (r.files ?? []).map((id) => {
         const s = input.sources.get(id);

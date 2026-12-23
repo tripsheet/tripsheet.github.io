@@ -892,6 +892,24 @@ describe('rule details', () => {
     expect(trips(run(F, 'own car into a moved silence, a drive with no answer reaches 2 min further in (issue #344)')).flatMap((t) => t.activities)).toEqual([1]);
   });
 
+  it('SEG-12, D-90: overlapping drives with different answers over a standing car count nothing, and each answer is asked about (issue #345)', () => {
+    const F = 'SEG-12-standing-drive';
+    const items = (name: string) => run(F, `${name} (issue #345)`);
+    const asked = (name: string) => items(name).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [r.key.start, r.key.end, r.about?.kind === 'drives' ? r.about.value.answer : null]));
+    for (const [name, long, short] of [['own car and taxi', 'own_car', 'taxi'], ['taxi and own car', 'taxi', 'own_car']] as const) {
+      expect(trips(items(`overlapping drives, ${name}`)), name).toEqual([]);
+      expect(asked(`overlapping drives, ${name}`), name).toEqual([[at(20), at(50), long], [at(25), at(40), short]]);
+    }
+    // Answers that agree apply as before.
+    expect(trips(items('overlapping drives, both own car')).map((t) => [t.mode, t.start, t.end])).toEqual([['drive', at(20), at(50)]]);
+    expect(trips(items('overlapping drives, both taxi')).map((t) => [t.mode, t.start, t.end])).toEqual([['taxi', at(20), at(50)]]);
+    expect(trips(items('a third drive apart from the disputed two still counts')).map((t) => [t.start, t.end])).toEqual([[at(5), at(15)]]);
+    // Across a silence the car did move: its own 3 km drive stays, whatever the disputed answers say.
+    for (const name of ['own car into a moved silence, a taxi overlaps it over standing', 'taxi into a moved silence, own car overlaps it over standing']) {
+      expect(trips(items(name)).map((t) => [t.mode, t.start >= at(30), Math.round(t.distance!.value / 100) / 10]), name).toEqual([['drive', true, 3]]);
+    }
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);

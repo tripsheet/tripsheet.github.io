@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -68,7 +68,7 @@ export interface Review {
   answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
   /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
   facts?: string[];
-  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). */
+  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90). */
   about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
   computed?: string | null;
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
@@ -494,8 +494,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry(input.preserved?.pickups ?? [], venues, []), unattached: events };
 
   const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
-  const answerFor = (a: { start: number; end: number }) =>
-    answers.drives.find((d) => Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS);
+  const answerFor = (a: { start: number; end: number }) => driveAnswer(answers.drives, a);
 
   const blocks: Block[] = [];
   const awaiting = new Set<number>();
@@ -586,17 +585,31 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (b.time - a.time <= GAP_MS || a.time < h.start || b.time > h.end) continue;
         const meters = haversineMeters(a, b);
         const open: [boolean, boolean] = [h.prev !== null && k === h.prev.last, h.next !== null && k + 1 === h.next.first];
-        // SEG-12 b answered "own car": the silence becomes a Google stretch.
-        // A drive this silence cuts off is a SEG-12 c drive with a stretch of its own: it says nothing about the silence.
         const s: Silence = {
           start: a.time, end: b.time, before: { period: D.period, index: k }, after: { period: D.period, index: k + 1 },
           open, meters, verdict: meters > MOVED_METERS ? 'moved' : 'not_moved',
         };
-        if (driveActs.some(({ a: d }) => d.start < s.end && d.end > s.start && !cutOff(s, d) && answerFor(d)?.answer === 'own_car')) s.verdict = 'moved';
         list.push({ s, k });
       }
       return list;
     });
+    // SEG-12 (D-90, issue #345): the answers of two overlapping drives differ over time the car stood by the camera: neither
+    // applies, and each is asked about. A silence that decides both drives (SEG-13) keeps doing so: the car moved across it, or no answer opens it.
+    const disputed = new Set<DriveAnswer>();
+    const allSils = haltSils.flat().map(({ s }) => s);
+    const standing = driveActs.filter(({ a }) => a.start >= D.start && a.end <= D.end && !live.some((r) => a.start < r.end && a.end > r.start))
+      .flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; });
+    for (const x of standing) for (const y of standing) {
+      const s = Math.max(x.a.start, y.a.start, lo2), e = Math.min(x.a.end, y.a.end, hi2);
+      if (x.answer.answer === y.answer.answer || e <= s) continue;
+      if (allSils.some((g) => s >= g.start && e <= g.end && !cutOff(g, x.a) && !cutOff(g, y.a) && (carMoved(g) || (x.answer.answer !== 'own_car' && y.answer.answer !== 'own_car')))) continue;
+      disputed.add(x.answer).add(y.answer);
+    }
+    /** The user's answer about a drive, unless it is disputed. */
+    const settledAnswer = (a: TimeRange): DriveAnswer | undefined => { const d = answerFor(a); return d && !disputed.has(d) ? d : undefined; };
+    // SEG-12 b answered "own car": the silence becomes a Google stretch.
+    // A drive this silence cuts off is a SEG-12 c drive with a stretch of its own: it says nothing about the silence.
+    for (const s of allSils) if (driveActs.some(({ a: d }) => d.start < s.end && d.end > s.start && !cutOff(s, d) && settledAnswer(d)?.answer === 'own_car')) s.verdict = 'moved';
     // SEG-13 e (issue #228, D-68): at a closed left side the camera last saw the car standing at a known place; it stood
     // there until it left. The departure comes from SEG-15's walk over the Timeline points in the silence, ending at the
     // first fix after it; the camera was off, so no moving test applies. Time under the standing minimum changes nothing.
@@ -718,13 +731,20 @@ export function buildTimeline(input: BuildInput): Timeline {
       interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
       let gPieces: GPiece[] = [];
       const taken: TimeRange[] = []; // the answered drives already in a stretch
+      const asked = new Set<DriveAnswer>(); // D-90: a disputed answer is asked about once
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
       for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], answered: [], standing: [] });
       for (const { a, idx } of driveActs) {
         if (a.end <= hs || a.start >= he || overlapsRun(a)) continue;
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const sil = silenceOf(a);
-        const answered = answerFor(a);
+        const given = answerFor(a);
+        if (given && disputed.has(given)) {
+          if (!asked.has(given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Your answers about two Google drives at the same time differ, and the camera saw the car standing. Neither drive counts until the answers agree. Which one is right? If the answer below is the wrong one, change it or undo it here.', key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given } } });
+          asked.add(given);
+          continue;
+        }
+        const answered = given;
         if (sil && answered?.answer !== 'own_car') {
           // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts, also when an own-car answer about another drive made it a stretch (issue #344).
           if (!carMoved(sil) && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
@@ -785,8 +805,9 @@ export function buildTimeline(input: BuildInput): Timeline {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
           // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b).
-          const leftOut = new Set(driveActs.filter(({ a }) => !answerFor(a) && !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
-          const google = (c: GoogleCtx): WItem[] => {
+          const leftOut = new Set(driveActs.filter(({ a }) => !settledAnswer(a) && !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
+          const google = (given: GoogleCtx): WItem[] => {
+            const c = disputed.size === 0 ? given : { ...given, drives: given.drives.filter((d) => !disputed.has(d)) }; // D-90: a disputed answer names no mode here either
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
               awaiting: new Set<number>(), kept: new Set(answered), leftOut,

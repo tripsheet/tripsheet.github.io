@@ -79,6 +79,13 @@ export const keptKeyMatches = (a: KeptKey, b: KeptKey): boolean =>
   Math.abs(a.start - b.start) <= KEPT_TOLERANCE_MS && Math.abs(a.end - b.end) <= KEPT_TOLERANCE_MS
   && (a.position === undefined ? b.position === undefined
     : b.position !== undefined && haversineMeters(a.position, b.position) <= KEPT_RADIUS_METERS);
+/** SEG-12: the user's answer about a Google drive: both ends within 2 min, the closest when several match (issue #345), the first saved on a tie. */
+export function driveAnswer(drives: readonly DriveAnswer[], a: { start: number; end: number }): DriveAnswer | undefined {
+  const off = (d: DriveAnswer): number => Math.abs(d.start - a.start) + Math.abs(d.end - a.end);
+  let best: DriveAnswer | undefined;
+  for (const d of drives) if (Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS && (!best || off(d) < off(best))) best = d;
+  return best;
+}
 export interface RangeSpec {
   start: number; end: number;
   left: 'data' | 'seam'; right: 'data' | 'seam';
@@ -608,7 +615,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const { facts } = ctx;
   const { start: rs, end: re } = spec;
   const pts = pointsIn(facts.points, rs, re);
-  const answerFor = (a: Activity) => ctx.drives.find((d) => Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS);
+  const answerFor = (a: Activity) => driveAnswer(ctx.drives, a);
 
   // Clip the facts.
   const cands: Cand[] = [];
