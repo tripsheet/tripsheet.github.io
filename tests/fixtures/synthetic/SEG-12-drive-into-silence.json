@@ -995,7 +995,7 @@
      "meters": 8000
     }
    ],
-   "expect": "S",
+   "expect": "S T S",
    "reviews": []
   },
   {

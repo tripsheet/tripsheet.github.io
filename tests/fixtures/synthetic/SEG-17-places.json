@@ -1,0 +1,1235 @@
+{
+ "rule": "SEG-17",
+ "cases": [
+  {
+   "name": "standing, own_car",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "silence, own_car",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "outside, own_car",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -40,
+     "end": -20,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "standing, taxi",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "silence, taxi",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "outside, taxi",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -40,
+     "end": -20,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "standing, other",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "other"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "silence, other",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "other"
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "outside, other",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -40,
+     "end": -20,
+     "answer": "other"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "silence, no answer",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [],
+   "expect": "S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "outside, no answer",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "standing, answers differ over 3 min",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      29,
+      45
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 32,
+     "answer": "own_car"
+    },
+    {
+     "start": 29,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "standing, answers differ over 2 min",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      45
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 32,
+     "answer": "own_car"
+    },
+    {
+     "start": 30,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "silence, answers differ over 3 min",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      29,
+      45
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 32,
+     "answer": "own_car"
+    },
+    {
+     "start": 29,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "silence, answers differ over 2 min",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      45
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 32,
+     "answer": "own_car"
+    },
+    {
+     "start": 30,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "outside, answers differ over 3 min",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -31,
+      -15
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -40,
+     "end": -28,
+     "answer": "own_car"
+    },
+    {
+     "start": -31,
+     "end": -15,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "outside, answers differ over 2 min",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -30,
+      -15
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -40,
+     "end": -28,
+     "answer": "own_car"
+    },
+    {
+     "start": -30,
+     "end": -15,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "standing, answers differ over 12 s, the taxi later (issue #351)",
+   "car": [
+    {
+     "stand": 90
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      29.8,
+      50
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 30,
+     "answer": "own_car"
+    },
+    {
+     "start": 29.8,
+     "end": 50,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "standing, answers differ over 12 s, the taxi first (issue #351)",
+   "car": [
+    {
+     "stand": 90
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      29.8,
+      50
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 30,
+     "answer": "taxi"
+    },
+    {
+     "start": 29.8,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "standing, a drive of 2 min inside one with a different answer",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      28,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 28,
+     "end": 30,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "outside, no answer beside 3 min of a taxi",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -31,
+      -15
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -31,
+     "end": -15,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "outside, no answer beside 2 min of a taxi",
+   "car": [
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -40,
+      -28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -30,
+      -15
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -30,
+     "end": -15,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "silence after a run, no answer beside 3 min of a taxi",
+   "car": [
+    {
+     "stand": 2
+    },
+    {
+     "drive": 10,
+     "north": 6000
+    },
+    {
+     "off": 30
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      8,
+      25
+     ],
+     "from": [
+      0,
+      3000
+     ],
+     "to": [
+      0,
+      6000
+     ]
+    },
+    {
+     "drive": [
+      22,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 35,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "silence after a run, no answer beside 2 min of a taxi",
+   "car": [
+    {
+     "stand": 2
+    },
+    {
+     "drive": 10,
+     "north": 6000
+    },
+    {
+     "off": 30
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      8,
+      25
+     ],
+     "from": [
+      0,
+      3000
+     ],
+     "to": [
+      0,
+      6000
+     ]
+    },
+    {
+     "drive": [
+      23,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 23,
+     "end": 35,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "answers differ in a silence, a third own car drive also over standing",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      38,
+      50
+     ],
+     "from": [
+      8000,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 30,
+     "answer": "own_car"
+    },
+    {
+     "start": 35,
+     "end": 45,
+     "answer": "own_car"
+    },
+    {
+     "start": 38,
+     "end": 50,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi from before the record, 2 min into a silence with an own car drive",
+   "car": [
+    {
+     "stand": 4
+    },
+    {
+     "off": 40
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      6
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 6,
+     "answer": "taxi"
+    },
+    {
+     "start": 10,
+     "end": 30,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  }
+ ]
+}

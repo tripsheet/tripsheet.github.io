@@ -677,6 +677,8 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const sorted = [...cands].sort((x, y) => x.start - y.start || y.end - x.end);
   const times = [...new Set(sorted.flatMap((c) => [c.start, c.end]))].sort((x, y) => x - y);
   const pieces: { c: Cand; start: number; end: number }[] = [];
+  // The start of the whole drive or stop, also where this range clips it: the later drive starts where the earlier one ends (SEG-17).
+  const began = (c: Cand): number => (c.idx < 0 ? c : c.kind === 'act' ? facts.activities[c.idx]! : facts.visits[c.idx]!).start;
   let active: Cand[] = [];
   let next = 0;
   for (let i = 0; i + 1 < times.length; i++) {
@@ -684,7 +686,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     while (next < sorted.length && sorted[next]!.start <= t) active.push(sorted[next++]!);
     active = active.filter((c) => c.end > t);
     let win: Cand | undefined;
-    for (const c of active) if (!win || c.prio > win.prio || (c.prio === win.prio && (c.start < win.start || (c.start === win.start && c.end > win.end)))) win = c;
+    for (const c of active) if (!win || c.prio > win.prio || (c.prio === win.prio && (began(c) < began(win) || (began(c) === began(win) && c.end > win.end)))) win = c;
     if (!win) continue;
     const lastP = pieces[pieces.length - 1];
     if (lastP && lastP.c === win && lastP.end === t) lastP.end = t2; else pieces.push({ c: win, start: t, end: t2 });
