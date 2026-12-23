@@ -127,9 +127,9 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built('more than 2 min')).toEqual([['waits', at(40), at(100), 36, [['SEG-12', 'own_car'], ['SEG-12', 'taxi']]]]);
     // Also with time outside the camera's record, and with two taxi answers, of which one overlaps.
     const both = (name: string) => trips(run(pick(cameraFile, name))).filter((t) => t.start >= at(0)).map((t) => [t.awaiting ? 'waits' : t.mode, t.reviews.map((r) => (r.about?.kind === 'drives' ? `${r.rule} ${r.about.value.answer}` : r.rule)).sort()]);
-    for (const name of ['a taxi from before the record into a run, an overlapping own car drive over most of it', 'two taxis over a run, own car overlaps the one saved first']) {
-      expect(both(name), name).toEqual([['waits', ['SEG-12 own_car', 'SEG-12 taxi']]]);
-    }
+    expect(both('a taxi from before the record into a run, an overlapping own car drive over most of it')).toEqual([['waits', ['SEG-12 own_car', 'SEG-12 taxi']]]);
+    // The taxi that differs from no answer waits with the run, so it is asked about too (SEG-17 (7), issue #409).
+    expect(both('two taxis over a run, own car overlaps the one saved first')).toEqual([['waits', ['SEG-12 own_car', 'SEG-12 taxi', 'SEG-12 taxi']]]);
   });
   it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {
     const built = (name: string) => trips(run(pick(cameraFile, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null, rev07(t).map((r) => (r.about?.kind === 'drives' ? r.about.value.answer : null))]);

@@ -472,17 +472,61 @@ function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; ove
   return { ranges: kept, overlaps };
 }
 
-/** SEG-12 (D-90): the item about one of two answers that differ on overlapping drives; 'moved': about a move the camera shows the car made, which waits (SEG-17 e). */
-const disputeReview = (given: DriveAnswer, camera: 'standing' | 'moved' | 'run' | 'held' | null): Review => ({
-  rule: 'SEG-12', question: camera === 'held' // SEG-17, Q5
-    ? 'You answered this drive as your own car, but your answers about other Google drives in the same silence of the camera differ, and the car did not move there. Inside the camera\'s record this drive does not count until those answers agree. If the answer below is wrong, change it or undo it here.'
-    : camera === 'moved'
-    ? 'Your answers about two Google drives at the same time differ, and the camera shows your car moved then while it recorded nothing. Until the answers agree, that move counts no miles. Which one is right? If the answer below is the wrong one, change it or undo it here.'
-    : camera === 'run'
-    ? 'Your answers about two Google drives at the same time differ, and the camera recorded your car driving then. Until the answers agree, the recorded drive counts no miles. Which one is right? If the answer below is the wrong one, change it or undo it here.'
-    : `Your answers about two Google drives at the same time differ${camera === 'standing' ? ', and the camera saw the car standing' : ''}. Neither drive counts until the answers agree. Which one is right? If the answer below is the wrong one, change it or undo it here.`,
-  key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given },
-});
+/** SEG-12 b, c: the questions about a drive with no answer in a silence the car did not move across, and over recorded standing. */
+const OVER_SILENCE_QUESTION = 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?';
+const OVER_STANDING_QUESTION = 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?';
+
+/** An answer about a drive in words, as the items quote it. */
+const saidOf = (d: DriveAnswer): string => (d.answer === 'own_car' ? 'your own car' : d.answer === 'taxi' ? 'a taxi' : 'another vehicle');
+
+/**
+ * SEG-17 (7): why an answer is not applied. `differ`: answers about drives at the same time differ from it (D-90); `moved`: the camera shows the car
+ * moved there, so what waits is a recorded drive or a move. `others`: it differs from none, but it waits where others differ. `open`: a drive with no answer has its time.
+ * `run`: it reaches a recorded drive that other answers made a taxi.
+ */
+type NotApplied = { why: 'differ'; from: readonly DriveAnswer[]; moved: boolean } | { why: 'others' | 'open' | 'run' };
+
+/** SEG-17 (7), REV-05: the one item about an answer that is not applied. It names what stands against the answer. */
+function notAppliedReview(given: DriveAnswer, not: NotApplied): Review {
+  const why = not.why === 'differ'
+    ? `but you answered another Google drive at the same time as ${[...new Set(not.from.map(saidOf))].sort().join(', and one as ')}. ${not.moved ? 'The camera shows your car moved then, and that counts no miles until your answers agree.' : 'Neither drive counts until your answers agree.'} Which one is right?`
+    : not.why === 'others'
+    ? "but your answers about other Google drives in the same part of the camera's record differ. Inside the camera's record this answer does not count until those answers agree."
+    : not.why === 'run'
+    ? 'but the drive the camera recorded then counts as a taxi or another vehicle, by your answer about another Google drive. So this drive does not count.'
+    : 'but Google shows another drive at the same time that still waits for your answer. This drive does not count until you answer about that one.';
+  return { rule: 'SEG-12', question: `You said this was ${saidOf(given)}, ${why} If the answer below is wrong, change it or undo it here.`, key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given } };
+}
+
+/** SEG-17 (7): an item that is owed: about an answer that is not applied, or a drive with no answer that is not built. */
+interface Owed {
+  /** The Google drives (by index) it is about, and their time. */
+  drives: readonly number[]; time: TimeRange;
+  review: Review;
+  /** Where the camera's record shows the drive, if it does. */
+  at?: number;
+}
+
+/**
+ * SEG-17 (7), the one place that keeps an answer or a drive from disappearing: each owed item that nothing shows yet goes on the drive's waiting trip, else on
+ * the camera's stop there, else on another waiting trip over it, else on the nearest stop; never on a trip that counts. Items a trip got when it was built come first.
+ */
+function placeOwed(items: readonly WItem[], owed: readonly Owed[]): void {
+  const stops = items.filter((i): i is WStop => i.kind === 'stop');
+  const waits = items.filter((i): i is WTrip => i.kind === 'trip' && i.awaiting === 'SEG-12');
+  for (const { drives, time, review, at } of owed) {
+    const same = (r: Review): boolean => r.rule === 'SEG-12' && r.about?.value === review.about?.value && (review.about !== undefined || isAnswerOf(r.key, time));
+    if (items.some((i) => i.reviews.some(same))) continue;
+    const away = (i: WStop): number => Math.max(0, i.start - time.end, time.start - i.end);
+    const on = waits.find((i) => i.activities.some((a) => drives.includes(a)) || (i.activities.length === 0 && saysOn(time, i))) // a move stands for the drives in it
+      ?? stops.find((i) => i.src === 'dash' && (at === undefined ? away(i) === 0 : i.start <= at && i.end >= at))
+      ?? waits.find((i) => overlapMs(i, time) > 0)
+      ?? stops.reduce<WStop | undefined>((best, i) => (best === undefined || away(i) < away(best) ? i : best), undefined);
+    if (!on) continue;
+    on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
+    on.reviews.push(review);
+  }
+}
 
 /** A silence (SEG-13) and the index of the fix before it. */
 interface Sil { s: Silence; k: number }
@@ -543,7 +587,7 @@ const outsideOf = (r: TimeRange, others: readonly TimeRange[]): TimeRange[] =>
 /** SEG-17 (5): a recorded drive and the answers about it. */
 type RunResult =
   /** Two drives that share time reach it, one the user's own car, one not: it counts nothing until these answers agree. */
-  | { is: 'waits'; answers: DriveAnswer[] }
+  | { is: 'waits'; reviews: Review[] }
   /** The taxi and other answers cover half of it or more, together: the latest one gives the mode. `asks`: the answers with an item. */
   | { is: 'taxi'; answer: DriveAnswer; asks: DriveAnswer[] }
   /** They cover less: it is the car's. Each has an item, unless own-car answers cover more of it (`outweighed`, D-100). */
@@ -555,20 +599,18 @@ export type MoveResult =
   | { is: 'car' }
   /** An undisputed answer about the move itself. */
   | { is: 'settled'; answer: DriveAnswer }
-  /** It counts nothing until the user answers: `taxi`, the undisputed taxi and other answers; `disputed`, the answers that differ. */
-  | { is: 'waits'; taxi: DriveAnswer[]; disputed: DriveAnswer[] };
+  /** It counts nothing until the user answers: `taxi`, the undisputed taxi and other answers; `disputed`, the items about the answers that differ. */
+  | { is: 'waits'; taxi: DriveAnswer[]; disputed: Review[] };
 
 /** SEG-17: what the answers about Google drives do in each place, before anything is built. */
 interface Told { a: TimeRange; answer: DriveAnswer }
 interface AnswersByPlace {
-  /** (3): an overlapping drive's answer differs, so this one applies nowhere. */
-  disputed: Set<DriveAnswer>;
+  /** (3): the answers of overlapping drives that differ from this one, so it applies nowhere. */
+  disputed: Map<DriveAnswer, DriveAnswer[]>;
   /** (5): what the answers make of each recorded drive that some taxi or other answer has a say in; any other is the car's. */
   onRuns: Map<TimeRange, RunResult>;
-  /** Where a disputed answer's shared time starts inside the camera's record: the stop there shows its item. */
+  /** (7): where a disputed or waiting answer shows in the camera's record: the stop there has its item. */
   where: Map<DriveAnswer, number>;
-  /** Disputed answers that share time where the camera saw the car standing, or not moved: the question says so. */
-  standing: Set<DriveAnswer>;
   /**
    * (e): the silences the car moved across in which a taxi, other or disputed answer has a say. `beside`: the drives with no answer that
    * share time there with such a drive. `waits`: no other Google drive there is the car's, so none is built and `moveOf` decides each way.
@@ -580,6 +622,8 @@ interface AnswersByPlace {
   held: Set<Silence>;
   /** Q5: own-car answers with a say in such a silence: inside the camera's record their drives wait for the others to agree. */
   waiting: Set<DriveAnswer>;
+  /** (7): answers with a say in a recorded drive that waits for others to agree. */
+  behind: Set<DriveAnswer>;
   /** (2): a drive that starts at most 2 min before an earlier one with a different answer ends has its time from that end on. */
   startsAt: Map<TimeRange, number>;
 }
@@ -590,7 +634,7 @@ interface AnswersByPlace {
  * follows that one's answer. `drives`: the answered Google drives; `all`: every Google drive; `answers`: in save order.
  */
 function answersByPlace(ranges: readonly RangeRuns[], drives: readonly Told[], all: readonly TimeRange[], answers: readonly DriveAnswer[]): AnswersByPlace {
-  const out: AnswersByPlace = { disputed: new Set(), onRuns: new Map(), where: new Map(), standing: new Set(), moves: new Map(), moveOf: () => ({ is: 'car' }), held: new Set(), waiting: new Set(), startsAt: new Map() };
+  const out: AnswersByPlace = { disputed: new Map(), onRuns: new Map(), where: new Map(), moves: new Map(), moveOf: () => ({ is: 'car' }), held: new Set(), waiting: new Set(), behind: new Set(), startsAt: new Map() };
   const at = (d: DriveAnswer, t: number): void => { out.where.set(d, Math.min(out.where.get(d) ?? Infinity, t)); };
   const brief: [Told, Told][] = [];
   drives.forEach((x, i) => drives.slice(i + 1).forEach((y) => {
@@ -605,18 +649,23 @@ function answersByPlace(ranges: readonly RangeRuns[], drives: readonly Told[], a
     // A silence the car moved across is a move (e), unless it cuts one of the drives off.
     const moved = ranges.flatMap(({ sils }) => sils.map(({ s }) => s).filter((s) => carMoved(s) && !cutOff(s, x.a) && !cutOff(s, y.a)));
     const still = outsideOf(shared, [...outside, ...moved, ...ranges.flatMap(({ myRuns }) => myRuns)]);
-    for (const d of [x, y]) {
-      if (still.length > 0) { at(d.answer, still[0]!.start); out.standing.add(d.answer); }
-      out.disputed.add(d.answer);
+    for (const [d, other] of [[x, y], [y, x]] as const) {
+      if (still.length > 0) at(d.answer, still[0]!.start);
+      out.disputed.set(d.answer, [...(out.disputed.get(d.answer) ?? []), other.answer]);
     }
   }));
   for (const [first, second] of brief) if (!out.disputed.has(first.answer)) out.startsAt.set(second.a, Math.max(out.startsAt.get(second.a) ?? 0, first.a.end));
+  /** The items about the answers that differ where the car moved. */
+  const differing = (l: readonly DriveAnswer[]): Review[] => l.map((d) => notAppliedReview(d, { why: 'differ', from: out.disputed.get(d) ?? [], moved: true }));
   for (const { sils } of ranges) for (const { s } of sils) {
     if (carMoved(s)) continue;
     const says = drives.filter(({ a }) => !cutOff(s, a) && hasSay(overlapMs(s, a), s, a));
     if (!says.some(({ answer }) => out.disputed.has(answer))) continue;
     out.held.add(s);
-    for (const { answer } of says) if (answer.answer === 'own_car' && !out.disputed.has(answer)) out.waiting.add(answer);
+    for (const { a, answer } of says) if (answer.answer === 'own_car' && !out.disputed.has(answer)) {
+      out.waiting.add(answer);
+      if (opens(s, a)) at(answer, s.start);
+    }
   }
   // (5), (e): recorded drives and moves. An answer about no Google drive of now is weighed with its own time.
   const tellers: Told[] = [...drives, ...answers.filter((d) => !all.some((a) => isAnswerOf(a, d))).map((d) => ({ a: d, answer: d }))].sort((x, y) => answers.indexOf(x.answer) - answers.indexOf(y.answer));
@@ -637,7 +686,7 @@ function answersByPlace(ranges: readonly RangeRuns[], drives: readonly Told[], a
     const answer = driveAnswer(settling, way);
     if (answer) return { is: 'settled', answer };
     const them = [...new Set(against(way, movedSils.find((s) => overlapMs(s, way) > 0)).map((t) => t.answer))];
-    return them.length === 0 ? { is: 'car' } : { is: 'waits', taxi: them.filter((d) => !out.disputed.has(d)), disputed: them.filter((d) => out.disputed.has(d)) };
+    return them.length === 0 ? { is: 'car' } : { is: 'waits', taxi: them.filter((d) => !out.disputed.has(d)), disputed: differing(them.filter((d) => out.disputed.has(d))) };
   };
   for (const { myRuns } of ranges) for (const r of myRuns) {
     const here = tellers.filter(({ a }) => saysOn(a, r));
@@ -646,7 +695,11 @@ function answersByPlace(ranges: readonly RangeRuns[], drives: readonly Told[], a
     const share = (x: Told, y: Told): boolean => hasSay(overlapMs(x.a, y.a), x.a, y.a);
     const clash = [...own.filter((o) => taxi.some((t) => share(o, t))), ...taxi.filter((t) => own.some((o) => share(o, t)))];
     const answersOf = (l: readonly Told[]): DriveAnswer[] => [...new Set(l.map((d) => d.answer))];
-    if (clash.length > 0) { out.onRuns.set(r, { is: 'waits', answers: answersOf(clash) }); continue; }
+    if (clash.length > 0) {
+      out.onRuns.set(r, { is: 'waits', reviews: differing(answersOf(clash)) });
+      for (const d of answersOf(here)) if (!out.disputed.has(d)) out.behind.add(d);
+      continue;
+    }
     /** The time of the run these drives cover together, overlapping time once: Google may split a drive. */
     const covered = (l: readonly Told[]): number => r.end - r.start - outsideOf(r, l.map(({ a }) => ({ start: out.startsAt.get(a) ?? a.start, end: a.end }))).reduce((ms, x) => ms + x.end - x.start, 0);
     if (2 * covered(taxi) >= r.end - r.start) {
@@ -716,11 +769,17 @@ export function buildTimeline(input: BuildInput): Timeline {
     return { D, myRuns, sils: rangeSilences(fx, D, myRuns) };
   });
   // SEG-17: what the answers do in each place.
-  const { disputed, onRuns, where, standing: sharedStanding, moves, moveOf, held, waiting, startsAt } = answersByPlace(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }), driveActs.map(({ a }) => a), answers.drives);
+  const { disputed, onRuns, where, moves, moveOf, held, waiting, behind, startsAt } = answersByPlace(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }), driveActs.map(({ a }) => a), answers.drives);
   ctx.moveOf = moveOf;
+  /** The user's answer about a drive, unless it is disputed or waits for others to agree (SEG-17, Q5). */
+  const settledAnswer = (a: TimeRange): DriveAnswer | undefined => { const d = answerFor(a); return d && !disputed.has(d) && !waiting.has(d) ? d : undefined; };
   const isDisputed = (a: TimeRange): boolean => { const d = answerFor(a); return d !== undefined && disputed.has(d); };
-  const asked = new Set<DriveAnswer>(); // a disputed answer is asked about once
-  const unplaced: Review[] = []; // SEG-12 (issue #346): questions about drives with no answer whose halt has no stop left
+  const owed: Owed[] = []; // SEG-17 (7)
+  /** A question about a drive with no answer that is not built. */
+  const oweDrive = (idx: number, question: string, at?: number): void => {
+    const { start, end } = facts.activities[idx]!;
+    owed.push({ drives: [idx], time: { start, end }, review: { rule: 'SEG-12', question, key: { start, end } }, ...(at === undefined ? {} : { at }) });
+  };
 
   type LiveRun = RangeRuns['myRuns'][number];
   interface Halt { start: number; end: number; prev: LiveRun | null; next: LiveRun | null; ia: number; ib: number }
@@ -744,6 +803,20 @@ export function buildTimeline(input: BuildInput): Timeline {
       for (const side of [left, right]) if (side?.asks) { if (seg12Asks(a.start)) awaiting.add(idx); touched.push(idx); } // SEG-12 (a): the period gate
     }
     if (hi2 < lo2) hi2 = lo2;
+    // SEG-17 (7), issue #356: no halt looks at the time an own-car drive takes at an edge, so a drive with no answer there is asked about here, as SEG-12 (a) to (c) would.
+    for (const { a: own } of driveActs) {
+      if (settledAnswer(own)?.answer !== 'own_car') continue;
+      const { left, right } = edgeDrive(range, own);
+      const taken = [...(left?.cuts ? [{ start: D.start, end: left.to }] : []), ...(right?.cuts ? [{ start: right.from, end: D.end }] : [])];
+      for (const { a, idx } of driveActs) {
+        if (answerFor(a) || myRuns.some((r) => overlapMs(r, a) > 0)) continue;
+        const under = taken.map((x) => ({ start: Math.max(x.start, a.start), end: Math.min(x.end, a.end) })).filter((x) => x.end > x.start);
+        const standing = under.flatMap((x) => outsideOf(x, range.sils.map(({ s }) => s)));
+        if ((a.start < D.start || a.end > D.end) && !awaiting.has(idx)) continue;
+        if (standing.length > 0) oweDrive(idx, OVER_STANDING_QUESTION);
+        else if (under.length > 0 && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) oweDrive(idx, OVER_SILENCE_QUESTION);
+      }
+    }
     // SEG-13 b (D-43): the dashcam fix where dashcam time starts open (a run starts there: the camera starts up) for the Google stop before it.
     if (hi2 > lo2) effective.push({ start: lo2, end: hi2, ...(leftOpen && lo2 === D.start ? { startFix: fx[D.first]! } : {}) });
     else {
@@ -809,16 +882,9 @@ export function buildTimeline(input: BuildInput): Timeline {
     }
     outside.push({ kind: 'outside', start: r.start, end: r.end, items });
   }
-  // SEG-17 (7): on a recorded drive that waits, both answers are asked about there, not on a stop.
-  for (const { live } of built) for (const r of live) { const on = onRuns.get(r); if (on?.is === 'waits') for (const d of on.answers) asked.add(d); }
-
-  // D-94: drives with no answer already asked about; one that waits outside dashcam time has its question there (SEG-12 a), about the whole drive.
-  const askedOut = new Set(outside.flatMap((b) => b.items.flatMap((it) => (it.kind === 'trip' && it.awaiting === 'SEG-12' ? it.activities : []))));
   for (const { range: { D }, lo2, hi2, live, halts, haltSils, allSils } of built) {
     const fx = periods[D.period]!.fixes;
     const idxAtOrAfter = (t: number) => lowerBoundBy(fx, t, (f) => f.time);
-    /** The user's answer about a drive, unless it is disputed or waits for others to agree (SEG-17, Q5). */
-    const settledAnswer = (a: TimeRange): DriveAnswer | undefined => { const d = answerFor(a); return d && !disputed.has(d) && !waiting.has(d) ? d : undefined; };
     // SEG-12 b answered "own car": the silence becomes a Google stretch.
     // A drive this silence cuts off is a SEG-12 c drive with a stretch of its own: it says nothing about the silence.
     for (const s of allSils) if (!held.has(s) && driveActs.some(({ a: d }) => d.start < s.end && d.end > s.start && !cutOff(s, d) && settledAnswer(d)?.answer === 'own_car')) s.verdict = 'moved';
@@ -916,7 +982,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         trip.awaiting = 'SEG-12';
         trip.confidence = REVIEW_CONFIDENCE;
         trip.evidence.push(evidence('SEG-17', 'your answers about Google drives that reach this recorded drive differ, so it waits and counts no miles until they agree (D-103)'));
-        trip.reviews.push(...on.answers.map((d) => disputeReview(d, 'run')));
+        trip.reviews.push(...on.reviews);
       } else if (on) runAnswers.push({ trip, on, facts: fixFiles(fx, r.first, r.last) });
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
@@ -964,7 +1030,6 @@ export function buildTimeline(input: BuildInput): Timeline {
       const silenceOf = (a: TimeRange) => sils.map(({ s }) => s).find((s) => a.start < s.end && a.end > s.start && !cutOff(s, a));
       // SEG-13 b: a Google drive that continues over a silence's open side joins that run, whether or not the car moved across the silence.
       const joinsRun = (s: Silence, a: TimeRange) => runsAt(h, s, a).length > 0;
-      const questions: { at: number; review: Review }[] = [];
       // A Google stretch of the halt: the moved silences in it (none for a drive over standing alone) and the own-car answers over standing.
       interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
       let gPieces: GPiece[] = [];
@@ -975,43 +1040,27 @@ export function buildTimeline(input: BuildInput): Timeline {
         const from = departures.get(s)?.at ?? s.start;
         if (s.end > from) gPieces.push({ start: from, end: s.end, silences: [s], answered: [], standing: [] });
       }
-      // SEG-17, Q5: an own-car answer that waits for the answers that differ in this silence is asked about on its stop.
+      // SEG-17, Q5: the silences that stay a stop as a whole.
       const heldHere = sils.map(({ s }) => s).filter((s) => held.has(s));
       // SEG-17 (6): where the move waits, an own-car drive has only its time outside it.
       const waitsHere = sils.map(({ s }) => s).filter((s) => moves.get(s)?.waits);
-      for (const s of heldHere) for (const { a } of driveActs) {
-        const d = answerFor(a);
-        if (!d || !waiting.has(d) || !opens(s, a) || asked.has(d) || questions.some((q) => q.review.about?.value === d)) continue;
-        questions.push({ at: s.start, review: disputeReview(d, 'held') });
-      }
       for (const { a, idx } of driveActs) {
         if (a.end <= h.start || a.start >= h.end) continue;
         const out = sils.map(({ s }) => s).find((s) => keptOut(h, s, a));
-        if (out && !askedOut.has(idx)) {
-          askedOut.add(idx);
-          questions.push({ at: out.start, review: { rule: 'SEG-12', question: held.has(out) && !sharesTaxi(out, a)
+        if (out) {
+          oweDrive(idx, held.has(out) && !sharesTaxi(out, a)
             ? 'The camera was off and the car did not move, and Google shows this drive next to drives whose answers disagree. Was this your car, a taxi, or another vehicle?'
-            : 'The camera was off and the car did not move, but Google shows this drive at the same time as one you answered as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
+            : 'The camera was off and the car did not move, but Google shows this drive at the same time as one you answered as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?', out.start);
         }
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
-        const given = answerFor(a);
-        const differs = given !== undefined && disputed.has(given);
-        // A drive over a run is asked about here only when its answer differs from another one's and it has time in a silence of this halt the car stood in (issues #360, #364, #375).
-        const overRun = overlapsRun(a);
-        const sil = overRun ? sils.map(({ s }) => s).find((s) => opens(s, a)) : silenceOf(a);
-        if (overRun && !(sil && differs)) continue;
-        if (differs) {
-          // SEG-17 (e): an answer about a move is asked on the drive that waits.
-          if (!sils.some(({ s }) => moves.get(s)?.disputed.has(a)) && !asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, 'standing') });
-          continue;
-        }
-        if (given && waiting.has(given)) continue; // asked about above
-        if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b); a disputed answer above is asked about all the same
+        if (overlapsRun(a) || (answerFor(a) && !settledAnswer(a))) continue; // the second applies nowhere in the record (SEG-17)
+        const sil = silenceOf(a);
+        if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b)
         const answered = answerFor(a);
         if (sil && answered?.answer !== 'own_car') {
           // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts, also when an own-car answer about another drive made it a stretch (issue #344).
           if (!carMoved(sil) && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
-            questions.push({ at: sil.start, review: { rule: 'SEG-12', question: 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?', key: { start: a.start, end: a.end } } });
+            oweDrive(idx, OVER_SILENCE_QUESTION, sil.start);
           }
         }
         if (answered) {
@@ -1062,7 +1111,7 @@ export function buildTimeline(input: BuildInput): Timeline {
             }
           }
         } else if (!sil) {
-          questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
+          oweDrive(idx, OVER_STANDING_QUESTION, Math.max(a.start, hs));
         }
       }
       gPieces.sort((x, y) => x.start - y.start);
@@ -1077,13 +1126,6 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
       const lastG = gPieces[gPieces.length - 1];
       if (he > at || piecesOf.length === 0 || (!h.next && !lastG?.silences.at(-1)?.open[1])) piecesOf.push({ start: at, end: Math.max(at, he) });
-      // SEG-12: a question whose moment an answered stretch covers goes to the next stop piece of the halt, or the last one before a run (issue #306).
-      const stopPieces = piecesOf.filter((p) => !p.google);
-      for (const q of questions) {
-        const on = stopPieces.find((p) => p.end >= q.at) ?? stopPieces.at(-1);
-        if (on) q.at = Math.min(Math.max(q.at, on.start), on.end);
-        else if (q.review.about === undefined) unplaced.push(q.review); // a disputed answer (`about`) is placed below, by `asked`
-      }
       let firstPiece = true;
       let haltId = haltCounter++;
       for (const p of piecesOf) {
@@ -1105,7 +1147,9 @@ export function buildTimeline(input: BuildInput): Timeline {
           const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
-              awaiting: new Set<number>(), kept: new Set(answered), leftOut,
+              awaiting: new Set<number>(), leftOut,
+              // SEG-05: a drive answered taxi or other beside a move of the car keeps its trip too, however short: else its answer would leave no trace (SEG-17 (7)).
+              kept: new Set([...answered, ...driveActs.filter(({ a }) => { const d = settledAnswer(a); return d !== undefined && d.answer !== 'own_car' && moved.some(carMoved); }).map(({ idx }) => idx)]),
               disputed: indexesOf((s, a) => moves.get(s)?.disputed.has(a)), besideTaxi: indexesOf((s, a) => moves.get(s)?.beside.has(a)),
               // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
               ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
@@ -1193,13 +1237,6 @@ export function buildTimeline(input: BuildInput): Timeline {
           target.confidence = Math.min(target.confidence, SILENCE_STOP_CONFIDENCE);
           target.evidence.push(evidence('SEG-13', `the car stood at ${d.known ? 'the known place' : 'a place'} ${fmtPos(d.last)} until it left: ${Math.round((d.at - from) / MINUTE_MS)} min of the silence belong to the stop; the departure was placed by ${d.why} ${fmtPos(d.vertex)}`));
         }
-        for (const q of questions) {
-          if (q.at < p.start || q.at > p.end) continue;
-          const target = stopAt(q.at);
-          target.confidence = Math.min(target.confidence, REVIEW_CONFIDENCE);
-          target.reviews.push(q.review);
-          if (q.review.about?.kind === 'drives') asked.add(q.review.about.value);
-        }
         blocks.push({ kind: 'dash', start: p.start, end: p.end, items });
         firstPiece = false;
       }
@@ -1215,7 +1252,6 @@ export function buildTimeline(input: BuildInput): Timeline {
   }
 
   // One item per answer, naming the files of every run it applies to or covers part of, on each of those trips.
-  const saidOf = (d: DriveAnswer): string => (d.answer === 'taxi' ? 'a taxi' : 'another vehicle');
   const itemsOn = (on: (typeof runAnswers)[number]['on']): DriveAnswer[] => (on.is === 'taxi' ? on.asks : on.outweighed ? [] : on.answers);
   // The queue shows an answer's items once, so one that applies to a run and not to another says both on each (D-95).
   const reviewOf = (answer: DriveAnswer): Review | null => {
@@ -1247,43 +1283,25 @@ export function buildTimeline(input: BuildInput): Timeline {
   const taps = [...(answers.taps ?? [])].sort((a, b) => a.time - b.time);
   const eventCtx: EventCtx = { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) };
   const out = stitch(all, eventCtx);
-  // D-90 (issue #349): a disputed answer no halt asked about is asked on its waiting trip, else on the camera's stop or another waiting trip over it, else on the nearest stop (never on a trip that counts).
-  const stops = out.filter((it): it is WStop => it.kind === 'stop');
-  const awayFrom = (t: TimeRange) => (it: WStop): number => Math.max(0, it.start - t.end, t.start - it.end);
-  const nearestStop = (t: TimeRange): WStop | undefined => { const away = awayFrom(t); return [...stops].sort((x, y) => away(x) - away(y))[0]; };
-  for (const given of [...disputed, ...waiting]) {
-    if (asked.has(given) || out.some((it) => it.reviews.some((r) => r.rule === 'SEG-12' && r.about?.value === given))) continue; // also on a move that waits
-    const away = awayFrom(given);
-    const on = out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && it.activities.some((i) => answerFor(facts.activities[i]!) === given))
-      ?? stops.find((it) => it.src === 'dash' && where.has(given) && it.start <= where.get(given)! && it.end > where.get(given)!)
-      ?? stops.find((it) => it.src === 'dash' && away(it) === 0)
-      ?? out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && it.start < given.end && it.end > given.start)
-      ?? nearestStop(given);
-    if (!on) continue;
-    on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
-    on.reviews.push(disputeReview(given, waiting.has(given) ? 'held' : sharedStanding.has(given) ? 'standing' : null));
+  // SEG-17 (7): what the answers leave out gets its item.
+  const oweAnswer = (given: DriveAnswer, not: NotApplied): void => {
+    const at = where.get(given);
+    owed.push({ drives: driveActs.filter(({ a }) => answerFor(a) === given).map(({ idx }) => idx), time: given, review: notAppliedReview(given, not), ...(at === undefined ? {} : { at }) });
+  };
+  for (const [given, from] of disputed) oweAnswer(given, { why: 'differ', from, moved: false });
+  for (const given of [...waiting, ...behind]) oweAnswer(given, { why: 'others' });
+  for (const { beside } of moves.values()) for (const { a, idx } of driveActs) if (beside.has(a)) oweDrive(idx, BESIDE_TAXI_QUESTION);
+  // D-96 (issue #376): one under 20 m is noise (SEG-04 a).
+  for (const idx of besideTaxi) { const a = facts.activities[idx]!; if (googleMeters(a, facts.points, a.from, a.to) >= MERGE_DRIVE_METERS) oweDrive(idx, BESIDE_TAXI_QUESTION); }
+  // An own-car answer about a drive whose whole time a waiting drive with no answer has, or that reaches a recorded drive which is a taxi (such a drive has no trip past it, issue #358).
+  for (const { a, idx } of driveActs) {
+    const given = answerFor(a);
+    const over = out.filter((i): i is WTrip => i.kind === 'trip' && (i.activities.includes(idx) || overlapMs(i, a) > 0));
+    if (given?.answer !== 'own_car' || over.some((i) => i.mode === 'drive' && i.awaiting === null)) continue;
+    if (over.some((i) => i.src === 'dash' && i.mode !== 'drive')) oweAnswer(given, { why: 'run' });
+    else if (over.some((i) => i.awaiting === 'SEG-12')) oweAnswer(given, { why: 'open' });
   }
-  // SEG-17 (4), (7): a drive with no answer that does not count in a move because of an answer is asked about on the move that waits, else on the nearest stop.
-  for (const [move, { beside }] of moves) for (const a of beside) {
-    if (out.some((it) => it.reviews.some((q) => q.rule === 'SEG-12' && q.about === undefined && isAnswerOf(q.key, a))) || unplaced.some((q) => isAnswerOf(q.key, a))) continue;
-    const review: Review = { rule: 'SEG-12', question: BESIDE_TAXI_QUESTION, key: { start: a.start, end: a.end } };
-    const on = out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && overlapMs(it, move) > 0 && overlapMs(it, a) > 0);
-    if (on) on.reviews.push(review); else unplaced.push(review);
-  }
-  // D-96 (issue #376): a drive whose whole time other drives took has no trip to ask on. One under 20 m is noise (SEG-04 a).
-  for (const idx of besideTaxi) {
-    const a = facts.activities[idx]!;
-    const asks = (q: Review): boolean => q.rule === 'SEG-12' && q.about === undefined && q.key.start === a.start && q.key.end === a.end;
-    if (unplaced.some(asks) || out.some((it) => it.reviews.some(asks)) || googleMeters(a, facts.points, a.from, a.to) < MERGE_DRIVE_METERS) continue;
-    unplaced.push({ rule: 'SEG-12', question: BESIDE_TAXI_QUESTION, key: { start: a.start, end: a.end } });
-  }
-  // SEG-12 (issue #346): one drive joined the runs on both sides of the halt, so a question in it goes to the nearest stop, never to the trip that counts.
-  for (const review of unplaced) {
-    const on = nearestStop(review.key);
-    if (!on) continue;
-    on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
-    on.reviews.push(review);
-  }
+  placeOwed(out, owed);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, eventCtx);
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
@@ -1334,7 +1352,7 @@ function decideMove(ctx: GoogleCtx, drive: WTrip, moved: number): void {
       : 'you answered a Google drive in this move as a taxi or another vehicle, so it waits and counts no miles until you say whether it was your car (D-103)'));
     drive.reviews = [
       ...(move.taxi.length > 0 ? [{ rule: 'SEG-12', question: `The camera shows your car moved ${distanceText(moved)} while it recorded nothing, but you answered this time as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?`, key: gap }] : []),
-      ...move.disputed.map((d) => disputeReview(d, 'moved')),
+      ...move.disputed,
     ];
   }
 }
