@@ -48,9 +48,7 @@ function assertValid(sc: DayScenario, label: string): void {
     expect(Number.isFinite(d.value), label).toBe(true);
     expect(d.value, label).toBeGreaterThanOrEqual(0);
     if (d.source === 'track' || d.source === 'track_gaps' || d.source === 'points') {
-      // SEG-05 (issue #414): less absorbed movement without the car.
-      const from = tl.items[i - 1] as Stop, end = (tl.items[i + 1] as Stop).position.value;
-      const line = Math.min(...[from.position.value, from.foot?.at, from.foot?.origin].map((p) => (p ? haversineMeters(p, end) : Infinity)));
+      const line = haversineMeters((tl.items[i - 1] as Stop).position.value, (tl.items[i + 1] as Stop).position.value);
       expect(d.value, label).toBeGreaterThanOrEqual(line - 1e-6);
     }
   });
@@ -280,57 +278,6 @@ describe('rule details', () => {
     expect([p! + q!, next]).toEqual([2500, 3400]);
   });
 
-  it('SEG-05, DIST-03: the meters of an absorbed walk or taxi ride count nowhere, with or without an absorbed drive (issue #414)', () => {
-    type Blocks = NonNullable<DayScenario['google']>;
-    const walk = (points: boolean, meters = 5000): Blocks => [{ visit: [0, 10], at: [0, 0] }, { walk: [10, 14], from: [0, 0], to: [280, 0] }, { visit: [14, 25], at: [280, 0] },
-      { drive: [25, 35], from: [280, 0], to: [5280, 0], meters, points }, { visit: [35, 45], at: [5280, 0] }];
-    const drives = (sc: DayScenario) => trips(build(sc).items).map((t) => [Math.round(t.distance!.value), t.carryInMeters, t.reviews.map((r) => r.rule).join()]);
-    expect(drives({ google: walk(false) })).toEqual([[5000, 0, '']]);
-    expect(drives({ google: walk(true) })).toEqual([[5000, 0, '']]);
-    // Under the line from where the walk ended, DIST-03 still raises it, to that line only.
-    expect(drives({ google: walk(false, 4900) })).toEqual([[5000, 0, '']]);
-    // The drive's own points begin at the first stop: the car was still there, and the walk moves nothing.
-    const back = walk(false, 4000);
-    expect(drives({ google: back, points: [[25.5, 0, 0], [30, 2500, 0], [34, 5000, 0]] })[0]![0]).toBe(5280);
-    // A walk, then an absorbed drive of 400 m, or the other way around: only the drive is carried.
-    const chain = (first: 'walk' | 'drive'): Blocks => {
-      const mid = first === 'walk' ? 280 : 400;
-      const leg = (kind: 'walk' | 'drive', time: [number, number], from: number, to: number): Blocks[number] => (kind === 'walk' ? { walk: time, from: [from, 0], to: [to, 0] } : { drive: time, from: [from, 0], to: [to, 0], meters: 400, points: false });
-      return [{ visit: [0, 10], at: [0, 0] }, leg(first, [10, 13], 0, mid), { visit: [13, 20], at: [mid, 0] }, leg(first === 'walk' ? 'drive' : 'walk', [20, 23], mid, 680), { visit: [23, 30], at: [680, 0] },
-        { drive: [30, 40], from: [680, 0], to: [5680, 0], meters: 5000, points: false }, { visit: [40, 50], at: [5680, 0] }];
-    };
-    for (const first of ['walk', 'drive'] as const) expect(drives({ google: chain(first) })).toEqual([[5400, 400, '']]);
-  });
-
-  it('SEG-05, SEG-13 d: where the camera saw the car on both sides, an absorbed walk takes nothing off its drives (issue #414)', () => {
-    type Blocks = NonNullable<DayScenario['google']>;
-    const total = (sc: DayScenario) => { assertValid(sc, 'camera'); return Math.round(trips(build(sc).items).reduce((sum, t) => sum + (t.distance?.value ?? 0), 0)); };
-    const car: DayScenario['car'] = [{ stand: 30 }, { off: 40, east: 4000 }, { stand: 20 }];
-    const walk: Blocks[number] = { walk: [33, 37], from: [0, 0], to: [280, 0] };
-    expect(total({ car, google: [walk, { drive: [40, 45], from: [280, 0], to: [2000, 0] }, { visit: [45, 55], at: [2000, 0] }, { drive: [55, 62], from: [2000, 0], to: [4000, 0] }] })).toBe(4000);
-    expect(total({ car, sessions: [[0, 90]], google: [{ nomode: [33, 37], from: [0, 0], to: [1500, 0] }, { drive: [40, 45], from: [1500, 0], to: [2500, 0] }, { visit: [45, 55], at: [2500, 0] }, { drive: [55, 62], from: [2500, 0], to: [4000, 0] }] })).toBe(4000);
-    expect(total({ car, google: [{ drive: [35, 40], from: [0, 0], to: [2000, 0] }, { visit: [40, 45], at: [2000, 0] }, { walk: [45, 49], from: [2000, 0], to: [2280, 0] }, { visit: [49, 52], at: [2280, 0] }, { drive: [52, 60], from: [2280, 0], to: [4000, 0] }] })).toBe(4000);
-    // An event that splits the drive changes nothing, in a silence or between two dashcam files.
-    for (const c of [car, [{ stand: 30 }, { off: 40, east: 4000, file: true }, { stand: 20 }]] as DayScenario['car'][]) {
-      const google: Blocks = [walk, { drive: [40, 62], from: [280, 0], to: [4000, 0] }];
-      expect(total({ car: c, google })).toBe(4000);
-      expect(total({ car: c, google, orders: [{ pickup: 50, delivery: 85 }] })).toBe(4000);
-    }
-  });
-
-  it('SEG-05: after an absorbed walk the 500 m test, the carry and a zero-distance drive read where the car was (issue #414)', () => {
-    const drives = (sc: DayScenario) => trips(build(sc).items).map((t) => [Math.round(t.distance!.value), Math.round(t.carryInMeters)]);
-    const walked: NonNullable<DayScenario['google']> = [{ visit: [0, 10], at: [0, 0] }, { walk: [10, 14], from: [0, 0], to: [280, 0] }, { visit: [14, 25], at: [280, 0] }];
-    // The drive's first point is at the first stop: 510 m, no short movement.
-    expect(drives({ google: [...walked, { drive: [25, 29], from: [280, 0], to: [510, 0], meters: 300 }, { visit: [29, 45], at: [510, 0] }, { drive: [45, 55], from: [510, 0], to: [5510, 0], meters: 5000 }, { visit: [55, 60], at: [5510, 0] }],
-      points: [[25.5, 0, 0], [27, 250, 0], [46, 600, 0]] })).toEqual([[510, 0], [5000, 0]]);
-    // A drive back that Google gives no meters still moves the car: the next one starts at the stop.
-    expect(drives({ google: [...walked, { drive: [25, 28], from: [280, 0], to: [0, 0], meters: 0, points: false }, { visit: [28, 40], at: [0, 0] }, { drive: [40, 50], from: [0, 0], to: [5000, 0], meters: 4900, points: false }, { visit: [50, 60], at: [5000, 0] }] })).toEqual([[5000, 0]]);
-    // The drive into the camera's stop is measured twice from one start, so the 490 m absorbed after it stay whole.
-    expect(drives({ car: [{ stand: 40 }], carStart: 60, carAt: [139, 480], google: [...walked, { drive: [25, 40], from: [280, 0], to: [480, 139], meters: 100, points: false }, { visit: [40, 50], at: [480, 139] },
-      { drive: [50, 54], from: [480, 139], to: [139, 480], meters: 490, points: false }, { visit: [54, 90], at: [139, 480] }, { drive: [101, 110], from: [139, 480], to: [139, 5480], meters: 5000, points: false }, { visit: [110, 120], at: [139, 5480] }] })).toEqual([[500, 0], [5490, 490]]);
-  });
-
   it('DIST-05, SEG-05: a parent drive keeps its real ends when its first or last piece is absorbed (issue #316)', () => {
     const meters = (name: string) => trips(run('SEG-05-short-movement', `${name} (issue #316)`)).map((t) => Math.round(t.distance!.value));
     // 2125 of the 2500 m drive, then its other 375 m, the 400 m back to the camera and 3000 m on.
@@ -386,8 +333,8 @@ describe('rule details', () => {
     // Answered own car: absorbed as before, its miles in the next drive. Taxi: they carry nowhere.
     const answered = (answer: 'own_car' | 'taxi') => counted({ drives: [{ start: 10, end: 14.5, answer }] });
     expect(answered('own_car')).toEqual([[null, 5450, 450, '']]);
-    // The next drive begins where the taxi ride ended, so the straight line raises nothing (issue #414).
-    expect(answered('taxi')).toEqual([[null, 5000, 0, '']]);
+    // The taxi ride did not move the car: the next drive is measured from the stop's position, 5430 m by the straight line, so DIST-04 asks (D-104, D-105).
+    expect(answered('taxi')).toEqual([[null, 5430, 0, 'DIST-04']]);
     // An unsplit drive under 20 m carries no meters (SEG-04 a): still noise, with no question.
     expect(trips(run('SEG-05-short-movement', 'noise waiting for the SEG-12 answer (issue #323)')).map((t) => [t.awaiting, t.carryInMeters])).toEqual([[null, 0]]);
   });

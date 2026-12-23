@@ -99,20 +99,6 @@ export const SHORT_METERS = 500;
 /** DIST-03: the straight line must be at least this long for the check to run. */
 const DIST03_MIN_LINE_METERS = 100;
 
-/**
- * SEG-05 (issues #314, #414): where the car left a stop on its way `toward` a place (the drive's first own point, else its
- * end stop): the stop's position or where an absorbed drive ended, or, when that is nearer, where absorbed movement without
- * the car ended. So a walk or a taxi ride adds no distance to the drive.
- */
-export function leftAt(s: { position: { value: LatLng }; leave?: LatLng; foot?: { at?: LatLng } }, toward: LatLng): LatLng {
-  const car = s.leave ?? s.position.value, foot = s.foot?.at;
-  return foot && haversineMeters(foot, toward) < haversineMeters(car, toward) ? foot : car;
-}
-
-/** SEG-05 (issues #314, #414): the least a drive out of a stop with an absorbed drive covers, carried meters included: the line from the stop, less absorbed movement without the car. */
-export const carriedLine = (s: { position: { value: LatLng }; foot?: { origin: LatLng } }, end: LatLng): number =>
-  Math.min(haversineMeters(s.position.value, end), s.foot ? haversineMeters(s.foot.origin, end) : Infinity);
-
 /** Length of the polyline through the points, meters. */
 export function pathMeters(points: readonly LatLng[]): number {
   let total = 0;

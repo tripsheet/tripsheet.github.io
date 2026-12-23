@@ -240,10 +240,4 @@ describe('DIST-09 after an absorbed drive (SEG-05, issue #314)', () => {
       expect(r.ok && r.meters).toBeCloseTo(total, -1);
     }
   });
-  it('routes from where an absorbed walk ended, and the walk is not in the floor (issue #414)', () => {
-    const from: Stop = { ...stop(0, 0, 10), foot: { at: plane(280, 0), origin: plane(280, 0) } };
-    const plan = roadPlan(trip(10, 20, 2720), from, stop(20, 3000, 30), pts([]), [])!;
-    expect(plan.path).toContain(`/${plane(280, 0).lng.toFixed(5)},`);
-    expect(plan.line).toBeCloseTo(2720, -1);
-  });
 });

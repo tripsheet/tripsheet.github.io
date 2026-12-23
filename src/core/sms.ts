@@ -10,7 +10,7 @@ import { splitTrip } from './segment-google';
 import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WTrip } from './segment';
 import type { TimeRange } from './timeline';
 import { SESSION_GAP_MS, type Session } from './sessions';
-import { leftAt, pointsIn, type TimedPoint } from './track';
+import { pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0018, section 4) ----
 const MINUTE_MS = 60_000;
@@ -337,7 +337,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       offer, offerPoint: true, personal: null, events: [], confidence,
       evidence: [ev('EVT-08', `an offer point: the offer of order ${offer.order} (text at ${iso(T)}); the effective point is here`)], reviews: [],
     };
-    const wide: WTrip = { ...here, src: 'dash', from: leftAt(before, pointsIn(ctx.facts.track, here.start, here.end)[0] ?? next.position.value), to: next.position.value, noMode: false, lost: false, meters: null };
+    const wide: WTrip = { ...here, src: 'dash', from: before.leave ?? before.position.value, to: next.position.value, noMode: false, lost: false, meters: null };
     // EVT-08 b, DIST-05 (issue #252): a trip whose Google activity reaches outside it (a part of an earlier split or a trimmed
     // edge) is the parent here; when it took a share of Google's distance, that share is the total its two parts divide.
     const reaches = here.activities.some((i) => { const a = ctx.facts.activities[i]!; return a.start < here.start - EDGE_MS || a.end > here.end + EDGE_MS; });

@@ -8,9 +8,9 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, SEG12_ANSWERED, addVia, BESIDE_TAXI_QUESTION, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, driveLine, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, SEG12_ANSWERED, addVia, BESIDE_TAXI_QUESTION, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { googleMeters, leftAt, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
+import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
@@ -134,12 +134,6 @@ export interface Stop {
   carryMeters: number;
   /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; absent means at `position`. The next drive is measured from here (issue #314). */
   leave?: LatLng;
-  /**
-   * SEG-05: absorbed movement without the car (a walk, a taxi ride), whose meters count nowhere (issue #414). `at`: where it
-   * ended, when no absorbed drive came after it. `origin`: `position` moved by that movement, so the line from it to where
-   * the car went next holds the car's moves alone.
-   */
-  foot?: { at?: LatLng; origin: LatLng };
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
@@ -1159,7 +1153,7 @@ export function buildTimeline(input: BuildInput): Timeline {
               disputed: indexesOf((s, a) => moves.get(s)?.disputed.has(a)), besideTaxi: indexesOf((s, a) => moves.get(s)?.beside.has(a)),
               // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
               ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
-            }, { ...c, carSeen: carSeen(moved) });
+            }, c);
             for (const it of items) {
               if (it.kind !== 'trip' || it.mode !== 'drive') continue;
               if (first) {
@@ -1287,7 +1281,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   // Empty gaps between dashcam ranges are blocks too, so the stitch sees every hole.
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
   const taps = [...(answers.taps ?? [])].sort((a, b) => a.time - b.time);
-  const eventCtx: EventCtx = { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])), carSeen: carSeen(silences) };
+  const eventCtx: EventCtx = { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) };
   const out = stitch(all, eventCtx);
   // SEG-17 (7): what the answers leave out gets its item.
   const oweAnswer = (given: DriveAnswer, not: NotApplied): void => {
@@ -1379,23 +1373,6 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
 }
 
 /** SRC-07 (issue #322): the same facts read as if no file question were open. */
-/** SEG-05 (issue #414): the silences with the car seen on both sides. */
-const carSeen = (silences: readonly Silence[]): Silence[] => silences.filter((s) => s.meters !== null);
-
-/**
- * SEG-05 (issue #414): outside the silences too, one drive between two stops the camera saw covers the line between them, so
- * no movement without the car shortens it. Read before events split the drive.
- */
-function forgetFoot(out: readonly WItem[]): void {
-  let from = -1, drives = 0;
-  out.forEach((it, i) => {
-    if (isDriveTrip(it)) drives++;
-    if (it.kind !== 'stop' || it.src !== 'dash') return;
-    if (from >= 0 && drives === 1) for (const s of out.slice(from, i)) if (s.kind === 'stop') delete s.foot;
-    from = i; drives = 0;
-  });
-}
-
 const settledCtx = <C extends GoogleCtx>(ctx: C): C => ({ ...ctx, facts: { ...ctx.facts, stretches: [] } });
 
 /**
@@ -1417,7 +1394,7 @@ function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | un
   if (drives.some((t) => t.activities.length === 0)) return [];
   const between = items.some((t, i) => {
     const a = items[i - 1], b = items[i + 1];
-    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && driveLine(ctx, a, t, b) >= SHORT_METERS;
+    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value) >= SHORT_METERS;
   });
   const out: WItem[] = [structuredClone(prev)];
   // The join still decides: a Google stop that merges into the dashcam stop may leave even such a drive short.
@@ -1546,7 +1523,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       if (bare) {
         made = items.some(isDriveTrip);
         // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
-        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; delete it.foot; }
+        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; }
       }
       // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
@@ -1568,7 +1545,6 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
   });
   const last = out[out.length - 1];
   if (last?.kind === 'trip') out.push(zeroStop(last.end, last.to, last.src === 'dash' ? 'dashcam_arrival' : 'timeline_activity', 'the end of the data', last.src));
-  forgetFoot(out);
   return out;
 }
 
@@ -1782,7 +1758,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       anchored.add(t.whole);
       const s = items[i - 1] as WStop;
       // SEG-05: from where an absorbed drive ended, or, when this parent's own first piece was absorbed, from where that piece began (issue #316).
-      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : leftAt(s, pointsIn(ctx.facts.track, t.whole.start, t.whole.end)[0] ?? (items[i + 1] as WStop).position.value);
+      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : s.leave ?? s.position.value;
     }
     const e = items[i + 1] as WStop;
     // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended, or to where its last piece joined a run (issue #318). The last part's value stays.
@@ -1818,7 +1794,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.foot ? { foot: it.foot } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };

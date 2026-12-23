@@ -2,10 +2,9 @@
 // Builds the map-matching request of one drive trip, reads the routing service's answer, and applies the answers
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
 import { distanceText, haversineMeters, type LatLng } from './geo';
-import { driveStart } from './distance';
 import type { Distance, Evidence, Item, Review, Stop, Trip } from './segment';
 import type { TimeRange } from './timeline';
-import { carriedLine, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 
 /** NET-01: the policy id of the routing service (src/services/policies.ts). */
 export const ROAD_SERVICE = 'osrm';
@@ -79,7 +78,7 @@ export interface RoadPoints { points: readonly TimedPoint[]; track: readonly Tim
 /** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
 function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
   // SEG-05: like DIST-01 to DIST-08, from where an absorbed drive ended; its own meters are added on top (`carry`).
-  const A: Vertex = { p: driveStart(t, from, to, track, periods), time: t.start, kind: 'stop' };
+  const A: Vertex = { p: from.leave ?? from.position.value, time: t.start, kind: 'stop' };
   const B: Vertex = { p: to.position.value, time: t.end, kind: 'stop' };
   if (t.distance?.source !== 'track_gaps') {
     // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.
@@ -118,9 +117,9 @@ const sec = (ms: number): number => Math.round(ms / 1000);
 export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadPlan | null {
   if (!roadEligible(t) || from?.kind !== 'stop' || to?.kind !== 'stop') return null;
   const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, pts, periods);
+  const stopLine = haversineMeters(from.position.value, to.position.value);
   // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
-  const own = haversineMeters(driveStart(t, from, to, pts.track, periods), to.position.value);
-  const line = from.leave ? Math.max(own, carriedLine(from, to.position.value) - t.carryInMeters) : own;
+  const line = from.leave ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
   const base = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, kept, track: trackLen, line, carry: t.carryInMeters, current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
