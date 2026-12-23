@@ -68,7 +68,7 @@ export interface Review {
   answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
   /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
   facts?: string[];
-  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90), or that covers only part of a run (issue #366). */
+  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90). */
   about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
   computed?: string | null;
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
@@ -476,12 +476,6 @@ const disputeReview = (given: DriveAnswer, standing: boolean): Review => ({
   key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given },
 });
 
-/** SEG-12 (D-47, issue #366): a taxi or other answer that covers half of a run or less and has time outside dashcam time: not applied to the run, and shown there. */
-const partReview = (given: DriveAnswer): Review => ({
-  rule: 'SEG-12', question: `You said this was ${given.answer === 'taxi' ? 'a taxi' : 'another vehicle'}, but that covers only part of a longer drive the camera recorded. Your answer is not applied to the recorded drive, which stays your car's and waits here. If your answer is right, there is nothing to do for now; if it is wrong, change it or undo it here.`,
-  key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given },
-});
-
 /** A silence (SEG-13) and the index of the fix before it. */
 interface Sil { s: Silence; k: number }
 
@@ -608,6 +602,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   const wholeStanding = new Map<number, Set<string>>();
   // REV-07 (c): run trips a taxi or other answer applies to, with the camera files of each run.
   const answeredRuns: { trip: WTrip; answer: DriveAnswer; facts: string[] }[] = [];
+  // REV-07 (c), D-95: run trips a taxi or other answer covers only part of, so it does not apply to them.
+  const partRuns: typeof answeredRuns = [];
   const trafficTrips: WTrip[] = []; // SEG-11 c: halts taken as traffic, part of the drive around them
 
   const rangeRuns = ranges.map((D): RangeRuns => {
@@ -801,7 +797,7 @@ export function buildTimeline(input: BuildInput): Timeline {
      */
     const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => !used.has(d) || onRun.has(d) || (2 * shared(d, r) > r.end - r.start && !outweighed(d, r))).at(-1);
     const answerApplies = (r: TimeRange): boolean => toldOf(r) !== undefined;
-    /** Issue #366: where no answer applies to the run, the answers that cover part of it and apply only to their time outside dashcam time. */
+    /** D-95 (issue #366): where no answer applies to the run, the answers that cover part of it and apply only to their time outside dashcam time. */
     const partsOf = (r: TimeRange): DriveAnswer[] => (answerApplies(r) ? [] : about(r).filter((d) => !outweighed(d, r)));
     /** D-94: a drive answered taxi or other, disputed or not, has some of the time this drive would take in the silence (never before SEG-13 e's departure). */
     const sharesTaxi = (s: Silence, a: TimeRange): boolean => {
@@ -845,10 +841,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
       const told = toldOf(r); // applied below
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
-      for (const part of partsOf(r)) {
-        trip.confidence = Math.min(trip.confidence, REVIEW_CONFIDENCE);
-        trip.reviews.push(partReview(part));
-      }
+      for (const answer of partsOf(r)) partRuns.push({ trip, answer, facts: fixFiles(fx, r.first, r.last) });
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
       // SEG-11 a, D-35 (3): Google activities over the run belong to its trip.
@@ -1108,9 +1101,9 @@ export function buildTimeline(input: BuildInput): Timeline {
     for (const { s } of haltSils.flat()) silences.push(s);
   }
 
-  // One item per answer, naming the files of every run it applies to, on each of those trips.
+  // One item per answer, naming the files of every run it applies to or covers part of, on each of those trips.
   const runFacts = new Map<DriveAnswer, Set<string>>();
-  for (const { answer, facts: f } of answeredRuns) { const u = runFacts.get(answer) ?? new Set<string>(); f.forEach((x) => u.add(x)); runFacts.set(answer, u); }
+  for (const { answer, facts: f } of [...answeredRuns, ...partRuns]) { const u = runFacts.get(answer) ?? new Set<string>(); f.forEach((x) => u.add(x)); runFacts.set(answer, u); }
   for (const { trip, answer } of answeredRuns) {
     trip.mode = answer.answer as 'taxi' | 'other';
     trip.evidence.push(evidence('SEG-12', `the user answered ${answer.answer === 'taxi' ? 'a taxi or ride-share' : 'another vehicle, or on foot'}`));
@@ -1121,6 +1114,12 @@ export function buildTimeline(input: BuildInput): Timeline {
     if (review === null) continue;
     trip.reviews.push(review);
     trip.evidence.push(evidence('REV-07', 'the camera recorded this drive (D-19)'));
+  }
+  for (const { trip, answer } of partRuns) {
+    const said = answer.answer === 'taxi' ? 'a taxi' : 'another vehicle';
+    trip.evidence.push(evidence('REV-07', `your answer "${said}" covers the smaller part of this recorded drive, so it is not applied to it (D-95)`));
+    const review = contradiction(answer, [...runFacts.get(answer)!], `You said this was ${said}, but that covers only the smaller part of a drive the camera recorded. The recorded drive stays your car's, and your answer applies only to its time outside the camera's record. Keep your answer?`, { about: { kind: 'drives', value: answer }, computed: 'own_car' });
+    if (review !== null) trip.reviews.push(review);
   }
   // Empty gaps between dashcam ranges are blocks too, so the stitch sees every hole.
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);

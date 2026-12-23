@@ -55,20 +55,21 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(kept.mode).toBe('other');
     expect(rev07(kept)).toEqual([]);
   });
-  it('(c) a taxi answer with time outside dashcam time applies to a run it covers more than half of; one that covers less is asked about there (issue #366)', () => {
+  it('(c) a taxi answer with time outside dashcam time applies to a run it covers more than half of; one that covers less leaves it to the car, with an item (D-95, issue #366)', () => {
     const built = (f: { cases: unknown[] }, name: string) => trips(run(pick(f, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null,
       t.reviews.filter((r) => r.about?.kind === 'drives').map((r) => `${r.rule} ${r.about?.kind === 'drives' ? r.about.value.answer : ''}`)]);
     const past = ['taxi', at(40), at(75), false, []];
     expect(built(cameraFile, 'a taxi over a whole run, on past the end of the record')).toEqual([['taxi', at(20), at(40), false, ['REV-07 taxi']], past]);
     expect(built(cameraFile, 'a taxi between two camera files, over most of the next run')).toEqual([['taxi', at(28), at(40), false, []], ['taxi', at(40), at(60), false, ['REV-07 taxi']]]);
     expect(built(edgeFile, 'long overhang answered taxi').map((t) => t[0])).toEqual(['taxi', 'taxi']);
-    // It covers 6 of 20 min: the run stays the car's drive, never without a question, unless an own-car answer covers more of it.
+    // It covers 6 of 20 min: the run stays the car's drive, with an item to keep or change the answer, unless an own-car answer covers more of it.
     const part = 'a taxi from the last part of a run, on past the end of the record';
-    expect(built(cameraFile, part)).toEqual([['drive', at(20), at(40), true, ['SEG-12 taxi']], past]);
+    expect(built(cameraFile, part)).toEqual([['drive', at(20), at(40), true, ['REV-07 taxi']], past]);
+    expect(built(cameraFile, `${part}, kept`)).toEqual([['drive', at(20), at(40), true, []], past]);
     expect(built(cameraFile, `${part}, own car over the rest`)).toEqual([['drive', at(20), at(40), true, []], past]);
     expect(built(cameraFile, 'a taxi over most of a run, on past the end of the record, own car over all of it')).toEqual([['drive', at(20), at(40), true, []], past]);
     // Each answer is weighed on its own: the 18 min taxi is asked about, whatever the later answers are.
-    expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['drive', at(0), at(40), true, ['SEG-12 taxi']], past]);
+    expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['drive', at(0), at(40), true, ['REV-07 taxi']], past]);
     // D-93: while an own-car answer differs, a run the taxi reaches stays a taxi, however little of it the taxi covers.
     expect(built(cameraFile, 'a taxi from before the record over one run and the first part of the next, an own car drive shares the silence between').map((t) => t.slice(0, 3)))
       .toEqual([['taxi', at(-20), at(0)], ['taxi', at(0), at(10)], ['taxi', at(26), at(36)]]);

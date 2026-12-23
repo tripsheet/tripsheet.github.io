@@ -1052,6 +1052,45 @@
      "answer": "taxi"
     }
    ]
+  },
+  {
+   "name": "a taxi from the last part of a run, on past the end of the record, kept",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      34,
+      75
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 34,
+     "end": 75,
+     "answer": "taxi",
+     "keptFacts": [
+      "dashcam:file-0"
+     ]
+    }
+   ]
   }
  ]
 }
