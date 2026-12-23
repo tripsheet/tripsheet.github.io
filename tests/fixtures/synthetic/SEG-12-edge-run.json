@@ -201,7 +201,9 @@
     }
    ],
    "expect": "S T S T S",
-   "reviews": []
+   "reviews": [
+    "REV-07"
+   ]
   },
   {
    "name": "from before the camera to a minute before the run ends (issue #377)",
