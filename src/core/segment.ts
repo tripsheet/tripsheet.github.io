@@ -850,8 +850,12 @@ export function buildTimeline(input: BuildInput): Timeline {
       const own = answers.drives.filter((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > 0);
       return used.has(d) ? own.some((o) => shared(o, r) > shared(d, r)) : covered(r, true) > covered(r, false) && !own.some((o) => shared(o, d) > 0);
     };
-    /** The answer has time in a silence next to the run that the car moved across: SEG-13 c gives the run that move, against the answer. */
-    const losesMove = (d: DriveAnswer, r: TimeRange): boolean => allSils.some((s) => carMoved(s) && (s.end === r.start || s.start === r.end) && shared(d, s) > 0);
+    /**
+     * The answer has time in a silence next to the run that the car moved across: SEG-13 c gives the run that move, against the answer.
+     * Not where a taxi or other answer applies to the run on the silence's other side: there SEG-13 d decides the move (D-97).
+     */
+    const losesMove = (d: DriveAnswer, r: TimeRange): boolean => allSils.some((s) => carMoved(s) && (s.end === r.start || s.start === r.end) && shared(d, s) > 0
+      && !live.some((q) => (q.end === s.start || q.start === s.end) && answerApplies(q)));
     /**
      * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it that no own-car answer
      * outweighs (D-100). One that also has a trip outside dashcam time must cover more than half of the run too (issue #366). Except under D-93.
@@ -904,7 +908,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       for (const answer of partsOf(r)) partRuns.push({ trip, answer, facts: fixFiles(fx, r.first, r.last) });
       if (told === undefined) for (const d of about(r)) if (outweighed(d, r)) {
-        trip.evidence.push(evidence('REV-07', `your answer "${d.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers less of this recorded drive than your answer "own car", so it is not applied to it (D-100)`));
+        trip.evidence.push(evidence('REV-07', `your answer "${d.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers less of this recorded drive than what you answered as your own car, so it is not applied to it (D-100)`));
         if (losesMove(d, r)) lostMoves.push({ trip, answer: d, facts: fixFiles(fx, r.first, r.last) });
       }
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
@@ -1209,7 +1213,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     const what = !part && !applies && lost ? 'the camera shows your car moving then.' : !part ? 'the camera recorded your car driving then.'
       : applies ? "the camera recorded your car driving then. Your answer applies to a recorded drive it covers more than half of. Another recorded drive, which it covers no more than half of, stays your car's."
         : "that covers no more than half of a drive the camera recorded. The recorded drive stays your car's, and your answer applies only to its time outside the camera's record.";
-    const move = !lost ? '' : ' Your "own car" answer covers more of a recorded drive, so that drive is your car\'s. The camera also shows that your car moved while it recorded nothing next to that drive, in time you gave this answer.';
+    const move = !lost ? '' : ' What you answered as your own car covers more of a recorded drive, so that drive is your car\'s. The camera also shows that your car moved while it recorded nothing next to that drive, in time you gave this answer. That move counts as your car\'s miles, also if you keep this answer.';
     return contradiction(answer, [...runFacts.get(answer)!], `You said this was ${said}, but ${what}${move} Keep your answer?`, { about: { kind: 'drives', value: answer }, computed: 'own_car' });
   };
   for (const { trip, answer } of answeredRuns) {

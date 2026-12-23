@@ -95,8 +95,12 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     // The car moved while the camera was off, in time answered as a taxi: the item says so until the user keeps or changes the answer.
     const move = 'a taxi over a short moved silence into the first minutes of a run, own car over the rest';
     expect(built(move)).toEqual([['drive', at(20), at(84), 39, 1]]);
-    expect(rev07(items(move)[0]!)[0]).toMatchObject({ about: { value: { answer: 'taxi' } }, question: expect.stringContaining('moved while it recorded nothing') });
+    expect(rev07(items(move)[0]!)[0]).toMatchObject({ about: { value: { answer: 'taxi' } }, question: expect.stringContaining("counts as your car's miles, also if you keep this answer") });
     expect(built(`${move}, kept`)).toEqual([['drive', at(20), at(84), 39, 0]]);
+    // Next to a run that is a taxi the move waits for its own answer (D-97), so the other run has no item.
+    const two = 'a taxi over a run and a moved silence into the next run, own car over the rest';
+    expect(items(two).map((t) => [t.mode, t.start, t.end, t.awaiting, rev07(t).length])).toEqual([['taxi', at(10), at(40), null, 1], ['drive', at(40), at(55), 'SEG-12', 0], ['drive', at(55), at(115), null, 0]]);
+    expect(rev07(items(two)[0]!)[0]!.question).not.toContain('own car');
     expect(built('own car over most of a run, a taxi from its last minutes over a short moved silence')).toEqual([['drive', at(10), at(74), 39, 1]]);
   });
   it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {

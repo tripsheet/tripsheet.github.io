@@ -1703,6 +1703,71 @@
      "answer": "taxi"
     }
    ]
+  },
+  {
+   "name": "a taxi over a run and a moved silence into the next run, own car over the rest",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 30,
+     "east": 18000
+    },
+    {
+     "off": 15,
+     "east": 9000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      30000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      115
+     ],
+     "from": [
+      30000,
+      0
+     ],
+     "to": [
+      63000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 60,
+     "answer": "taxi"
+    },
+    {
+     "start": 60,
+     "end": 115,
+     "answer": "own_car"
+    }
+   ]
   }
  ]
 }
