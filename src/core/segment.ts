@@ -980,7 +980,8 @@ const settledCtx = (ctx: GoogleCtx): GoogleCtx => ({ ...ctx, facts: { ...ctx.fac
  * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
  * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
  * A drive short by Google's distance alone does not explain the move either, however far the camera saw the car go; one between
- * two of the stretch's own Google stops over 500 m apart does (issue #311).
+ * two of the stretch's own Google stops over 500 m apart does, unless joining those
+ * to the dashcam stops leaves it short (issue #311).
  * Read as if no SRC-07 question were open: a drive kept only because it waits (issue #322) does not explain the move either.
  */
 function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
