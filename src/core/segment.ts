@@ -711,6 +711,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const taxis = driveActs.filter(({ a }) => { const d = answerFor(a); return d !== undefined && d.answer !== 'own_car'; });
   const besideTaxi = new Set(driveActs.filter(({ a }) => !answerFor(a)
     && taxis.some(({ a: t }) => rangesOut.some((r) => Math.max(a.start, t.start, r.start) < Math.min(a.end, t.end, r.end)))).map(({ idx }) => idx));
+  const waitsOutside = new Set<TimeRange>([...besideTaxi].map((i) => facts.activities[i]!));
   for (const r of rangesOut) {
     const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives, besideTaxi }, ctx);
     for (const it of items) {
@@ -812,9 +813,9 @@ export function buildTimeline(input: BuildInput): Timeline {
     };
     /** The runs at the silence's open sides that this drive reaches. */
     const runsAt = (h: Halt, s: Silence, a: TimeRange): LiveRun[] => [s.open[0] ? h.prev : null, s.open[1] ? h.next : null].filter((r): r is LiveRun => r !== null && a.start < r.end && a.end > r.start);
-    /** D-94 (issue #373): a drive with no answer that a taxi or other drive keeps out of a silence the car stood in, also one an own-car answer opened (SEG-12 b). */
+    /** D-94 (issue #373), D-96 (issue #376: one that waits outside dashcam time): a drive with no answer that a taxi or other drive keeps out of a silence the car stood in, also one an own-car answer opened (SEG-12 b). */
     const keptOut = (h: Halt, s: Silence, a: TimeRange): boolean =>
-      !carMoved(s) && !answerFor(a) && runsAt(h, s, a).some((r) => s.verdict === 'moved' || !answerApplies(r)) && sharesTaxi(s, a);
+      !carMoved(s) && !answerFor(a) && runsAt(h, s, a).some((r) => s.verdict === 'moved' || !answerApplies(r)) && (waitsOutside.has(a) || sharesTaxi(s, a));
     const joins = (h: Halt, s: Silence, a: TimeRange, r: TimeRange): boolean => {
       const d = answerFor(a);
       if (!d) return !keptOut(h, s, a);

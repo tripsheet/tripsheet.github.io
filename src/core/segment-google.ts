@@ -721,8 +721,11 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
       if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting) {
         // Q1 (D-37): the same mode back to back with no visit between is one trip.
         last.parts = tileParts([...last.parts, ...trip.parts]);
-        last.end = trip.end; last.to = trip.to; last.activities.push(...trip.activities);
-        last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
+        last.end = trip.end; last.to = trip.to;
+        if (c.idx < 0 || !last.activities.includes(c.idx)) { // a second piece of one drive (around a disputed one) adds its distance once
+          last.activities.push(...trip.activities);
+          last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
+        }
         last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
         last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
         if (trip.kept) last.kept = true;

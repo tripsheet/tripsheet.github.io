@@ -997,6 +997,11 @@ describe('rule details', () => {
     expect(built('a disputed taxi inside a drive with no answer')).toEqual([['drive', at(0), at(60), W]]);
     // The run the camera recorded keeps its miles; the drive waits on both sides of a camera file.
     expect(built('past a run at the edge of the camera record')).toEqual([['drive', at(0), at(10), null], ['drive', at(10), at(11), W], ['taxi', at(11), at(20), null], ['drive', at(20), at(30), W]]);
+    // Nor does it extend a run back over a silence the car stood in, where only an own-car answer about another drive gives it that time.
+    expect(built('a silence before the last run, a taxi past the camera')).toEqual([['drive', at(0), at(10), null], ['drive', at(14), at(19), null], ['drive', at(19), at(45), W], ['taxi', at(45), at(55), null], ['drive', at(55), at(60), W]]);
+    expect(built('own car opens the silence before the last run, a taxi past the camera')).toEqual([['drive', at(0), at(19), null], ['drive', at(19), at(45), W], ['taxi', at(45), at(55), null], ['drive', at(55), at(60), W]]);
+    // Its distance counts once when a disputed drive cuts it in two.
+    expect(trips(items('a disputed taxi inside a drive with no answer'))[0]!.activities).toEqual([0, 1, 2]);
     expect(built('a taxi before a camera file, the drive goes on past it').filter((t) => t[3] === null)).toEqual([['taxi', at(-20), at(-10), null], ['drive', at(2), at(12), null]]);
   });
 
