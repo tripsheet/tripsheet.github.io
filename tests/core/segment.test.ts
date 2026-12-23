@@ -1029,6 +1029,29 @@ describe('rule details', () => {
     }
   });
 
+  it('SEG-12 b: an own-car drive over a run that opens a silence disputes a different answer there (D-90, issue #360)', () => {
+    const items = (name: string) => run('SEG-12-standing-drive', `${name} (issue #360)`);
+    const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end, t.awaiting]);
+    const asked = (name: string) => items(name).flatMap((i) => i.reviews.flatMap((r) => (r.rule === 'SEG-12' && r.about?.kind === 'drives' ? [[i.kind, i.start, r.about.value.answer]] : [])));
+    // Neither answer counts; the run stays the car's drive, and both items are on the stop that holds the silence.
+    for (const where of ['in', 'around']) {
+      const name = `own car over a run and a silence the car stood in, a taxi ${where} the silence`;
+      expect(built(name), name).toEqual([['drive', at(0), at(10), null]]);
+      expect(asked(name), name).toEqual([['stop', at(10), 'own_car'], ['stop', at(10), 'taxi']]);
+    }
+    // No shared time where the longer drive counts, or the same answer: nothing is disputed.
+    expect(built('own car over a run and a silence the car stood in, a taxi over the standing before it')).toEqual([['drive', at(0), at(10), null], ['taxi', at(12), at(18), null], ['drive', at(20), at(30), null]]);
+    expect(built('own car over a run and a silence the car stood in, a second own car drive in it')).toEqual([['drive', at(0), at(10), null], ['drive', at(20), at(30), null]]);
+    // D-91: from before the camera's record the longer drive waits there, and its item is on it.
+    const edge = 'own car from before the camera over a run and a silence the car stood in, a taxi in it';
+    expect(built(edge)).toEqual([['drive', at(-20), at(0), 'SEG-12'], ['drive', at(0), at(10), null]]);
+    expect(asked(edge)).toEqual([['trip', at(-20), 'own_car'], ['stop', at(10), 'taxi']]);
+    // At an open side the disputed drive does not extend the run either.
+    const open = 'own car from a run into its open silence, a taxi in it';
+    expect(built(open)).toEqual([['drive', at(0), at(20), null]]);
+    expect(asked(open)).toEqual([['stop', at(20), 'own_car'], ['stop', at(20), 'taxi']]);
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);
