@@ -4281,6 +4281,141 @@
    ],
    "expect": "S T S T S",
    "reviews": []
+  },
+  {
+   "name": "a taxi over two runs, another drive takes the time past the camera (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 41,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      41
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      39,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "two taxis over two runs, a drive with no answer in the silence between (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 8,
+     "east": 4800
+    },
+    {
+     "off": 12
+    },
+    {
+     "drive": 8,
+     "east": 4800
+    }
+   ],
+   "drives": [
+    {
+     "start": 3,
+     "end": 33,
+     "answer": "taxi"
+    },
+    {
+     "start": 21,
+     "end": 48,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      3,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      21,
+      48
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      9,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
   }
  ]
 }

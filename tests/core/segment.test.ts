@@ -1093,6 +1093,9 @@ describe('rule details', () => {
     // An answer that applies to the run still extends it.
     expect(built('open silence after a run, a taxi over the run')).toEqual([['taxi', at(0), at(30), null]]);
     expect(built('open silence between two runs, a taxi from the last minute of one over the other')).toEqual([['drive', at(0), at(10), 6], ['taxi', at(10), at(40), null]]);
+    // Whether the answer applies is decided by the trips outside dashcam time, not by where its drive reaches.
+    expect(built('a taxi over two runs, another drive takes the time past the camera').map((t) => t.slice(0, 3))).toEqual([['taxi', at(0), at(40)], ['drive', at(40), at(60)]]);
+    expect(built('two taxis over two runs, a drive with no answer in the silence between')).toEqual([['taxi', at(0), at(20), null], ['drive', at(20), at(28), 4.8], ['taxi', at(28), at(48), null]]);
   });
 
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
