@@ -11,7 +11,7 @@ import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
 import { answerDates, checkRange, covers, extendPeriods, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
-import { haversineMeters } from '../core/geo';
+import { haversineMeters, type LatLng } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
 import type { Registry } from '../core/venues';
 import type { Evidence, Item, Review } from '../core/segment';
@@ -250,6 +250,27 @@ function sameHome(stored: readonly StoredRow[], home: PlaceLabel): StoredRow[] {
   });
 }
 
+/**
+ * STO-02 (issue #297): the two answers of a LOC-01 or FLX-02 question are of different kinds, so saving one does not replace the
+ * other by its key; the stored answers to delete, so the latest one wins. LOC-01: a home label and "not my home" within 150 m.
+ * FLX-02: a mark and "No, not a Flex block" of the same range.
+ */
+function opposites(stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): StoredRow[] {
+  const homes = put.filter((p) => p.kind === 'labels' && p.value.kind === 'home').map((p) => (p.value as unknown as PlaceLabel).center);
+  const notHomes = put.filter((p) => p.kind === 'notHome').map((p) => p.value as unknown as LatLng);
+  const near = (places: readonly LatLng[], at: LatLng): boolean => places.some((p) => haversineMeters(p, at) <= HOME_RADIUS_METERS);
+  const isNoFlex = (kind: AnswerKind, v: unknown): boolean => kind === 'kept' && (v as KeptAnswer).rule === 'FLX-02';
+  const range = (v: unknown): string => answerKey('flexMarks', v as AnswerTypes['flexMarks']);
+  const marks = new Set(put.filter((p) => p.kind === 'flexMarks').map((p) => range(p.value)));
+  const noFlex = new Set(put.filter((p) => isNoFlex(p.kind, p.value)).map((p) => range(p.value)));
+  return stored.filter((s) => {
+    if (s.kind === 'notHome') return near(homes, s.value as LatLng);
+    if (s.kind === 'labels') return (s.value as PlaceLabel).kind === 'home' && near(notHomes, (s.value as PlaceLabel).center);
+    if (s.kind === 'flexMarks') return noFlex.has(range(s.value));
+    return isNoFlex(s.kind, s.value) && marks.has(range(s.value));
+  });
+}
+
 /** Design 0027, section 5: every open review item with its day, offers and approve, the stored answers and the weekly counts. */
 export function buildQueue(input: QueueInput): QueueIndex {
   const { items, days } = input;
@@ -421,6 +442,7 @@ export async function applyAnswer(
     if (same.length > 0) p.value = { ...p.value, id: same[0]!.key };
     return same;
   });
+  const replacedOpposites = opposites(readAnswers(vault, ['labels', 'notHome', 'flexMarks', 'kept']), put);
   const remove = req.remove.map((r: unknown): { kind: AnswerKind; key: string } => {
     // DIST-09: a road answer is removed here (Undo, Keep the current distance) and only stored by acceptRoad (src/worker/road.ts).
     if (!isObject(r) || !(written(r.kind) || r.kind === 'roads') || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
@@ -482,7 +504,7 @@ export async function applyAnswer(
   const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
-    for (const r of [...remove, ...exclusive, ...replacedHomes]) deleteAnswer(vault, r.kind, r.key);
+    for (const r of [...remove, ...exclusive, ...replacedHomes, ...replacedOpposites]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13 (D-52, design 0027 Q3): a new category answer replaces the stored one of its own trip and every lost one it overlaps,
     // never an answer that still matches another trip; all deletes run before any put.
     const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });
