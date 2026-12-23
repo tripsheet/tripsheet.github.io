@@ -6358,9 +6358,77 @@
      ]
     }
    ],
-   "expect": "S T S",
+   "expect": "S T S T S",
    "reviews": [
-    "REV-07"
+    "DIST-06",
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car in a moved silence under a longer taxi into a run (issue #393)",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 22,
+     "end": 38,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
    ]
   },
   {

@@ -553,18 +553,22 @@ function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: Tim
   });
   const out = new Set<DriveAnswer>(), onRun = new Set<DriveAnswer>(), bothOnRun = new Set<DriveAnswer>(), where = new Map<DriveAnswer, number>(), standing = new Set<DriveAnswer>();
   // Issue #384: an own-car drive over no run that shares time in dashcam time with the other drive, over recorded standing or in a
-  // silence, other than one the car moved across that cuts off neither drive (there SEG-13 decides).
-  // Returns where that shared time starts.
-  const sharesHalt = (x: (typeof timed)[number], y: (typeof timed)[number]): number | undefined => ranges.flatMap(({ D, sils }) => x.time.flatMap((t) => {
-    const s = Math.max(t.start, y.a.start, D.start), e = Math.min(t.end, y.a.end, D.end);
-    return e > s && !sils.some(({ s: g }) => s >= g.start && e <= g.end && carMoved(g) && !cutOff(g, x.a) && !cutOff(g, y.a)) ? [s] : [];
-  })).sort((p, q) => p - q)[0];
+  // silence, also one the car moved across that cuts off neither drive: there the move is the car's own, in review (D-99, issue #393).
+  // Returns where that shared time starts, and whether all of it lies in such moved silences.
+  const sharesHalt = (x: (typeof timed)[number], y: (typeof timed)[number]): { at: number; moved: boolean } | undefined => {
+    const shared = ranges.flatMap(({ D, sils }) => x.time.flatMap((t) => {
+      const s = Math.max(t.start, y.a.start, D.start), e = Math.min(t.end, y.a.end, D.end);
+      return e > s ? [{ at: s, moved: sils.some(({ s: g }) => s >= g.start && e <= g.end && carMoved(g) && !cutOff(g, x.a) && !cutOff(g, y.a)) }] : [];
+    }));
+    return shared.length === 0 ? undefined : { at: Math.min(...shared.map((p) => p.at)), moved: shared.every((p) => p.moved) };
+  };
   for (const x of timed) for (const y of timed) {
     if (!y.overRun || y.answer.answer === 'own_car') continue;
     const opened = x.opened.filter((s) => s.start < y.a.end && s.end > y.a.start).map((s) => Math.max(s.start, y.a.start))[0];
-    const at = opened ?? (x.answer.answer === 'own_car' && !x.overRun ? sharesHalt(x, y) : undefined);
+    const halt = opened === undefined && x.answer.answer === 'own_car' && !x.overRun ? sharesHalt(x, y) : undefined;
+    const at = opened ?? halt?.at;
     if (at === undefined) continue;
-    if (opened === undefined) standing.add(x.answer).add(y.answer);
+    if (halt && !halt.moved) standing.add(x.answer).add(y.answer);
     out.add(x.answer); onRun.add(y.answer);
     if (!((where.get(y.answer) ?? Infinity) <= at)) where.set(y.answer, at);
     if (x.overRun) bothOnRun.add(y.answer);
@@ -581,7 +585,11 @@ function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: Tim
   return { disputed: out, onRun, bothOnRun, where, standing };
 }
 
-interface Block { kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence; /** SRC-07 (issue #322): a silence's items built as if no file question were open; absent when none reaches it. */ settled?: WItem[] }
+interface Block {
+  kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence;
+  /** SRC-07 (issue #322): a silence's items built as if no file question were open; absent when none reaches it. */ settled?: WItem[];
+  /** SEG-13 d (D-99, issue #393): a disputed answer is about the move across this silence, so a run of another mode next to it does not take the move. */ disputedMove?: boolean;
+}
 
 const isDriveTrip = (i: WItem): i is WTrip => i.kind === 'trip' && i.mode === 'drive';
 
@@ -934,7 +942,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         const sil = overRun ? sils.map(({ s }) => s).find((s) => opens(s, a)) : silenceOf(a);
         if (overRun && !(sil && differs)) continue;
         if (differs) {
-          if (!asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, true) });
+          if (!asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, !(sil && carMoved(sil) && a.start >= sil.start && a.end <= sil.end)) }); // D-99: no standing in a move
           continue;
         }
         if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b); a disputed answer above is asked about all the same
@@ -1041,7 +1049,9 @@ export function buildTimeline(input: BuildInput): Timeline {
             return items;
           };
           const settled = first && inPending(ctx, p) ? google(settledCtx(ctx)) : null;
-          blocks.push({ kind: first ? 'silence' : 'answered', start: p.start, end: p.end, items: google(ctx), ...(first ? { silence: first } : {}), ...(settled ? { settled } : {}) });
+          // D-99 (issue #393): a disputed answer about a drive over the move leaves the move the car's own (SEG-13 d).
+          const disputedMove = first !== undefined && carMoved(first) && driveActs.some(({ a }) => isDisputed(a) && a.start < first.end && a.end > first.start && !cutOff(first, a));
+          blocks.push({ kind: first ? 'silence' : 'answered', start: p.start, end: p.end, items: google(ctx), ...(first ? { silence: first } : {}), ...(settled ? { settled } : {}), ...(disputedMove ? { disputedMove } : {}) });
           firstPiece = false;
           haltId = haltCounter++;
           continue;
@@ -1330,7 +1340,9 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
         const pl = posOf(prev, 'prev'), pr = posOf(next, 'next');
         // SEG-13 c, D-43: a side is open when its neighbor is a trip; the movement next to it belongs to that trip
         // (the hole rule below), so SEG-13 d's DIST-06 drive is made only between two stops.
-        const openL = prev?.kind === 'trip', openR = next?.kind === 'trip';
+        // D-99 (issue #393): where a disputed answer is about the move, a run of another mode (REV-07 c) keeps its own time and the move is this drive.
+        const takes = (t: WItem | undefined): boolean => t?.kind === 'trip' && !(block.disputedMove && t.mode !== 'drive');
+        const openL = takes(prev), openR = takes(next);
         if (stops.length === 0) {
           if (openL || openR) items = [];
           else if (pl && pr) {
