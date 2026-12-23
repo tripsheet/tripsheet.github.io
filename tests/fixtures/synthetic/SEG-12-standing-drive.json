@@ -1062,7 +1062,7 @@
    ]
   },
   {
-   "name": "a drive that joined the run covers a disputed one (issue #345)",
+   "name": "a drive with no answer from the run covers a disputed one (issue #345)",
    "car": [
     {
      "drive": 20,
@@ -1136,7 +1136,7 @@
    "reviews": [
     "SEG-12",
     "SEG-12",
-    "DIST-07"
+    "SEG-12"
    ]
   },
   {
@@ -2689,7 +2689,7 @@
    ]
   },
   {
-   "name": "drives with no answer join two runs, two disputed answers under them (issue #346)",
+   "name": "drives with no answer from two runs, two disputed answers under them (issue #346)",
    "carStart": 0,
    "car": [
     {
@@ -2774,9 +2774,10 @@
      ]
     }
    ],
-   "expect": "S T S",
+   "expect": "S T S T S",
    "reviews": [
     "DIST-07",
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -4415,6 +4416,485 @@
    "expect": "S T S T S T S",
    "reviews": [
     "REV-07"
+   ]
+  },
+  {
+   "name": "a taxi from the run's last minute, a drive with no answer from the run (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 9,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      9,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi inside the silence, a drive with no answer from the run (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 25,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi inside the silence, a drive with no answer into the next run (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 25,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      11,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi inside the silence, a drive with no answer over the next run past the camera (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 25,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      11,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "another vehicle inside the silence, a drive with no answer from the run (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 25,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi after the drive with no answer from the run (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 28,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      22,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "a taxi over the run and the drive with no answer (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 25,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "own car opens the silence after the taxi, a drive with no answer from the run (issue #373)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 20,
+     "answer": "taxi"
+    },
+    {
+     "start": 20,
+     "end": 28,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      7,
+      21
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-12"
    ]
   }
  ]
