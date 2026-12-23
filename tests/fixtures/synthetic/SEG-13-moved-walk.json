@@ -519,6 +519,496 @@
    ],
    "expect": "S T S T S",
    "reviews": []
+  },
+  {
+   "name": "lunch on foot, then a drive from 200 m off",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 100,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      80
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      80,
+      98
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ]
+    },
+    {
+     "visit": [
+      98,
+      100
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      102,
+      110
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a walk far past the camera's place",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 100,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1300,
+      0
+     ]
+    },
+    {
+     "walk": [
+      45,
+      60
+     ],
+     "from": [
+      1300,
+      0
+     ],
+     "to": [
+      2800,
+      0
+     ]
+    },
+    {
+     "visit": [
+      60,
+      90
+     ],
+     "at": [
+      2800,
+      0
+     ]
+    },
+    {
+     "walk": [
+      90,
+      105
+     ],
+     "from": [
+      2800,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      105,
+      129
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a gap drive reached the camera's place, then a walk",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 70,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      36,
+      40
+     ],
+     "at": [
+      600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      46,
+      50
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      50,
+      56
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      1900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      56,
+      70
+     ],
+     "at": [
+      1900,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a foot delivery and back",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      51,
+      57
+     ],
+     "from": [
+      600,
+      0
+     ],
+     "to": [
+      900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      57,
+      59
+     ],
+     "at": [
+      900,
+      0
+     ]
+    },
+    {
+     "walk": [
+      59,
+      66
+     ],
+     "from": [
+      900,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a walk, a visit, then a gap",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      50,
+      57
+     ],
+     "from": [
+      600,
+      0
+     ],
+     "to": [
+      900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      57,
+      60
+     ],
+     "at": [
+      900,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a pickup after the camera went silent",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      35,
+      45
+     ],
+     "from": [
+      700,
+      0
+     ],
+     "to": [
+      800,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      60
+     ],
+     "from": [
+      800,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 33,
+     "delivery": 80
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a delivery before the camera woke up",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      55,
+      66
+     ],
+     "from": [
+      600,
+      0
+     ],
+     "to": [
+      700,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 10,
+     "delivery": 68
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }

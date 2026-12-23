@@ -1031,7 +1031,7 @@ describe('rule details', () => {
     expect(seen('1.5 km, a walk, then a drive from 800 m on')).toEqual([['drive', at(30), at(45), 800], ['drive', at(50), at(60), 700]]);
     // The Google visit merged into the camera's stop before the silence; the gap after it is the way there.
     expect(seen("1.5 km, a visit at the camera's next place before the drive")[0]).toEqual(['drive', at(50), at(62), 1500]);
-    expect(seen('1.5 km, a walk of 850 m, then a visit 50 m short')).toEqual([['drive', at(35), at(42), 600], ['drive', at(42), at(54), 850], ['other', at(57), at(70), null]]);
+    expect(seen('1.5 km, a walk of 850 m, then a visit 50 m short')).toEqual([['drive', at(35), at(42), 600], ['drive', at(42), at(54), 850], ['drive', at(57), at(70), 50]]);
     // Next to a run the camera's place is the run's fix.
     expect(seen('1.5 km, a drive of 600 m, a walk, then the car drives')).toEqual([['drive', at(40), at(50), 600], ['drive', at(55), at(70), 900], ['drive', at(70), at(75), 2000]]);
     expect(seen('the car drives, then 1.5 km, a walk and a drive from 800 m on')).toEqual([['drive', at(20), at(30), 2000], ['drive', at(30), at(45), 800], ['drive', at(50), at(60), 700]]);
@@ -1046,6 +1046,23 @@ describe('rule details', () => {
     expect(home.map((t) => [t.mode, t.reviews.map((r) => r.rule)])).toEqual([['drive', []], ['walk', ['SEG-03']]]);
     // The user's own answer stays.
     expect(modes('1.5 km, a drive of 600 m, then a taxi')).toEqual(['drive', 'taxi']);
+  });
+
+  it('SEG-13 d: only the way the car is missing becomes a drive, never a walk longer than it (issue #336)', () => {
+    const km = (name: string) => trips(run('SEG-13-moved-walk', name)).map((t) => (t.mode === 'drive' ? Math.round(t.distance!.value) : t.mode));
+    expect(km('lunch on foot, then a drive from 200 m off')).toEqual(['walk', 'walk', 200, 1300]);
+    expect(km("a walk far past the camera's place")).toEqual([1300, 'walk', 'walk']);
+    expect(km("a gap drive reached the camera's place, then a walk")).toEqual([600, 900, 'walk', 'other']);
+    // The whole way, 900 m, over the stop between.
+    expect(km('a foot delivery and back')).toEqual([600, 300, 600]);
+    expect(km('a walk, a visit, then a gap')).toEqual([600, 300, 600]);
+  });
+
+  it("SEG-13 d: the new drive leaves the camera's stop its order events (issue #336)", () => {
+    const first = run('SEG-13-moved-walk', 'a pickup after the camera went silent');
+    expect(stops(first)[0]).toMatchObject({ end: at(33), events: [{ kind: 'pickup' }] });
+    const last = run('SEG-13-moved-walk', 'a delivery before the camera woke up');
+    expect(stops(last).at(-1)).toMatchObject({ start: at(68), events: [{ kind: 'delivery' }] });
   });
 
   it('SEG-13 b: the trip starts at Google departure on an open side', () => {
