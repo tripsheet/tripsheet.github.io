@@ -497,6 +497,9 @@ function rangeSilences(fx: readonly TimedPoint[], D: DashRange, runs: readonly R
   return out;
 }
 
+/** SEG-12: an answer that could be about this drive: both ends lie within 2 min of the drive's. */
+const isAnswerOf = (d: TimeRange, a: TimeRange): boolean => Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS;
+
 /** SEG-12 b: an own-car answer on this drive opens the silence: the car did not move across it, and it does not cut the drive off. */
 const opens = (s: Silence, a: TimeRange): boolean => !carMoved(s) && a.start < s.end && a.end > s.start && !cutOff(s, a);
 
@@ -728,13 +731,26 @@ export function buildTimeline(input: BuildInput): Timeline {
       departures.set(s, { at, last: a, vertex, why, known });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
-    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364).
-    const joins = (a: TimeRange): boolean => { const d = answerFor(a); return !d || !(disputed.has(d) || onRun.has(d)); };
+    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364). A taxi or other
+    // drive joins only a run that gets its answer, so its time never counts as the car's (issue #370).
+    /** SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer about a run: the latest whose drive the run overlaps by more than 2 min. */
+    const toldOf = (r: TimeRange): DriveAnswer | undefined =>
+      answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
+    /** The answer's drive also has time the dashcam does not build: its answer stays there and the run stays the car's (`used` below). */
+    const reachesOut = (d: DriveAnswer): boolean => facts.activities.some((a) => isAnswerOf(d, a) && (a.start < lo2 || a.end > hi2));
+    const joins = (a: TimeRange, r: TimeRange): boolean => {
+      const d = answerFor(a);
+      if (!d) return true;
+      if (disputed.has(d) || onRun.has(d)) return false;
+      if (d.answer === 'own_car') return true;
+      const told = toldOf(r);
+      return told?.answer === d.answer && !reachesOut(told);
+    };
     halts.forEach((h, hi3) => {
       for (const { s } of haltSils[hi3]!) {
         if (s.verdict !== 'not_moved') continue;
-        if (s.open[0] && h.prev) for (const { a } of driveActs) if (joins(a) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
-        if (s.open[1] && h.next) for (const { a } of driveActs) if (joins(a) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
+        if (s.open[0] && h.prev) for (const { a } of driveActs) if (joins(a, h.prev) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
+        if (s.open[1] && h.next) for (const { a } of driveActs) if (joins(a, h.next) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
         // SEG-13 b on both sides: edge drives that meet or cross make both runs and the silence one trip.
         if (h.prev && h.next && h.prev.extEnd >= h.next.extStart) h.next.extStart = h.prev.extEnd;
       }
@@ -754,8 +770,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (r.meters < RUN_MIN_METERS) trip.evidence.push(evidence('SEG-11', `kept though under ${distanceText(RUN_MIN_METERS)}: the car moved ${distanceText(haversineMeters(fx[r.first - 1] ?? fx[r.first]!, fx[r.first]!))} across the silence`));
       }
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
-      // SEG-12, REV-07 (c) (design 0019 Q2): a taxi or other answer whose drive this run overlaps by more than 2 min; applied below.
-      const told = answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
+      const told = toldOf(r); // applied below
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
@@ -1046,7 +1061,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (it.kind !== 'trip' || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
       for (const idx of it.activities) { // every answer that could match the activity, whichever of them applied
         const a = facts.activities[idx]!;
-        for (const d of answers.drives) if (Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS) used.add(d);
+        for (const d of answers.drives) if (isAnswerOf(d, a)) used.add(d);
       }
     }
   }

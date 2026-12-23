@@ -1081,6 +1081,20 @@ describe('rule details', () => {
     expect(built('a taxi over a run that ends before the silence own car opens')).toEqual([['taxi', at(0), at(10)], ['drive', at(20), at(30)]]);
   });
 
+  it('SEG-13 b: a taxi answer that does not apply to a run does not extend it over a silence as car miles (D-47, issue #370)', () => {
+    const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #370)`)).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 100) / 10]);
+    // The run keeps its own 6 km; the silence stays the stop's.
+    expect(built('open silence after a run, a taxi from its last minute')).toEqual([['drive', at(0), at(10), 6]]);
+    expect(built('open silence after a run, a taxi from before the camera')).toEqual([['taxi', at(-20), at(0), null], ['drive', at(0), at(10), 6]]);
+    expect(built('open silence before a run, a taxi into its first minute')).toEqual([['drive', at(30), at(40), 6]]);
+    expect(built('open silence before a run, a taxi past the camera')).toEqual([['drive', at(30), at(40), 6], ['taxi', at(40), at(75), null]]);
+    // The latest answer about the run reaches past the camera, so neither taxi applies to the run.
+    expect(built('open silence before a run, a taxi into the run and a later one past the camera')).toEqual([['drive', at(30), at(40), 6], ['taxi', at(40), at(75), null]]);
+    // An answer that applies to the run still extends it.
+    expect(built('open silence after a run, a taxi over the run')).toEqual([['taxi', at(0), at(30), null]]);
+    expect(built('open silence between two runs, a taxi from the last minute of one over the other')).toEqual([['drive', at(0), at(10), 6], ['taxi', at(10), at(40), null]]);
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);
