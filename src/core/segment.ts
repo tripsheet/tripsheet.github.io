@@ -478,7 +478,7 @@ const disputeReview = (given: DriveAnswer, standing: boolean): Review => ({
 
 /** SEG-12 (D-47, issue #366): a taxi or other answer that covers half of a run or less and has time outside dashcam time: not applied to the run, and shown there. */
 const partReview = (given: DriveAnswer): Review => ({
-  rule: 'SEG-12', question: `You said this was ${given.answer === 'taxi' ? 'a taxi' : 'another vehicle'}, but that covers only part of a longer drive the camera recorded. Your answer is not applied to the recorded drive, which stays your car's and waits here. If the answer is wrong, change it or undo it here.`,
+  rule: 'SEG-12', question: `You said this was ${given.answer === 'taxi' ? 'a taxi' : 'another vehicle'}, but that covers only part of a longer drive the camera recorded. Your answer is not applied to the recorded drive, which stays your car's and waits here. If your answer is right, there is nothing to do for now; if it is wrong, change it or undo it here.`,
   key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given },
 });
 
@@ -793,17 +793,16 @@ export function buildTimeline(input: BuildInput): Timeline {
     const shared = (d: TimeRange, r: TimeRange): number => Math.min(d.end, r.end) - Math.max(d.start, r.start);
     /** The undisputed taxi or other answers whose drive a run overlaps by more than 2 min, in save order. */
     const about = (r: TimeRange): DriveAnswer[] => answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && shared(d, r) > ANSWER_TOLERANCE_MS);
+    /** An own-car answer covers more of the run than this one (issue #367). */
+    const outweighed = (d: DriveAnswer, r: TimeRange): boolean => answers.drives.some((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > shared(d, r));
     /**
      * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it. One that also has a trip
-     * outside dashcam time must cover more than half of the run (issue #366), unless an own-car answer about the run differs (D-93).
+     * outside dashcam time must cover more than half of the run, and no less than an own-car answer (issue #366), except under D-93.
      */
-    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => !used.has(d) || onRun.has(d) || 2 * shared(d, r) > r.end - r.start).at(-1);
+    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => !used.has(d) || onRun.has(d) || (2 * shared(d, r) > r.end - r.start && !outweighed(d, r))).at(-1);
     const answerApplies = (r: TimeRange): boolean => toldOf(r) !== undefined;
-    /** Issue #366: an answer that applies to no more than its time outside dashcam time, though it covers part of the run; none where an own-car answer covers more of the run (issue #367). */
-    const partOf = (r: TimeRange): DriveAnswer | undefined => {
-      const d = toldOf(r) === undefined ? about(r).at(-1) : undefined;
-      return d && answers.drives.some((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > shared(d, r)) ? undefined : d;
-    };
+    /** Issue #366: where no answer applies to the run, the answers that cover part of it and apply only to their time outside dashcam time. */
+    const partsOf = (r: TimeRange): DriveAnswer[] => (answerApplies(r) ? [] : about(r).filter((d) => !outweighed(d, r)));
     /** D-94: a drive answered taxi or other, disputed or not, has some of the time this drive would take in the silence (never before SEG-13 e's departure). */
     const sharesTaxi = (s: Silence, a: TimeRange): boolean => {
       const from = Math.max(a.start, s.start, departures.get(s)?.at ?? s.start), to = Math.min(a.end, s.end);
@@ -846,8 +845,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
       const told = toldOf(r); // applied below
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
-      const part = partOf(r);
-      if (part !== undefined) {
+      for (const part of partsOf(r)) {
         trip.confidence = Math.min(trip.confidence, REVIEW_CONFIDENCE);
         trip.reviews.push(partReview(part));
       }

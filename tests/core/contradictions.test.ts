@@ -66,6 +66,9 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     const part = 'a taxi from the last part of a run, on past the end of the record';
     expect(built(cameraFile, part)).toEqual([['drive', at(20), at(40), true, ['SEG-12 taxi']], past]);
     expect(built(cameraFile, `${part}, own car over the rest`)).toEqual([['drive', at(20), at(40), true, []], past]);
+    expect(built(cameraFile, 'a taxi over most of a run, on past the end of the record, own car over all of it')).toEqual([['drive', at(20), at(40), true, []], past]);
+    // Each answer is weighed on its own: the 18 min taxi is asked about, whatever the later answers are.
+    expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['drive', at(0), at(40), true, ['SEG-12 taxi']], past]);
     // D-93: while an own-car answer differs, a run the taxi reaches stays a taxi, however little of it the taxi covers.
     expect(built(cameraFile, 'a taxi from before the record over one run and the first part of the next, an own car drive shares the silence between').map((t) => t.slice(0, 3)))
       .toEqual([['taxi', at(-20), at(0)], ['taxi', at(0), at(10)], ['taxi', at(26), at(36)]]);

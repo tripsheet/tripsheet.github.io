@@ -926,6 +926,132 @@
      "answer": "taxi"
     }
    ]
+  },
+  {
+   "name": "a taxi over most of a run, on past the end of the record, own car over all of it",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      27,
+      75
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 27,
+     "end": 75,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "a run with a taxi from before the record, own car in the middle and a taxi past the record",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 40,
+     "east": 24000
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -30,
+      18
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      18,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      32,
+      75
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -30,
+     "end": 18,
+     "answer": "taxi"
+    },
+    {
+     "start": 18,
+     "end": 28,
+     "answer": "own_car"
+    },
+    {
+     "start": 32,
+     "end": 75,
+     "answer": "taxi"
+    }
+   ]
   }
  ]
 }
