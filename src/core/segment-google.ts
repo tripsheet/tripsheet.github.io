@@ -26,7 +26,7 @@ const GAP_MOVE_MS = 60_000;
 const HOLE_MS = 60_000;
 const GAP_DRIVE_METERS = 800;
 /** SEG-04 */
-const MERGE_DRIVE_METERS = 20;
+export const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
 const MERGE_STOP_METERS = 800;
 const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
@@ -55,6 +55,9 @@ const ANSWER_TOLERANCE_MS = 2 * MINUTE_MS;
 const GOOGLE_CONFIDENCE = 0.8;
 const REVIEW_CONFIDENCE = 0.5;
 const POSITION_CONFIDENCE = 0.7;
+
+/** SEG-12 (D-96, issue #376): asked about a drive with no answer that overlaps one answered taxi or other where the camera recorded nothing. */
+export const BESIDE_TAXI_QUESTION = 'Google shows this drive at the same time as one you answered as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?';
 
 export interface GoogleCtx {
   facts: TimelineFacts;
@@ -95,6 +98,8 @@ export interface RangeSpec {
   awaiting: ReadonlySet<number>;
   /** SEG-12 (D-90, issue #349): activities (by index) whose answer an overlapping drive's answer disputes: the drive waits as if not answered; the build asks. */
   disputed?: ReadonlySet<number>;
+  /** SEG-12 (D-96, issue #376): activities (by index) with no answer that share time outside the camera's record with a drive answered taxi or other: the drive waits. */
+  besideTaxi?: ReadonlySet<number>;
   /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
   kept?: ReadonlySet<number>;
   /** SEG-12 b, c (issue #344): drives (by index) that are not built in this range: the car stood by the camera's fixes and the user has not said they happened. */
@@ -619,10 +624,10 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const pts = pointsIn(facts.points, rs, re);
   const answerFor = (a: Activity) => driveAnswer(ctx.drives, a);
 
-  // SEG-12 (D-91): over the time of a disputed drive an answered drive wins, and one with no answer never counts instead of it.
-  const disputedActs = [...(spec.disputed ?? [])].map((i) => facts.activities[i]!);
-  const driveRank = (a: Activity, disputed: boolean, answered: boolean): number =>
-    disputed ? 2.5 : !answered && disputedActs.some((d) => d.start < a.end && d.end > a.start) ? 2.4 : 3;
+  // SEG-12 (D-91, D-96): over the time of a disputed drive, or of one that waits beside a taxi, an answered drive wins, and one with no answer never counts instead of it.
+  const waitingActs = [...(spec.disputed ?? []), ...(spec.besideTaxi ?? [])].map((i) => facts.activities[i]!);
+  const driveRank = (a: Activity, idx: number, disputed: boolean, answered: boolean): number =>
+    disputed ? 2.5 : spec.besideTaxi?.has(idx) ? 2.45 : !answered && waitingActs.some((d) => d.start < a.end && d.end > a.start) ? 2.4 : 3;
 
   // Clip the facts.
   const cands: Cand[] = [];
@@ -640,7 +645,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const c: ActC = {
       kind: 'act', idx, start: s, end: e, from: a.from, to: a.to, mode, noMode: a.mode === null, lost: false,
       meters: whole ? googleMeters(a, facts.points, a.from, a.to) : null,
-      prio: drive ? driveRank(a, disputed, ans !== undefined) : 1, awaiting: disputed || (drive && spec.awaiting.has(idx) && !ans), ownCar: ans?.answer === 'own_car',
+      prio: drive ? driveRank(a, idx, disputed, ans !== undefined) : 1, awaiting: disputed || (drive && (spec.awaiting.has(idx) || spec.besideTaxi?.has(idx) === true) && !ans), ownCar: ans?.answer === 'own_car',
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);
@@ -710,15 +715,18 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     }
     const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
-    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
+    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: spec.besideTaxi?.has(c.idx) ? BESIDE_TAXI_QUESTION : 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
       if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting) {
         // Q1 (D-37): the same mode back to back with no visit between is one trip.
         last.parts = tileParts([...last.parts, ...trip.parts]);
-        last.end = trip.end; last.to = trip.to; last.activities.push(...trip.activities);
-        last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
-        last.reviews.push(...trip.reviews);
+        last.end = trip.end; last.to = trip.to;
+        if (c.idx < 0 || !last.activities.includes(c.idx)) { // a second piece of one drive (around a disputed one) adds its distance once
+          last.activities.push(...trip.activities);
+          last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
+        }
+        last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
         last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
         if (trip.kept) last.kept = true;
         continue;

@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, addVia, BESIDE_TAXI_QUESTION, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -707,8 +707,13 @@ export function buildTimeline(input: BuildInput): Timeline {
   else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
   // D-90 (issues #349, #355): outside the camera's record a drive with a disputed answer waits, so nothing else fills its time with miles.
   const disputedDrives = new Set(driveActs.filter(({ a }) => isDisputed(a)).map(({ idx }) => idx));
+  // D-96 (issue #376): a drive with no answer that shares time there with a drive answered taxi or other, disputed or not, waits on every date.
+  const taxis = driveActs.filter(({ a }) => { const d = answerFor(a); return d !== undefined && d.answer !== 'own_car'; });
+  const besideTaxi = new Set(driveActs.filter(({ a }) => !answerFor(a)
+    && taxis.some(({ a: t }) => rangesOut.some((r) => Math.max(a.start, t.start, r.start) < Math.min(a.end, t.end, r.end)))).map(({ idx }) => idx));
+  const waitsOutside = new Set<TimeRange>([...besideTaxi].map((i) => facts.activities[i]!));
   for (const r of rangesOut) {
-    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives }, ctx);
+    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives, besideTaxi }, ctx);
     for (const it of items) {
       if (it.kind !== 'trip') continue;
       for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
@@ -808,9 +813,9 @@ export function buildTimeline(input: BuildInput): Timeline {
     };
     /** The runs at the silence's open sides that this drive reaches. */
     const runsAt = (h: Halt, s: Silence, a: TimeRange): LiveRun[] => [s.open[0] ? h.prev : null, s.open[1] ? h.next : null].filter((r): r is LiveRun => r !== null && a.start < r.end && a.end > r.start);
-    /** D-94 (issue #373): a drive with no answer that a taxi or other drive keeps out of a silence the car stood in, also one an own-car answer opened (SEG-12 b). */
+    /** D-94 (issue #373), D-96 (issue #376: one that waits outside dashcam time): a drive with no answer that a taxi or other drive keeps out of a silence the car stood in, also one an own-car answer opened (SEG-12 b). */
     const keptOut = (h: Halt, s: Silence, a: TimeRange): boolean =>
-      !carMoved(s) && !answerFor(a) && runsAt(h, s, a).some((r) => s.verdict === 'moved' || !answerApplies(r)) && sharesTaxi(s, a);
+      !carMoved(s) && !answerFor(a) && runsAt(h, s, a).some((r) => s.verdict === 'moved' || !answerApplies(r)) && (waitsOutside.has(a) || sharesTaxi(s, a));
     const joins = (h: Halt, s: Silence, a: TimeRange, r: TimeRange): boolean => {
       const d = answerFor(a);
       if (!d) return !keptOut(h, s, a);
@@ -1149,6 +1154,13 @@ export function buildTimeline(input: BuildInput): Timeline {
     if (!on) continue;
     on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
     on.reviews.push(disputeReview(given, false));
+  }
+  // D-96 (issue #376): a drive whose whole time other drives took has no trip to ask on. One under 20 m is noise (SEG-04 a).
+  for (const idx of besideTaxi) {
+    const a = facts.activities[idx]!;
+    const asks = (q: Review): boolean => q.rule === 'SEG-12' && q.about === undefined && q.key.start === a.start && q.key.end === a.end;
+    if (unplaced.some(asks) || out.some((it) => it.reviews.some(asks)) || googleMeters(a, facts.points, a.from, a.to) < MERGE_DRIVE_METERS) continue;
+    unplaced.push({ rule: 'SEG-12', question: BESIDE_TAXI_QUESTION, key: { start: a.start, end: a.end } });
   }
   // SEG-12 (issue #346): one drive joined the runs on both sides of the halt, so a question in it goes to the nearest stop, never to the trip that counts.
   for (const review of unplaced) {
