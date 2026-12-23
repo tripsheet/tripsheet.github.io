@@ -1,13 +1,14 @@
 // STO-15 (design 0051): the texts of the advanced cleanup's check and result. Plain text; every number is ours, file names are untrusted
 // text and only ever placed in a string that React renders as text (CLAUDE.md rule 7).
 import type { CleanupChanges, YearFigures } from '../core/cleanup';
+import type { SourceKind } from '../storage/vault';
 import type { CleanupAction, CleanupSummary, Named } from '../worker/cleanup';
 import { confirmHistoryText } from './HistoryPanel';
 import { longDate, mi, plural, usd } from './reportText';
 
 export const bytesText = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
-const KIND_TEXT: Record<string, string> = { all: 'all data', timeline: 'Timeline data', doordash: 'DoorDash data', dashcam: 'dashcam data', sms: 'texts' };
+const KIND_TEXT: Record<'all' | SourceKind, string> = { all: 'all data', timeline: 'Timeline data', doordash: 'DoorDash data', dashcam: 'dashcam data', sms: 'texts', card: 'card statements', gpay: 'Google Pay data' };
 const names = (list: readonly Named[]): string => list.map((n) => n.fileName).join(', ');
 const answerWord = (a: 'explained' | 'computed'): string => (a === 'explained' ? 'Explained' : 'Not explained');
 const day = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(ms);
