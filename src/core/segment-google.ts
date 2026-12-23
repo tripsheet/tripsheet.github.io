@@ -256,6 +256,9 @@ function knownByEvents(ctx: GoogleCtx, a: WStop, b: WStop, ta: string, tb: strin
 /** SEG-04 b (D-44): raw points show the car at two places (SEG-03's scan, `pointsMove`). Never for a dashcam stop: inside dashcam time the camera decides (D-35). */
 const pointsShowMove = (ctx: GoogleCtx, a: WStop, b: WStop): boolean => a.src !== 'dash' && b.src !== 'dash' && pointsMove(ctx, a, b) !== null;
 
+/** SEG-03, SEG-04 b: home at one end and anything but a customer stop at the other. */
+const homeWithOther = (ta: string, tb: string): boolean => (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
+
 /** SEG-04 b and c: may two consecutive stops with no activity between them be one? Returns the rule or null. */
 function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   const gap = Math.max(0, b.start - a.end);
@@ -265,8 +268,7 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   // D-44: stops known to be two places never merge, by (b) or (c).
   if (knownByEvents(ctx, a, b, ta, tb) || pointsShowMove(ctx, a, b)) return null;
   if (gap < MERGE_GAP_MS) {
-    const homeWithOther = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-    if (!homeWithOther) return 'SEG-04';
+    if (!homeWithOther(ta, tb)) return 'SEG-04';
   }
   const pa = placeAt(ctx, a), pb = placeAt(ctx, b);
   if (pa !== null && pa === pb && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
@@ -421,7 +423,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   }
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   // Exception, as in v1: home at one end and anything but a customer stop at the other.
-  const homeException = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
+  const homeException = homeWithOther(ta, tb);
   const line = haversineMeters(from, to);
   const far = known || line > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
@@ -447,19 +449,22 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
 }
 
 /**
- * SEG-13 d (issue #332): the last stop of `out` is where the camera saw the car after a silence it moved across. A SEG-03
- * gap trip without miles into it from more than 150 m away is a drive, from home too: the camera proves the car got there.
- * Read after the join, because a Google stop that merged into the camera's stop took its position. The drive measures the
- * way between the two places, so a short drive absorbed into that stop adds nothing to it (issue #307).
+ * SEG-13 d (issue #332): the last stop of `out` is where the camera saw the car after a silence it moved across, in which
+ * Google shows a drive. A SEG-03 gap trip without miles into it from more than 150 m away is a drive: the camera proves the
+ * car got there. Read after the join, because a Google stop that merged into the camera's stop took its position.
  */
 export function driveToSeenStop(ctx: GoogleCtx, out: WItem[]): void {
-  const [a, t, b] = out.slice(-3);
+  const [into, a, t, b] = out.slice(-4);
   if (a?.kind !== 'stop' || t?.kind !== 'trip' || b?.kind !== 'stop') return;
   if (t.mode !== 'other' || t.activities.length > 0 || t.evidence.every((e) => e.rule !== 'SEG-03')) return;
   const line = haversineMeters(a.position.value, b.position.value);
   // SEG-16: a gap without time stays in review; a drive with distance needs time.
   if (line <= SAME_PLACE_METERS || t.end <= t.start) return;
-  b.carryMeters = 0; delete b.pieces; delete b.arrive; delete b.leave;
+  // The drive before the gap already ended where the camera saw the car: the Google stop is not the car's.
+  const last = into?.kind === 'trip' ? ctx.facts.activities[into.activities.at(-1) ?? -1] : undefined;
+  if (last && haversineMeters(last.to, b.position.value) <= SAME_PLACE_METERS) return;
+  // Home up to 800 m away: parked near home (D-46) or a drive? The gap stays in review until Kirill decides (issue #332).
+  if (line <= GAP_DRIVE_METERS && homeWithOther(typeOfStop(ctx, a).value, typeOfStop(ctx, b).value)) return;
   t.mode = 'drive';
   // SEG-03: raw points that show the move measure it; without them the route is unknown.
   const shown = pointsMove(ctx, a, b) !== null;

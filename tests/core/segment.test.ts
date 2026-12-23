@@ -998,11 +998,20 @@ describe('rule details', () => {
     const seen = (name: string) => { const t = last(name); return [t.mode, t.route, t.start, t.end, t.distance && Math.round(t.distance.value), t.carryInMeters]; };
     expect(seen('410 m, a kept drive and a visit at the first stop')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 410, 0]);
     expect(last('410 m, a kept drive and a visit at the first stop').evidence.map((e) => e.rule)).toEqual(['SEG-03', 'SEG-13']);
-    // SEG-03's home exception does not apply: the camera saw the car away from home.
-    expect(seen('3.2 km, a drive to a visit at home 200 m short')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 200, 0]);
+    // Home up to 800 m away stays a question without miles (D-46, issue #332); farther away the car did not just park near home.
+    expect(seen('3.2 km, a drive to a visit at home 200 m short')).toEqual(['other', null, at(42.5), at(54.5), null, 0]);
+    expect(seen('4 km, a drive to a visit at home 1 km short')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 1000, 0]);
+    // The Google drive already brought the car to the camera's place.
+    expect(last("2.8 km, the drive ends at the camera's place, the visit 200 m away")).toMatchObject({ mode: 'other', distance: null });
+    // Raw points measure the way.
+    expect(last('1.4 km, raw points show the way from home')).toMatchObject({ mode: 'drive', route: null, distance: { source: 'points' } });
+    expect(last('1.4 km, raw points show the way from home').distance!.value).toBeGreaterThan(1100);
     // The Google stop after the gap took the camera's place when they merged.
     expect(seen("1.5 km, a visit after the gap joins the camera's stop")).toEqual(['drive', 'DIST-06', at(33.5), at(50), 220, 0]);
-    // The drive measures the whole way, so the short drive absorbed at its end is not counted again.
+    // The absorbed drive's own 480 m count once: 200 m in the gap drive, the rest carried on (SEG-05); all of them while the gap drive waits.
+    const km = (name: string) => trips(run('SEG-13-moved-last-part', name)).map((t) => t.distance && Math.round(t.distance.value));
+    expect(km('200 m, an absorbed drive longer than the gap')).toEqual([400, 200, 2280]);
+    expect(km('200 m, an absorbed drive longer than the gap, a file question over it')).toEqual([400, 200, 2480]);
     expect(seen("300 m, a short drive after the gap joins the camera's stop")).toEqual(['drive', 'DIST-06', at(54), at(65.5), 300, 0]);
     // At most 150 m apart is the same place (SEG-13 a).
     expect(seen('3.1 km, a drive to a visit 140 m short')).toEqual(['other', null, at(42.5), at(54.5), null, 0]);

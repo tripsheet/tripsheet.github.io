@@ -1022,7 +1022,11 @@ function withoutDrives(items: readonly WItem[], short: readonly WTrip[]): WItem[
 
 function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
   const out: WItem[] = [];
+  // SEG-13 d (issue #332): the block before is a silence the car moved across that keeps a Google drive.
+  let kept = false;
   blocks.forEach((block, bi) => {
+    const seen = kept;
+    kept = false;
     let items = block.items;
     // SEG-13 d: a moved silence with no drive trip.
     if (block.kind === 'silence' && block.silence) {
@@ -1110,9 +1114,8 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       }
       // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
+      kept = !made && s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip);
     }
-    const before = blocks[bi - 1]?.silence;
-    const seen = before !== undefined && before.meters !== null && before.meters > MOVED_METERS;
     items.forEach((it, i) => {
       append(out, it, block, ctx);
       // SEG-13 d (issue #332): the car moved, so the way from the silence's last Google stop to where the camera saw it next is a drive.
