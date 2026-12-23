@@ -1081,6 +1081,23 @@ describe('rule details', () => {
     expect(built('a taxi over a run that ends before the silence own car opens')).toEqual([['taxi', at(0), at(10)], ['drive', at(20), at(30)]]);
   });
 
+  it('SEG-13 b: a taxi answer that does not apply to a run does not extend it over a silence as car miles (D-47, issue #370)', () => {
+    const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #370)`)).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 100) / 10]);
+    // The run keeps its own 6 km; the silence stays the stop's.
+    expect(built('open silence after a run, a taxi from its last minute')).toEqual([['drive', at(0), at(10), 6]]);
+    expect(built('open silence after a run, a taxi from before the camera')).toEqual([['taxi', at(-20), at(0), null], ['drive', at(0), at(10), 6]]);
+    expect(built('open silence before a run, a taxi into its first minute')).toEqual([['drive', at(30), at(40), 6]]);
+    expect(built('open silence before a run, a taxi past the camera')).toEqual([['drive', at(30), at(40), 6], ['taxi', at(40), at(75), null]]);
+    // The latest answer about the run reaches past the camera, so neither taxi applies to the run.
+    expect(built('open silence before a run, a taxi into the run and a later one past the camera')).toEqual([['drive', at(30), at(40), 6], ['taxi', at(40), at(75), null]]);
+    // An answer that applies to the run still extends it.
+    expect(built('open silence after a run, a taxi over the run')).toEqual([['taxi', at(0), at(30), null]]);
+    expect(built('open silence between two runs, a taxi from the last minute of one over the other')).toEqual([['drive', at(0), at(10), 6], ['taxi', at(10), at(40), null]]);
+    // Whether the answer applies is decided by the trips outside dashcam time, not by where its drive reaches.
+    expect(built('a taxi over two runs, another drive takes the time past the camera').map((t) => t.slice(0, 3))).toEqual([['taxi', at(0), at(40)], ['drive', at(40), at(60)]]);
+    expect(built('two taxis over two runs, a drive with no answer in the silence between')).toEqual([['taxi', at(0), at(20), null], ['drive', at(20), at(28), 4.8], ['taxi', at(28), at(48), null]]);
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);

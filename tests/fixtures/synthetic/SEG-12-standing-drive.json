@@ -3958,6 +3958,464 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "open silence after a run, a taxi from its last minute (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 9,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      9,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "open silence after a run, a taxi from before the camera (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "open silence before a run, a taxi into its first minute (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 31,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      31
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "open silence before a run, a taxi past the camera (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 15,
+     "end": 75,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      75
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "open silence after a run, a taxi over the run (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 7,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      7,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "open silence between two runs, a taxi from the last minute of one over the other (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 9,
+     "end": 41,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      9,
+      41
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "open silence before a run, a taxi into the run and a later one past the camera (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 15,
+     "end": 33,
+     "answer": "taxi"
+    },
+    {
+     "start": 33,
+     "end": 75,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      33,
+      75
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "a taxi over two runs, another drive takes the time past the camera (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 41,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      41
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      39,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "two taxis over two runs, a drive with no answer in the silence between (issue #370)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 8,
+     "east": 4800
+    },
+    {
+     "off": 12
+    },
+    {
+     "drive": 8,
+     "east": 4800
+    }
+   ],
+   "drives": [
+    {
+     "start": 3,
+     "end": 33,
+     "answer": "taxi"
+    },
+    {
+     "start": 21,
+     "end": 48,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      3,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      21,
+      48
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      9,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
   }
  ]
 }

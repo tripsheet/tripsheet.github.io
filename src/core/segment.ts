@@ -497,6 +497,9 @@ function rangeSilences(fx: readonly TimedPoint[], D: DashRange, runs: readonly R
   return out;
 }
 
+/** SEG-12: an answer that could be about this drive: both ends lie within 2 min of the drive's. */
+const isAnswerOf = (d: TimeRange, a: TimeRange): boolean => Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS;
+
 /** SEG-12 b: an own-car answer on this drive opens the silence: the car did not move across it, and it does not cut the drive off. */
 const opens = (s: Silence, a: TimeRange): boolean => !carMoved(s) && a.start < s.end && a.end > s.start && !cutOff(s, a);
 
@@ -623,6 +626,10 @@ export function buildTimeline(input: BuildInput): Timeline {
   const asked = new Set<DriveAnswer>(); // a disputed answer is asked about once
   const unplaced: Review[] = []; // SEG-12 (issue #346): questions about drives with no answer whose halt has no stop left
 
+  type LiveRun = RangeRuns['myRuns'][number];
+  interface Halt { start: number; end: number; prev: LiveRun | null; next: LiveRun | null; ia: number; ib: number }
+  // First the edges, halts and disputed answers of every range, then what is outside them, then the ranges themselves: whether an answer applies to a run depends on the trips outside.
+  const built: { range: RangeRuns; lo2: number; hi2: number; live: LiveRun[]; halts: Halt[]; haltSils: Sil[][]; allSils: Silence[] }[] = [];
   for (const range of rangeRuns) {
     const { D, myRuns } = range;
     const fx = periods[D.period]!.fixes;
@@ -659,7 +666,6 @@ export function buildTimeline(input: BuildInput): Timeline {
     const live = myRuns.filter((r) => r.end > lo2 && r.start < hi2);
 
     // Halts between the runs (SEG-11 b).
-    interface Halt { start: number; end: number; prev: typeof live[number] | null; next: typeof live[number] | null; ia: number; ib: number }
     const halts: Halt[] = [];
     let cur = lo2, prev: typeof live[number] | null = null;
     for (const r of live) {
@@ -681,6 +687,51 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (allSils.some((g) => s >= g.start && e <= g.end && !cutOff(g, x.a) && !cutOff(g, y.a) && (carMoved(g) || (x.answer.answer !== 'own_car' && y.answer.answer !== 'own_car')))) continue;
       disputed.add(x.answer).add(y.answer);
     }
+    built.push({ range, lo2, hi2, live, halts, haltSils, allSils });
+  }
+
+  // Google ranges: everything the dashcam does not build (SEG-02 to SEG-10).
+  const outside: Block[] = [];
+  let cursor = lo;
+  const ahead = [...effective];
+  const rangesOut: { start: number; end: number; left: 'data' | 'seam'; right: 'data' | 'seam'; rightFix?: LatLng }[] = [];
+  ahead.forEach((e, i) => {
+    if (e.start > cursor) rangesOut.push({ start: cursor, end: e.start, left: i === 0 ? 'data' : 'seam', right: 'seam', ...(e.startFix ? { rightFix: e.startFix } : {}) });
+    cursor = e.end;
+  });
+  if (ahead.length === 0) rangesOut.push({ start: lo, end: hi, left: 'data', right: 'data' });
+  else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
+  // D-90 (issues #349, #355): outside the camera's record a drive with a disputed answer waits, so nothing else fills its time with miles.
+  const disputedDrives = new Set(driveActs.filter(({ a }) => isDisputed(a)).map(({ idx }) => idx));
+  for (const r of rangesOut) {
+    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives }, ctx);
+    for (const it of items) {
+      if (it.kind !== 'trip') continue;
+      for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
+    }
+    for (const [idx, files] of wholeStanding) {
+      const on = items.filter((it) => it.kind === 'trip' && it.activities.includes(idx));
+      if (on.length > 0) standingReview(on, answerFor(facts.activities[idx]!)!, [...files]);
+    }
+    outside.push({ kind: 'outside', start: r.start, end: r.end, items });
+  }
+  // SEG-12, REV-07 (c): such an answer applies to the run's trip only when no Google trip outside dashcam time took it (design 0019 reading):
+  // an edge drive that only reaches a run keeps its answer on its own overhang, and the run stays the camera's drive. A trip the
+  // answer made in a silence takes nothing from the run (issue #361).
+  const used = new Set<DriveAnswer>();
+  for (const b of outside) {
+    for (const it of b.items) {
+      if (it.kind !== 'trip' || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
+      for (const idx of it.activities) { // every answer that could match the activity, whichever of them applied
+        const a = facts.activities[idx]!;
+        for (const d of answers.drives) if (isAnswerOf(d, a)) used.add(d);
+      }
+    }
+  }
+
+  for (const { range: { D }, lo2, hi2, live, halts, haltSils, allSils } of built) {
+    const fx = periods[D.period]!.fixes;
+    const idxAtOrAfter = (t: number) => lowerBoundBy(fx, t, (f) => f.time);
     /** The user's answer about a drive, unless it is disputed. */
     const settledAnswer = (a: TimeRange): DriveAnswer | undefined => { const d = answerFor(a); return d && !disputed.has(d) ? d : undefined; };
     // SEG-12 b answered "own car": the silence becomes a Google stretch.
@@ -728,13 +779,24 @@ export function buildTimeline(input: BuildInput): Timeline {
       departures.set(s, { at, last: a, vertex, why, known });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
-    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364).
-    const joins = (a: TimeRange): boolean => { const d = answerFor(a); return !d || !(disputed.has(d) || onRun.has(d)); };
+    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364). A taxi or other
+    // drive joins only a run such an answer applies to: it never extends the car's own drive (issue #370).
+    /** SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer about a run: the latest whose drive the run overlaps by more than 2 min. */
+    const toldOf = (r: TimeRange): DriveAnswer | undefined =>
+      answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
+    const joins = (a: TimeRange, r: TimeRange): boolean => {
+      const d = answerFor(a);
+      if (!d) return true;
+      if (disputed.has(d) || onRun.has(d)) return false;
+      if (d.answer === 'own_car') return true;
+      const told = toldOf(r);
+      return told !== undefined && !used.has(told);
+    };
     halts.forEach((h, hi3) => {
       for (const { s } of haltSils[hi3]!) {
         if (s.verdict !== 'not_moved') continue;
-        if (s.open[0] && h.prev) for (const { a } of driveActs) if (joins(a) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
-        if (s.open[1] && h.next) for (const { a } of driveActs) if (joins(a) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
+        if (s.open[0] && h.prev) for (const { a } of driveActs) if (joins(a, h.prev) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
+        if (s.open[1] && h.next) for (const { a } of driveActs) if (joins(a, h.next) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
         // SEG-13 b on both sides: edge drives that meet or cross make both runs and the silence one trip.
         if (h.prev && h.next && h.prev.extEnd >= h.next.extStart) h.next.extStart = h.prev.extEnd;
       }
@@ -754,8 +816,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (r.meters < RUN_MIN_METERS) trip.evidence.push(evidence('SEG-11', `kept though under ${distanceText(RUN_MIN_METERS)}: the car moved ${distanceText(haversineMeters(fx[r.first - 1] ?? fx[r.first]!, fx[r.first]!))} across the silence`));
       }
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
-      // SEG-12, REV-07 (c) (design 0019 Q2): a taxi or other answer whose drive this run overlaps by more than 2 min; applied below.
-      const told = answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
+      const told = toldOf(r); // applied below
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
@@ -1012,44 +1073,6 @@ export function buildTimeline(input: BuildInput): Timeline {
     for (const { s } of haltSils.flat()) silences.push(s);
   }
 
-  // Google ranges: everything the dashcam does not build (SEG-02 to SEG-10).
-  const outside: Block[] = [];
-  let cursor = lo;
-  const ahead = [...effective];
-  const rangesOut: { start: number; end: number; left: 'data' | 'seam'; right: 'data' | 'seam'; rightFix?: LatLng }[] = [];
-  ahead.forEach((e, i) => {
-    if (e.start > cursor) rangesOut.push({ start: cursor, end: e.start, left: i === 0 ? 'data' : 'seam', right: 'seam', ...(e.startFix ? { rightFix: e.startFix } : {}) });
-    cursor = e.end;
-  });
-  if (ahead.length === 0) rangesOut.push({ start: lo, end: hi, left: 'data', right: 'data' });
-  else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
-  // D-90 (issues #349, #355): outside the camera's record a drive with a disputed answer waits, so nothing else fills its time with miles.
-  const disputedDrives = new Set(driveActs.filter(({ a }) => isDisputed(a)).map(({ idx }) => idx));
-  for (const r of rangesOut) {
-    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives }, ctx);
-    for (const it of items) {
-      if (it.kind !== 'trip') continue;
-      for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
-    }
-    for (const [idx, files] of wholeStanding) {
-      const on = items.filter((it) => it.kind === 'trip' && it.activities.includes(idx));
-      if (on.length > 0) standingReview(on, answerFor(facts.activities[idx]!)!, [...files]);
-    }
-    outside.push({ kind: 'outside', start: r.start, end: r.end, items });
-  }
-  // SEG-12, REV-07 (c): such an answer applies to the run's trip only when no Google trip outside dashcam time took it (design 0019 reading):
-  // an edge drive that only reaches a run keeps its answer on its own overhang, and the run stays the camera's drive. A trip the
-  // answer made in a silence takes nothing from the run (issue #361).
-  const used = new Set<DriveAnswer>();
-  for (const b of outside) {
-    for (const it of b.items) {
-      if (it.kind !== 'trip' || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
-      for (const idx of it.activities) { // every answer that could match the activity, whichever of them applied
-        const a = facts.activities[idx]!;
-        for (const d of answers.drives) if (Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS) used.add(d);
-      }
-    }
-  }
   const applied = answeredRuns.filter((x) => !used.has(x.answer));
   // One item per answer, naming the files of every run it applies to, on each of those trips.
   const runFacts = new Map<DriveAnswer, Set<string>>();
