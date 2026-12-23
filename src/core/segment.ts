@@ -481,7 +481,7 @@ const saidOf = (d: DriveAnswer): string => (d.answer === 'own_car' ? 'your own c
 
 /**
  * SEG-17 (7): why an answer is not applied. `differ`: answers about drives at the same time differ from it (D-90); `moved`: the camera shows the car
- * moved there, so what waits is a recorded drive or a move. `others`: it differs from none, but it waits where others differ. `open`: a drive with no answer has its time.
+ * moved there, so what waits is a recorded drive or a move. `others`: it differs from none, but it waits where others differ. `open`: a drive or a move that still waits for its first answer has its time.
  * `run`: it reaches a recorded drive that other answers made a taxi.
  */
 type NotApplied = { why: 'differ'; from: readonly DriveAnswer[]; moved: boolean } | { why: 'others' | 'open' | 'run' };
@@ -489,12 +489,12 @@ type NotApplied = { why: 'differ'; from: readonly DriveAnswer[]; moved: boolean 
 /** SEG-17 (7), REV-05: the one item about an answer that is not applied. It names what stands against the answer. */
 function notAppliedReview(given: DriveAnswer, not: NotApplied): Review {
   const why = not.why === 'differ'
-    ? `but you answered another Google drive at the same time as ${[...new Set(not.from.map(saidOf))].sort().join(', and one as ')}. ${not.moved ? 'The camera shows your car moved then, and that counts no miles until your answers agree.' : 'Neither drive counts until your answers agree.'} Which one is right?`
+    ? `but you said another Google drive at that time was ${[...new Set(not.from.map(saidOf))].sort().join(', and one was ')}. ${not.moved ? 'The camera shows your car moved then, and that counts no miles until your answers agree.' : 'Until your answers agree, neither is applied, and only driving that the camera recorded can count miles.'} Which one is right?`
     : not.why === 'others'
-    ? "but your answers about other Google drives in the same part of the camera's record differ. Inside the camera's record this answer does not count until those answers agree."
+    ? "but your answers about other Google drives around the same time differ. Inside the camera's record this answer does not count until those answers agree."
     : not.why === 'run'
     ? 'but the drive the camera recorded then counts as a taxi or another vehicle, by your answer about another Google drive. So this drive does not count.'
-    : 'but Google shows another drive at the same time that still waits for your answer. This drive does not count until you answer about that one.';
+    : 'but another drive at the same time still waits for your answer. This drive does not count until you answer about that one.';
   return { rule: 'SEG-12', question: `You said this was ${saidOf(given)}, ${why} If the answer below is wrong, change it or undo it here.`, key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given } };
 }
 
@@ -1293,13 +1293,18 @@ export function buildTimeline(input: BuildInput): Timeline {
   for (const { beside } of moves.values()) for (const { a, idx } of driveActs) if (beside.has(a)) oweDrive(idx, BESIDE_TAXI_QUESTION);
   // D-96 (issue #376): one under 20 m is noise (SEG-04 a).
   for (const idx of besideTaxi) { const a = facts.activities[idx]!; if (googleMeters(a, facts.points, a.from, a.to) >= MERGE_DRIVE_METERS) oweDrive(idx, BESIDE_TAXI_QUESTION); }
-  // An own-car answer about a drive whose whole time a waiting drive with no answer has, or that reaches a recorded drive which is a taxi (such a drive has no trip past it, issue #358).
+  // An own-car answer about a drive that counts nowhere: a trip that waits has its time, or it reaches a recorded drive which is a taxi (such a drive has no trip past it, issue #358).
+  // A counted trip that it only touches, with no say in it, is not its own.
   for (const { a, idx } of driveActs) {
     const given = answerFor(a);
+    if (given?.answer !== 'own_car') continue;
     const over = out.filter((i): i is WTrip => i.kind === 'trip' && (i.activities.includes(idx) || overlapMs(i, a) > 0));
-    if (given?.answer !== 'own_car' || over.some((i) => i.mode === 'drive' && i.awaiting === null)) continue;
-    if (over.some((i) => i.src === 'dash' && i.mode !== 'drive')) oweAnswer(given, { why: 'run' });
-    else if (over.some((i) => i.awaiting === 'SEG-12')) oweAnswer(given, { why: 'open' });
+    const recorded = (i: WTrip): boolean => i.parts.some((p) => p.source === 'dashcam');
+    if (over.some((i) => i.mode === 'drive' && i.awaiting === null && (saysOn(a, i) || (i.activities.includes(idx) && !recorded(i))))) continue;
+    const waits = over.filter((i) => i.awaiting === 'SEG-12');
+    if (over.some((i) => recorded(i) && i.mode !== 'drive')) oweAnswer(given, { why: 'run' });
+    else if (waits.some((i) => !recorded(i) && (i.activities.some((x) => !answerFor(facts.activities[x]!)) || i.reviews.some((r) => r.about === undefined)))) oweAnswer(given, { why: 'open' });
+    else if (waits.length > 0) oweAnswer(given, { why: 'others' });
   }
   placeOwed(out, owed);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
