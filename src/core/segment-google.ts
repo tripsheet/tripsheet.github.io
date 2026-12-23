@@ -710,7 +710,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     }
     const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
-    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: c.start, end: c.end } });
+    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
       if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting) {
