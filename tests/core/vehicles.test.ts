@@ -186,7 +186,7 @@ describe('runPipeline with vehicles', () => {
   const none = runPipeline({ ...base, given });
   const strip = (items: Item[]) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
 
-  it('is version 30', () => { expect(PIPELINE_VERSION).toBe(30); });
+  it('is version 31', () => { expect(PIPELINE_VERSION).toBe(31); });
   it('empty vehicles give the assumed car, which only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [], periods: [], defaults: [] } } });
     expect(r).toEqual(none);

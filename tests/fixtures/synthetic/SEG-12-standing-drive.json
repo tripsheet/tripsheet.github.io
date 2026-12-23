@@ -1835,6 +1835,647 @@
    "reviews": [
     "REV-07"
    ]
+  },
+  {
+   "name": "a longer own car drive over a run at the edge, a taxi (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 15,
+     "end": 30,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "a longer taxi over a run at the edge, an own car drive (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 40,
+     "answer": "taxi"
+    },
+    {
+     "start": 15,
+     "end": 30,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "a longer own car drive over a run after the standing, a taxi (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 40
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 60,
+     "answer": "own_car"
+    },
+    {
+     "start": 15,
+     "end": 30,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "a longer own car drive inside dashcam time over a run, a taxi (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 55,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "a longer taxi inside dashcam time over a run, an own car drive (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 55,
+     "answer": "taxi"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "the run keeps the answer of the longer drive (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 13,
+     "east": 7000
+    },
+    {
+     "stand": 29
+    }
+   ],
+   "drives": [
+    {
+     "start": -10,
+     "end": 21,
+     "answer": "own_car"
+    },
+    {
+     "start": -4,
+     "end": -2,
+     "answer": "taxi"
+    },
+    {
+     "start": 6,
+     "end": 30,
+     "answer": "other"
+    },
+    {
+     "start": 16,
+     "end": 18,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -10,
+      21
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      -4,
+      -2
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      6,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      16,
+      18
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-04",
+    "REV-07",
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a longer own car drive over a run and a silence the car stood in (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "a taxi over a run into its open silence, an own car drive after it (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": -10,
+     "end": 28,
+     "answer": "taxi"
+    },
+    {
+     "start": 32,
+     "end": 55,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -10,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      32,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a taxi from a run into its open silence inside dashcam time, an own car drive after it (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 18
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 25
+    },
+    {
+     "drive": 13,
+     "east": 7800
+    }
+   ],
+   "drives": [
+    {
+     "start": 27,
+     "end": 31,
+     "answer": "taxi"
+    },
+    {
+     "start": 34,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      27,
+      31
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      34,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a longer taxi over a run and a silence the car stood in, an own car drive (issue #358)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 15,
+     "end": 35,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07"
+   ]
   }
  ]
 }
