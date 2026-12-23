@@ -120,7 +120,7 @@ export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, 
   const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, pts, periods);
   // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
   const own = haversineMeters(driveStart(t, from, to, pts.track, periods), to.position.value);
-  const line = from.leave ? Math.max(own, carriedLine(from, to) - t.carryInMeters) : own;
+  const line = from.leave ? Math.max(own, carriedLine(from, to.position.value) - t.carryInMeters) : own;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
   const base = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, kept, track: trackLen, line, carry: t.carryInMeters, current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];

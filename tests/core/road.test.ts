@@ -245,8 +245,5 @@ describe('DIST-09 after an absorbed drive (SEG-05, issue #314)', () => {
     const plan = roadPlan(trip(10, 20, 2720), from, stop(20, 3000, 30), pts([]), [])!;
     expect(plan.path).toContain(`/${plane(280, 0).lng.toFixed(5)},`);
     expect(plan.line).toBeCloseTo(2720, -1);
-    // The camera saw the car at both stops: the car covered the whole line.
-    const seen = (s: Stop): Stop => ({ ...s, position: { ...s.position, source: 'dashcam_arrival' } });
-    expect(roadPlan(trip(10, 20, 3000), seen(from), seen(stop(20, 3000, 30)), pts([]), [])!.line).toBeCloseTo(3000, -1);
   });
 });

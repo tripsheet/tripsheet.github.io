@@ -99,28 +99,21 @@ export const SHORT_METERS = 500;
 /** DIST-03: the straight line must be at least this long for the check to run. */
 const DIST03_MIN_LINE_METERS = 100;
 
-/** Length of the polyline through the points, meters. */
-interface StopPlace { position: { value: LatLng; source: string }; leave?: LatLng; foot?: { at?: LatLng; origin: LatLng } }
-const CAMERA_SOURCES: readonly string[] = ['dashcam_arrival', 'dashcam_fix', 'event_fix'];
-/** The camera saw the car at both stops, so the car itself covered the line between them, whatever moved without it (D-35). */
-const seenByCamera = (a: StopPlace, b: StopPlace): boolean => [a, b].every((s) => CAMERA_SOURCES.includes(s.position.source));
-
 /**
- * SEG-05 (issues #314, #414): where the car left `from` on a drive to `to` whose first own point is `first`: the stop's
- * position or where an absorbed drive ended, or, when that is nearer to `first`, where absorbed movement without the car
- * ended. So a walk or a taxi ride adds no distance to the drive.
+ * SEG-05 (issues #314, #414): where the car left a stop on its way `toward` a place (the drive's first own point, else its
+ * end stop): the stop's position or where an absorbed drive ended, or, when that is nearer, where absorbed movement without
+ * the car ended. So a walk or a taxi ride adds no distance to the drive.
  */
-export function leftAt(from: StopPlace, to: StopPlace, first: LatLng = to.position.value): LatLng {
-  const car = from.leave ?? from.position.value, foot = seenByCamera(from, to) ? undefined : from.foot?.at;
-  return foot && haversineMeters(foot, first) < haversineMeters(car, first) ? foot : car;
+export function leftAt(s: { position: { value: LatLng }; leave?: LatLng; foot?: { at?: LatLng } }, toward: LatLng): LatLng {
+  const car = s.leave ?? s.position.value, foot = s.foot?.at;
+  return foot && haversineMeters(foot, toward) < haversineMeters(car, toward) ? foot : car;
 }
 
 /** SEG-05 (issues #314, #414): the least a drive out of a stop with an absorbed drive covers, carried meters included: the line from the stop, less absorbed movement without the car. */
-export function carriedLine(from: StopPlace, to: StopPlace, end: LatLng = to.position.value): number {
-  const line = haversineMeters(from.position.value, end);
-  return from.foot && !seenByCamera(from, to) ? Math.min(line, haversineMeters(from.foot.origin, end)) : line;
-}
+export const carriedLine = (s: { position: { value: LatLng }; foot?: { origin: LatLng } }, end: LatLng): number =>
+  Math.min(haversineMeters(s.position.value, end), s.foot ? haversineMeters(s.foot.origin, end) : Infinity);
 
+/** Length of the polyline through the points, meters. */
 export function pathMeters(points: readonly LatLng[]): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) total += haversineMeters(points[i - 1]!, points[i]!);

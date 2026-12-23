@@ -48,7 +48,9 @@ function assertValid(sc: DayScenario, label: string): void {
     expect(Number.isFinite(d.value), label).toBe(true);
     expect(d.value, label).toBeGreaterThanOrEqual(0);
     if (d.source === 'track' || d.source === 'track_gaps' || d.source === 'points') {
-      const line = haversineMeters((tl.items[i - 1] as Stop).position.value, (tl.items[i + 1] as Stop).position.value);
+      // SEG-05 (issue #414): less absorbed movement without the car.
+      const from = tl.items[i - 1] as Stop, end = (tl.items[i + 1] as Stop).position.value;
+      const line = Math.min(...[from.position.value, from.foot?.at, from.foot?.origin].map((p) => (p ? haversineMeters(p, end) : Infinity)));
       expect(d.value, label).toBeGreaterThanOrEqual(line - 1e-6);
     }
   });
@@ -298,6 +300,35 @@ describe('rule details', () => {
         { drive: [30, 40], from: [680, 0], to: [5680, 0], meters: 5000, points: false }, { visit: [40, 50], at: [5680, 0] }];
     };
     for (const first of ['walk', 'drive'] as const) expect(drives({ google: chain(first) })).toEqual([[5400, 400, '']]);
+  });
+
+  it('SEG-05, SEG-13 d: where the camera saw the car on both sides, an absorbed walk takes nothing off its drives (issue #414)', () => {
+    type Blocks = NonNullable<DayScenario['google']>;
+    const total = (sc: DayScenario) => { assertValid(sc, 'camera'); return Math.round(trips(build(sc).items).reduce((sum, t) => sum + (t.distance?.value ?? 0), 0)); };
+    const car: DayScenario['car'] = [{ stand: 30 }, { off: 40, east: 4000 }, { stand: 20 }];
+    const walk: Blocks[number] = { walk: [33, 37], from: [0, 0], to: [280, 0] };
+    expect(total({ car, google: [walk, { drive: [40, 45], from: [280, 0], to: [2000, 0] }, { visit: [45, 55], at: [2000, 0] }, { drive: [55, 62], from: [2000, 0], to: [4000, 0] }] })).toBe(4000);
+    expect(total({ car, sessions: [[0, 90]], google: [{ nomode: [33, 37], from: [0, 0], to: [1500, 0] }, { drive: [40, 45], from: [1500, 0], to: [2500, 0] }, { visit: [45, 55], at: [2500, 0] }, { drive: [55, 62], from: [2500, 0], to: [4000, 0] }] })).toBe(4000);
+    expect(total({ car, google: [{ drive: [35, 40], from: [0, 0], to: [2000, 0] }, { visit: [40, 45], at: [2000, 0] }, { walk: [45, 49], from: [2000, 0], to: [2280, 0] }, { visit: [49, 52], at: [2280, 0] }, { drive: [52, 60], from: [2280, 0], to: [4000, 0] }] })).toBe(4000);
+    // An event that splits the drive changes nothing, in a silence or between two dashcam files.
+    for (const c of [car, [{ stand: 30 }, { off: 40, east: 4000, file: true }, { stand: 20 }]] as DayScenario['car'][]) {
+      const google: Blocks = [walk, { drive: [40, 62], from: [280, 0], to: [4000, 0] }];
+      expect(total({ car: c, google })).toBe(4000);
+      expect(total({ car: c, google, orders: [{ pickup: 50, delivery: 85 }] })).toBe(4000);
+    }
+  });
+
+  it('SEG-05: after an absorbed walk the 500 m test, the carry and a zero-distance drive read where the car was (issue #414)', () => {
+    const drives = (sc: DayScenario) => trips(build(sc).items).map((t) => [Math.round(t.distance!.value), Math.round(t.carryInMeters)]);
+    const walked: NonNullable<DayScenario['google']> = [{ visit: [0, 10], at: [0, 0] }, { walk: [10, 14], from: [0, 0], to: [280, 0] }, { visit: [14, 25], at: [280, 0] }];
+    // The drive's first point is at the first stop: 510 m, no short movement.
+    expect(drives({ google: [...walked, { drive: [25, 29], from: [280, 0], to: [510, 0], meters: 300 }, { visit: [29, 45], at: [510, 0] }, { drive: [45, 55], from: [510, 0], to: [5510, 0], meters: 5000 }, { visit: [55, 60], at: [5510, 0] }],
+      points: [[25.5, 0, 0], [27, 250, 0], [46, 600, 0]] })).toEqual([[510, 0], [5000, 0]]);
+    // A drive back that Google gives no meters still moves the car: the next one starts at the stop.
+    expect(drives({ google: [...walked, { drive: [25, 28], from: [280, 0], to: [0, 0], meters: 0, points: false }, { visit: [28, 40], at: [0, 0] }, { drive: [40, 50], from: [0, 0], to: [5000, 0], meters: 4900, points: false }, { visit: [50, 60], at: [5000, 0] }] })).toEqual([[5000, 0]]);
+    // The drive into the camera's stop is measured twice from one start, so the 490 m absorbed after it stay whole.
+    expect(drives({ car: [{ stand: 40 }], carStart: 60, carAt: [139, 480], google: [...walked, { drive: [25, 40], from: [280, 0], to: [480, 139], meters: 100, points: false }, { visit: [40, 50], at: [480, 139] },
+      { drive: [50, 54], from: [480, 139], to: [139, 480], meters: 490, points: false }, { visit: [54, 90], at: [139, 480] }, { drive: [101, 110], from: [139, 480], to: [139, 5480], meters: 5000, points: false }, { visit: [110, 120], at: [139, 5480] }] })).toEqual([[500, 0], [5490, 490]]);
   });
 
   it('DIST-05, SEG-05: a parent drive keeps its real ends when its first or last piece is absorbed (issue #316)', () => {

@@ -140,7 +140,9 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
 export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx): number {
   if (t.distance === null) return 0;
   const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
-  const short = measureTrip(t, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
+  // Both lengths run from the one place the drive began at (issue #414).
+  const start = driveStart(t, from, to, ctx.facts.track, ctx.periods);
+  const short = measureTrip(t, from, { ...to, position: { ...to.position, value: arrive } }, ctx, start).distance.value;
   const past = t.distance.value - short;
   return google ? Math.max(0, past) : past;
 }
@@ -188,21 +190,20 @@ const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.som
 
 /** SEG-05 (issues #314, #414): where a drive's own path begins at its first stop, by its first fix or Timeline point (`leftAt`), else by its end stop. */
 export function driveStart(t: Pick<Trip, 'start' | 'end' | 'parts'>, from: Stop, to: Stop, track: readonly TimedPoint[], periods: readonly { fixes: readonly TimedPoint[] }[]): LatLng {
-  if (!from.foot?.at) return leftAt(from, to);
   for (const p of t.parts) {
     const first = (p.source === 'dashcam' ? pointsIn(periods[p.period]?.fixes ?? [], p.start, p.end)[0] : undefined) ?? pointsIn(track, p.start, p.end)[0];
-    if (first) return leftAt(from, to, first);
+    if (first) return leftAt(from, first);
   }
-  return leftAt(from, to);
+  return leftAt(from, to.position.value);
 }
 
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */
-export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { distance: Distance; reviews: Review[] } {
+export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx, start = driveStart(t, from, to, ctx.facts.track, ctx.periods)): { distance: Distance; reviews: Review[] } {
   // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
   // where that one ended, so its carried meters are not part of this path too.
   // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
   const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
-  const A = t.cut?.start ? own[0] ?? t.from : driveStart(t, from, to, ctx.facts.track, ctx.periods), B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
+  const A = t.cut?.start ? own[0] ?? t.from : start, B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = [];
@@ -284,7 +285,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
 
   // SEG-05: absorbed drives carry their meters into this one.
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added`)); }
-  const stopLine = carriedLine(from, to, B);
+  const stopLine = carriedLine(from, B);
   if (from.leave && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
   // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
   // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
