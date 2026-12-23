@@ -88,6 +88,8 @@ export interface RangeSpec {
   awaiting: ReadonlySet<number>;
   /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
   kept?: ReadonlySet<number>;
+  /** SEG-12 b, c (issue #344): drives (by index) that are not built in this range: the car stood by the camera's fixes and the user has not said they happened. */
+  leftOut?: ReadonlySet<number>;
   /** SEG-13 b (D-43): the dashcam fix at the right side of the range, where the camera starts up; a Google stop that reaches it from over 150 m away ends 3 min before it. */
   rightFix?: LatLng;
 }
@@ -612,7 +614,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const cands: Cand[] = [];
   facts.activities.forEach((a, idx) => {
     const s = Math.max(a.start, rs), e = Math.min(a.end, re);
-    if (e <= s) return;
+    if (e <= s || spec.leftOut?.has(idx)) return;
     const drive = a.mode === DRIVE_MODE;
     // SEG-13 b: a drive that reaches at most 3 min into the range from a closed side is cut off.
     if (drive && spec.leftClosed && a.start < rs && a.end <= rs + CUT_MS) return;

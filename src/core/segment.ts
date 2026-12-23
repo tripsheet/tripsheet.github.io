@@ -427,6 +427,9 @@ function growTrip(t: WTrip, start: number, end: number): void {
   if (start < t.start) { t.parts.unshift({ source: 'timeline', start, end: t.start }); t.start = start; }
 }
 
+/** SEG-13 a: the camera's fixes show the car moved across the silence, whatever verdict an own-car answer gave it (SEG-12 b). */
+const carMoved = (s: Silence): boolean => s.meters !== null && s.meters > MOVED_METERS;
+
 /** SEG-13 b: a Google drive the silence cuts off: from a closed side it reaches at most 3 min in, so it is a drive over standing (SEG-12 c). */
 const cutOff = (s: Silence, a: TimeRange): boolean =>
   (!s.open[0] && a.start < s.start && a.end <= s.start + CUT_MS) || (!s.open[1] && a.end > s.end && a.start >= s.end - CUT_MS);
@@ -707,6 +710,9 @@ export function buildTimeline(input: BuildInput): Timeline {
       const overlapsRun = (a: { start: number; end: number }) =>
         (h.prev !== null && a.start < h.prev.end && a.end > h.prev.start) || (h.next !== null && a.start < h.next.end && a.end > h.next.start);
       const silenceOf = (a: TimeRange) => sils.map(({ s }) => s).find((s) => a.start < s.end && a.end > s.start && !cutOff(s, a));
+      // SEG-13 b: a Google drive that continues over a silence's open side joins that run, whether or not the car moved across the silence.
+      const joinsRun = (s: Silence, a: TimeRange) =>
+        (s.open[0] && h.prev !== null && a.start < h.prev.end && a.end > h.prev.start) || (s.open[1] && h.next !== null && a.start < h.next.end && a.end > h.next.start);
       const questions: { at: number; review: Review }[] = [];
       // A Google stretch of the halt: the moved silences in it (none for a drive over standing alone) and the own-car answers over standing.
       interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
@@ -720,8 +726,8 @@ export function buildTimeline(input: BuildInput): Timeline {
         const sil = silenceOf(a);
         const answered = answerFor(a);
         if (sil && answered?.answer !== 'own_car') {
-          // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts.
-          if (sil.verdict === 'not_moved' && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
+          // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts, also when an own-car answer about another drive made it a stretch (issue #344).
+          if (!carMoved(sil) && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
             questions.push({ at: sil.start, review: { rule: 'SEG-12', question: 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?', key: { start: a.start, end: a.end } } });
           }
         } else if (answered) {
@@ -778,10 +784,12 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (p.google) {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
+          // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b).
+          const leftOut = new Set(driveActs.filter(({ a }) => !answerFor(a) && !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
           const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
-              awaiting: new Set<number>(), kept: new Set(answered),
+              awaiting: new Set<number>(), kept: new Set(answered), leftOut,
               // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
               ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
             }, c);

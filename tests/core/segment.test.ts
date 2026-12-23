@@ -876,6 +876,22 @@ describe('rule details', () => {
     expect(trips(run('SEG-12-standing-drive', 'own car'))[0]!.mode).toBe('drive');
   });
 
+  it('SEG-12 c: an answered drive holds its own time; an overlapping drive with no answer adds no miles and keeps its question (issue #344)', () => {
+    const F = 'SEG-12-standing-drive';
+    const built = (name: string) => trips(run(F, `${name} (issue #344)`)).map((t) => [t.mode, t.start, t.end, t.activities, t.distance === null]);
+    expect(built('two overlapping drives, the inner one answered taxi')).toEqual([['taxi', at(25), at(40), [1], true]]);
+    expect(built('two overlapping drives, the inner one answered other')).toEqual([['other', at(25), at(40), [1], true]]);
+    expect(built('two overlapping drives, the inner one answered own car')).toEqual([['drive', at(25), at(40), [1], false]]);
+    // 5 km out and back to where the car stood: the answered drive's own path, nothing of the 8 km drive.
+    expect(trips(run(F, 'two overlapping drives, the inner one answered own car (issue #344)'))[0]!.distance!.value / 1000).toBeCloseTo(10, 1);
+    const asked = stops(run(F, 'two overlapping drives, the inner one answered taxi (issue #344)'))[0]!;
+    expect(asked.reviews.map((r) => [r.rule, r.key.start])).toEqual([['SEG-12', at(20)]]);
+    // A drive that a moved silence decides (SEG-13) still counts there, but not over the taxi's standing time.
+    expect(built('a drive with no answer into a moved silence overlaps a taxi over standing')).toEqual([['taxi', at(15), at(25), [1], true], ['drive', at(30), at(45), [0], false]]);
+    expect(built('own car into a moved silence, a drive with no answer reaches 2 min further in')[0]!.slice(0, 2)).toEqual(['drive', at(12)]);
+    expect(trips(run(F, 'own car into a moved silence, a drive with no answer reaches 2 min further in (issue #344)')).flatMap((t) => t.activities)).toEqual([1]);
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);
@@ -917,6 +933,16 @@ describe('rule details', () => {
     for (const [name, start] of [['0 m, own car into the next silence, whose drive has no answer', 45], ['0 m, own car, a drive with no answer from the end of the silence', 68]] as const) {
       expect(stops(run(F, name))[1]!.reviews.map((r) => [r.rule, r.key.start]), name).toEqual([['SEG-12', at(start)]]);
     }
+    // The answer speaks for its own drive only: another drive in the silence is not built and keeps its question (issue #344).
+    for (const [name, answered, other] of [['0 m, own car, an overlapping drive in the same silence has no answer', [34, 45, 1], 31], ['0 m, own car, a later drive in the same silence has no answer', [31, 36, 0], 40]] as const) {
+      const items = run(F, `${name} (issue #344)`);
+      expect(trips(items).map((t) => [t.start, t.end, t.activities]), name).toEqual([[at(answered[0]), at(answered[1]), [answered[2]]]]);
+      expect(stops(items).flatMap((s) => s.reviews.map((r) => [r.rule, r.key.start])), name).toEqual([['SEG-12', at(other)]]);
+    }
+    // A drive that joins a run at the open side of the silence is still built, so the run never swallows the stop or the answered drive (issue #344).
+    const kmOf = (name: string) => trips(run(F, `${name} (issue #344)`)).map((t) => [t.start, t.end, Math.round(t.distance!.value / 1000)]);
+    expect(kmOf('0 m, own car between two runs, both edge drives join their run')).toEqual([[at(0), at(14), 5], [at(18), at(24), 3], [at(24), at(27), 3], [at(27), at(40), 5]]);
+    expect(kmOf('0 m, own car before a run, the edge drive joins the run')).toEqual([[at(22), at(28), 3], [at(28), at(33), 3], [at(33), at(50), 5]]);
     // A taxi changes nothing: the car stood.
     expect(drives('0 m, taxi, 4 min into the silence')).toEqual([]);
   });
