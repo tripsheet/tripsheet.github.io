@@ -815,7 +815,10 @@
     }
    ],
    "expect": "S",
-   "reviews": []
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
   },
   {
    "name": "own car into a moved silence, a taxi overlaps it over standing (issue #345)",
@@ -1054,11 +1057,10 @@
      ]
     }
    ],
-   "expect": "S T S",
+   "expect": "S T S T S",
    "reviews": [
-    "SEG-12",
-    "SEG-12",
-    "DIST-06"
+    "DIST-06",
+    "SEG-12"
    ]
   },
   {
@@ -1132,10 +1134,8 @@
      ]
     }
    ],
-   "expect": "S T S",
+   "expect": "S T S T S T S",
    "reviews": [
-    "SEG-12",
-    "SEG-12",
     "SEG-12"
    ]
   },
@@ -1892,7 +1892,9 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "DIST-07"
+    "DIST-04",
+    "SEG-12",
+    "SEG-12"
    ]
   },
   {
@@ -2012,7 +2014,8 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "DIST-07"
+    "SEG-12",
+    "SEG-12"
    ]
   },
   {
@@ -2072,8 +2075,11 @@
      ]
     }
    ],
-   "expect": "S T S T S",
-   "reviews": []
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
   },
   {
    "name": "a longer taxi inside dashcam time over a run, an own car drive (issue #358)",
@@ -2689,7 +2695,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "DIST-07",
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -2782,7 +2788,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "DIST-07",
+    "SEG-12",
     "SEG-12",
     "SEG-12",
     "SEG-12"
@@ -2980,8 +2986,11 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
-   "reviews": []
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
   },
   {
    "name": "own car over a run and a silence the car stood in, a second own car drive in it (issue #360)",
@@ -3574,9 +3583,10 @@
      ]
     }
    ],
-   "expect": "S T S T S",
+   "expect": "S T S",
    "reviews": [
     "REV-07",
+    "SEG-12",
     "SEG-12"
    ]
   },
@@ -4354,10 +4364,9 @@
    ],
    "expect": "S T S T S T S T S",
    "reviews": [
+    "DIST-04",
     "REV-07",
-    "REV-07",
-    "SEG-12",
-    "DIST-04"
+    "REV-07"
    ]
   },
   {
@@ -5190,7 +5199,6 @@
    "reviews": [
     "REV-07",
     "SEG-12",
-    "SEG-12",
     "SEG-12"
    ]
   },
@@ -5544,13 +5552,12 @@
      ]
     }
    ],
-   "expect": "S T S T S",
+   "expect": "S T S T S T S T S",
    "reviews": [
-    "DIST-06",
+    "REV-07",
     "REV-07",
     "SEG-12",
-    "SEG-12",
-    "SEG-12"
+    "SEG-13"
    ]
   },
   {
@@ -5722,10 +5729,9 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
+   "expect": "S T S T S T S T S",
    "reviews": [
     "REV-07",
-    "SEG-12",
     "SEG-12",
     "SEG-12",
     "SEG-12"
@@ -6173,11 +6179,10 @@
      ]
     }
    ],
-   "expect": "S T S",
+   "expect": "S T S T S",
    "reviews": [
     "REV-07",
-    "SEG-12",
-    "SEG-12"
+    "REV-07"
    ]
   },
   {
@@ -6492,12 +6497,10 @@
      ]
     }
    ],
-   "expect": "S T S T S",
+   "expect": "S T S T S T S",
    "reviews": [
-    "DIST-06",
     "REV-07",
-    "SEG-12",
-    "SEG-12"
+    "REV-07"
    ]
   },
   {
@@ -6797,9 +6800,10 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
+   "expect": "S T S T S",
    "reviews": [
-    "REV-07",
+    "DIST-04",
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -6886,8 +6890,9 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
+   "expect": "S T S T S",
    "reviews": [
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -6971,8 +6976,9 @@
      ]
     }
    ],
-   "expect": "S T S T S",
+   "expect": "S T S",
    "reviews": [
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -7058,7 +7064,7 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "DIST-07",
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -7182,7 +7188,7 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "DIST-07",
+    "SEG-12",
     "SEG-12",
     "SEG-12",
     "SEG-12",
@@ -7270,7 +7276,7 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "DIST-07",
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -7368,8 +7374,9 @@
      ]
     }
    ],
-   "expect": "S T S T S",
+   "expect": "S T S",
    "reviews": [
+    "SEG-12",
     "SEG-12",
     "SEG-12",
     "SEG-12"
