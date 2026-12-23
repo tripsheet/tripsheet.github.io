@@ -85,9 +85,9 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   const cum = [0];
   for (let i = 1; i < verts.length; i++) cum.push(cum[i - 1]! + haversineMeters(verts[i - 1]!.p, verts[i]!.p));
   const total = cum[cum.length - 1]!;
+  const span = w.end - w.start - standing.reduce((sum, r) => sum + (r.end - r.start), 0);
   // DIST-05: too sparse a path (fewer than 2 waypoints, or under 1 m) divides by time.
   if ((inside.length < 2 && via.length === 0) || total < 1) {
-    const span = w.end - w.start - standing.reduce((sum, r) => sum + (r.end - r.start), 0);
     return span > 0 ? (t.end - t.start) / span : 1;
   }
   // The car does not move while it stands: inside a leg between two vertices, the position goes by the leg's time
@@ -97,6 +97,8 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   const moving = (s: number, e: number): number => e - s - still.reduce((sum, r) => sum + Math.max(0, Math.min(e, r.end) - Math.max(s, r.start)), 0);
   const at = (time: number): number => {
     if (time <= w.start) return 0;
+    // DIST-05 (issue #325): the parent's end is the end stop, even when a waypoint shares that time.
+    if (time >= w.end) return total;
     // DIST-05: at a moved stop's own time the position is the stop's vertex, not a waypoint sharing that time.
     const vi = verts.findIndex((v) => v.via && v.time === time);
     if (vi >= 0) return cum[vi]!;
@@ -112,7 +114,9 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
     return total;
   };
   const moved = total - standing.reduce((sum, r) => sum + at(r.end) - at(r.start), 0);
-  return moved > 0 ? (at(t.end) - at(t.start)) / moved : 1;
+  if (moved > 0) return (at(t.end) - at(t.start)) / moved;
+  // DIST-05 (issue #325): the standing holds the whole path: the pieces share by time, and one without time gets nothing.
+  return span > 0 ? (t.end - t.start) / span : 0;
 }
 
 /** DIST-10, then DIST-01 to DIST-08 written into the trip (a drive only); a review caps its confidence at 0.5. */

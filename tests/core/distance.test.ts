@@ -232,6 +232,30 @@ describe('DIST-05: a split trip is measured per part', () => {
     const ts = trips(run('DIST-05-split-per-part', 'sparse').items);
     ts.forEach((t) => expectDistance(t, 3300, 'activity', 0.8));
   });
+  it('a waypoint at the very end of the drive: the leg from it to the end stop is still shared (issue #325)', () => {
+    // EVT-03 ends the drive at the second pickup, 32 min, exactly on a point 642 m before the end stop. The last leg turns
+    // back, so the last part's straight line is short and DIST-03 does not hide the loss.
+    const tl = buildTimeline(expandDay({
+      google: [{ visit: [0, 30], at: [0, 0] }, { drive: [30, 33], from: [0, 0], to: [700, 250], meters: 1933, points: false }, { visit: [33, 60], at: [700, 250] }],
+      points: [[31, 640, 0], [32, 1291, 0]],
+      orders: [{ pickup: 31.4, delivery: 50 }, { pickup: 32, delivery: 55 }],
+    }));
+    const ts = trips(tl.items);
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(30), at(31.4)], [at(31.4), at(32)]]);
+    // The split at 31.4 min lies 0.4 of the way from 640 m to 1291 m.
+    expectDistance(ts[0]!, 900.4, 'activity', 0.8);
+    expectDistance(ts[1]!, 1032.6, 'activity', 0.8);
+  });
+  it('a stay that fills the whole drive: the two drives without time around it never take the total twice (issue #325)', () => {
+    const tl = buildTimeline(expandDay({
+      google: [{ visit: [0, 30], at: [0, 0] }, { drive: [30, 55], from: [0, 0], to: [700, 0], meters: 3000, points: false }, { visit: [55, 120], at: [700, 0] }],
+      points: [[30, 350, 0], [55, 355, 0]],
+    }));
+    const ts = trips(tl.items);
+    expect(ts.map((t) => [t.start, t.end])).toEqual([[at(30), at(30)], [at(55), at(55)]]);
+    // Neither has a share: DIST-03 takes the line to the stay, and DIST-04 asks.
+    ts.forEach((t) => { expect(t.distance!.value).toBeLessThan(400); expect(t.distance!.source).toBe('points'); expect(rules(t)).toContain('DIST-04'); });
+  });
   it('standing that partly overlaps a DIST-02 activity leaves the whole only outside it (issue #126)', () => {
     // A1 (0-20 min) keeps Google's 2500 m; A2 (20-40 min) is a loop whose 10 m triggers DIST-02, so its path is used.
     const { facts } = expandDay({
