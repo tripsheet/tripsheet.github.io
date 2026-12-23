@@ -728,11 +728,13 @@ export function buildTimeline(input: BuildInput): Timeline {
       departures.set(s, { at, last: a, vertex, why, known });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
+    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364).
+    const joins = (a: TimeRange): boolean => { const d = answerFor(a); return !d || !(disputed.has(d) || onRun.has(d)); };
     halts.forEach((h, hi3) => {
       for (const { s } of haltSils[hi3]!) {
         if (s.verdict !== 'not_moved') continue;
-        if (s.open[0] && h.prev) for (const { a } of driveActs) if (!isDisputed(a) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
-        if (s.open[1] && h.next) for (const { a } of driveActs) if (!isDisputed(a) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
+        if (s.open[0] && h.prev) for (const { a } of driveActs) if (joins(a) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
+        if (s.open[1] && h.next) for (const { a } of driveActs) if (joins(a) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
         // SEG-13 b on both sides: edge drives that meet or cross make both runs and the silence one trip.
         if (h.prev && h.next && h.prev.extEnd >= h.next.extStart) h.next.extStart = h.prev.extEnd;
       }

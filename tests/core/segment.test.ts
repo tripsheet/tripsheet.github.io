@@ -1070,6 +1070,13 @@ describe('rule details', () => {
     expect(asked(edge, 'SEG-12').map((x) => x[2]).sort()).toEqual(['own_car', 'taxi']);
     // A taxi that barely reaches the run does not apply to it, and is asked about all the same.
     expect(built('a taxi that reaches 1 min into a run and an own car drive over a silence the car stood in')).toEqual([['drive', at(0), at(10)]]);
+    // At a silence's open side the run is not extended over the shared time either.
+    const car = (name: string) => trips(items(name)).filter((t) => t.mode === 'drive').map((t) => [t.start, t.end]);
+    expect(car('open silence after a run, a taxi from its last minute and own car')).toEqual([[at(0), at(10)]]);
+    expect(car('open silence after a run, a taxi from before the camera and own car')).toEqual([[at(0), at(10)]]);
+    expect(car('open silence before a run, a taxi into its first minute and own car')).toEqual([[at(30), at(40)]]);
+    expect(car('open silence before a run, a taxi past the camera and own car')).toEqual([[at(30), at(40)]]);
+    expect(built('open silence after a run, a taxi over the run and own car')).toEqual([['taxi', at(0), at(10)]]);
     // No shared time in the silence: the own-car answer still opens it.
     expect(built('a taxi over a run that ends before the silence own car opens')).toEqual([['taxi', at(0), at(10)], ['drive', at(20), at(30)]]);
   });
