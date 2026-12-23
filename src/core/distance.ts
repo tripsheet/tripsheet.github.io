@@ -4,7 +4,7 @@ import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS, trackMeters, type TimedPoint } from './track';
+import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0014, section 4) ----
 const SECOND_MS = 1000;
@@ -23,6 +23,8 @@ const SLOW_MPS = 0.89408;
 /** DIST-04 (D-79, issue #272): route points counting both stops; measured against the dashcam in design 0057. */
 const SUPPORT_ROUTE_POINTS = 6;
 const SUPPORT_RATIO = 1.8;
+/** DIST-03 (D-104, issue #330): with no recorded points, raising Google's distance to the straight line by more than this goes to review. */
+const RAISE_REVIEW_M = 300;
 /** An activity lies whole inside a trip when it reaches out by at most this long (EVT-03's edge). */
 const EDGE_MS = 60 * SECOND_MS;
 const TRACK_CONFIDENCE = 0.95;
@@ -359,6 +361,8 @@ function fromActivities(
   let value: number, source: Distance['source'], substituted: boolean;
   // DIST-04 (D-40): DIST-02 fixes a known Google bug; only a DIST-03 or missing-distance substitution checks the ratio.
   let ratioChecked = false;
+  // DIST-03 (D-104): a small raise to the straight line with no recorded points stands without DIST-04's support test.
+  let smallRaise = false;
   // DIST-04 (issue #230): which distance was rejected and why, for the review text.
   let rejected: string;
   const part = legs.length > 1 ? 'part of this drive' : 'this drive';
@@ -386,10 +390,11 @@ function fromActivities(
       : ev('DIST-05', `this drive's share of its distance before the offer split it, ${distanceText(total)}${share}`));
     if (substituted) evidence.push(ev('DIST-02', `Google's distance ${googleBugged} is far under the path through its recorded points (round-trip displacement bug); that path, joined to the stops instead of Google's displaced end points, is used${w.total === undefined ? '' : ' in the share above'}`));
     // DIST-03: never shorter than the straight line between the stops.
-    // Without recorded points only what SEG-05 calls short is checked: under 5 min and 500 m, its stops farther apart than that (issue #311).
-    const farApart = t.end - t.start < SHORT_MS && value < SHORT_METERS && line >= SHORT_METERS;
-    if (value < line && line >= DIST03_MIN_LINE_M && (inside.length > 0 || farApart)) {
-      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; ${inside.length > 0 ? 'the waypoint path padded with the stops' : 'that line'} is used, ${distanceText(padded)}`));
+    // With no recorded points the padded path is that line, and only a raise over RAISE_REVIEW_M needs DIST-04 (D-104, issue #330).
+    if (value < line && line >= DIST03_MIN_LINE_M) {
+      smallRaise = !substituted && inside.length === 0 && line - value <= RAISE_REVIEW_M;
+      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; ${inside.length > 0 ? 'the waypoint path padded with the stops' : 'that line'} is used, ${distanceText(padded)}`
+        + (smallRaise ? `; raised by ${distanceText(line - value)}, a small change, so not reviewed` : '')));
       const whose = substituted ? (t.whole === undefined ? 'The path through the recorded points' : bothKinds ? 'This part\'s share of the drive\'s distance' : 'This part\'s share of the path through the recorded points') : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
       rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;
@@ -403,8 +408,8 @@ function fromActivities(
     const between = inside.filter((p) => p.time > t.start && p.time < t.end).length;
     const routePoints = between + 2;
     const enoughPoints = routePoints >= SUPPORT_ROUTE_POINTS;
-    const supported = enoughPoints
-      && (!ratioChecked || (line > 0 && value / line <= SUPPORT_RATIO));
+    const supported = smallRaise || (enoughPoints
+      && (!ratioChecked || (line > 0 && value / line <= SUPPORT_RATIO)));
     confidence = supported ? SUBSTITUTED_CONFIDENCE : REVIEW_CONFIDENCE;
     if (!supported) {
       const why: string[] = [];

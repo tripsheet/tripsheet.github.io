@@ -393,6 +393,8 @@
    ],
    "expect": "S T S T S",
    "reviews": [
+    "DIST-04",
+    "DIST-04",
     "EVT-02"
    ],
    "name": "no waypoints, Google's end 3 km short of the stop (issue #103)",
@@ -444,6 +446,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
+    "DIST-04",
     "DIST-04",
     "EVT-02"
    ],

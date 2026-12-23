@@ -88,7 +88,7 @@
    ]
   },
   {
-   "name": "no waypoints: Google kept",
+   "name": "no waypoints, raised by 700 m: the straight line, DIST-04 review (issue #330)",
    "google": [
     {
      "visit": [
@@ -129,6 +129,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-04",
     "DIST-08"
    ]
   },
@@ -218,6 +219,237 @@
      900,
      150
     ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04"
+   ]
+  },
+  {
+   "name": "1.5 km by Google, stops 3 km apart, no waypoints: the straight line, DIST-04 review (issue #330)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 1500,
+     "points": false
+    },
+    {
+     "visit": [
+      20,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04"
+   ]
+  },
+  {
+   "name": "raised by 290 m, no waypoints: the straight line, no review (issue #330)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 2710,
+     "points": false
+    },
+    {
+     "visit": [
+      20,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "raised by 310 m, no waypoints: the straight line, DIST-04 review (issue #330)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 2690,
+     "points": false
+    },
+    {
+     "visit": [
+      20,
+      60
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-04"
+   ]
+  },
+  {
+   "name": "a drive under 5 min and 500 m by Google, raised by 200 m, no waypoints: no review (issue #330)",
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      14
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ],
+     "meters": 400,
+     "points": false
+    },
+    {
+     "visit": [
+      14,
+      60
+     ],
+     "at": [
+      600,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a short drive kept for its 600 m line, then the camera's place moves the stop to 450 m (issue #330)",
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ],
+     "meters": 100,
+     "points": false
+    },
+    {
+     "visit": [
+      33,
+      60
+     ],
+     "at": [
+      600,
+      0
+     ]
+    }
+   ],
+   "carStart": 45,
+   "carAt": [
+    450,
+    0
+   ],
+   "car": [
+    {
+     "stand": 15
+    }
    ],
    "expect": "S T S",
    "reviews": [
