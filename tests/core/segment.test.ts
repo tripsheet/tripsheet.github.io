@@ -1178,7 +1178,7 @@ describe('rule details', () => {
   it('SEG-13 d: a silence the car moved across between runs of different modes is a drive, never a stop (issue #383)', () => {
     const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #383)`)).filter((t) => t.start >= at(0) && t.end <= at(60))
       .map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000), t.awaiting, t.reviews.map((r) => r.rule).sort()]);
-    // A taxi answer covers the move: it waits for an answer and counts in no total (needs-decision in issue #383).
+    // A taxi answer covers the move: it waits for an answer and counts in no total (D-97).
     const waits = ['drive', at(20), at(40), 9, 'SEG-12', ['SEG-12']];
     expect(built('a taxi from before the record over a run and a moved silence, then a car run')).toEqual([['taxi', at(0), at(20), null, null, ['REV-07']], waits, ['drive', at(40), at(60), 12, null, ['REV-07']]]);
     expect(built('a car run, then a taxi over a moved silence and a run past the record')).toEqual([['drive', at(0), at(20), 10, null, ['REV-07']], waits, ['taxi', at(40), at(60), null, null, ['REV-07']]]);

@@ -1422,8 +1422,8 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
         drive.evidence.push(evidence('SEG-12', own.answer === 'own_car' ? SEG12_ANSWERED : `the user answered ${own.answer === 'taxi' ? 'a taxi or ride-share' : 'another vehicle, or on foot'}`));
         if (own.answer !== 'own_car') { drive.mode = own.answer; drive.route = null; drive.reviews = []; }
       } else if (ctx.drives.some((d) => d.answer !== 'own_car' && d.start < gap.end && d.end > gap.start)) {
-        // Open question (issue #383, needs-decision): the camera shows the car moved over time answered as a taxi or another vehicle.
-        // Until Kirill decides, the move counts in no total (OUT-01) and asks.
+        // D-97 (issue #383): the camera shows the car moved over time answered as a taxi or another vehicle, so the move
+        // waits for the user's answer and counts in no total (OUT-01).
         drive.awaiting = 'SEG-12';
         drive.reviews = [{ rule: 'SEG-12', question: `The camera shows your car moved ${distanceText(moved)} while it recorded nothing, but you answered this time as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?`, key: gap }];
       }
