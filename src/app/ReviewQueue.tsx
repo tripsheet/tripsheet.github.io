@@ -8,10 +8,11 @@ import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worke
 import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
+import { acceptText, askedBy } from './itemText';
 import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
-import { DRIVE_CHOICES, ItemAnswers, describe, keptNote, words, type Value } from './ItemAnswers';
+import { DRIVE_CHOICES, ItemAnswers, ItemQuestion, describe, keptNote, words, type Value } from './ItemAnswers';
 import './golden.css';
 import './days.css';
 
@@ -93,17 +94,17 @@ export function ReviewQueue() {
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
             <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable.map((i) => i.approve!), [])}>
-              Approve {approvable.length} shown
+              {acceptText(approvable.length)}
             </button>
           </div>
           {items.length === 0 ? <p>Nothing to review.</p> : <p>{shown.length} of {items.length} items shown.</p>}
           <ul className="rows">
             {shown.map((i, n) => (
               <li key={rowKeys[n]} className="row">
-                <p><strong>{i.rule}</strong> {i.question}</p>
+                <p><ItemQuestion item={i} zone={zone} computedAt={queue.computedAt} /></p>
                 <details className="why" open>
                   <summary>Why</summary>
-                  <ul>{i.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>
+                  <ul><li>{askedBy(i)}</li>{i.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>
                 </details>
                 <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o], o.remove ?? [])} onRemove={(u) => run([], [{ kind: u.kind, key: u.key }])}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>

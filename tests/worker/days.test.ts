@@ -529,8 +529,8 @@ describe('REV-05, REV-08: "Leave as computed" and gas answers on their rows (des
     const key = { start: at(5, 9), end: at(5, 10) };
     const gap = { kind: 'drives' as const, key: `${key.start}/${key.end}`, value: { ...key, answer: 'taxi' } };
     const file = { kind: 'stretches' as const, key: gap.key, value: { ...key, fileId: 'f' } };
-    const rows = undoRows([gap, file], plain(), 10, TZ, [{ kind: 'drives', ...key, seq: 11 }, { kind: 'stretches', ...key, seq: 13 }]);
-    expect(rows).toEqual({ 11: [{ ...gap, day: '2026-01-05' }], 13: [{ ...file, day: '2026-01-05' }] });
+    const rows = undoRows([gap, file], plain(), 10, TZ, [{ kind: 'drives', ...key, seq: 11 }, { kind: 'stretches', ...key, seq: 13 }], new Map([['f', { fileName: 'Timeline.json', importedAt: at(6, 12) }]]));
+    expect(rows).toEqual({ 11: [{ ...gap, day: '2026-01-05' }], 13: [{ ...file, day: '2026-01-05', file: 'Timeline.json, imported 2026-01-06' }] }); // REV-05: the words of its button
     expect(undoRows([gap, file], plain(), 10, TZ, [{ kind: 'drives', ...key, seq: 9 }, { kind: 'stretches', ...key, seq: 15 }])).toEqual({});
     expect(undoRows([gap], plain(), 10, TZ, [{ kind: 'drives', start: key.start, end: key.end + 1, seq: 11 }])).toEqual({});
   });

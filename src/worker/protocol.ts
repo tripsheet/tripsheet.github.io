@@ -269,8 +269,8 @@ export interface QueueItem {
   /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */
   answered: StoredAnswer | null;
 }
-/** `pending`: STO-16 (e), not applied yet (present only when true). */
-export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true }
+/** `pending`: STO-16 (e), not applied yet (present only when true). `file` (SRC-07): the chosen file in the words of its button, shown as text. */
+export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string }
 export interface QueueIndex {
   computedAt: number; timeZone: string; items: QueueItem[];
   /** The kinds this screen writes, newest first. */

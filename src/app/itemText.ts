@@ -1,0 +1,34 @@
+// The texts every review item shares on the Review page and in the day view (design 0068, 5.1; REV-05, REV-06, REV-09). Pure, so Node tests run them.
+// Returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
+import type { Offer, QueueItem } from '../worker/protocol';
+
+type Asked = Pick<QueueItem, 'key' | 'clock'>;
+
+/**
+ * REV-05: the local date and time a review item starts with, "Tue, Mar 3, 14:02 - 14:20". The year shows when it is not the year of the
+ * results (`computedAt`). A clock item (SRC-06 e) says that its time is not confirmed; a time no date can hold shows as text.
+ */
+export function itemWhen({ key, clock }: Asked, timeZone: string, computedAt: number): string {
+  const valid = (ms: number): boolean => Number.isFinite(new Date(ms).getTime());
+  const note = clock === undefined ? '' : ' (camera clock not confirmed)';
+  if (!valid(key.start) || !valid(key.end)) return `An impossible date${note}`;
+  const year = (ms: number): string => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(ms);
+  const withYear = [key.start, key.end].some((ms) => year(ms) !== year(computedAt));
+  const date = (ms: number): string => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } as const : {}) }).format(ms);
+  const time = (ms: number): string => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  const from = `${date(key.start)}, ${time(key.start)}`;
+  if (Math.floor(key.start / 60_000) === Math.floor(key.end / 60_000)) return `${from}${note}`;
+  return `${from} - ${date(key.end) === date(key.start) ? '' : `${date(key.end)}, `}${time(key.end)}${note}`;
+}
+
+/** REV-05: the "Why" line that names the rule behind the question above it. */
+export const askedBy = (r: { rule: string }): string => `${r.rule}: asks this question`;
+/** The same on a day-view row, whose one "Why" covers every question of the row. */
+export const askedOnRow = (r: { rule: string; question: string }): string => `${r.rule}: asks "${r.question}"`;
+
+/** REV-06: whether bulk approve would store this offer of the item now; an item with an answer waiting is left out (STO-16 e). */
+export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Offer): boolean =>
+  item.approve !== null && item.answered === null && o.label === item.approve.label && o.kind === item.approve.kind;
+
+/** REV-06: the bulk approve button. */
+export const acceptText = (n: number): string => `Accept ${n} suggested ${n === 1 ? 'answer' : 'answers'}`;

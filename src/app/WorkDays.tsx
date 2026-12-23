@@ -9,7 +9,8 @@ import { dayHash } from './dayHash';
 import { pendingNote } from './pendingText';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
-import { ItemAnswers } from './ItemAnswers';
+import { askedBy } from './itemText';
+import { ItemAnswers, ItemQuestion } from './ItemAnswers';
 import { nextOpen } from './nextReview';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
 import WorkDayMap from './WorkDayMap'; // small; MapView inside it loads lazily
@@ -268,8 +269,8 @@ export function WorkDays() {
                     <ul>
                       {dayItems.filter((q) => q.seq === null).map((q, i) => (
                         <li key={i}>
-                          <p><strong>{q.rule}</strong> {q.question}</p>
-                          <details className="why"><summary>Why</summary><ul>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul></details>
+                          <p><ItemQuestion item={q} zone={index.timeZone} computedAt={detail.computedAt} /></p>
+                          <details className="why"><summary>Why</summary><ul><li>{askedBy(q)}</li>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul></details>
                           <ItemAnswers item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} busy={busy} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} onClock={(ms) => sendClock(q, ms)} />
                         </li>
                       ))}

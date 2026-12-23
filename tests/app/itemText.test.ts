@@ -1,0 +1,65 @@
+// Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
+import { describe, expect, it } from 'vitest';
+import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
+import { acceptText, askedBy, askedOnRow, isSuggested, itemWhen } from '../../src/app/itemText';
+import type { Offer, StoredAnswer } from '../../src/worker/protocol';
+
+const TZ = 'America/New_York';
+const at = (iso: string): number => Date.parse(iso);
+const now = at('2026-06-01T12:00:00Z');
+const key = (start: string, end: string) => ({ key: { start: at(start), end: at(end) } });
+
+describe('itemWhen (REV-05)', () => {
+  it('gives the local date and time range, one time for a moment, both dates over midnight', () => {
+    expect(itemWhen(key('2026-03-03T19:02:00Z', '2026-03-03T19:20:00Z'), TZ, now)).toBe('Tue, Mar 3, 14:02 - 14:20');
+    expect(itemWhen(key('2026-03-03T19:02:00Z', '2026-03-03T19:02:30Z'), TZ, now)).toBe('Tue, Mar 3, 14:02');
+    expect(itemWhen(key('2026-03-04T04:50:00Z', '2026-03-04T05:12:00Z'), TZ, now)).toBe('Tue, Mar 3, 23:50 - Wed, Mar 4, 00:12');
+  });
+  it('names the year when it is not the year of the results', () => {
+    expect(itemWhen(key('2025-12-31T23:00:00Z', '2026-01-01T06:00:00Z'), TZ, now)).toBe('Wed, Dec 31, 2025, 18:00 - Thu, Jan 1, 2026, 01:00');
+  });
+  it('says that a camera clock is not confirmed, and does not throw on a time no date holds', () => {
+    const clock = {} as NonNullable<Parameters<typeof itemWhen>[0]['clock']>;
+    expect(itemWhen({ ...key('2026-03-03T19:02:00Z', '2026-03-03T19:20:00Z'), clock }, TZ, now)).toBe('Tue, Mar 3, 14:02 - 14:20 (camera clock not confirmed)');
+    expect(itemWhen({ key: { start: 9e15, end: 9e15 }, clock }, TZ, now)).toBe('An impossible date (camera clock not confirmed)');
+  });
+});
+
+describe('the rule and the suggested answer (REV-05, REV-06)', () => {
+  const keep: Offer = { label: 'Keep: delivery', kind: 'categories', value: { category: 'delivery' } };
+  const same: Offer = { label: 'delivery', kind: 'categories', value: { category: 'delivery' } };
+  it('marks only the offer bulk approve stores, and none while an answer waits', () => {
+    expect([keep, same].map((o) => isSuggested({ approve: keep, answered: null }, o))).toEqual([true, false]);
+    expect(isSuggested({ approve: null, answered: null }, keep)).toBe(false);
+    expect(isSuggested({ approve: keep, answered: { kind: 'categories', key: 'k', value: keep.value, day: null, pending: true } }, keep)).toBe(false);
+  });
+  it('names the rule under "Why" and counts the answers on the button', () => {
+    expect(askedBy({ rule: 'SEG-07' })).toBe('SEG-07: asks this question');
+    expect(askedOnRow({ rule: 'SEG-07', question: 'Was there a stop?' })).toBe('SEG-07: asks "Was there a stop?"');
+    expect([0, 1, 2].map(acceptText)).toEqual(['Accept 0 suggested answers', 'Accept 1 suggested answer', 'Accept 2 suggested answers']);
+  });
+});
+
+describe('stored answers repeat their button (REV-05, REV-09)', () => {
+  const range = { start: at('2026-03-03T19:02:00Z'), end: at('2026-03-03T19:20:00Z') };
+  const text = (kind: StoredAnswer['kind'], value: object, more: Partial<StoredAnswer> = {}): string => answerText({ kind, key: 'k', value: { ...range, ...value }, day: null, ...more }, TZ, []);
+  it('never shows a rule code', () => {
+    for (const rule of ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'LOC-04', 'LOC-07', 'CAN-07']) {
+      expect(text('kept', { rule }), rule).not.toMatch(/[A-Z]{3}-\d\d|earlier question/);
+    }
+    expect(text('kept', { rule: 'SEG-07' })).toBe('Leave as computed (stop during a drive): 03/03/2026, 14:02 to 03/03/2026, 14:20');
+  });
+  it('names the chosen file, the home and the odometer answer as their buttons do', () => {
+    expect(text('stretches', { fileId: 'f' }, { file: 'Timeline.json, imported 2026-04-01' })).toContain('Timeline.json, imported 2026-04-01');
+    expect(text('gas', { placeId: null })).toContain('Gas station (refueling)');
+    expect(text('labels', { kind: 'home', name: 'Home' })).toContain('Yes, this is my home');
+    expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, this is not my home');
+    expect(text('odometerIntervals', { answer: 'computed' })).toContain('Not explained: these are my own trips the app missed; keep the computed factor');
+  });
+  it('a waiting answer shows its button and the place saved with it', () => {
+    const offers: Offer[] = [{ label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...range } }];
+    const a: StoredAnswer = { kind: 'kept', key: 'k', value: { rule: 'CAN-07', ...range, venue: { name: 'Cafe A', id: null } }, day: null, pending: true };
+    expect(waitingText({ offers }, a, TZ, [])).toBe('Personal stop (Cafe A)');
+    expect(waitingText({ offers: [] }, a, TZ, [])).toMatch(/^Personal stop \(Cafe A\): /);
+  });
+});

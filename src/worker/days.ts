@@ -20,7 +20,7 @@ import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop, Trip } from '../core/segment';
 import { answerFor, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
-import { cutoffMs, getServiceCache, readAnswers, readVaultInputs, readYearSettings } from '../storage/vault';
+import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInputs, readYearSettings } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import { fuelQuestions, gasCarrier, readGas } from './gas';
 import type { FuelPayment } from '../core/fuel';
@@ -307,6 +307,16 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
   return out;
 }
 
+export type SourceNames = ReadonlyMap<string, { fileName: string; importedAt: number }>;
+/** SRC-07: a Timeline file in the words of its button. */
+export const fileText = (id: string, sources: SourceNames, timeZone: string): string => {
+  const s = sources.get(id);
+  return s ? `${s.fileName}, imported ${localDate(s.importedAt, timeZone)}` : `File ${id.slice(0, 8)}`;
+};
+/** REV-05: a file choice names its file as the button did; every other answer as it is. */
+export const withFile = (a: StoredAnswer, sources: SourceNames, timeZone: string): StoredAnswer =>
+  (a.kind === 'stretches' ? { ...a, file: fileText((a.value as { fileId: string }).fileId, sources, timeZone) } : a);
+
 /**
  * REV-05 (designs 0048, 0052): the stored answers no other row control shows, each on the row it acts on, keyed by seq, in save order:
  * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed" on the first item
@@ -314,7 +324,7 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
  * (a CAN-07 stop); a SEG-12 or SRC-07 answer on the item the run placed it on (`placed`, design 0066). An answer that matches no row goes
  * to none (the Review page lists it).
  */
-export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string, placed: readonly AnswerRow[] = []): Record<number, StoredAnswer[]> {
+export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, timeZone: string, placed: readonly AnswerRow[] = [], sources: SourceNames = new Map()): Record<number, StoredAnswer[]> {
   const out: Record<number, StoredAnswer[]> = {};
   const stopOf = stopFinder(items);
   for (const s of stored) {
@@ -336,7 +346,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
       const seq = placed.find((p) => p.kind === s.kind && p.start === v.start && p.end === v.end)?.seq;
       if (seq !== undefined && seq >= first && seq < first + items.length) i = seq - first;
     }
-    if (i >= 0) (out[first + i] ??= []).push({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) });
+    if (i >= 0) (out[first + i] ??= []).push(withFile({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) }, sources, timeZone));
   }
   return out;
 }
@@ -535,7 +545,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // STO-16 (e): the answers the working DB's run did not read are marked.
   return markDay({ items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
-    undoRows: undoRows(readAnswers(vault, ['kept', 'gas', 'drives', 'stretches']).reverse(), items, req.first, timeZone, outputOf<AnswerRow[]>(work, 'answerRows') ?? []), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
+    undoRows: undoRows(readAnswers(vault, ['kept', 'gas', 'drives', 'stretches']).reverse(), items, req.first, timeZone, outputOf<AnswerRow[]>(work, 'answerRows') ?? [], readSourceNames(vault)), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone, registryOf(work)),
     // LOC-07: the day's fuel marks, pickup stops included.
     fuel: (outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []).filter((p) => p.seq !== null && p.seq >= req.first && p.seq <= req.last),
