@@ -454,15 +454,20 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
  * car got there. Read after the join, because a Google stop that merged into the camera's stop took its position.
  */
 export function driveToSeenStop(ctx: GoogleCtx, out: WItem[]): void {
-  const [into, a, t, b] = out.slice(-4);
+  const [a, t, b] = out.slice(-3);
   if (a?.kind !== 'stop' || t?.kind !== 'trip' || b?.kind !== 'stop') return;
   if (t.mode !== 'other' || t.activities.length > 0 || t.evidence.every((e) => e.rule !== 'SEG-03')) return;
   const line = haversineMeters(a.position.value, b.position.value);
   // SEG-16: a gap without time stays in review; a drive with distance needs time.
   if (line <= SAME_PLACE_METERS || t.end <= t.start) return;
-  // The drive before the gap already ended where the camera saw the car: the Google stop is not the car's.
-  const last = into?.kind === 'trip' ? ctx.facts.activities[into.activities.at(-1) ?? -1] : undefined;
-  if (last && haversineMeters(last.to, b.position.value) <= SAME_PLACE_METERS) return;
+  // The last drive before the gap, a walk after it or not, already ended where the camera saw the car: the Google stop is not the car's.
+  const into = out.slice(0, -3).filter((i): i is WTrip => i.kind === 'trip' && i.mode === 'drive').at(-1);
+  if (into) {
+    const act = ctx.facts.activities[into.activities.at(-1) ?? -1];
+    // SEG-06: lost movement has no activity; its last point says where it ended.
+    const ended = act ? act.to : pointsIn(ctx.facts.points, into.start, into.end).at(-1) ?? into.to;
+    if (haversineMeters(ended, b.position.value) <= SAME_PLACE_METERS) return;
+  }
   // Home up to 800 m away: parked near home (D-46) or a drive? The gap stays in review until Kirill decides (issue #332).
   if (line <= GAP_DRIVE_METERS && homeWithOther(typeOfStop(ctx, a).value, typeOfStop(ctx, b).value)) return;
   t.mode = 'drive';

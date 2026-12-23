@@ -1003,6 +1003,10 @@ describe('rule details', () => {
     expect(seen('4 km, a drive to a visit at home 1 km short')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 1000, 0]);
     // The Google drive already brought the car to the camera's place.
     expect(last("2.8 km, the drive ends at the camera's place, the visit 200 m away")).toMatchObject({ mode: 'other', distance: null });
+    // A walk between does not change where that drive ended; lost movement ends at its last point.
+    expect(last("2.8 km, the drive ends at the camera's place, a walk to a visit 300 m away")).toMatchObject({ mode: 'other', distance: null });
+    expect(last("2.8 km, lost movement ends at the camera's place, the visit 300 m away")).toMatchObject({ mode: 'other', distance: null });
+    expect(seen("2.8 km, the drive ends 500 m short, a walk ends at the camera's place")).toEqual(['drive', 'DIST-06', at(56), at(70), 500, 0]);
     // Raw points measure the way.
     expect(last('1.4 km, raw points show the way from home')).toMatchObject({ mode: 'drive', route: null, distance: { source: 'points' } });
     expect(last('1.4 km, raw points show the way from home').distance!.value).toBeGreaterThan(1100);

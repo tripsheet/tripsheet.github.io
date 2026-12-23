@@ -588,6 +588,170 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "2.8 km, the drive ends at the camera's place, a walk to a visit 300 m away",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2800,
+      0
+     ],
+     "meters": 2850
+    },
+    {
+     "walk": [
+      38,
+      44
+     ],
+     "from": [
+      2800,
+      0
+     ],
+     "to": [
+      3100,
+      0
+     ]
+    },
+    {
+     "visit": [
+      44,
+      56
+     ],
+     "at": [
+      3100,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "2.8 km, the drive ends 500 m short, a walk ends at the camera's place",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2300,
+      0
+     ],
+     "meters": 2400
+    },
+    {
+     "walk": [
+      38,
+      44
+     ],
+     "from": [
+      2300,
+      0
+     ],
+     "to": [
+      2800,
+      0
+     ]
+    },
+    {
+     "visit": [
+      44,
+      56
+     ],
+     "at": [
+      2300,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "2.8 km, lost movement ends at the camera's place, the visit 300 m away",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      43,
+      55
+     ],
+     "at": [
+      3100,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     32,
+     0,
+     0
+    ],
+    [
+     43,
+     2800,
+     0
+    ]
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-06"
+   ]
   }
  ]
 }
