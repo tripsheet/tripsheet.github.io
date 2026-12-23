@@ -915,6 +915,19 @@ describe('rule details', () => {
     }
   });
 
+  it('SEG-12 c: overlapping drives with the same answer are one trip over the time of both (issue #348)', () => {
+    const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #348)`)).map((t) => [t.mode, t.start, t.end, t.activities, t.distance === null ? null : Math.round(t.distance.value / 100) / 10]);
+    for (const [answer, mode] of [['own_car', 'drive'], ['taxi', 'taxi'], ['other', 'other']] as const) {
+      expect(built(`two drives overlap in part, both ${answer}`).map((t) => t.slice(0, 4)), answer).toEqual([[mode, at(20), at(50), [0, 1]]]);
+      expect(built(`a chain of three drives, all ${answer}`).map((t) => t.slice(0, 4)), answer).toEqual([[mode, at(10), at(50), [0, 1, 2]]]);
+    }
+    // REV-07 (b): each answer keeps its own item.
+    expect(trips(run('SEG-12-standing-drive', 'two drives overlap in part, both own_car (issue #348)'))[0]!.reviews.map((r) => r.key.start)).toEqual([at(20), at(30)]);
+    // At a silence the car moved across: own car is one drive with the move; a taxi stops where the car's own move starts.
+    expect(built('two own car drives overlap in part, the later reaches a moved silence').map((t) => t.slice(0, 3))).toEqual([['drive', at(10), at(32)]]);
+    expect(built('two taxis overlap in part, the later reaches a moved silence')).toEqual([['taxi', at(10), at(30), [0, 1], null], ['drive', at(30), at(50), [], 3]]);
+  });
+
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
     const F = 'SEG-12-drive-into-silence';
     const span = (name: string) => trips(run(F, name)).map((t) => [t.mode, t.start, t.end]);

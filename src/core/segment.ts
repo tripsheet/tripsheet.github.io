@@ -754,7 +754,8 @@ export function buildTimeline(input: BuildInput): Timeline {
         } else if (answered) {
           // (c) answered, or (b) answered own car (issue #306): the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
-          if (e <= s || taken.some((x) => x.start < e && x.end > s)) continue;
+          // Overlapping drives here carry the same answer (D-90 took the others): one with time of its own adds it, and SEG-02 joins them into one trip (issue #348).
+          if (e <= s || taken.some((x) => x.start <= s && x.end >= e)) continue;
           taken.push({ start: s, end: e });
           if (answered.answer === 'own_car') {
             // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).
@@ -771,11 +772,17 @@ export function buildTimeline(input: BuildInput): Timeline {
           } else {
             // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).
             let at = s;
+            let mate: GPiece | undefined; // the stretch of an overlapping drive with the same answer: it grows by this drive's own time (issue #348)
+            const fill = (end: number): void => {
+              if (end <= at) return;
+              if (mate) { mate.end = end; mate.answered.push(idx); } else gPieces.push({ start: at, end, silences: [], answered: [idx], standing: [] });
+            };
             for (const g of gPieces.filter((x) => x.start < e && x.end > s).sort((x, y) => x.start - y.start)) {
-              if (g.start > at) gPieces.push({ start: at, end: g.start, silences: [], answered: [idx], standing: [] });
-              at = g.end;
+              fill(g.start);
+              at = Math.max(at, g.end);
+              mate = g.silences.length === 0 ? g : undefined;
             }
-            if (e > at) gPieces.push({ start: at, end: e, silences: [], answered: [idx], standing: [] });
+            fill(e);
           }
         } else {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
