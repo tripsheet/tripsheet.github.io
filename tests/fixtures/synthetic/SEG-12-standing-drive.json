@@ -6499,7 +6499,6 @@
    ],
    "expect": "S T S T S T S",
    "reviews": [
-    "DIST-06",
     "REV-07",
     "REV-07"
    ]

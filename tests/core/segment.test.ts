@@ -1164,8 +1164,8 @@ describe('rule details', () => {
     // No own-car answer about the move: a taxi run keeps the move as before, whatever other answers are disputed.
     const noOwn = run('SEG-12-standing-drive', 'a taxi run, a moved silence, taxi and other disputed over the standing (issue #393)');
     expect(trips(noOwn).map((t) => [t.mode, t.start, t.end])).toEqual([['taxi', at(0), at(40)]]);
-    // Drives that share 2 min both apply (Q3), and the move is SEG-13 (d)'s drive.
-    expect(built('own car cut off by a moved silence under a longer taxi from a run').map((t) => t.slice(0, 3))).toEqual([['taxi', at(0), at(20)], ['drive', at(30), at(45)], ['drive', at(45), at(60)]]);
+    // Drives that share 2 min both apply (Q3): the own-car drive and the move it reaches are one trip, so the move is not a second drive (SEG-17, issue #304).
+    expect(built('own car cut off by a moved silence under a longer taxi from a run').map((t) => t.slice(0, 3))).toEqual([['taxi', at(0), at(20)], ['taxi', at(30), at(45)], ['drive', at(45), at(60)]]);
     // No shared time: both answers apply.
     expect(built('own car over standing after a taxi that ends before it')).toEqual([['taxi', at(0), at(20), null], ['drive', at(30), at(45), 24]]);
   });
@@ -1224,10 +1224,20 @@ describe('rule details', () => {
       ['silence after a run, no answer beside 2 min of a taxi', ['drive 2 to 25'], []],
       // Q5: the third drive waits as a whole, also its time over the recorded standing.
       ['answers differ in a silence, a third own car drive also over standing', [], ['SEG-12 own_car', ...both]],
+      // Its time outside the record counts, and it takes nothing from the silence nor extends a recorded drive.
+      ['answers differ in a silence, a third own car drive from before the record', ['drive -10 to 0'], ['SEG-12 own_car', ...both]],
+      ['answers differ in a silence, a third own car drive past the record', ['drive 50 to 60'], ['SEG-12 own_car', ...both]],
+      ['answers differ in a silence after a run, a third own car drive from the silence before it', ['drive 15 to 25'], ['SEG-12 own_car', ...both]],
+      ['answers differ in a silence, a third own car drive half in it', ['drive 18.5 to 20'], ['REV-07 own_car', ...both]],
+      // Both apply, so the taxi has no item about the move.
+      ['own car and a later taxi share about 1 min in a move', ['drive -3 to 23.3', 'taxi 23.3 to 40'], []],
       // An edge drive with no say in a silence leaves it to the answer there.
       ['a taxi from before the record, 2 min into a silence with an own car drive', ['taxi -20 to 4', 'drive 10 to 30'], []],
     ];
     for (const [name, built, asked] of table) expect(shown(name), name).toEqual([built, asked]);
+    // The car moved 3 km once: the drive and the move it reaches count together.
+    const once = trips(run('SEG-17-places', 'an own car drive that reaches a move only in the 2 min it shares with an earlier taxi')).filter((t) => t.mode === 'drive');
+    expect(once.map((t) => [t.start, Math.round(t.distance!.value)])).toEqual([[at(35), 3000]]);
   });
 
   it('SEG-17 (3), (7): over all cases no counted drive covers time where answers differ, and no own-car answer disappears without an item', () => {
@@ -1251,6 +1261,11 @@ describe('rule details', () => {
           if (camera.some((m) => shared(m, both) > 0)) continue;
           expect(asked, `${c.name}: ${x.answer.answer}`).toBe(true);
           expect(counted.filter((t) => shared(t, both) > 0), c.name).toEqual([]);
+        }
+        // Q5: an answer whose item says that it waits adds nothing in a silence the car did not move across.
+        if (items.some((i) => i.reviews.some((r) => r.about?.value === x.answer && r.question.includes('does not count until those answers agree')))) {
+          const still = silences.filter((s) => (s.meters ?? 0) <= 150).map((s) => ({ start: Math.max(s.start, x.a.start), end: Math.min(s.end, x.a.end) }));
+          expect(still.filter((s) => s.end > s.start && counted.some((t) => shared(t, s) > 0)), c.name).toEqual([]);
         }
         const applied = counted.some((t) => t.activities.includes(x.idx)) || drives.some((y) => y !== x && y.answer.answer === 'own_car' && y.a.start <= x.a.start && y.a.end >= x.a.end);
         if (x.answer.answer === 'own_car' && !known.test(c.name)) expect(asked || applied, `${c.name}: own car dropped`).toBe(true);
