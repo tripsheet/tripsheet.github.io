@@ -1165,6 +1165,16 @@ describe('rule details', () => {
     expect(built('two taxis over two runs, a drive with no answer in the silence between')).toEqual([['taxi', at(0), at(28), null], ['taxi', at(28), at(48), null]]);
   });
 
+  it('REV-07 c: a taxi drive inside the camera record applies to its run when a drive at the edge waits (D-95 does not apply, issue #386)', () => {
+    for (const name of ['a taxi inside the record, an own-car drive past it, a drive with no answer at the edge', 'a taxi inside the record, a drive with no answer at the edge between answered drives past it']) {
+      const items = run('SEG-12-standing-drive', `${name} (issue #386)`);
+      const first = trips(items)[0]!;
+      expect([first.mode, first.start, first.end, first.distance], name).toEqual(['taxi', at(0), at(8), null]);
+      expect(first.reviews.map((r) => [r.rule, r.about?.kind === 'drives' ? r.about.value.answer : null]), name).toEqual([['REV-07', 'taxi']]);
+      expect(first.evidence.some((e) => e.note.includes('D-95')), name).toBe(false);
+    }
+  });
+
   it('SEG-13 b, SEG-12 b: a drive with no answer does not extend a run over time answered as a taxi, and is asked about (D-94, issue #373)', () => {
     const items = (name: string) => run('SEG-12-standing-drive', `${name} (issue #373)`);
     const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end]);

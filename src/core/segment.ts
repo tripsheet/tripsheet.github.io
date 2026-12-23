@@ -726,13 +726,15 @@ export function buildTimeline(input: BuildInput): Timeline {
   }
   // SEG-12, REV-07 (c): the taxi and other answers that a Google trip outside dashcam time took. Such an answer applies to a run only
   // when it covers more than half of it; one that covers less is asked about (issue #366). A trip the answer made in a silence takes
-  // nothing from the run (issue #361).
+  // nothing from the run (issue #361). D-95 is about a drive that goes on outside the camera's record: one inside a dashcam range
+  // keeps its answer for the run even where another drive waiting at the range's edge leaves part of it to Google (issue #386).
   const used = new Set<DriveAnswer>();
   for (const b of outside) {
     for (const it of b.items) {
       if (it.kind !== 'trip' || (it.mode !== 'taxi' && it.mode !== 'other')) continue;
       for (const idx of it.activities) { // every answer that could match the activity, whichever of them applied
         const a = facts.activities[idx]!;
+        if (rangeRuns.some(({ D }) => a.start >= D.start && a.end <= D.end)) continue;
         for (const d of answers.drives) if (isAnswerOf(d, a)) used.add(d);
       }
     }
