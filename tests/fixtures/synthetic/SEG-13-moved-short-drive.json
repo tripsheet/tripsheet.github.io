@@ -792,6 +792,164 @@
    "reviews": [
     "DIST-06"
    ]
+  },
+  {
+   "name": "300 m, a short drive split at an order event (issue #312)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 300
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      30,
+      34.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 100
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 29.5,
+     "delivery": 33
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "210 m, a split short drive, then a visit at the first stop (issue #312)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 22.5,
+     "east": 210
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      30.5,
+      31.5
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      31.5,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 450,
+     "points": false
+    },
+    {
+     "visit": [
+      36,
+      38
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 30,
+     "delivery": 33
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "900 m, a split short drive, then a gap drive (issue #312)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 14.5,
+     "east": 900
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      36,
+      39.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 330
+    },
+    {
+     "visit": [
+      39.5,
+      47
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 37.5,
+     "delivery": 38.5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }

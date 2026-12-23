@@ -7,7 +7,7 @@ import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
-import { attachEvents, INTERPOLATED_CONFIDENCE } from './segment-events';
+import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { absorbs, addVia, buildGoogleRange, CAMERA_INIT_MS, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -936,10 +936,11 @@ export function buildTimeline(input: BuildInput): Timeline {
   }
   // Empty gaps between dashcam ranges are blocks too, so the stitch sees every hole.
   const all = [...blocks, ...outside].sort((a, b) => a.start - b.start || a.end - b.end);
-  const out = stitch(all, ctx);
-  // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const taps = [...(answers.taps ?? [])].sort((a, b) => a.time - b.time);
-  const attached = attachEvents(out, { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) });
+  const eventCtx: EventCtx = { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) };
+  const out = stitch(all, eventCtx);
+  // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
+  const attached = attachEvents(out, eventCtx);
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
   return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
 }
@@ -973,20 +974,25 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
 }
 
 /** SRC-07 (issue #322): the same facts read as if no file question were open. */
-const settledCtx = (ctx: GoogleCtx): GoogleCtx => ({ ...ctx, facts: { ...ctx.facts, stretches: [] } });
+const settledCtx = <C extends GoogleCtx>(ctx: C): C => ({ ...ctx, facts: { ...ctx.facts, stretches: [] } });
 
 /**
  * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb
- * every one of them (SEG-05, SEG-04 a), else []. They do not show the car's move, so the stretch counts as holding no
- * Google drive. The answer comes from the real join, run on copies. Next to a trip a drive is never lost: it joins it.
+ * every one of them (SEG-05, SEG-04 a), at once or as the pieces EVT-02 splits them into (issue #312), else []. They do not
+ * show the car's move, so the stretch counts as holding no Google drive. The answer comes from the real join and split, run
+ * on copies. Next to a trip a drive is never lost: it joins it.
  * A drive short by Google's distance alone does not explain the move either, however far the camera saw the car go; one between
  * two of the stretch's own Google stops over 500 m apart does, unless joining those
  * to the dashcam stops leaves it short (issue #311).
  * Read as if no SRC-07 question were open: a drive kept only because it waits (issue #322) does not explain the move either.
  */
-function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | undefined, next: WItem | undefined, ctx: GoogleCtx): WTrip[] {
+function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | undefined, after: Block | undefined, ctx: EventCtx): WTrip[] {
+  const next = after?.items[0];
   const drives = items.filter(isDriveTrip);
-  if (drives.length === 0 || prev?.kind !== 'stop' || next?.kind !== 'stop') return [];
+  if (drives.length === 0 || prev?.kind !== 'stop' || !after || next?.kind !== 'stop') return [];
+  // SEG-05 never absorbs a drive with no activity of Google's (lost movement). In the join below such a drive can only be
+  // the SEG-03 gap to the dashcam stop after the silence.
+  if (drives.some((t) => t.activities.length === 0)) return [];
   const between = items.some((t, i) => {
     const a = items[i - 1], b = items[i + 1];
     return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value) >= SHORT_METERS;
@@ -994,11 +1000,26 @@ function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | un
   const out: WItem[] = [structuredClone(prev)];
   // The join still decides: a Google stop that merges into the dashcam stop may leave even such a drive short.
   const byGoogle = { ...settledCtx(ctx), byGoogleDistance: !between };
-  for (const it of [...items, next]) append(out, structuredClone(it), block, byGoogle);
-  return out.some(isDriveTrip) ? [] : drives;
+  for (const it of items) append(out, structuredClone(it), block, byGoogle);
+  append(out, structuredClone(next), after, byGoogle);
+  if (!out.some((i) => isDriveTrip(i) && i.activities.length > 0)) return drives;
+  // EVT-02 (issue #312): an order event inside a drive kept it above, but SEG-05 may absorb the pieces; then any drive left shows the move.
+  return attachEvents(out, byGoogle).items.some(isDriveTrip) ? [] : drives;
 }
 
-function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
+/** SEG-13 d (issue #312): the stretch without `short`; the Google stops on both sides of such a drive are one stop, as SEG-05 joins them. */
+function withoutDrives(items: readonly WItem[], short: readonly WTrip[]): WItem[] {
+  const out: WItem[] = [];
+  items.forEach((it, i) => {
+    if (short.some((t) => t === it)) return;
+    const last = out[out.length - 1];
+    if (it.kind === 'stop' && last?.kind === 'stop' && short.some((t) => t === items[i - 1])) mergeStops(last, it);
+    else out.push(it);
+  });
+  return out;
+}
+
+function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
   const out: WItem[] = [];
   blocks.forEach((block, bi) => {
     let items = block.items;
@@ -1008,8 +1029,8 @@ function stitch(blocks: Block[], ctx: GoogleCtx): WItem[] {
       const s = block.silence;
       const prev = out[out.length - 1];
       const next = blocks[bi + 1]?.items[0];
-      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(items, block, prev, next, ctx) : [];
-      if (short.length > 0) items = items.filter((i) => !short.some((t) => t === i));
+      const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(items, block, prev, blocks[bi + 1], ctx) : [];
+      if (short.length > 0) items = withoutDrives(items, short);
       const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
       const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
         kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',

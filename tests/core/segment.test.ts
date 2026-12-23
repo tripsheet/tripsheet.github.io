@@ -959,6 +959,17 @@ describe('rule details', () => {
     expect(trips(run(F, '3 km, a short drive between two order events'))[0]).toMatchObject({ route: null, start: at(35), end: at(38) });
   });
 
+  it('SEG-13 d: a short drive EVT-02 splits never hides that the car moved across a silence (issue #312)', () => {
+    const shape = (name: string) => run('SEG-13-moved-short-drive', `${name} (issue #312)`)
+      .map((i) => (i.kind === 'trip' ? [i.start, i.end, Math.round(i.distance!.value)] : i.events.map((e) => e.kind).join()));
+    // The drive made for the move is split at the delivery instead; the parts add up to the move.
+    expect(shape('300 m, a short drive split at an order event')).toEqual(['pickup', [at(30), at(33), 0], 'delivery', [at(33), at(50), 300], '']);
+    // The Google stops around the dropped drive are one stop, so the drive runs from it to the camera's next place.
+    expect(shape('210 m, a split short drive, then a visit at the first stop')).toEqual(['pickup,delivery', [at(38), at(52.5), 210], '']);
+    // A SEG-03 gap drive already shows the move: the short drive is absorbed as before.
+    expect(shape('900 m, a split short drive, then a gap drive')).toEqual(['pickup,delivery', [at(41.5), at(44.5), 900], '']);
+  });
+
   it('SEG-13 b: the trip starts at Google departure on an open side', () => {
     expect(trips(run('SEG-13-open-late-start', '90 s before the first moving fix'))[0]!.start).toBe(at(8.5));
   });
