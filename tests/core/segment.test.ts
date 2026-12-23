@@ -1131,9 +1131,9 @@ describe('rule details', () => {
     const between = "a drive with no answer between the car's run and a taxi's";
     expect(built(between)).toEqual([['drive', at(0), at(10)], ['taxi', at(25), at(40)]]);
     expect(asked(between)).toEqual([['stop', at(5), at(32)]]);
-    // A drive that also waits before the camera's record is asked about with its whole time, so an answer to that item applies.
+    // A drive that also waits before the camera's record is asked about there, once, with its whole time, so an answer to that item applies (issue #377).
     const early = 'a drive with no answer from before the camera over a run, a taxi in the silence after it';
-    expect(asked(early)).toContainEqual(['stop', at(-5), at(35)]);
+    expect(asked(early)).toEqual([['trip', at(-5), at(35)]]);
     const day = fixture('SEG-12-standing-drive', `${early} (issue #373)`);
     const answered = build({ ...day, drives: [...day.drives!, { start: -5, end: 35, answer: 'taxi' }] }).items;
     expect(answered.flatMap((i) => i.reviews.filter((x) => x.rule === 'SEG-12'))).toEqual([]);
@@ -1430,6 +1430,28 @@ describe('review fixes (design 0011)', () => {
     const taxi = trips(run('SEG-12-edge-run', 'long overhang answered taxi'));
     expect(taxi.map((t) => t.mode)).toEqual(['taxi', 'drive']);
     expect(taxi[0]!.awaiting).toBeNull();
+  });
+
+  it('SEG-12 a: the question about an edge drive carries the whole drive, so its answer applies (issue #377)', () => {
+    for (const [name, whole, waits] of [
+      ['from before the camera to a minute before the run ends', [-10, 24], [[-10, 5]]],
+      ['over the whole record with a run in it', [-10, 50], [[-10, 5], [25, 50]]],
+    ] as const) {
+      const day = fixture('SEG-12-edge-run', `${name} (issue #377)`);
+      const open = trips(build(day).items);
+      const waiting = open.filter((t) => t.awaiting === 'SEG-12');
+      expect(waiting.map((t) => [t.start, t.end]), name).toEqual(waits.map(([s, e]) => [at(s), at(e)]));
+      // Each part asks with one key, so one answer settles all of them.
+      for (const t of waiting) expect(t.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.key), name).toEqual([{ start: at(whole[0]), end: at(whole[1]) }]);
+      const { start, end } = waiting[0]!.reviews.find((r) => r.rule === 'SEG-12')!.key;
+      for (const answer of ['own_car', 'taxi', 'other'] as const) {
+        const after = trips(build({ ...day, drives: [{ start: (start - at(0)) / 60_000, end: (end - at(0)) / 60_000, answer }] }).items);
+        // Own car joins the recorded run (SEG-02); after another answer the run stays the car's drive (REV-07 c).
+        expect(after.map((t) => [t.mode, t.awaiting]), `${name}, ${answer}`).toEqual(answer === 'own_car' ? [['drive', null]] : open.map((t) => [t.awaiting === null ? 'drive' : answer, null]));
+        if (answer === 'own_car') expect(after[0], name).toMatchObject({ start: at(whole[0]), end: Math.max(at(whole[1]), at(25)) });
+        expect(after.flatMap((t) => t.reviews.filter((r) => r.rule === 'SEG-12')), `${name}, ${answer}`).toEqual([]);
+      }
+    }
   });
 
   it('SEG-12: a drive over a whole standing range records the skipped range', () => {

@@ -729,8 +729,8 @@ export function buildTimeline(input: BuildInput): Timeline {
     }
   }
 
-  // D-94: drives with no answer already asked about; one that waits outside dashcam time has its question there (SEG-12 a), when an answer to it would be about the whole drive.
-  const askedOut = new Set(outside.flatMap((b) => b.items.flatMap((it) => (it.kind === 'trip' ? it.activities.filter((i) => it.reviews.some((q) => q.rule === 'SEG-12' && isAnswerOf(facts.activities[i]!, q.key))) : []))));
+  // D-94: drives with no answer already asked about; one that waits outside dashcam time has its question there (SEG-12 a), about the whole drive.
+  const askedOut = new Set(outside.flatMap((b) => b.items.flatMap((it) => (it.kind === 'trip' && it.awaiting === 'SEG-12' ? it.activities : []))));
   for (const { range: { D }, lo2, hi2, live, halts, haltSils, allSils } of built) {
     const fx = periods[D.period]!.fixes;
     const idxAtOrAfter = (t: number) => lowerBoundBy(fx, t, (f) => f.time);
