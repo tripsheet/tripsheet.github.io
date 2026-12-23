@@ -1342,7 +1342,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   for (const { stop, meters, start, end } of uncounted.values()) {
     if (meters < SHORT_METERS) continue;
     stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
-    stop.reviews.push({ rule: 'SEG-05', question: `${distanceText(meters)} of Google's distance for a drive absorbed into this stop is not counted: the app cannot tell whether the car drove it. Did it?`, key: { start, end } });
+    stop.reviews.push({ rule: 'SEG-05', question: `${distanceText(meters)} of Google's distance for a drive absorbed into the stops here is not counted: the app cannot tell whether the car drove it. Did it?`, key: { start, end } });
   }
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.

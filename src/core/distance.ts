@@ -151,6 +151,14 @@ export function absorbedShare(t: WTrip, ctx: DistCtx): number | null {
   return s && s.total * s.f;
 }
 
+/** DIST-06 (issue #269): an activity measured over its own time alone: a DIST-02 activity's ends are its first and last waypoints and its meters the path between them, never Google's displaced points. */
+function ownLeg(a: TimelineFacts['activities'][number], points: readonly TimedPoint[]): { meters: number | null; dist02: boolean; from: LatLng; to: LatLng } {
+  const { meters, dist02 } = activityMeters(a, points);
+  if (!dist02) return { meters, dist02, from: a.from, to: a.to };
+  const wps = pointsIn(points, a.start, a.end);
+  return { meters: pathMeters(wps), dist02, from: wps[0]!, to: wps[wps.length - 1]! };
+}
+
 /**
  * SEG-05 (issue #324): Google's distance over the time of an absorbed piece that has no DIST-05 share (`absorbedShare` is
  * null): each activity's distance by the piece's fraction of it, without the time the parent gave to its stops. It is
@@ -159,11 +167,12 @@ export function absorbedShare(t: WTrip, ctx: DistCtx): number | null {
 export function absorbedGoogle(t: WTrip, ctx: DistCtx): number {
   if (t.whole === undefined || t.parts.some((p) => p.source === 'dashcam') || positionsCover(t.whole, ctx)) return 0;
   const still = t.whole.standing ?? [];
-  return legsOf(t, ctx).reduce((sum, { a, m }) => {
+  return t.activities.map((i) => ctx.facts.activities[i]!).reduce((sum, a) => {
+    const m = ownLeg(a, ctx.facts.points);
     const start = Math.max(a.start, t.start), end = Math.min(a.end, t.end);
     if (m.meters === null || end <= start) return sum;
     const standing = still.map((r) => ({ start: Math.max(r.start, a.start), end: Math.min(r.end, a.end) })).filter((r) => r.end > r.start);
-    return sum + m.meters * pathFraction({ ...t, start, end }, { start: a.start, end: a.end, from: a.from, to: a.to, standing }, ctx.facts.points, m.dist02 ? [] : standing);
+    return sum + m.meters * pathFraction({ ...t, start, end }, { start: a.start, end: a.end, from: m.from, to: m.to, standing }, ctx.facts.points, m.dist02 ? [] : standing);
   }, 0);
 }
 
@@ -431,16 +440,13 @@ function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Dist
   for (const a of acts) {
     const s = Math.max(a.start, t.start), e = Math.min(a.end, t.end);
     if (e <= s || e <= cursorT) continue;
-    // DIST-06 (issue #269): a DIST-02 activity's ends are its first and last waypoints; its share runs along them only.
-    const wps = pointsIn(points, a.start, a.end);
-    const { meters, dist02 } = activityMeters(a, points);
-    const aFrom: LatLng = dist02 ? wps[0]! : a.from, aTo: LatLng = dist02 ? wps[wps.length - 1]! : a.to;
+    const { meters, dist02, from: aFrom, to: aTo } = ownLeg(a, points);
     stretch(s, a.start >= t.start ? aFrom : A);
     // DIST-06 (issue #269): no stretch covers the join to a DIST-02 activity that begins where the walk stands: join it here.
     if (dist02 && a.start >= t.start && s <= cursorT) { const j = haversineMeters(cursorP, aFrom); sum += j; stretchMeters += j; }
     const whole = { start: a.start, end: a.end, from: aFrom, to: aTo };
     const f = s === a.start && e === a.end ? 1 : pathFraction({ ...t, start: s, end: e }, whole, points);
-    sum += dist02 ? pathMeters(wps) * f : meters === null ? pathMeters([a.from, ...wps, a.to]) * f : meters * f;
+    sum += (meters ?? pathMeters([a.from, ...pointsIn(points, a.start, a.end), a.to])) * f;
     cursorT = Math.max(cursorT, e); cursorP = a.end <= t.end ? aTo : B;
     // DIST-06 (issue #269): a DIST-02 activity reaching the trip's end leaves its last waypoint in the trip to be joined to B.
     const inTrip = dist02 ? pointsIn(points, s, e) : [];

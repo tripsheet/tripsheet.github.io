@@ -418,6 +418,10 @@ describe('rule details', () => {
     expect(trips(run('SEG-05-short-movement', `${name} (issue #324)`)).map((t) => Math.round(t.distance!.value))).toEqual([5750]);
     // Lost movement: 11% of 12000 m is Google's, the piece carries its own path of 440 m; 880 m are left.
     expect(asked("an absorbed piece of a drive with lost movement asks about Google's distance")[0]!.q).toContain('0.55 mi');
+    // Pickups at 13, 16 and 19: the two pieces with no share, 1800 m together, make one question.
+    const both = asked('several merged pieces of one drive ask once');
+    expect(both.map((x) => x.key)).toEqual([{ start: at(16), end: at(22) }]);
+    expect(both[0]!.q).toContain('1.12 mi');
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
