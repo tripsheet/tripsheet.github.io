@@ -248,7 +248,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
       ? { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] }
       : mixed(t, A, B, line, ctx);
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
-    if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06')) {
+    // A drive waiting for its SEG-12 answer asks that first: it may be no drive of the car (issue #383).
+    if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06' || (t.awaiting === 'SEG-12' && r.rule === 'SEG-12'))) {
       reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${distanceText(d.value)} (straight lines where there are no Timeline points). Is it right?`, key });
     }
   } else if (overlapsDash && !onlyActivity) {

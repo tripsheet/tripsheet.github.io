@@ -5765,6 +5765,289 @@
    "reviews": [
     "REV-07"
    ]
+  },
+  {
+   "name": "a taxi from before the record over a run and a moved silence, then a car run (issue #383)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": -30,
+     "end": 45,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -30,
+      45
+     ],
+     "from": [
+      -20000,
+      0
+     ],
+     "to": [
+      25000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a car run, then a taxi over a moved silence and a run past the record (issue #383)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": 15,
+     "end": 90,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      90
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      40000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi inside the record over a moved silence between a car run and a run (issue #383)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": 19,
+     "end": 61,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      19,
+      61
+     ],
+     "from": [
+      9500,
+      0
+     ],
+     "to": [
+      31500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a car run, then a taxi over a run that starts after a moved silence (issue #383)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": 40,
+     "end": 62,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      40,
+      62
+     ],
+     "from": [
+      19000,
+      0
+     ],
+     "to": [
+      32200,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "a taxi over a moved silence, the move answered own car (issue #383)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": -30,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -30,
+      45
+     ],
+     "from": [
+      -20000,
+      0
+     ],
+     "to": [
+      25000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "a taxi over a moved silence, the move answered taxi (issue #383)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    }
+   ],
+   "drives": [
+    {
+     "start": -30,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -30,
+      45
+     ],
+     "from": [
+      -20000,
+      0
+     ],
+     "to": [
+      25000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07"
+   ]
   }
  ]
 }

@@ -1175,6 +1175,21 @@ describe('rule details', () => {
     }
   });
 
+  it('SEG-13 d: a silence the car moved across between runs of different modes is a drive, never a stop (issue #383)', () => {
+    const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #383)`)).filter((t) => t.start >= at(0) && t.end <= at(60))
+      .map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000), t.awaiting, t.reviews.map((r) => r.rule).sort()]);
+    // A taxi answer covers the move: it waits for an answer and counts in no total (D-97).
+    const waits = ['drive', at(20), at(40), 9, 'SEG-12', ['SEG-12']];
+    expect(built('a taxi from before the record over a run and a moved silence, then a car run')).toEqual([['taxi', at(0), at(20), null, null, ['REV-07']], waits, ['drive', at(40), at(60), 12, null, ['REV-07']]]);
+    expect(built('a car run, then a taxi over a moved silence and a run past the record')).toEqual([['drive', at(0), at(20), 10, null, ['REV-07']], waits, ['taxi', at(40), at(60), null, null, ['REV-07']]]);
+    expect(built('a taxi inside the record over a moved silence between a car run and a run')).toEqual([['drive', at(0), at(20), 10, null, []], waits, ['taxi', at(40), at(60), null, null, ['REV-07']]]);
+    // No answer covers the move: the car's drive, in review.
+    expect(built('a car run, then a taxi over a run that starts after a moved silence')[1]).toEqual(['drive', at(20), at(40), 9, null, ['DIST-06']]);
+    // The user answered the move itself.
+    expect(built('a taxi over a moved silence, the move answered own car')[1]).toEqual(['drive', at(20), at(40), 9, null, ['DIST-06']]);
+    expect(built('a taxi over a moved silence, the move answered taxi')[1]).toEqual(['taxi', at(20), at(40), null, null, []]);
+  });
+
   it('REV-07 c: a taxi drive that covers a run of 2 min or less applies to it (issue #382)', () => {
     const items = run('SEG-12-standing-drive', 'a taxi over a run of under 2 min at the end of the record (issue #382)');
     const t = trips(items);
