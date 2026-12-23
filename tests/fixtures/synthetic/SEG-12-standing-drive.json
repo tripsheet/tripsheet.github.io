@@ -1949,10 +1949,11 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
+   "expect": "S T S T S",
    "reviews": [
     "REV-07",
-    "REV-07"
+    "SEG-12",
+    "SEG-12"
    ]
   },
   {
@@ -2131,10 +2132,11 @@
      ]
     }
    ],
-   "expect": "S T S T S",
+   "expect": "S T S",
    "reviews": [
     "REV-07",
-    "REV-07"
+    "SEG-12",
+    "SEG-12"
    ]
   },
   {
@@ -2229,11 +2231,12 @@
      ]
     }
    ],
-   "expect": "S T S T S T S",
+   "expect": "S T S T S",
    "reviews": [
     "DIST-04",
     "REV-07",
-    "REV-07",
+    "SEG-12",
+    "SEG-12",
     "SEG-12",
     "SEG-12"
    ]
@@ -5723,6 +5726,7 @@
     "REV-07",
     "SEG-12",
     "SEG-12",
+    "SEG-12",
     "SEG-12"
    ]
   },
@@ -6047,6 +6051,384 @@
    "reviews": [
     "REV-07",
     "REV-07"
+   ]
+  },
+  {
+   "name": "own car over standing under a longer taxi from a run (issue #384)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car cut off by a silence under a longer taxi from a run (issue #384)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 15
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 43,
+     "end": 60,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      43,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car over standing after a taxi that ends before it (issue #384)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 28,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "own car over standing, a longer taxi from a stop before its run (issue #384)",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 40
+    }
+   ],
+   "drives": [
+    {
+     "start": 3,
+     "end": 55,
+     "answer": "taxi"
+    },
+    {
+     "start": 35,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      3,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car in a moved silence under a longer taxi from a run (issue #384)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 22,
+     "end": 38,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "own car cut off by a moved silence under a longer taxi from a run (issue #384)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 15,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 43,
+     "end": 60,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      43,
+      60
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
    ]
   }
  ]
