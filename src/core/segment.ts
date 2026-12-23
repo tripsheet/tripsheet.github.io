@@ -830,13 +830,17 @@ export function buildTimeline(input: BuildInput): Timeline {
     /** The undisputed taxi or other answers whose drive a run overlaps by more than 2 min or more than half of the run (issue #382), in save order. */
     const about = (r: TimeRange): DriveAnswer[] =>
       answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && (shared(d, r) > ANSWER_TOLERANCE_MS || 2 * shared(d, r) > r.end - r.start));
-    /** An own-car answer covers more of the run than this one (issue #367). */
-    const outweighed = (d: DriveAnswer, r: TimeRange): boolean => answers.drives.some((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > shared(d, r));
     /**
-     * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it. One that also has a trip
-     * outside dashcam time must cover more than half of the run, and no less than an own-car answer (issue #366), except under D-93.
+     * An own-car answer covers more of the run than this one, so it decides the run (D-100, issue #367). Where the two drives overlap and
+     * this one lies inside dashcam time, the run keeps this answer until the user settles which is right (D-93).
      */
-    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => !used.has(d) || bothOnRun.has(d) || (2 * shared(d, r) > r.end - r.start && !outweighed(d, r))).at(-1);
+    const outweighed = (d: DriveAnswer, r: TimeRange): boolean =>
+      answers.drives.some((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > shared(d, r) && (used.has(d) || shared(o, d) <= 0));
+    /**
+     * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it that no own-car answer
+     * outweighs (D-100). One that also has a trip outside dashcam time must cover more than half of the run too (issue #366). Except under D-93.
+     */
+    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => bothOnRun.has(d) || (!outweighed(d, r) && (!used.has(d) || 2 * shared(d, r) > r.end - r.start))).at(-1);
     const answerApplies = (r: TimeRange): boolean => toldOf(r) !== undefined;
     /** D-95 (issue #366): where no answer applies to the run, the answers that cover part of it and apply only to their time outside dashcam time. */
     const partsOf = (r: TimeRange): DriveAnswer[] => (answerApplies(r) ? [] : about(r).filter((d) => !outweighed(d, r)));
@@ -883,6 +887,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       const told = toldOf(r); // applied below
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       for (const answer of partsOf(r)) partRuns.push({ trip, answer, facts: fixFiles(fx, r.first, r.last) });
+      if (told === undefined) for (const d of about(r)) if (outweighed(d, r)) trip.evidence.push(evidence('REV-07', `your answer "${d.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers less of this recorded drive than your answer "own car", so it is not applied to it (D-100)`));
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
       // SEG-11 a, D-35 (3): Google activities over the run belong to its trip.

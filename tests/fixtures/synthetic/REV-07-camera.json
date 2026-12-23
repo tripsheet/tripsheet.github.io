@@ -1131,6 +1131,240 @@
      "answer": "taxi"
     }
    ]
+  },
+  {
+   "name": "a taxi from a silence into the first minutes of a run, own car over the rest",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      28,
+      43.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      44,
+      100
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 28,
+     "end": 43.5,
+     "answer": "taxi"
+    },
+    {
+     "start": 44,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "own car over most of a run, a taxi from its last minutes into a silence",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "off": 20
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      66
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      34000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      66.5,
+      82
+     ],
+     "from": [
+      34000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 66,
+     "answer": "own_car"
+    },
+    {
+     "start": 66.5,
+     "end": 82,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "a taxi over most of a run, own car over the rest",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      24000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      70
+     ],
+     "from": [
+      24000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 50,
+     "end": 70,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a taxi over the first part of a run, an overlapping own car drive over most of it",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      9000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      70
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 25,
+     "answer": "taxi"
+    },
+    {
+     "start": 20,
+     "end": 70,
+     "answer": "own_car"
+    }
+   ]
   }
  ]
 }

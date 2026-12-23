@@ -79,6 +79,17 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built(cameraFile, 'a taxi from before the record over one run and the first part of the next, an own car drive shares the silence between').map((t) => t.slice(0, 3)))
       .toEqual([['taxi', at(-20), at(0)], ['taxi', at(0), at(10)], ['taxi', at(26), at(36)]]);
   });
+  it('(c) of a taxi and an own-car answer about one run, the one that covers more of it decides it (D-100, issue #367)', () => {
+    const items = (name: string) => trips(run(pick(cameraFile, name)));
+    const built = (name: string) => items(name).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000), rev07(t).length]);
+    const first = 'a taxi from a silence into the first minutes of a run, own car over the rest';
+    expect(built(first)).toEqual([['drive', at(40), at(100), 36, 0]]);
+    expect(items(first)[0]!.evidence.filter((e) => e.rule === 'REV-07').map((e) => e.note)).toEqual([expect.stringContaining('D-100')]);
+    expect(built('own car over most of a run, a taxi from its last minutes into a silence')).toEqual([['drive', at(10), at(70), 36, 0]]);
+    expect(built('a taxi over most of a run, own car over the rest')).toEqual([['taxi', at(10), at(70), null, 1]]);
+    // The two drives overlap: the run stays a taxi until the user settles which answer is right (D-93).
+    expect(built('a taxi over the first part of a run, an overlapping own car drive over most of it')).toEqual([['taxi', at(10), at(70), null, 1]]);
+  });
   it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {
     const built = (name: string) => trips(run(pick(cameraFile, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null, rev07(t).map((r) => (r.about?.kind === 'drives' ? r.about.value.answer : null))]);
     const own = ['drive', at(5), at(28), true, ['own_car']], ride = ['taxi', at(28), at(40), false, []];
