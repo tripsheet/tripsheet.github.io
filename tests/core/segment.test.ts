@@ -1127,6 +1127,16 @@ describe('rule details', () => {
     expect(built('a taxi after the drive with no answer from the run')).toEqual([['drive', at(0), at(20)]]);
     expect(asked('a taxi after the drive with no answer from the run')).toEqual([]);
     expect(built('a taxi over the run and the drive with no answer')).toEqual([['taxi', at(0), at(30)]]);
+    // Between the car's run and a taxi's it joins neither, so its time stays a stop with the question.
+    const between = "a drive with no answer between the car's run and a taxi's";
+    expect(built(between)).toEqual([['drive', at(0), at(10)], ['taxi', at(25), at(40)]]);
+    expect(asked(between)).toEqual([['stop', at(5), at(32)]]);
+    // A drive that also waits before the camera's record is asked about with its whole time, so an answer to that item applies.
+    const early = 'a drive with no answer from before the camera over a run, a taxi in the silence after it';
+    expect(asked(early)).toContainEqual(['stop', at(-5), at(35)]);
+    const day = fixture('SEG-12-standing-drive', `${early} (issue #373)`);
+    const answered = build({ ...day, drives: [...day.drives!, { start: -5, end: 35, answer: 'taxi' }] }).items;
+    expect(answered.flatMap((i) => i.reviews.filter((x) => x.rule === 'SEG-12'))).toEqual([]);
   });
 
   it('SEG-12 c: an answered drive that reaches just into a silence is built with its own time (issue #304)', () => {
