@@ -931,22 +931,25 @@ export function buildTimeline(input: BuildInput): Timeline {
       const joinsRun = (s: Silence, a: TimeRange) => runsAt(h, s, a).length > 0;
       const questions: { at: number; review: Review }[] = [];
       // A Google stretch of the halt: the moved silences in it (none for a drive over standing alone) and the own-car answers over standing.
-      interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
+      // `cut`: a side that ends at a held drive's time inside the silence (issue #385); it is closed, whatever the silence's side is.
+      interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[]; cut?: [boolean, boolean] }
       let gPieces: GPiece[] = [];
       const taken: TimeRange[] = []; // the answered drives already in a stretch
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
       for (const { s } of sils) {
         if (s.verdict !== 'moved') continue;
         let from = departures.get(s)?.at ?? s.start;
-        // D-90, D-94 (issue #385): in a silence an own-car answer opened (SEG-12 b), the time of a taxi or other drive whose answer is
-        // disputed stays the halt's stop: neither answer counts, and the opened stretch does not carry the run's drive over it.
-        const held = carMoved(s) ? [] : driveActs.map(({ a }) => a).filter((a) => { const d = answerFor(a); return d !== undefined && d.answer !== 'own_car' && disputed.has(d) && a.start < s.end && a.end > from; })
+        // D-90, D-94 (issue #385): in a silence an own-car answer opened (SEG-12 b), the time of a drive whose answer is disputed stays the
+        // halt's stop: neither answer counts, and the opened stretch neither carries the run's drive over it nor reaches across it.
+        const held = carMoved(s) ? [] : driveActs.map(({ a }) => a).filter((a) => { const d = answerFor(a); return d !== undefined && disputed.has(d) && a.start < s.end && a.end > from; })
           .sort((x, y) => x.start - y.start);
+        let cutLeft = false;
         for (const a of held) {
-          if (a.start > from) gPieces.push({ start: from, end: a.start, silences: [s], answered: [], standing: [] });
+          if (a.start > from) gPieces.push({ start: from, end: a.start, silences: [s], answered: [], standing: [], cut: [cutLeft, true] });
           from = Math.max(from, a.end);
+          cutLeft = true;
         }
-        if (s.end > from) gPieces.push({ start: from, end: s.end, silences: [s], answered: [], standing: [] });
+        if (s.end > from) gPieces.push({ start: from, end: s.end, silences: [s], answered: [], standing: [], cut: [cutLeft, false] });
       }
       for (const { a, idx } of driveActs) {
         if (a.end <= h.start || a.start >= h.end) continue;
@@ -984,7 +987,7 @@ export function buildTimeline(input: BuildInput): Timeline {
             // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).
             // REV-07 (b): an own-car answer over time the camera recorded the car standing; the facts are the files of the halt's fixes over it.
             // The silence counts from its own start: the drive says when the car left, not SEG-13 e's departure.
-            const over = gPieces.filter((g) => Math.min(g.start, g.silences[0]?.start ?? g.start) < e && g.end > s);
+            const over = gPieces.filter((g) => Math.min(g.start, g.cut?.[0] ? g.start : g.silences[0]?.start ?? g.start) < e && g.end > s);
             // A drive inside one silence lies over no recorded standing: the fixes at the silence's two ends are no contradiction.
             const facts = sil && s >= sil.start && e <= sil.end ? [] : fixFiles(fx, idxAtOrAfter(s), Math.min(D.last, lowerBoundBy(fx, e + 1, (f) => f.time) - 1));
             // One answer can match two near-equal drives: it is one item, with the camera files of both.
@@ -992,9 +995,10 @@ export function buildTimeline(input: BuildInput): Timeline {
             const same = known.find((x) => x.answer === answered);
             const standing = same ? known.map((x) => (x === same ? { ...x, facts: [...new Set([...x.facts, ...facts])].sort() } : x)) : [...known, { idx, answer: answered, facts }];
             gPieces = gPieces.filter((g) => !over.includes(g));
+            const start = Math.min(s, ...over.map((g) => g.start)), end = Math.max(e, ...over.map((g) => g.end));
             gPieces.push({
-              start: Math.min(s, ...over.map((g) => g.start)), end: Math.max(e, ...over.map((g) => g.end)),
-              silences: over.flatMap((g) => g.silences), answered: [...over.flatMap((g) => g.answered), idx], standing,
+              start, end, silences: [...new Set(over.flatMap((g) => g.silences))], answered: [...over.flatMap((g) => g.answered), idx], standing,
+              cut: [over.some((g) => g.start === start && g.cut?.[0]) && s > start, over.some((g) => g.end === end && g.cut?.[1]) && e < end],
             });
           } else {
             // A taxi is not the car: where the car moved, the silence keeps its time and the drive has the time around it (issue #304).
@@ -1015,18 +1019,21 @@ export function buildTimeline(input: BuildInput): Timeline {
           questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Google shows a drive over time the camera saw the car standing. Was this your car with the camera off, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
         }
       }
+      // Issue #385: a part of an opened silence that held time cuts off from every own-car answer has no answer saying the car drove
+      // there: it stays the stop's and counts no miles.
+      gPieces = gPieces.filter((g) => !(g.cut?.[0] || g.cut?.[1]) || g.answered.length > 0);
       gPieces.sort((x, y) => x.start - y.start);
       // Pieces of the halt: stop pieces and Google stretches in between.
       const piecesOf: { start: number; end: number; google?: GPiece }[] = [];
       let at = hs;
       for (const g of gPieces) {
-        const openLeft = g.silences[0]?.open[0] ?? false;
+        const openLeft = (g.silences[0]?.open[0] ?? false) && !g.cut?.[0];
         if (g.start > at || !openLeft) piecesOf.push({ start: at, end: Math.max(at, g.start) });
         piecesOf.push({ start: g.start, end: g.end, google: g });
         at = g.end;
       }
       const lastG = gPieces[gPieces.length - 1];
-      if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silences.at(-1)?.open[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
+      if (he > at || piecesOf.length === 0 || (!h.next && !(lastG?.silences.at(-1)?.open[1] && !lastG.cut?.[1]))) piecesOf.push({ start: at, end: Math.max(at, he) });
       // SEG-12: a question whose moment an answered stretch covers goes to the next stop piece of the halt, or the last one before a run (issue #306).
       const stopPieces = piecesOf.filter((p) => !p.google);
       for (const q of questions) {
@@ -1038,7 +1045,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       let haltId = haltCounter++;
       for (const p of piecesOf) {
         if (p.google) {
-          const { silences: moved, answered, standing } = p.google;
+          const { silences: moved, answered, standing, cut } = p.google;
           const first = moved[0], last = moved.at(-1);
           // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b) with no taxi over that time (D-94). One with a disputed answer is built nowhere (D-90): the car's own move there is SEG-13 d's.
           // An answered drive that reaches a run or an edge of dashcam time has no time over the standing past it, so it takes none from the drive answered here (issue #358): it is built only where the car moved, in a silence at whose open side it joins a run (SEG-13 b), or in one its own-car answer opened (b).
@@ -1051,7 +1058,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           }).map(({ idx }) => idx));
           const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
-              start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
+              start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] || cut?.[0] === true : false, rightClosed: last ? !last.open[1] || cut?.[1] === true : false,
               awaiting: new Set<number>(), kept: new Set(answered), leftOut,
               // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
               ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),

@@ -6891,6 +6891,304 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "own car opens a silence, a disputed pair later in it (issue #385)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 15
+    },
+    {
+     "off": 45
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 18,
+     "end": 22,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 35,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      18,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car opens a silence, a disputed pair earlier in it (issue #385)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 15
+    },
+    {
+     "off": 45
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 50,
+     "end": 55,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 35,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      50,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-06",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car opens a silence, two disputed pairs earlier in it (issue #385)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 15
+    },
+    {
+     "off": 45
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 30,
+     "answer": "taxi"
+    },
+    {
+     "start": 25,
+     "end": 28,
+     "answer": "own_car"
+    },
+    {
+     "start": 35,
+     "end": 45,
+     "answer": "other"
+    },
+    {
+     "start": 40,
+     "end": 47,
+     "answer": "own_car"
+    },
+    {
+     "start": 50,
+     "end": 55,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      47
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      50,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
