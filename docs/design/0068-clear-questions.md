@@ -104,6 +104,13 @@ Every item whose rule has no answer also shows a line that starts "Nothing to an
 The road-distance result has its own two buttons: "Use the road distance for this trip" and "Keep the current
 distance". The second only closes the panel: the review item stays open and the drive stays out of the IRS log (1, 3).
 
+Two controls of the Review page act on these items:
+
+| Control | Current text | Verdict |
+| --- | --- | --- |
+| Bulk approve (REV-06) | "Approve N shown" | 3: what is approved for each item (a category, a Flex block, "Leave as computed") is not named |
+| Changing a saved answer | "Undo", and for category and drive answers a list and "Change" | Clear; category names fail 6 |
+
 ### 4.3 Review queue: vehicles and clocks
 
 | Rule | Current text | Current answers | Verdict |
@@ -151,7 +158,7 @@ distance". The second only closes the panel: the review item stays open and the 
 | Import files (STO-10) | no question; a result list | Clear |
 | Import a vault or backup over data (STO-06, STO-07) | "This browser already holds Tripsheet data: COUNTS. Importing replaces them with the file's: COUNTS. ... Replace?": OK, Cancel | 1, 3: OK and Cancel do not name what happens; no backup is offered |
 | Remove old history (STO-13) | "Remove everything before DATE from this browser? ... This cannot be undone: ...": "Download full backup", "Remove", "Cancel" | Clear |
-| Advanced cleanup (STO-15): a file, a date range, kept facts | "Remove ... ?", what changes, "This cannot be undone: ...": same three buttons | Clear, except "clock period in review" (6) and, for card statements and Google Pay, "Remove undefined from ..." (a bug, filed on its own) |
+| Advanced cleanup (STO-15): a file, a date range, kept facts | "Remove ... ?", what changes, "This cannot be undone: ...": same three buttons | Clear, except "clock period in review" (6) and, for card statements and Google Pay, "Remove undefined from ..." (a bug: #423) |
 | Clear saved map answers | explained above the button, no confirmation | Clear; changes no figure |
 | New version | "A new version of Tripsheet is available. Reload to use it; an import still running would stop.": "Reload" | Clear |
 
@@ -167,29 +174,32 @@ TIME and RANGE below are local times; D is a distance in miles or feet.
 
 - Section 3 goes into RULES.md as the standard for new questions.
 - Every item starts with its date and time, for example "Tue, Mar 3, 14:02 - 14:20".
+- The answer that "Approve N shown" would store is marked on its item ("suggested"), and the button says "Accept N suggested
+  answers".
 - The rule code moves from the start of the question to its "Why". The filter by rule stays.
 
 ### 5.2 Texts where the answers already exist (Q2)
 
-The stored answers and the results stay as they are; only words change.
+No new stored answer, and the results stay as they are. Most rows change only words; those marked * also need screen work
+(a confirmation, a link or a map).
 
 | Item | Proposed text | Proposed answers and what each does |
 | --- | --- | --- |
 | SEG-07 | "The car stood still from TIME to TIME during this drive. Did you stop there?" | "Yes, keep the stop": two drives, as now. "No, it was one drive": joined and measured as one |
 | SEG-12, edge, over standing, over a silence, beside others | "Google shows a drive RANGE, but WHY. How did you travel?" WHY: "there is no camera record then", "the camera saw your car standing", "the camera was off and your car did not move", "you said the drive RANGE at the same time was a taxi" | "My own car, camera off (miles can count)", "Taxi or ride-share (no miles)", "Another vehicle, or on foot (no miles)" |
 | SEG-12, the car's move | "Your car moved D between TIME and TIME while the camera was off, but you said the drive RANGE was a taxi. Who moved the car?" | "I drove it (miles can count)", "I was in a taxi (no miles)", "Another vehicle, or on foot (no miles)" |
-| SEG-12, answer not applied | "You said the drive RANGE was X, and the drive RANGE at the same time was Y. Both cannot be right, so neither counts yet. Which one is wrong?" The three other reasons become statements that name the drive that has to be answered first | "This one: it was Z" for the other two answers; "Remove this answer". A line says where the other drive is |
-| REV-07 | "You said X, but FACT. Is your answer still right? Until you confirm it, this drive stays out of the IRS log." | "Yes, keep X", "No, it was Z" per other answer, "Remove my answer". Where the answer covers less than half: "OK, the recorded drive stays my car's" instead of "Yes" |
-| LOC-01 | "Do you live at this place? You were there on N nights." with the place on the map | "Yes, this is my home (drives between home and work count as commuting)", "No, not my home (the app looks for another place)" |
+| SEG-12, answer not applied | "You said the drive RANGE was X, and the drive RANGE at the same time was Y. Both cannot be right, so neither counts yet. Which one is wrong?" Two other reasons become statements that name the drive to answer first. The last one: "You said the drive RANGE was X, but the camera's drive then counts as a taxi by your answer about the drive RANGE, so this one does not count." | "This one: it was Z" for the other two answers; "Remove this answer". A line says where the other drive is |
+| REV-07 | "You said X, but FACT. Is your answer still right?" Only where X can count miles (a category or own car): "Until you confirm it, this drive stays out of the IRS log." | "Yes, keep X" (with "(no miles)" for a taxi, no car or another vehicle), "No, it was Z" per other answer, "Remove my answer". Where the answer covers less than half: "OK, the recorded drive stays my car's" instead of "Yes" |
+| LOC-01 * | "Do you live at this place? You were there on N nights." with the place on the map | "Yes, this is my home (drives between home and work count as commuting)", "No, not my home (the app looks for another place)" |
 | LOC-04 | "Did you refuel here? You stopped for N min near STATION." | "Yes, I refueled (a refuel between orders counts as business)", "No" |
 | LOC-07 | "You paid for fuel at TIME, during this drive. Did you stop for gas there?" | "Yes, add the stop (splits this drive in two)", "No, leave the drive as it is" |
 | FLX-02, no marked block | "Were you working an Amazon Flex block RANGE? You visited the Flex station, then made N short stops." | "Yes, mark this block (its drives count as business)", "No, not a Flex block" |
 | CAN-07 | text unchanged | "Cancelled order (business)", "Refueling (business)", "Waiting for the next order (business)", "Personal stop" with the result the app computed: "(the drives stay business)" or "(N drives, D, become personal)" |
-| DIST-09, stale | "This drive changed, so the road distance you accepted (D) no longer fits. The app uses D now." | "Check by road again", "Keep D" |
+| DIST-09, stale | "This drive changed, so the road distance you accepted (D) no longer fits. The app uses D now." | "Check by road again", "Remove the old road distance": the drive uses D, and any open question about D stays |
 | SRC-07 | "Two Timeline files disagree about RANGE. No drive in it counts until you choose. Which file is right?" | one button per file: name, import date. What each file shows: section 7 |
-| VEH-04, before or after all periods | "You have N drives RANGE (D), before the first (after the last) date any vehicle was in use. What did you drive?" | "Add a vehicle or its dates", "No car: do not count any of these drives" |
+| VEH-04, before or after all periods | "You have N drives RANGE (D), before the first (after the last) date any vehicle was in use. What did you drive?" With no dates entered at all: "You have several vehicles but entered no dates for them, so N drives (D) have no vehicle." | "Add a vehicle or its dates", "No car: do not count any of these drives" |
 | VEH-09, below 0.75 | "The odometer of NAME went up X mi from A to B, but the app found only Y mi of drives. Were the missing miles yours?" | "No, someone else drove", "Yes, my trips are missing here". Both only change the odometer-adjusted figure, and the item says so |
-| VEH-09, above 1.03 | "The app counts Y mi in NAME from A to B, but its odometer went up only X mi. Check the readings, and whether some drives were in another vehicle." | links to the readings and to the days; "I checked, both are right" (the stored "explained") |
+| VEH-09, above 1.03 * | "The app counts Y mi in NAME from A to B, but its odometer went up only X mi. Check the readings, and whether some drives were in another vehicle." | links to the readings and to the days; "I checked, both are right" (the stored "explained") |
 | VEH-09, stale | "The readings of NAME changed, so your answer about A to B no longer applies." | "Remove the old answer" |
 | SRC-06, no clock found | "The app does not know the real time of a dashcam recording. The camera's clock said A to B. Its drives are not used until you say how far off the clock was." | "Use OFFSET, as in the nearest recording (the recording becomes C to D)", or a typed correction |
 | SRC-06, dropped points | "Many GPS points of a dashcam recording were unusable, so its drives are not used yet. By the app's clock correction it ran from A to B. Is that right?" | "Yes, use these times", "No, I will type the correction" |
@@ -197,9 +207,9 @@ The stored answers and the results stay as they are; only words change.
 | Shared dates | "NAME and NAME are both in use RANGE. Which one should the app use for drives on these dates?" | each vehicle, "Ask me about each drive" |
 | Home office | text unchanged, plus "Yes: drives between this home and work can count as business." | "No", "Yes" |
 | Accepted orders | "After you accept an order, does the drive to its pickup count as business, even if it is the first of the day?" | "No, it is commuting", "Yes, count it" |
-| Delete a vehicle | "Delete NAME? Its N periods and N readings are deleted. Its drives lose their vehicle, and answers that name it are asked again. This cannot be undone." | "Delete NAME", "Cancel" |
-| Delete a period or a default | "Delete this period? Drives on these dates may stop counting for NAME, or be asked about again." For a default: "Delete this choice? The app asks about each drive on these dates." | "Delete", "Cancel" |
-| Import over data | text unchanged, without "Replace?" | "Replace my data with the file", "Download full backup", "Cancel" |
+| Delete a vehicle * | "Delete NAME? Its N periods and N readings are deleted, and so are the default choices for it. Its drives may stop counting, move to another of your vehicles, or be asked about again. This cannot be undone." | "Delete NAME", "Cancel" |
+| Delete a period or a default * | "Delete this period? Drives on these dates may stop counting, move to another of your vehicles, or be asked about again." For a default: "Delete this choice? The app then uses an older choice for these dates, if there is one, or asks about each drive." | "Delete", "Cancel" |
+| Import over data * | text unchanged, without "Replace?" | "Replace my data with the file", "Download full backup", "Cancel" |
 
 ### 5.3 Category questions (Q3)
 
@@ -217,7 +227,7 @@ your home is your office)". Bulk approve keeps the rule of REV-06.
 | CLS-13 | "You marked a drive RANGE as X, but after the last import no drive has these times. Is this drive, RANGE, X too?" | "Yes, X", "No, forget the old answer" (the app's own category applies). On a stop: a statement with "Forget the old answer" |
 | CAN-04, store near | "Did you drive toward STORES for an order that was cancelled? The drive went D off the direct way. The app treats it as X." | "Yes, cancelled order (business)", "No, keep X" |
 | CAN-04, large detour | "This drive took D where the direct way is D. The app treats it as X. Is that right?" | "Yes, X", "No, personal" |
-| REV-02 | "This drive lasted N min with no order during it. The app treats it as X. Is that right?" | "Yes, X", "No, personal" |
+| REV-02 | "This drive lasted N min with no order during it. The app treats it as X. Is that right?" | "Yes, X", "No, personal". With an order in hand "personal" is not among the first answers: REV-07 would question it at once |
 | FLX-03, into a block | "Did you drive to the Flex block straight from DoorDash work?" | "Yes, between two jobs (business)", "No, commute to the block" |
 | FLX-03, out, next gig near | "Did you drive from the Flex block straight to your next DoorDash work?" | "Yes, between two jobs (business)", "No, commute home", "No, personal" |
 | FLX-03, out, no home or gig | "What was this drive after the Flex block? It did not end at home or at a pickup." | "Commute home", "Personal", "Between two jobs (business)" |
@@ -237,9 +247,10 @@ or never close. Proposed: a statement of what the app did, with one button, "OK"
 | EVT-06 | "Two pickups at TIME and TIME are D apart, too far to drive in that time. One of the times may be wrong. The app keeps both stops." |
 | EVT-07 | "You marked the pickup (delivery) at TIME while the car was moving. The app put it where the car was then." |
 | SRC-06, overlap | "Two dashcam recordings both cover RANGE. The app uses the one that started first for this time." |
-| SEG-05, both | "A short movement of D at this stop is not in any drive, so its miles are not counted." |
+| SEG-05, no later drive | "A short movement of D at this stop is not in any drive, so its miles are not counted." |
+| SEG-05, not counted | "D of Google's distance around this stop is not counted, because the app cannot tell whether your car drove it." |
 
-For SEG-05 "OK" is a new answer kind: D-52 (1) gives it none. The miles stay uncounted, so a tap adds nothing. For the
+For SEG-05 "OK" is a new answer kind: D-52 (1) and D-67 (1) give it none. The miles stay uncounted, so a tap adds nothing. For the
 others "OK" is the stored "Leave as computed".
 
 ### 5.5 Stops without an order (Q5)
@@ -247,7 +258,7 @@ others "OK" is the stored "Leave as computed".
 CAN-01, CAN-02 and CAN-05 ask what CAN-07 asks, but cannot be answered. Proposed: the same question and the four answers of
 CAN-07. No open CAN-01 or CAN-02 item and 7 open CAN-05 items were counted on the private fixtures (design 0063, 1.1).
 The CAN-07 answers are read only for stops CAN-07 covers, so this needs a design and can change miles: "Personal stop"
-can make drives personal. A saved "Leave as computed" keeps its item closed.
+can make drives personal. A saved "Leave as computed" keeps its item closed, but the button goes, which changes D-52 (1).
 
 ### 5.6 Was there a drive? (Q6)
 
@@ -276,8 +287,10 @@ It uses D. Until this is settled the drive stays out of the IRS log."
 ### 5.8 A vehicle answer for many drives (Q8)
 
 VEH-04 answers cover a range, and the latest vehicle answer that holds a drive's start wins. So if the user first answers
-one drive ("Honda") and then answers the whole date, or "Mark all as no car", before the first answer is applied, the
-second silently replaces the first. Found by reading `assignVehicles` and `applyAnswer`, not reproduced. Proposed: an answer
+one drive and then answers the whole date, or "Mark all as no car", the second silently replaces the first. This happens
+while the first answer waits, and also after it was applied: the range runs from the first to the last open drive and can
+span an answered one. Example: "No car" for a drive in the middle, then "Honda" for the date; the taxi ride now counts as
+the Honda's miles. Found by reading `assignVehicles` and `applyAnswer`, not reproduced. Proposed: an answer
 for many drives leaves alone the drives that already have their own answer, and the question says so: "N drives already
 have your answer and stay as they are."
 
@@ -294,15 +307,16 @@ have your answer and stay as they are."
 | Q7 | The distance (5.7) | (a) "Keep D" closes the question only after a road check; (b) "Keep D" is always offered; (c) only the road distance closes it, as now | a |
 | Q8 | An answer for many drives (5.8) | (a) drives with their own answer stay as they are; (b) the later answer replaces them, and the question names them first | a |
 
-Q6 and Q7 change D-52 (1) and D-67 (1). Q7 (a) and (b) let a distance the app is not sure of into the tax log on the
+Decisions this changes: Q4 (for SEG-05), Q6 and Q7 change D-52 (1) and D-67 (1); Q5 changes D-52 (1); the VEH-09 texts of
+Q2 replace the button texts quoted in D-63. Q8 changes the rule VEH-03 (a), "the latest answer applies". Q7 (a) and (b) let a distance the app is not sure of into the tax log on the
 user's word; with (a) the road distance is on record next to it.
 
 ## 7. Follow-up issues, after the answers
 
-Filed once Kirill has answered; each is one session. Text only:
+Filed once Kirill has answered; each is one session. No new answers:
 
 1. The standard's common parts: date and time, rule codes, the waiting answer in the button's words (Q1).
-2. Stops and drives of 5.2. 3. Vehicles, odometer and clock texts of 5.2. 4. Settings and confirmations of 5.2.
+2. Stops and drives of 5.2. 3. Vehicles, odometer and clock texts of 5.2. 4. The rows of 5.2 marked *, and the other settings texts.
 5. Category questions (Q3).
 
 With a new answer kind, or a change of miles or behavior; each needs its own design:
