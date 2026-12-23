@@ -10,7 +10,7 @@ import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { absorbs, SEG12_ANSWERED, addVia, BESIDE_TAXI_QUESTION, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
+import { googleMeters, leftAt, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
@@ -134,6 +134,12 @@ export interface Stop {
   carryMeters: number;
   /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; absent means at `position`. The next drive is measured from here (issue #314). */
   leave?: LatLng;
+  /**
+   * SEG-05: absorbed movement without the car (a walk, a taxi ride), whose meters count nowhere (issue #414). `at`: where it
+   * ended, when no absorbed drive came after it. `origin`: `position` moved by that movement, so the line from it to where
+   * the car went next holds the car's moves alone.
+   */
+  foot?: { at?: LatLng; origin: LatLng };
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
@@ -1394,7 +1400,7 @@ function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | un
   if (drives.some((t) => t.activities.length === 0)) return [];
   const between = items.some((t, i) => {
     const a = items[i - 1], b = items[i + 1];
-    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value) >= SHORT_METERS;
+    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(leftAt(a, b, b.arrive), b.arrive ?? b.position.value) >= SHORT_METERS;
   });
   const out: WItem[] = [structuredClone(prev)];
   // The join still decides: a Google stop that merges into the dashcam stop may leave even such a drive short.
@@ -1523,7 +1529,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       if (bare) {
         made = items.some(isDriveTrip);
         // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
-        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; }
+        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; delete it.foot; }
       }
       // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
@@ -1758,7 +1764,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       anchored.add(t.whole);
       const s = items[i - 1] as WStop;
       // SEG-05: from where an absorbed drive ended, or, when this parent's own first piece was absorbed, from where that piece began (issue #316).
-      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : s.leave ?? s.position.value;
+      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : leftAt(s, items[i + 1] as WStop, pointsIn(ctx.facts.track, t.whole.start, t.whole.end)[0]);
     }
     const e = items[i + 1] as WStop;
     // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended, or to where its last piece joined a run (issue #318). The last part's value stays.
@@ -1794,7 +1800,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.foot ? { foot: it.foot } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };

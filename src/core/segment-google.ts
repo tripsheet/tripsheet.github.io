@@ -6,7 +6,7 @@ import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
 import { routeUnknownOf } from './distance';
-import { dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
+import { dist02Applies, googleMeters, leftAt, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -232,8 +232,20 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
 }
 
 // ---- Merging ----
-/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. `absorbed`: SEG-05's meters of the drive between them. */
-export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
+/** SEG-05 (issue #414): `foot` of the stop made of `a` and then `b`, at `a`'s position. */
+function footAfter(a: WStop, b: WStop, absorbed: number, onFoot: boolean): WStop['foot'] {
+  if (!a.foot && !b.foot && !onFoot) return undefined;
+  const add = (p: LatLng, from: LatLng, to: LatLng): LatLng => ({ lat: p.lat + to.lat - from.lat, lng: p.lng + to.lng - from.lng });
+  let origin = a.foot?.origin ?? a.position.value;
+  if (onFoot) origin = add(origin, a.foot?.at ?? a.leave ?? a.position.value, b.position.value);
+  if (b.foot) origin = add(origin, b.position.value, b.foot.origin);
+  const drove = absorbed > 0 || b.carryMeters > 0;
+  const at = b.foot?.at ?? (drove ? undefined : onFoot ? b.position.value : a.foot?.at);
+  return { ...(at ? { at } : {}), origin };
+}
+
+/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. `absorbed`: SEG-05's meters of the drive between them; `onFoot`: SEG-05 absorbed movement without the car between them. */
+export function mergeStops(a: WStop, b: WStop, absorbed = 0, onFoot = false): void {
   const dash = a.src === 'dash' ? a : b.src === 'dash' ? b : null;
   // EVT-02 with SEG-05: a split stop never wins its position over a real stop (design 0013).
   const real = a.split && !b.split ? b : b.split && !a.split ? a : null;
@@ -241,6 +253,9 @@ export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
   const other = keep === a ? b : a;
   // SEG-05 (issue #314): with an absorbed drive on either side, remember where the car came in and went out when that is
   // not the kept position, so the drives around the stop count the absorbed part once.
+  // SEG-05 (issue #414): a movement without the car is remembered apart, since its meters count nowhere. Read before `leave` changes.
+  const foot = keep === b ? b.foot : footAfter(a, b, absorbed, onFoot);
+  if (foot) a.foot = foot; else delete a.foot;
   const ca = absorbed > 0 || a.carryMeters > 0, cb = absorbed > 0 || b.carryMeters > 0;
   if (ca || cb) {
     const arrive = ca ? a.arrive ?? (keep === b ? a.position.value : undefined) : keep === a ? undefined : b.arrive;
@@ -352,7 +367,7 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return null;
   if (t.mode !== 'drive' && dur < SHORT_MS && ctx.sessions.some((s) => s.start <= t.start && t.end <= s.end)) return 'SEG-05';
   // SEG-05 (issue #311): a drive is never shorter than the line from where the car left the one stop to where it came to the other (DIST-03), whatever Google's distance.
-  const line = haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value);
+  const line = haversineMeters(leftAt(a, b, b.arrive), b.arrive ?? b.position.value);
   const meters = t.mode === 'drive' && !ctx.byGoogleDistance ? Math.max(t.meters ?? straight, line) : t.meters ?? straight;
   return dur < SHORT_MS && meters < SHORT_METERS ? 'SEG-05' : null;
 }
@@ -574,17 +589,17 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        const from = before.leave ?? before.position.value;
+        const from = leftAt(before, s, pointsIn(ctx.facts.points, last.start, last.end)[0] ?? s.arrive);
         // A piece of a split drive carries its own path until `finish` knows its share: `meters` may still be the whole drive's (a SEG-07 dwell).
         const absorbed = last.mode !== 'drive' || rule !== 'SEG-05' ? 0
           : last.whole ? pathMeters([from, ...pointsIn(ctx.facts.points, last.start, last.end), s.arrive ?? s.position.value]) : last.meters ?? haversineMeters(from, s.position.value);
         // DIST-05 (issue #316): the earliest absorbed piece keeps the parent's start, the latest its end. By time: stitching absorbs pieces before the event pass does.
         if (last.whole) {
-          if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: before.leave ?? before.position.value };
+          if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: from };
           if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: s.arrive ?? s.position.value };
         }
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
-        mergeStops(before, s, absorbed);
+        mergeStops(before, s, absorbed, rule === 'SEG-05' && last.mode !== 'drive');
         // DIST-05 (issues #318, #321): a piece of a split drive, merged by SEG-04 a too, carries its share of the parent, known once every position is final.
         if (last.whole && last.mode === 'drive') before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];
         return;
