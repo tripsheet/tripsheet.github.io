@@ -1128,6 +1128,15 @@ describe('rule details', () => {
       expect(asked(name).map((x) => x.slice(0, 3)).sort(), name).toEqual([['REV-07', 'trip', at(0)], ['SEG-12', 'stop', at(20)], ['SEG-12', 'stop', at(20)]]);
       expect(asked(name).filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort(), name).toEqual(['own_car', 'taxi']);
     }
+    // The question says that the camera saw the car standing.
+    expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('the camera saw the car standing')))).toEqual([true, true]);
+    // Both items are on the halt that shows the shared time, not on the stop before the run.
+    expect(asked('own car over standing, a longer taxi from a stop before its run').filter((x) => x[0] === 'SEG-12').map((x) => x.slice(1))).toEqual([['stop', at(25), 'own_car'], ['stop', at(25), 'taxi']]);
+    // Time shared only in a silence the car moved across that cuts off neither drive: SEG-13 decides, nothing is disputed.
+    expect(built('own car in a moved silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(40), null]]);
+    // A moved silence that cuts the own-car drive off is its time: both answers are asked about, and the move is SEG-13 (d)'s drive.
+    expect(built('own car cut off by a moved silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(20), null], ['drive', at(30), at(45), 3]]);
+    expect(asked('own car cut off by a moved silence under a longer taxi from a run').filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort()).toEqual(['own_car', 'taxi']);
     // No shared time: both answers apply.
     expect(built('own car over standing after a taxi that ends before it')).toEqual([['taxi', at(0), at(20), null], ['drive', at(30), at(45), 24]]);
   });
