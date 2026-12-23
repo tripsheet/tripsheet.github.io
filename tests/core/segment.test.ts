@@ -1112,6 +1112,9 @@ describe('rule details', () => {
     expect(built(part)).toEqual([['drive', at(0), at(20), null], ['taxi', at(40), at(50), null], ['taxi', at(50), at(60), null]]);
     expect(asked(part, 'SEG-12').map((x) => x[2])).toEqual(['own_car', 'taxi']);
     expect(asked(part, 'REV-07')).toEqual([['trip', at(0), 'taxi'], ['trip', at(40), 'taxi']]);
+    // The disputed own-car answer also disputes a third drive's, which is asked about too.
+    const third = 'own car over two silences, a taxi over the run before, another vehicle in the silence the car moved across';
+    expect(asked(third, 'SEG-12').map((x) => x[2]).sort()).toEqual(['other', 'own_car', 'taxi']);
     // No shared time: both answers apply.
     expect(built('own car in an open silence that ends before the taxi over the next run')).toEqual([['drive', at(5), at(20), null], ['taxi', at(20), at(30), null], ['taxi', at(30), at(40), null]]);
   });

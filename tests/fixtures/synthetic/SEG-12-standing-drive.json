@@ -5452,6 +5452,98 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "own car over two silences, a taxi over the run before, another vehicle in the silence the car moved across (issue #375)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 8,
+     "east": 4800
+    },
+    {
+     "off": 12
+    },
+    {
+     "stand": 5
+    },
+    {
+     "off": 15,
+     "east": 3000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "drives": [
+    {
+     "start": 4,
+     "end": 16,
+     "answer": "taxi"
+    },
+    {
+     "start": 14,
+     "end": 34,
+     "answer": "own_car"
+    },
+    {
+     "start": 27,
+     "end": 36,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      4,
+      16
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      14,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      27,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
