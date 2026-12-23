@@ -55,8 +55,8 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(kept.mode).toBe('other');
     expect(rev07(kept)).toEqual([]);
   });
-  it('(c) a taxi answer with time outside dashcam time applies to a run it covers more than half of; one that covers less leaves it to the car, with an item (D-95, issue #366)', () => {
-    const built = (f: { cases: unknown[] }, name: string) => trips(run(pick(f, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null,
+  it('(c) a taxi answer with time outside dashcam time applies to a run it covers half of or more; one that covers less leaves it to the car, with an item (D-95, Q4, issues #366, #407)', () => {
+    const built = (f: { cases: unknown[] }, name: string) => trips(run(pick(f, name))).map((t) => [t.awaiting ? 'waits' : t.mode, t.start, t.end, t.distance !== null,
       t.reviews.filter((r) => r.about?.kind === 'drives').map((r) => `${r.rule} ${r.about?.kind === 'drives' ? r.about.value.answer : ''}`)]);
     const past = ['taxi', at(40), at(75), false, []];
     expect(built(cameraFile, 'a taxi over a whole run, on past the end of the record')).toEqual([['taxi', at(20), at(40), false, ['REV-07 taxi']], past]);
@@ -67,17 +67,17 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built(cameraFile, part)).toEqual([['drive', at(20), at(40), true, ['REV-07 taxi']], past]);
     expect(built(cameraFile, `${part}, kept`)).toEqual([['drive', at(20), at(40), true, []], past]);
     expect(built(cameraFile, `${part}, own car over the rest`)).toEqual([['drive', at(20), at(40), true, []], past]);
-    expect(built(cameraFile, 'a taxi over most of a run, on past the end of the record, own car over all of it')).toEqual([['taxi', at(20), at(40), false, ['SEG-12 own_car', 'REV-07 taxi']], past]); // D-101: the drives share 13 min
-    // Each answer is weighed on its own: the 18 min taxi is asked about, whatever the later answers are.
-    expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['drive', at(0), at(40), true, ['REV-07 taxi']], past]);
+    expect(built(cameraFile, 'a taxi over most of a run, on past the end of the record, own car over all of it')).toEqual([['waits', at(20), at(40), true, ['SEG-12 own_car', 'SEG-12 taxi']], ['waits', at(40), at(75), true, []]]); // the drives share 13 min (Q1)
+    // The taxi answers count together: 18 and 8 of 40 min.
+    expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['taxi', at(0), at(40), false, ['REV-07 taxi']], past]);
     // Applied to one run, not to the next: the queue shows one item per answer, so both say the same.
     const both = trips(run(pick(cameraFile, 'a taxi from before the record over one run and the first part of the next'))).filter((t) => rev07(t).length > 0);
     expect(both.map((t) => t.mode)).toEqual(['taxi', 'drive']);
     expect(new Set(both.map((t) => rev07(t)[0]!.question)).size).toBe(1);
     expect(rev07(both[0]!)[0]!.question).toContain("stays your car's");
-    // D-93: while an own-car answer differs, a run the taxi reaches stays a taxi, however little of it the taxi covers.
+    // Q1: a run that both drives reach waits, however little of it each covers.
     expect(built(cameraFile, 'a taxi from before the record over one run and the first part of the next, an own car drive shares the silence between').map((t) => t.slice(0, 3)))
-      .toEqual([['taxi', at(-20), at(0)], ['taxi', at(0), at(10)], ['taxi', at(26), at(36)]]);
+      .toEqual([['waits', at(-20), at(0)], ['waits', at(0), at(10)], ['waits', at(26), at(36)]]);
   });
   it('(c) of a taxi and an own-car answer about one run, the one that covers more of it decides it (D-100, issue #367)', () => {
     const items = (name: string) => trips(run(pick(cameraFile, name)));
@@ -87,8 +87,10 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(items(first)[0]!.evidence.filter((e) => e.rule === 'REV-07').map((e) => e.note)).toEqual([expect.stringContaining('D-100')]);
     expect(built('own car over most of a run, a taxi from its last minutes into a silence')).toEqual([['drive', at(10), at(70), 36, 0]]);
     expect(built('a taxi over most of a run, own car over the rest')).toEqual([['taxi', at(10), at(70), null, 1]]);
-    // The two drives overlap: the run stays a taxi until the user settles which answer is right (D-93).
-    expect(built('a taxi over the first part of a run, an overlapping own car drive over most of it')).toEqual([['taxi', at(10), at(70), null, 1]]);
+    // The two drives overlap: the run waits until the user settles which answer is right (Q1, #407).
+    const over = 'a taxi over the first part of a run, an overlapping own car drive over most of it';
+    expect(built(over)).toEqual([['drive', at(10), at(70), 36, 0]]);
+    expect(items(over)[0]!.awaiting).toBe('SEG-12');
     // Google may split a drive: the answers of each side count together.
     expect(built('two taxis over most of a run, own car over a longer part than each')).toEqual([['taxi', at(10), at(100), null, 1]]);
     expect(built('two own car drives over most of a run, a taxi over a longer part than each')).toEqual([['drive', at(10), at(100), 54, 0]]);
@@ -118,15 +120,15 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built('a stop in a moved silence between two own car runs, a taxi only after it')).toEqual([car(10, 48, 25), ['taxi', at(52), at(60), null, null, 0], car(60, 120, 36)]);
     expect(built('a taxi to a stop near the start of a moved silence, then an own car run')).toEqual([['taxi', at(20), at(28), null, null, 0], car(32, 100, 43)]);
   });
-  it('(c) drives that share 2 min or less are weighed by D-100; with more overlap the run stays a taxi and both answers are asked about (D-93, D-101, issue #397)', () => {
+  it('(c) drives that share 2 min or less are weighed by D-100; with more overlap the run waits and both answers are asked about (Q1, D-101, issues #397, #407)', () => {
     const built = (name: string) => trips(run(pick(cameraFile, `a taxi into the first minutes of a run and an own car drive over the rest share ${name}`)))
-      .map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000), t.reviews.map((r) => [r.rule, r.about?.kind === 'drives' ? r.about.value.answer : null])]);
+      .map((t) => [t.awaiting ? 'waits' : t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000), t.reviews.map((r) => [r.rule, r.about?.kind === 'drives' ? r.about.value.answer : null])]);
     expect(built('2 min')).toEqual([['drive', at(40), at(100), 36, []]]);
-    expect(built('more than 2 min')).toEqual([['taxi', at(28), at(100), null, expect.arrayContaining([['REV-07', 'taxi'], ['SEG-12', 'own_car']])]]);
-    // Also with time outside the camera's record, and whichever of two taxi answers applies.
-    const both = (name: string) => trips(run(pick(cameraFile, name))).filter((t) => t.start >= at(0)).map((t) => [t.mode, t.distance, t.reviews.map((r) => (r.about?.kind === 'drives' ? `${r.rule} ${r.about.value.answer}` : r.rule)).sort()]);
+    expect(built('more than 2 min')).toEqual([['waits', at(40), at(100), 36, [['SEG-12', 'own_car'], ['SEG-12', 'taxi']]]]);
+    // Also with time outside the camera's record, and with two taxi answers, of which one overlaps.
+    const both = (name: string) => trips(run(pick(cameraFile, name))).filter((t) => t.start >= at(0)).map((t) => [t.awaiting ? 'waits' : t.mode, t.reviews.map((r) => (r.about?.kind === 'drives' ? `${r.rule} ${r.about.value.answer}` : r.rule)).sort()]);
     for (const name of ['a taxi from before the record into a run, an overlapping own car drive over most of it', 'two taxis over a run, own car overlaps the one saved first']) {
-      expect(both(name), name).toEqual([['taxi', null, ['REV-07 taxi', 'SEG-12 own_car']]]);
+      expect(both(name), name).toEqual([['waits', ['SEG-12 own_car', 'SEG-12 taxi']]]);
     }
   });
   it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {

@@ -1682,6 +1682,809 @@
    ],
    "expect": "S T S T S",
    "reviews": []
+  },
+  {
+   "name": "recorded drive, no answer",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "recorded drive, own_car",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "recorded drive, a taxi over half",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 30,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "recorded drive, a taxi over less than half",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      29
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 29,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "recorded drive, two taxis over half together",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 20,
+     "answer": "taxi"
+    },
+    {
+     "start": 40,
+     "end": 50,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "recorded drive, a taxi over less than half, own car over more",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 20,
+     "answer": "taxi"
+    },
+    {
+     "start": 20,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "recorded drive, a taxi over less than half, own car over less",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 28,
+     "answer": "taxi"
+    },
+    {
+     "start": 40,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "recorded drive, answers differ over 3 min",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 25,
+     "answer": "taxi"
+    },
+    {
+     "start": 22,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "recorded drive, answers differ over 2 min",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      23,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 25,
+     "answer": "taxi"
+    },
+    {
+     "start": 23,
+     "end": 50,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "recorded drive, a taxi and another vehicle over the same time",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 30,
+     "answer": "taxi"
+    },
+    {
+     "start": 25,
+     "end": 50,
+     "answer": "other"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "recorded drive, a taxi, then another vehicle",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 40,
+     "east": 24000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 30,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 50,
+     "answer": "other"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "answers differ on a recorded drive, the next one after a traffic halt has no answer",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      12
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      6,
+      15
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 12,
+     "answer": "taxi"
+    },
+    {
+     "start": 6,
+     "end": 15,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "answers differ on two recorded drives with a traffic halt between",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      27
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      6,
+      29
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 27,
+     "answer": "taxi"
+    },
+    {
+     "start": 6,
+     "end": 29,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi beside a no answer drive on a recorded drive and a move, own car differs on the recorded drive",
+   "car": [
+    {
+     "drive": 9,
+     "east": 5400
+    },
+    {
+     "off": 15,
+     "east": 4500
+    },
+    {
+     "drive": 13,
+     "east": 7800
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -14,
+      15
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      5,
+      31
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      3,
+      13
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -14,
+     "end": 15,
+     "answer": "taxi"
+    },
+    {
+     "start": 3,
+     "end": 13,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "DIST-04",
+    "DIST-07",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
