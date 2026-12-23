@@ -200,7 +200,9 @@ const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: 
 export function clipTrip<T extends Trip>(t: T, start: number, end: number): T {
   const parts = t.parts.map((p) => clipPart(p, start, end)).filter((p): p is typeof t.parts[number] => p !== null);
   if (parts.length === 0) parts.push({ source: 'timeline', start, end });
-  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
+  // REV-07 (c): the item is about the whole recorded drive, so every piece keeps it and none counts as clear while it is open (OUT-05).
+  const onAll = (r: Trip['reviews'][number]): boolean => r.rule === 'REV-07' && r.about?.kind === 'drives' && r.computed === 'own_car';
+  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { if (onAll(r)) return true; const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
 }
 
 /**

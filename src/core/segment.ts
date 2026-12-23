@@ -609,11 +609,12 @@ function answersByPlace(ranges: readonly RangeRuns[], drives: readonly Told[], a
       out.disputed.add(d.answer);
     }
   }));
-  // D-99: answers that differ only about a move. An own-car drive beside a taxi run's, or an answer that is disputed anyway, is asked about.
+  // D-99: answers that differ only about a move. An own-car drive beside a taxi drive that touches a run, by any length until #408, or an answer that is disputed anyway, is asked about.
+  const touchesRun = (a: TimeRange): boolean => ranges.some(({ myRuns }) => myRuns.some((r) => overlapMs(a, r) > 0));
   for (let size = -1; size !== out.disputed.size; ) {
     size = out.disputed.size;
     for (const pair of inMoves) {
-      const own = pair.find((d) => d.answer.answer === 'own_car' && !overRun(d.a)), run = pair.find((d) => d.answer.answer !== 'own_car' && overRun(d.a));
+      const own = pair.find((d) => d.answer.answer === 'own_car' && !overRun(d.a)), run = pair.find((d) => d.answer.answer !== 'own_car' && touchesRun(d.a));
       if (own && run) {
         const move = ranges.flatMap(({ sils }) => sils.map(({ s }) => s)).find((s) => carMoved(s) && overlapMs(s, own.a) > 0 && overlapMs(s, run.a) > 0)!;
         for (const d of pair) { at(d.answer, move.start); out.moves.add(d.answer); out.disputed.add(d.answer); }

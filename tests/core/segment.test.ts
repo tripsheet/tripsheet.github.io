@@ -1258,6 +1258,17 @@ describe('rule details', () => {
     expect(once.map((t) => [t.start, Math.round(t.distance!.value)])).toEqual([[at(35), 3000]]);
   });
 
+  it('SEG-17 (7): answers that differ about a move are asked about, also when the taxi drive only touches a recorded drive (issue #407)', () => {
+    const items = run('SEG-17-places', 'answers differ in a move, the taxi from the last minute of a recorded drive');
+    expect(items.flatMap((i) => i.reviews.flatMap((r) => (r.about?.kind === 'drives' ? [r.about.value.answer] : []))).sort()).toEqual(['own_car', 'taxi']);
+    expect(trips(items).map((t) => [t.mode, t.start, t.end])).toEqual([['drive', at(5), at(45)]]);
+  });
+
+  it('REV-07 (c), OUT-05: every piece of a questioned recorded drive that an order splits keeps the item (issue #407)', () => {
+    const pieces = trips(run('SEG-17-places', 'a taxi over less than half of a recorded drive that an order splits'));
+    expect(pieces.map((t) => [t.mode, t.start, t.end, t.reviews.filter((r) => r.rule === 'REV-07').length])).toEqual([['drive', at(5), at(12), 1], ['drive', at(12), at(16), 1], ['drive', at(16), at(45), 1]]);
+  });
+
   it('SEG-17 (5), (7): over all cases a recorded drive counts only where its answers let it, and each answer that does not apply to it has an item', () => {
     for (const c of all.filter((x) => x.drives?.length)) {
       const input = expandDay(c);
