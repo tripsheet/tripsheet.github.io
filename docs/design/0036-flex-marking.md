@@ -156,8 +156,8 @@ question and its answers as FLX-02 says. No core change.
 
 - `Offer` gains `remove`: the stored answers it deletes in the same request. It holds the keys the
   question named, so an answer never deletes a mark the user was not shown.
-- A mark of exactly the suggested range is the "Yes" itself, shown as the item's answer; other marks
-  are not asked about then.
+- A mark of exactly the suggested range is the "Yes" itself, shown as the item's answer; a "Yes"
+  to another suggestion is not asked about then, a mark made by hand still is.
 - Two visits to the station can make two overlapping suggestions. A "Yes" to one that covers the
   other, not applied yet, is shown as the answer of both; asking would offer to undo that "Yes".
 - A mark that overlaps another mark but not the suggestion stays: the question does not name it.

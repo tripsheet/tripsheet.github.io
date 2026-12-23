@@ -125,11 +125,19 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
   return out;
 }
 
-/** FLX-02 (D-106): the stored marks, applied or not, that overlap the suggested range, by start; none when a mark of exactly that range is stored: that is the "Yes" itself. */
-function marksInside(r: Review, stored: readonly StoredRow[]): { key: string; start: number; end: number }[] {
-  const marks = stored.filter((s) => s.kind === 'flexMarks').map((s) => ({ key: s.key, ...(s.value as { start: number; end: number }) }));
-  if (marks.some((m) => m.start === r.key.start && m.end === r.key.end)) return [];
-  return marks.filter((m) => m.start < r.key.end && m.end > r.key.start).sort((a, b) => a.start - b.start);
+/** FLX-02: the ranges of every suggested block, as mark keys. */
+const suggestedBlocks = (items: readonly Item[]): ReadonlySet<string> =>
+  new Set(items.flatMap((it) => it.reviews).filter((r) => r.rule === 'FLX-02').map((r) => answerKey('flexMarks', { start: r.key.start, end: r.key.end })));
+
+/**
+ * FLX-02 (D-106): the stored marks, applied or not, that overlap the suggested range, by start. A mark of exactly that range is the
+ * "Yes" itself; once it is stored, a "Yes" to another overlapping suggestion is no conflict either (bulk approve stores both).
+ */
+function marksInside(r: Review, input: QueueInput): { key: string; start: number; end: number }[] {
+  const own = answerKey('flexMarks', { start: r.key.start, end: r.key.end });
+  const marks = input.stored.filter((s) => s.kind === 'flexMarks').map((s) => ({ key: s.key, ...(s.value as { start: number; end: number }) }));
+  const yes = marks.some((m) => m.key === own) ? suggestedBlocks(input.items) : null;
+  return marks.filter((m) => m.start < r.key.end && m.end > r.key.start && m.key !== own && yes?.has(m.key) !== true).sort((a, b) => a.start - b.start);
 }
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
@@ -183,7 +191,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     // REV-08: "Leave as computed" closes the item and changes nothing else.
     const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
     if (r.rule === 'FLX-02') { // REV-06: the suggested mark, unless it would replace a block the user marked (D-106)
-      const marked = marksInside(r, input.stored), offers = flexOffers(r, marked);
+      const marked = marksInside(r, input), offers = flexOffers(r, marked);
       return { offers, approve: marked.length > 0 ? null : offers[0]! };
     }
     const kept: Offer = { label: 'Leave as computed', kind: 'kept', value };
@@ -299,12 +307,12 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const queue: QueueItem[] = [];
   const seen = new Set<string>();
   // FLX-02 (D-106): two suggestions can overlap (two visits to the station). A waiting "Yes" to one that covers another answers both.
-  const suggested = new Set(items.flatMap((it) => it.reviews).filter((r) => r.rule === 'FLX-02').map((r) => `${r.key.start}/${r.key.end}`));
+  const suggested = suggestedBlocks(items);
   const coveringYes = (r: Review): StoredAnswer | null => {
     if (r.rule !== 'FLX-02' || waiting.has(`flexMarks/${answerKey('flexMarks', { start: r.key.start, end: r.key.end })}`)) return null;
     return [...waiting.values()].find((a) => {
       const v = a.value as { start: number; end: number };
-      return a.kind === 'flexMarks' && suggested.has(`${v.start}/${v.end}`) && v.start <= r.key.start && v.end >= r.key.end;
+      return a.kind === 'flexMarks' && suggested.has(a.key) && v.start <= r.key.start && v.end >= r.key.end;
     }) ?? null;
   };
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
@@ -327,7 +335,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     if (ONE_PER_KEY.has(r.rule)) { if (seen.has(once)) return; seen.add(once); }
     const covering = coveringYes(r);
     const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
-    const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input.stored) : [];
+    const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input) : [];
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers Road distance, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && (ROAD_RULES.has(r.rule) || r.road !== undefined) ? seq : null;

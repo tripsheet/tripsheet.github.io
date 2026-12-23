@@ -516,6 +516,14 @@ describe('FLX-02, STO-02: "Yes" and "No" of a suggested block replace each other
       expect(both().map((q) => [q.answered?.value, q.offers.length])).toEqual([[range, 2], [inner, 2]]);
     });
 
+    it('a block marked by hand after "Yes" is still named, so the third answer removes both', async () => {
+      await tap(flx().offers[0]!);
+      putAnswer(vault, 'flexMarks', own);
+      expect(flx()).toMatchObject({ answered: { kind: 'flexMarks', value: range }, approve: null });
+      await tap(flx().offers[2]!);
+      expect(marks()).toEqual([away]);
+    });
+
     it('the reported case: a "Yes" edited to another range before the run is asked about, not ignored', async () => {
       await tap(flx().offers[0]!);
       const edited = { start: range.start, end: range.end + 60_000 };
