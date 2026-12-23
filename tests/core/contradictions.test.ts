@@ -67,6 +67,7 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built('own car opens a silence, a taxi from it over the run, kept')).toEqual([own, ride, ['taxi', at(40), at(60), false, []]]);
     expect(built('another vehicle over a run into a silence that own car opens')).toEqual([['other', at(0), at(20), false, ['other']], ['other', at(20), at(32), false, []], ['drive', at(32), at(55), true, ['own_car']]]);
     expect(built('a taxi from a moved silence over the run')).toEqual([['taxi', at(20), at(60), false, ['taxi']]]);
+    expect(built('a taxi over two runs and the moved silence between them')).toEqual([['taxi', at(5), at(65), false, ['taxi']]]);
   });
 });
 

@@ -645,6 +645,52 @@
      "answer": "taxi"
     }
    ]
+  },
+  {
+   "name": "a taxi over two runs and the moved silence between them",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "off": 20,
+     "east": 4000
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      6,
+      64
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      28000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 6,
+     "end": 64,
+     "answer": "taxi"
+    }
+   ]
   }
  ]
 }
