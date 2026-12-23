@@ -872,7 +872,14 @@ export function buildTimeline(input: BuildInput): Timeline {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
           // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b). One with a disputed answer is built nowhere (D-90): the car's own move there is SEG-13 d's.
-          const leftOut = new Set(driveActs.filter(({ a }) => !settledAnswer(a) && (answerFor(a) || !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a)))).map(({ idx }) => idx));
+          // An answered drive that reaches a run or an edge of dashcam time has no time over the standing past it, so it takes none from the drive answered here (issue #358): it is built only where the car moved, or in a silence its own-car answer opened (b).
+          const reaches = (a: TimeRange, decides: (s: Silence) => boolean): boolean => moved.some((s) => decides(s) && a.start < s.end && a.end > s.start && !cutOff(s, a));
+          const elsewhere = (a: TimeRange): boolean => a.start < D.start || a.end > D.end || live.some((r) => a.start < r.end && a.end > r.start);
+          const leftOut = new Set(driveActs.filter(({ a, idx }) => {
+            const given = settledAnswer(a);
+            if (given) return elsewhere(a) && !answered.includes(idx) && !reaches(a, (s) => given.answer === 'own_car' || carMoved(s));
+            return answerFor(a) !== undefined || !reaches(a, (s) => carMoved(s) || joinsRun(s, a));
+          }).map(({ idx }) => idx));
           const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
