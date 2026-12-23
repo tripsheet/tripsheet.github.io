@@ -468,7 +468,7 @@ export function driveToSeenStop(ctx: GoogleCtx, out: WItem[]): void {
     const ended = act ? act.to : pointsIn(ctx.facts.points, into.start, into.end).at(-1) ?? into.to;
     if (haversineMeters(ended, b.position.value) <= SAME_PLACE_METERS) return;
   }
-  // Home up to 800 m away: parked near home (D-46) or a drive? The gap stays in review until Kirill decides (issue #332).
+  // D-89: home up to 800 m away is most likely the car parked near home, so the gap stays in review without miles.
   if (line <= GAP_DRIVE_METERS && homeWithOther(typeOfStop(ctx, a).value, typeOfStop(ctx, b).value)) return;
   t.mode = 'drive';
   // SEG-03: raw points that show the move measure it; without them the route is unknown.

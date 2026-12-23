@@ -998,7 +998,7 @@ describe('rule details', () => {
     const seen = (name: string) => { const t = last(name); return [t.mode, t.route, t.start, t.end, t.distance && Math.round(t.distance.value), t.carryInMeters]; };
     expect(seen('410 m, a kept drive and a visit at the first stop')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 410, 0]);
     expect(last('410 m, a kept drive and a visit at the first stop').evidence.map((e) => e.rule)).toEqual(['SEG-03', 'SEG-13']);
-    // Home up to 800 m away stays a question without miles (D-46, issue #332); farther away the car did not just park near home.
+    // Home up to 800 m away stays a question without miles (D-89); farther away the car did not just park near home.
     expect(seen('3.2 km, a drive to a visit at home 200 m short')).toEqual(['other', null, at(42.5), at(54.5), null, 0]);
     expect(seen('4 km, a drive to a visit at home 1 km short')).toEqual(['drive', 'DIST-06', at(42.5), at(54.5), 1000, 0]);
     // The Google drive already brought the car to the camera's place.
