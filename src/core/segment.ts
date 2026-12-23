@@ -1027,9 +1027,9 @@ export function buildTimeline(input: BuildInput): Timeline {
       // there: it stays the stop's and counts no miles.
       const cutOffParts = gPieces.filter((g) => (g.cut?.[0] || g.cut?.[1]) && g.answered.length === 0);
       gPieces = gPieces.filter((g) => !cutOffParts.includes(g));
-      // A Google drive with no answer in such a part is asked about, never counted or dropped unasked.
+      // A Google drive with no answer in such a part is asked about, never counted or dropped unasked; as in (b), only from 0.5 mi.
       for (const { a } of driveActs) {
-        if (answerFor(a) || !cutOffParts.some((g) => a.start < g.end && a.end > g.start)) continue;
+        if (answerFor(a) || !cutOffParts.some((g) => a.start < g.end && a.end > g.start) || googleMeters(a, facts.points, a.from, a.to) < HALF_MILE_METERS) continue;
         if (questions.some((q) => q.review.key.start === a.start && q.review.key.end === a.end && q.review.about === undefined)) continue;
         questions.push({ at: Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'The camera was off and the car did not move, and Google shows this drive next to drives whose answers disagree. Was this your car, a taxi, or another vehicle?', key: { start: a.start, end: a.end } } });
       }
