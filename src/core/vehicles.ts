@@ -454,16 +454,6 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   return { items: finish, reviews: [...reviews, ...lostReviews] };
 }
 
-/**
- * VEH-03 (a), EVT-08 (issue #436): the answers without their hold on `drives`, of which each covers only the beginning. An answer
- * may be about one part of a drive that an offer point splits, and vehicles are set before that split as well as after it.
- */
-export function withoutPartHold(answers: readonly TripVehicleAnswer[], drives: readonly Range[]): TripVehicleAnswer[] {
-  return answers.flatMap((a) => {
-    const d = drives.find((t) => endsInside(a, t));
-    return d === undefined ? [a] : a.start < d.start ? [{ ...a, end: d.start }] : [];
-  });
-}
 /** VEH-03 (a): the answer holds the drive's start and ends before the drive does. */
 const endsInside = (a: Range, t: Range): boolean => holds(a, t) && a.end < t.end;
 /** VEH-03 (a): the answer starts or ends inside the drive, so it may be about one part of it. */

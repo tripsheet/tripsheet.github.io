@@ -348,14 +348,16 @@ describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split a
   const at = (m: number): number => Date.parse(time(m));
   const ll = (lng: number): string => `10.000000°, ${(20 + lng).toFixed(6)}°`;
   const visit = (a: number, b: number, lng: number) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(lng) } } } });
-  const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
+  const rawTimeline = JSON.stringify({ semanticSegments: [
     visit(0, 30, 0),
     { startTime: time(30), endTime: time(50), activity: { start: { latLng: ll(0) }, end: { latLng: ll(0.1) }, distanceMeters: '11000', topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } },
     { startTime: time(30), endTime: time(50), timelinePath: Array.from({ length: 21 }, (_, i) => ({ point: ll(i * 0.005), time: time(30 + i) })) },
     visit(50, 60, 0.1),
-  ] }));
-  const d = parseDoorDash('in2', 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
-    + '2026-03-02 08:35:00,2026-03-02 08:55:00,2026-03-02 08:58:00,Test Burger,1,900,Order Delivered\n');
+  ] });
+  const t = parseTimeline('in1', rawTimeline);
+  const rawOrders = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 08:35:00,2026-03-02 08:55:00,2026-03-02 08:58:00,Test Burger,1,900,Order Delivered\n';
+  const d = parseDoorDash('in2', rawOrders);
   const sms = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Test Burger', time: at(40), type: 1 }] }), 'in3');
   if (!t.ok || !d.ok || !sms.ok) throw new Error('fixture does not parse');
   const car = (id: string) => ({ id, name: id, ownership: 'owned' as const, inService: null, line34: null, line35: null, line36: null });
@@ -413,6 +415,17 @@ describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split a
         expect(r.vehicleReviews).toEqual([]);
       }
     }
+  });
+  it('an answer about one part of a drive does not change which answer another split drive follows', () => {
+    // The same drive with its order and offer on the next day too; both answers start before the first drive and end inside the second.
+    const D = 86_400_000, shift = (x: string): string => x.replaceAll('2026-03-02', '2026-03-03');
+    const t2 = parseTimeline('in4', shift(rawTimeline)), d2 = parseDoorDash('in5', shift(rawOrders));
+    const sms2 = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Test Burger', time: at(40) + D, type: 1 }] }), 'in6');
+    if (!t2.ok || !d2.ok || !sms2.ok) throw new Error('fixture does not parse');
+    const r = runPipeline({ ...base, given: { ...given, vehicles }, timeline: [t.file, t2.file], doordash: [d.file, d2.file], sms: [sms.file, sms2.file],
+      answers: { ...NO_ANSWERS, tripVehicles: [{ start: at(20), end: at(35) + D, vehicle: 'taxi' }, { start: at(20), end: at(45) + D, vehicle: 'b' }] } });
+    expect(parts(r).filter((x) => (x[0] as number) >= at(30) && (x[1] as number) <= at(50))).toEqual([[at(30), at(50), 'taxi']]);
+    expect(parts(r).filter((x) => (x[0] as number) >= at(30) + D)).toEqual([[at(30) + D, at(40) + D, 'taxi'], [at(40) + D, at(50) + D, 'b']]);
   });
   it('a split across midnight changes no vehicle when no answer is about one part (D-45 (3))', () => {
     // Local midnight falls inside the drive, at 08:35 UTC, before the offer.

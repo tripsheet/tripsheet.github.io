@@ -15,8 +15,8 @@ import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
 import { applyRoadAnswers, type RoadAnswer } from './road';
 import { keptKeyMatches, type NoStop } from './segment-google';
-import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline, type Trip } from './segment';
-import { assignParts, assignVehicles, partOnly, piecesOf, vehicleGate, withoutPartHold, type TripVehicleAnswer, type VehicleInput } from './vehicles';
+import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
+import { assignParts, assignVehicles, partOnly, piecesOf, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
@@ -149,8 +149,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // VEH-03 (a), EVT-08 (issue #436): an answer that starts or ends inside a drive may be about one part of its split, so nothing may
   // decide that drive before the split: the offers are first placed on it as built. Where that splits no drive, the answers apply to the whole one.
   const partly = new Set<Item>(timelineItems.filter((it) => it.kind === 'trip' && it.mode === 'drive' && answers.tripVehicles.some((a) => partOnly(a, it))));
-  const without = (drives: ReadonlySet<Item>) =>
-    placeOn(vehiclesFor(timelineItems, withoutPartHold(answers.tripVehicles, [...drives].map((d) => d as Trip))).items.map((it, i) => (drives.has(timelineItems[i]!) ? timelineItems[i]! : it)));
+  const without = (drives: ReadonlySet<Item>) => placeOn(whole.items.map((it, i) => (drives.has(timelineItems[i]!) ? timelineItems[i]! : it)));
   const trial = partly.size === 0 ? [] : piecesOf(without(partly).items, timelineItems);
   const split = new Set(timelineItems.filter((it, i) => partly.has(it) && trial[i]!.length > 1));
   const placed = split.size === 0 ? placeOn(whole.items) : without(split);
