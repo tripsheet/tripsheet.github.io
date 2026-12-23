@@ -1175,6 +1175,13 @@ describe('rule details', () => {
     }
   });
 
+  it('REV-07 c: a taxi drive that covers a run of 2 min or less applies to it (issue #382)', () => {
+    const items = run('SEG-12-standing-drive', 'a taxi over a run of under 2 min at the end of the record (issue #382)');
+    const t = trips(items);
+    expect(t.map((x) => [x.mode, x.start, x.end, x.distance])).toEqual([['taxi', at(20), at(21.8), null], ['taxi', at(21.8), at(75), null]]);
+    expect(t[0]!.reviews.map((r) => [r.rule, r.about?.kind === 'drives' ? r.about.value.answer : null])).toEqual([['REV-07', 'taxi']]);
+  });
+
   it('SEG-13 b, SEG-12 b: a drive with no answer does not extend a run over time answered as a taxi, and is asked about (D-94, issue #373)', () => {
     const items = (name: string) => run('SEG-12-standing-drive', `${name} (issue #373)`);
     const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end]);

@@ -796,8 +796,9 @@ export function buildTimeline(input: BuildInput): Timeline {
     // drive joins only a run such an answer applies to: it never extends the car's own drive (issue #370). Nor does a drive with no
     // answer over time a taxi or other drive covers: that time stays the stop's, and the drive is asked about (D-94, issue #373).
     const shared = (d: TimeRange, r: TimeRange): number => Math.min(d.end, r.end) - Math.max(d.start, r.start);
-    /** The undisputed taxi or other answers whose drive a run overlaps by more than 2 min, in save order. */
-    const about = (r: TimeRange): DriveAnswer[] => answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && shared(d, r) > ANSWER_TOLERANCE_MS);
+    /** The undisputed taxi or other answers whose drive a run overlaps by more than 2 min or more than half of the run (issue #382), in save order. */
+    const about = (r: TimeRange): DriveAnswer[] =>
+      answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && (shared(d, r) > ANSWER_TOLERANCE_MS || 2 * shared(d, r) > r.end - r.start));
     /** An own-car answer covers more of the run than this one (issue #367). */
     const outweighed = (d: DriveAnswer, r: TimeRange): boolean => answers.drives.some((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > shared(d, r));
     /**
