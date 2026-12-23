@@ -33,7 +33,8 @@ are the answer's vault key. It changes no item.
      answer does not decide.
 
   An answer about no Google drive of now can still decide a recorded drive or a move (SEG-17). It is
-  placed by step 1, or by step 2 with its own time on a trip whose evidence says it was answered.
+  placed by step 1, or by step 2 with its own time on a trip whose evidence says it was answered
+  (an own-car one not where an own-car answer about a drive of now explains that evidence).
 - **SRC-07.** `mergeTimelines` puts the deciding answer's range on the stretch
   (`ConflictStretch.answer`). The row is the stretch's first drive trip, else its first item: where
   the open item was.

@@ -21,24 +21,29 @@ function most(items: readonly Item[], at: TimeRange, test: (it: Item) => boolean
 /**
  * SEG-12: the first item with an open question about the answer (SEG-17 (7), REV-07); else the trip of the answered kind that shares the
  * most time with the drive; else the item that does (the stop that stayed, a recorded drive the answer does not decide). An answer about no
- * Google drive of now is placed only on a trip that says it was answered, so one that does nothing gets no row.
+ * Google drive of now is placed only on a trip that says it was answered, and an own-car one not where the answer about a drive of now says it.
  */
-function driveRow(items: readonly Item[], d: DriveAnswer, drives: readonly Activity[], answers: readonly DriveAnswer[]): number {
+function driveRow(items: readonly Item[], d: DriveAnswer, driveOf: ReadonlyMap<DriveAnswer, Activity>): number {
   const asked = items.findIndex((it) => it.reviews.some((r) => r.about?.kind === 'drives' && r.about.value.start === d.start && r.about.value.end === d.end));
   if (asked >= 0) return asked;
-  const at = drives.find((a) => driveAnswer(answers, a) === d);
+  const at = driveOf.get(d);
+  const explained = (it: Item): boolean => d.answer === 'own_car' && [...driveOf].some(([x, a]) => x.answer === 'own_car' && hasSay(it, a));
   const mode = d.answer === 'own_car' ? 'drive' : d.answer;
   const made = most(items, at ?? d, (it) => it.kind === 'trip' && it.mode === mode && hasSay(it, at ?? d)
-    && (at !== undefined || it.evidence.some((e) => e.rule === 'SEG-12' && e.note.startsWith('the user answered'))));
+    && (at !== undefined || it.evidence.some((e) => e.rule === 'SEG-12' && e.note.startsWith('the user answered')) && !explained(it)));
   return made >= 0 || at === undefined ? made : most(items, at, () => true);
 }
 
 /** REV-05: at most one row per answer. SRC-07: the first drive of a stretch the answer decided, else its first item, where the open item was. */
 export function answerRows(items: readonly Item[], activities: readonly Activity[], answers: readonly DriveAnswer[], stretches: readonly ConflictStretch[]): AnswerRow[] {
   const rows: AnswerRow[] = [];
-  const drives = activities.filter((a) => a.mode === 'IN_PASSENGER_VEHICLE');
+  const driveOf = new Map<DriveAnswer, Activity>(); // each answer's Google drive, the first when several match; found once, for thousands of drives
+  if (answers.length > 0) for (const a of activities) {
+    const d = a.mode === 'IN_PASSENGER_VEHICLE' ? driveAnswer(answers, a) : undefined;
+    if (d !== undefined && !driveOf.has(d)) driveOf.set(d, a);
+  }
   for (const d of answers) {
-    const seq = driveRow(items, d, drives, answers);
+    const seq = driveRow(items, d, driveOf);
     if (seq >= 0) rows.push({ kind: 'drives', start: d.start, end: d.end, seq });
   }
   for (const s of [...stretches].sort((a, b) => a.start - b.start)) {

@@ -57,6 +57,14 @@ describe('answerRows, SEG-12', () => {
     expect(answerRows(drive('the user answered a taxi or ride-share'), [], answers, [])).toEqual([{ kind: 'drives', start: 90, end: 200, seq: 1 }]);
     expect(answerRows(drive('something else'), [], answers, [])).toEqual([]);
   });
+  it('an old own-car answer next to the one about the same drive as Google shows it now: only the current one has a row', () => {
+    const sc: DayScenario = { carStart: 40, carAt: [8000, 0], car: [{ stand: 20 }], google: [{ drive: [5, 25], from: [0, 0], to: [8000, 0] }],
+      drives: [{ start: 10, end: 25, answer: 'own_car' }, { start: 5, end: 25, answer: 'own_car' }] };
+    const input = expandDay(sc), { items } = buildTimeline(input);
+    const rows = answerRows(items, input.facts.activities, input.answers.drives, []);
+    expect(rows.map((r) => r.start)).toEqual([input.answers.drives[1]!.start]);
+    expect(items[rows[0]!.seq]).toMatchObject({ kind: 'trip', mode: 'drive' });
+  });
   it('every fixture case: an answer about a Google drive has one row, and an open item about it is on that row', () => {
     const files = import.meta.glob(['../fixtures/synthetic/SEG-12-*.json', '../fixtures/synthetic/SEG-17-*.json', '../fixtures/synthetic/REV-07-camera.json'], { eager: true, import: 'default' }) as Record<string, { cases: DayScenario[] }>;
     let checked = 0;
