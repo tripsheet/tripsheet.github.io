@@ -9,7 +9,7 @@ import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
-import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
@@ -525,7 +525,9 @@ export async function applyAnswer(
     // The drives that now follow an answer naming a vehicle, by answer: a new one, or an older wider one after an Undo. A drive that
     // keeps its own answer adds no date (D-107 (8)).
     const follows = new Map<TripVehicleAnswer, Trip[]>();
-    for (const t of readItems(work)) {
+    // VEH-01: the only car is in use on every date already; a period would end that and take the car off all other dates.
+    const one = onlyCar(vehiclesOf(vehicles), inputs.vehicles.periods) !== null;
+    for (const t of one ? [] : readItems(work)) {
       if (t.kind !== 'trip' || !isVehicleTrip(t)) continue;
       const a = answerFor(after, t);
       if (a === undefined || a.vehicle === 'taxi' || a.vehicle === 'other' || (!tripPuts.includes(a) && answerFor(before, t) === a)) continue;

@@ -221,7 +221,7 @@ type Range = { start: number; end: number };
 /**
  * VEH-03 (a), D-107 (8): whether a later answer leaves drive `t` to an earlier one that also holds its start. The later one wins,
  * unless it covers more than this drive and its range holds the earlier one's: an answer for many drives does not replace a
- * drive's own answer. (A question's range runs from one open drive to another, so it always holds the answers given in between.) A range that only ends at the drive's start is about the drive before it, so it gives way to any other.
+ * drive's own answer. (A new VEH-04 question's range runs from one open drive to another, so it always holds the answers given in between.) A range that only ends at the drive's start is about the drive before it, so it gives way to any other.
  */
 function yieldsTo(later: Range, earlier: Range, t: Range): boolean {
   const before = (a: Range): boolean => a.start < t.start && a.end === t.start;

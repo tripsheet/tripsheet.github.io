@@ -179,6 +179,22 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     expect(readAnswers(vault, ['vehiclePeriods']).map((r) => r.value)).toContainEqual({ id: 'p1', vehicle: 'a', first: '2026-03-01', last: '2026-03-02' });
   });
 
+  it('adds no period while one car is in use on every date (VEH-01), neither for an answer nor for an Undo (issue #434)', async () => {
+    vault.exec("DELETE FROM answer WHERE kind = 'vehiclePeriods' OR key = 'b'");
+    await recompute(vault, work, 1500);
+    const t = drive();
+    const value = { start: t.start, end: t.end, vehicle: 'a' };
+    await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value }], remove: [] });
+    expect(readAnswers(vault, ['vehicles'])).toHaveLength(1);
+    expect(readAnswers(vault, ['vehiclePeriods'])).toEqual([]);
+    putAnswer(vault, 'tripVehicles', { ...value, start: t.start - H, end: t.end + H });
+    putAnswer(vault, 'tripVehicles', { ...value, vehicle: 'taxi' });
+    await recompute(vault, work, 2500);
+    await applyAnswer(vault, work, 3000, newId, { computedAt: readQueue(vault, work).computedAt, put: [], remove: [{ kind: 'tripVehicles', key: `${t.start}/${t.end}` }] });
+    expect(readAnswers(vault, ['vehiclePeriods'])).toEqual([]);
+    expect(drive()).toMatchObject({ mode: 'drive', vehicle: { value: 'a' } });
+  });
+
   it('a put naming a deleted vehicle writes nothing', async () => {
     const t = drive();
     const before = rows();
