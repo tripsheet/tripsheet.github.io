@@ -523,14 +523,15 @@ function edgeDrive({ D, myRuns }: RangeRuns, a: TimeRange): { left: { to: number
 }
 
 /**
- * SEG-12 (D-90, issues #349, #355, #360): the answers that differ about two overlapping drives, one of which has time outside
- * dashcam time or is an own-car drive over a run that opens a silence: neither applies. A drive has no time where the camera
+ * SEG-12 (D-90, issues #349, #355, #360, #375): the answers that differ about two overlapping drives, one of which has time outside
+ * dashcam time or is an own-car drive that opens a silence: neither applies. A drive has no time where the camera
  * decides without it: past the first run it reaches, before the last one, and in the up to 3 min cut off at an edge of dashcam time. A
  * drive inside dashcam time that joins a run is that run's; an own-car drive over a run also has time in the silences it opens (b).
- * `onRun` (issue #364): a taxi or other answer about a drive over a run that shares such an opened silence. The own-car answer is
- * disputed; this one is asked about too, but still applies to its run, as REV-07 (c) says.
+ * `onRun` (issues #364, #375): a taxi or other answer about a drive over a run that shares a silence an own-car answer opens. The
+ * own-car answer is disputed; this one is asked about too, but still applies to its run, as REV-07 (c) says. `bothOnRun`: those of
+ * them where the own-car drive is over a run too (D-93).
  */
-function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRange; answer: DriveAnswer }[]): { disputed: Set<DriveAnswer>; onRun: Set<DriveAnswer> } {
+function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRange; answer: DriveAnswer }[]): { disputed: Set<DriveAnswer>; onRun: Set<DriveAnswer>; bothOnRun: Set<DriveAnswer> } {
   const timed = drives.flatMap(({ a, answer }) => {
     const inside = ranges.some(({ D }) => a.start >= D.start && a.end <= D.end);
     let time: TimeRange[] = [{ start: a.start, end: a.end }];
@@ -542,13 +543,18 @@ function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: Tim
       const e = a.end > D.end ? (right?.cuts ? right.from : D.end) : a.end;
       if (e > s) time = time.flatMap((t) => [{ start: t.start, end: Math.min(t.end, s) }, { start: Math.max(t.start, e), end: t.end }].filter((x) => x.end > x.start));
     }
+    const opened = answer.answer !== 'own_car' ? [] : ranges.flatMap(({ sils }) => sils.filter(({ s }) => opens(s, a)).map(({ s }) => ({ start: Math.max(s.start, a.start), end: Math.min(s.end, a.end) })));
     if (ranges.some(({ myRuns }) => myRuns.some((r) => a.start < r.end && a.end > r.start))) {
-      const opened = answer.answer !== 'own_car' ? [] : ranges.flatMap(({ sils }) => sils.filter(({ s }) => opens(s, a)).map(({ s }) => ({ start: Math.max(s.start, a.start), end: Math.min(s.end, a.end) })));
       return [{ a, answer, inside: false, overRun: true, opened, time: inside ? opened : [...time, ...opened] }];
     }
-    return [{ a, answer, inside, overRun: false, opened: [], time }];
+    return [{ a, answer, inside, overRun: false, opened, time }];
   });
-  const out = new Set<DriveAnswer>();
+  const out = new Set<DriveAnswer>(), onRun = new Set<DriveAnswer>(), bothOnRun = new Set<DriveAnswer>();
+  for (const x of timed) for (const y of timed) {
+    if (!y.overRun || y.answer.answer === 'own_car' || !x.opened.some((s) => s.start < y.a.end && s.end > y.a.start)) continue;
+    out.add(x.answer); onRun.add(y.answer);
+    if (x.overRun) bothOnRun.add(y.answer);
+  }
   // Until nothing is added: a disputed answer settles nothing about a third drive either, so that pair is asked about too.
   for (let size = -1; size !== out.size; ) {
     size = out.size;
@@ -557,12 +563,8 @@ function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: Tim
       if (x.time.some((s) => y.time.some((t) => s.start < t.end && s.end > t.start))) out.add(x.answer).add(y.answer);
     }
   }
-  const onRun = new Set<DriveAnswer>();
-  for (const x of timed) for (const y of timed) {
-    if (y.overRun && y.answer.answer !== 'own_car' && x.opened.some((s) => s.start < y.a.end && s.end > y.a.start)) { out.add(x.answer); onRun.add(y.answer); }
-  }
   for (const d of out) onRun.delete(d);
-  return { disputed: out, onRun };
+  return { disputed: out, onRun, bothOnRun };
 }
 
 interface Block { kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence; /** SRC-07 (issue #322): a silence's items built as if no file question were open; absent when none reaches it. */ settled?: WItem[] }
@@ -623,7 +625,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     return { D, myRuns, sils: rangeSilences(fx, D, myRuns) };
   });
   // SEG-12 (D-90): the answers that apply to nothing, because an overlapping drive has a different one; each range adds its own below.
-  const { disputed, onRun } = outsideDisputes(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }));
+  const { disputed, onRun, bothOnRun } = outsideDisputes(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }));
   const isDisputed = (a: TimeRange): boolean => { const d = answerFor(a); return d !== undefined && disputed.has(d); };
   const asked = new Set<DriveAnswer>(); // a disputed answer is asked about once
   const unplaced: Review[] = []; // SEG-12 (issue #346): questions about drives with no answer whose halt has no stop left
@@ -783,7 +785,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       departures.set(s, { at, last: a, vertex, why, known });
     }
     // SEG-13 b at open sides of silences where the car did not move: an edge drive joins the run (never before SEG-13 e's departure).
-    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364). A taxi or other
+    // A drive whose answer differs from another's in a silence the car stood in takes nothing there (issues #360, #364, #375). A taxi or other
     // drive joins only a run such an answer applies to: it never extends the car's own drive (issue #370). Nor does a drive with no
     // answer over time a taxi or other drive covers: that time stays the stop's, and the drive is asked about (D-94, issue #373).
     const shared = (d: TimeRange, r: TimeRange): number => Math.min(d.end, r.end) - Math.max(d.start, r.start);
@@ -795,7 +797,7 @@ export function buildTimeline(input: BuildInput): Timeline {
      * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it. One that also has a trip
      * outside dashcam time must cover more than half of the run, and no less than an own-car answer (issue #366), except under D-93.
      */
-    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => !used.has(d) || onRun.has(d) || (2 * shared(d, r) > r.end - r.start && !outweighed(d, r))).at(-1);
+    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => !used.has(d) || bothOnRun.has(d) || (2 * shared(d, r) > r.end - r.start && !outweighed(d, r))).at(-1);
     const answerApplies = (r: TimeRange): boolean => toldOf(r) !== undefined;
     /** D-95 (issue #366): where no answer applies to the run, the answers that cover part of it and apply only to their time outside dashcam time. */
     const partsOf = (r: TimeRange): DriveAnswer[] => (answerApplies(r) ? [] : about(r).filter((d) => !outweighed(d, r)));
@@ -905,7 +907,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const given = answerFor(a);
         const differs = given !== undefined && (disputed.has(given) || onRun.has(given));
-        // A drive over a run is asked about here only when its answer differs from another one's and it has time in a silence of this halt the car stood in (issues #360, #364).
+        // A drive over a run is asked about here only when its answer differs from another one's and it has time in a silence of this halt the car stood in (issues #360, #364, #375).
         const overRun = overlapsRun(a);
         const sil = overRun ? sils.map(({ s }) => s).find((s) => opens(s, a)) : silenceOf(a);
         if (overRun && !(sil && differs)) continue;
