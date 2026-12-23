@@ -949,6 +949,29 @@ describe('rule details', () => {
     expect(built('into a silence the car moved across')).toEqual([waits, ['drive', at(5), at(30), null]]);
   });
 
+  it('SEG-12, D-92: a disputed answer outside dashcam time counts neither drive and asks about both (issue #355)', () => {
+    const items = (name: string) => run('SEG-12-edge-drive', `${name} (issue #355)`);
+    const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end, t.awaiting]);
+    const asked = (name: string) => items(name).flatMap((i) => i.reviews.flatMap((r) => (r.rule === 'SEG-12' && r.about?.kind === 'drives' ? [`${i.kind} ${r.about.value.answer}`] : []))).sort();
+    const both = ['trip own_car', 'trip taxi'];
+    for (const name of ['both before the camera, own car and taxi', 'both before the camera, taxi and own car', 'no camera record at all', 'a drive with no answer beside them']) {
+      expect(built(name), name).toEqual([['drive', at(-10), at(-1), 'SEG-12']]);
+      expect(asked(name), name).toEqual(both);
+    }
+    // The camera's own run stays the car's drive, whichever answer the drive that reaches it has.
+    for (const name of ['into the run at the edge, own car and taxi', 'into the run at the edge, taxi and own car']) {
+      expect(built(name), name).toEqual([['drive', at(-10), at(0), 'SEG-12'], ['drive', at(0), at(10), null]]);
+      expect(asked(name), name).toEqual(both);
+    }
+    expect(built('between two camera files')[1]).toEqual(['drive', at(8), at(30), 'SEG-12']);
+    expect(asked('between two camera files')).toEqual(both);
+    expect(built('partly overlapping before the camera')).toEqual([['drive', at(-30), at(-5), 'SEG-12']]);
+    expect(asked('partly overlapping before the camera')).toEqual(both);
+    // Drives that only touch, or have the same answer, dispute nothing.
+    expect(built('touching before the camera')).toEqual([['drive', at(-30), at(-20), null], ['taxi', at(-20), at(-5), null]]);
+    expect(built('the same answer before the camera')).toEqual([['drive', at(-10), at(-1), null]]);
+  });
+
   it('SEG-12 c: overlapping drives with the same answer are one trip over the time of both (issue #348)', () => {
     const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #348)`)).map((t) => [t.mode, t.start, t.end, t.activities, t.distance === null ? null : Math.round(t.distance.value / 100) / 10]);
     for (const [answer, mode] of [['own_car', 'drive'], ['taxi', 'taxi'], ['other', 'other']] as const) {
