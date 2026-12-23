@@ -1539,6 +1539,146 @@
     "DIST-08",
     "SEG-12"
    ]
+  },
+  {
+   "name": "0 m, own car between two runs, both edge drives join their run (issue #344)",
+   "car": [
+    {
+     "drive": 10,
+     "east": 5000
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "drive": 10,
+     "east": 5000
+    }
+   ],
+   "drives": [
+    {
+     "start": 18,
+     "end": 24,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      14
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "meters": 5000,
+     "points": false
+    },
+    {
+     "drive": [
+      18,
+      24
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "meters": 3000,
+     "points": false
+    },
+    {
+     "drive": [
+      27,
+      40
+     ],
+     "from": [
+      5000,
+      0
+     ],
+     "to": [
+      10000,
+      0
+     ],
+     "meters": 5000,
+     "points": false
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "0 m, own car before a run, the edge drive joins the run (issue #344)",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 0
+    },
+    {
+     "drive": 10,
+     "east": 5000
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 28,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      22,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 3000,
+     "points": false
+    },
+    {
+     "drive": [
+      33,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ],
+     "meters": 5000,
+     "points": false
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-03"
+   ]
   }
  ]
 }

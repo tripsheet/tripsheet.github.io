@@ -710,6 +710,9 @@ export function buildTimeline(input: BuildInput): Timeline {
       const overlapsRun = (a: { start: number; end: number }) =>
         (h.prev !== null && a.start < h.prev.end && a.end > h.prev.start) || (h.next !== null && a.start < h.next.end && a.end > h.next.start);
       const silenceOf = (a: TimeRange) => sils.map(({ s }) => s).find((s) => a.start < s.end && a.end > s.start && !cutOff(s, a));
+      // SEG-13 b: a Google drive that continues over a silence's open side joins that run, whether or not the car moved across the silence.
+      const joinsRun = (s: Silence, a: TimeRange) =>
+        (s.open[0] && h.prev !== null && a.start < h.prev.end && a.end > h.prev.start) || (s.open[1] && h.next !== null && a.start < h.next.end && a.end > h.next.start);
       const questions: { at: number; review: Review }[] = [];
       // A Google stretch of the halt: the moved silences in it (none for a drive over standing alone) and the own-car answers over standing.
       interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
@@ -781,8 +784,8 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (p.google) {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
-          // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c).
-          const leftOut = new Set(driveActs.filter(({ a }) => !answerFor(a) && !moved.some((s) => carMoved(s) && a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
+          // SEG-12 b, c (issue #344): where the car stood only an answer makes a drive. One with no answer is built only where it reaches a silence of this stretch across which the car moved (SEG-13 c), or joins a run at its open side (SEG-13 b).
+          const leftOut = new Set(driveActs.filter(({ a }) => !answerFor(a) && !moved.some((s) => (carMoved(s) || joinsRun(s, a)) && a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
           const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,

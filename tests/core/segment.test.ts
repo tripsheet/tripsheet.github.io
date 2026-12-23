@@ -939,6 +939,10 @@ describe('rule details', () => {
       expect(trips(items).map((t) => [t.start, t.end, t.activities]), name).toEqual([[at(answered[0]), at(answered[1]), [answered[2]]]]);
       expect(stops(items).flatMap((s) => s.reviews.map((r) => [r.rule, r.key.start])), name).toEqual([['SEG-12', at(other)]]);
     }
+    // A drive that joins a run at the open side of the silence is still built, so the run never swallows the stop or the answered drive (issue #344).
+    const kmOf = (name: string) => trips(run(F, `${name} (issue #344)`)).map((t) => [t.start, t.end, Math.round(t.distance!.value / 1000)]);
+    expect(kmOf('0 m, own car between two runs, both edge drives join their run')).toEqual([[at(0), at(14), 5], [at(18), at(24), 3], [at(24), at(27), 3], [at(27), at(40), 5]]);
+    expect(kmOf('0 m, own car before a run, the edge drive joins the run')).toEqual([[at(22), at(28), 3], [at(28), at(33), 3], [at(33), at(50), 5]]);
     // A taxi changes nothing: the car stood.
     expect(drives('0 m, taxi, 4 min into the silence')).toEqual([]);
   });
