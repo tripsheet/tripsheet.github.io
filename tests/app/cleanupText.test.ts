@@ -34,6 +34,11 @@ describe('STO-15 the check text', () => {
     expect(t).toContain("Your answer 'Explained' on Jan 5, 2025 to Mar 2, 2025 is removed with this reading.");
     expect(t).toContain('This cannot be undone: download a full backup first');
   });
+  it('a range of one kind names that kind (issue #423)', () => {
+    const asked = (kinds: 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay'): string => cleanupParagraphs({ ...action, kinds }, summary())[0]!.split(' from ')[0]!;
+    expect((['timeline', 'doordash', 'dashcam', 'sms', 'card', 'gpay'] as const).map(asked)).toEqual(
+      ['Remove Timeline data', 'Remove DoorDash data', 'Remove dashcam data', 'Remove texts', 'Remove card statements', 'Remove Google Pay data']);
+  });
   it('a file name stays text, whatever it holds', () => {
     expect(cleanupParagraphs(action, summary()).join('\n')).toContain('Cut: 1 file (<b>x</b>.csv).');
   });

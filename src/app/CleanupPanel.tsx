@@ -2,14 +2,15 @@
 // from the start to a December 31. Every action: choose, check (what it removes, frees and changes), offer a backup, confirm.
 // File names and every other text from the data are rendered as React text only (CLAUDE.md rule 7).
 import { useState } from 'react';
+import type { SourceKind } from '../storage/vault';
 import type { CleanupAction, CleanupCheck, CleanupMenu } from '../worker/cleanup';
 import { checkAdvancedCleanup, clearMapAnswers, downloadBackup, getCleanupMenu, runAdvancedCleanup } from '../worker/client';
 import { bytesText, cleanupDone, cleanupParagraphs } from './cleanupText';
 
 const button = { minHeight: 44, padding: '0 1rem' } as const;
-type Kinds = 'all' | 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'card' | 'gpay';
+type Kinds = 'all' | SourceKind;
 const KINDS: [Kinds, string][] = [['all', 'All kinds'], ['timeline', 'Timeline'], ['doordash', 'DoorDash'], ['dashcam', 'Dashcam'], ['sms', 'Texts'], ['card', 'Card statements'], ['gpay', 'Google Pay']];
-const KIND_NAME: Record<string, string> = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'Dashcam', sms: 'Texts', card: 'Card statement', gpay: 'Google Pay' };
+const KIND_NAME: Record<SourceKind, string> = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'Dashcam', sms: 'Texts', card: 'Card statement', gpay: 'Google Pay' };
 
 export function CleanupPanel({ disabled, onRunning }: { disabled: boolean; onRunning: (b: boolean) => void }) {
   const [menu, setMenu] = useState<CleanupMenu | null>(null);
