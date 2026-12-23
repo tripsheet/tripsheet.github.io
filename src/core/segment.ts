@@ -8,7 +8,7 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, addVia, BESIDE_TAXI_QUESTION, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, SEG12_ANSWERED, addVia, BESIDE_TAXI_QUESTION, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
@@ -1196,6 +1196,17 @@ function standingReview(items: readonly WItem[], answer: DriveAnswer, facts: rea
 }
 
 // ---- Stitching (SEG-01, SEG-13 c): one appender, no repair ----
+/** SEG-13 d, DIST-06: the car's own move across a silence, with no route: a drive in review. */
+function silenceDrive(start: number, end: number, from: LatLng, to: LatLng, why: string): WTrip {
+  return {
+    kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
+    awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
+    evidence: [evidence('SEG-13', why), evidence('DIST-06', 'route unknown')],
+    reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
+    from, to, noMode: false, lost: false, meters: null,
+  };
+}
+
 function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, src: Src): WStop {
   return {
     kind: 'stop', start: t, end: t, src, synthetic: true, split: false,
@@ -1270,13 +1281,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       const short = s.meters !== null && s.meters > MOVED_METERS ? onlyShortDrives(items, block, prev, blocks[bi + 1], ctx) : [];
       if (short.length > 0) items = withoutDrives(items, short);
       const shown = short.length === 0 ? 'Google shows no drive' : `Google shows only a short drive of ${short.map((t) => distanceText(t.meters ?? haversineMeters(t.from, t.to))).join(' and ')} that does not explain the move (SEG-05)`;
-      const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => ({
-        kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
-        awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
-        evidence: [evidence('SEG-13', `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and ${shown}`), evidence('DIST-06', 'route unknown')],
-        reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
-        from, to, noMode: false, lost: false, meters: null,
-      });
+      const mk = (start: number, end: number, from: LatLng, to: LatLng): WTrip => silenceDrive(start, end, from, to, `the car moved ${distanceText(s.meters ?? 0)} while the dashcam was silent and ${shown}`);
       // SEG-16: set the drive's time and the stops' edges from the result; the evidence names the stops that gave.
       const giveTime = (drive: WTrip, r: SeamTime, earlier: WStop | null, later: WStop | null): void => {
         const note = seamEvidence(r);
@@ -1404,6 +1409,28 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   const googleSide = l.src === 'google' ? l : n.src === 'google' ? n : null;
   // REV-07 (c): a run a SEG-12 answer made taxi or other meets a trip of another mode the same way; only trips of one mode merge.
   if ((googleSide && (googleSide.mode !== 'drive' || googleSide.awaiting !== null)) || l.mode !== n.mode) {
+    // SEG-13 d (issue #383): two runs of different modes (REV-07 c) around a hole in the camera's record the car moved across are not one
+    // trip, and the move is no stop: it is a drive between the two run fixes, with a zero-length stop at each.
+    const moved = hole && !googleSide && !l.gEnd ? haversineMeters(l.to, n.from) : 0;
+    if (moved > MOVED_METERS) {
+      const gap: TimeRange = { start: l.end, end: n.start };
+      const why = `the car moved ${distanceText(moved)} from ${fmtPos(l.to)} to ${fmtPos(n.from)} while the camera recorded nothing, between recorded drives your answers gave different modes`;
+      const drive = silenceDrive(gap.start, gap.end, l.to, n.from, why);
+      const own = driveAnswer(ctx.drives, gap);
+      if (own) {
+        // The user answered the move itself (SEG-12).
+        drive.evidence.push(evidence('SEG-12', own.answer === 'own_car' ? SEG12_ANSWERED : `the user answered ${own.answer === 'taxi' ? 'a taxi or ride-share' : 'another vehicle, or on foot'}`));
+        if (own.answer !== 'own_car') { drive.mode = own.answer; drive.route = null; drive.reviews = []; }
+      } else if (ctx.drives.some((d) => d.answer !== 'own_car' && d.start < gap.end && d.end > gap.start)) {
+        // Open question (issue #383, needs-decision): the camera shows the car moved over time answered as a taxi or another vehicle.
+        // Until Kirill decides, the move counts in no total (OUT-01) and asks.
+        drive.awaiting = 'SEG-12';
+        drive.reviews = [{ rule: 'SEG-12', question: `The camera shows your car moved ${distanceText(moved)} while it recorded nothing, but you answered this time as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?`, key: gap }];
+      }
+      out.push(zeroStop(l.end, l.to, 'dashcam_arrival', 'the run before the gap in the record ends here', 'dash'), drive,
+        zeroStop(n.start, n.from, 'dashcam_fix', 'the run after the gap in the record starts here', 'dash'), n);
+      return;
+    }
     // SEG-13 c: a walk, cycle, other, answered or waiting trip meeting a run keeps a zero-length stop at the run's fix.
     const dashFix = l.src === 'dash' ? l.to : n.from;
     const z = zeroStop(l.end, dashFix, l.src === 'dash' ? 'dashcam_arrival' : 'dashcam_fix', 'a Google trip meets a run trip: a zero-length stop at the run fix', 'dash');
