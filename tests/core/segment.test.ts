@@ -915,6 +915,40 @@ describe('rule details', () => {
     }
   });
 
+  it('SEG-12, D-91: a disputed answer at the edge of dashcam time counts nothing on either side of the edge (issue #349)', () => {
+    const items = (name: string) => run('SEG-12-edge-drive', `${name} (issue #349)`);
+    const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end, t.awaiting]);
+    const asked = (name: string) => items(name).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, r.key.start, r.key.end, r.about?.kind === 'drives' ? r.about.value.answer : null]));
+    const waits = ['drive', at(-10), at(0), 'SEG-12'];
+    for (const [name, edge, inner] of [['edge own car, inner taxi', 'own_car', 'taxi'], ['edge taxi, inner own car', 'taxi', 'own_car']] as const) {
+      expect(built(name), name).toEqual([waits]);
+      expect(asked(name), name).toEqual([['trip', at(-10), at(20), edge], ['stop', at(5), at(15), inner]]);
+    }
+    expect(built('right edge own car, inner taxi')).toEqual([['drive', at(60), at(70), 'SEG-12']]);
+    expect(built('both at the edge')).toEqual([waits]);
+    expect(built('the other drive is before the camera')).toEqual([waits]);
+    expect(asked('the other drive is before the camera').map((x) => x[0])).toEqual(['trip', 'trip']);
+    expect(built('edge drive over the whole range')).toEqual([waits, ['drive', at(20), at(30), 'SEG-12']]);
+    // The camera's own run stays the car's drive, whichever answer the drive that reaches it has.
+    for (const name of ['edge own car reaches the run', 'edge taxi reaches the run']) expect(built(name), name).toEqual([waits, ['drive', at(15), at(25), null]]);
+    // Cut off at the camera's edge, the two drives share no time: both answers apply.
+    expect(built('the edge drive is cut off at 2 min')).toEqual([['drive', at(-10), at(0), null], ['taxi', at(1), at(12), null]]);
+    expect(built('the same answer')).toEqual([['drive', at(-10), at(20), null]]);
+    // An answer nobody disputes still applies under the waiting drive.
+    expect(built('a third drive inside the disputed one')[1]).toEqual(['drive', at(-8), at(-2), null]);
+    // No miles come back through a drive cut off at the edge, a drive with no answer, or a third answer; every answer is asked about.
+    for (const [name, answers] of [
+      ['2 min over the left edge, a taxi before the camera', 2], ['2 min over the right edge, a taxi after the camera', 2], ['two drives cut off at the edge, a third own car', 3],
+      ['a drive with no answer under the disputed one', 2], ['a disputed taxi over a third drive', 3],
+    ] as const) {
+      expect(trips(items(name)).filter((t) => t.awaiting !== 'SEG-12'), name).toEqual([]);
+      expect(new Set(asked(name).map((x) => x.slice(1).join())).size, name).toBe(answers);
+      expect(asked(name), name).toHaveLength(answers);
+    }
+    // The car's own move across a silence stays, in review.
+    expect(built('into a silence the car moved across')).toEqual([waits, ['drive', at(5), at(30), null]]);
+  });
+
   it('SEG-12 c: overlapping drives with the same answer are one trip over the time of both (issue #348)', () => {
     const built = (name: string) => trips(run('SEG-12-standing-drive', `${name} (issue #348)`)).map((t) => [t.mode, t.start, t.end, t.activities, t.distance === null ? null : Math.round(t.distance.value / 100) / 10]);
     for (const [answer, mode] of [['own_car', 'drive'], ['taxi', 'taxi'], ['other', 'other']] as const) {
