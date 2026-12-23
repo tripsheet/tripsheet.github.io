@@ -1580,70 +1580,6 @@
    ]
   },
   {
-   "name": "a taxi over a short moved silence into the first minutes of a run, own car over the rest, kept",
-   "car": [
-    {
-     "stand": 20
-    },
-    {
-     "off": 4,
-     "east": 3000
-    },
-    {
-     "drive": 60,
-     "east": 36000
-    },
-    {
-     "stand": 10
-    }
-   ],
-   "google": [
-    {
-     "drive": [
-      20,
-      27
-     ],
-     "from": [
-      0,
-      0
-     ],
-     "to": [
-      4800,
-      0
-     ]
-    },
-    {
-     "drive": [
-      27,
-      84
-     ],
-     "from": [
-      4800,
-      0
-     ],
-     "to": [
-      39000,
-      0
-     ]
-    }
-   ],
-   "drives": [
-    {
-     "start": 20,
-     "end": 27,
-     "answer": "taxi",
-     "keptFacts": [
-      "dashcam:file-0"
-     ]
-    },
-    {
-     "start": 27,
-     "end": 84,
-     "answer": "own_car"
-    }
-   ]
-  },
-  {
    "name": "own car over most of a run, a taxi from its last minutes over a short moved silence",
    "car": [
     {
@@ -1890,6 +1826,344 @@
    ]
   },
   {
+   "name": "a taxi inside a moved silence before an own car run",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      22,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41,
+      100
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      39000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 36,
+     "answer": "taxi"
+    },
+    {
+     "start": 41,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a taxi inside a moved silence before an own car run, the move answered own car",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      22,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41,
+      100
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      39000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 36,
+     "answer": "taxi"
+    },
+    {
+     "start": 41,
+     "end": 100,
+     "answer": "own_car"
+    },
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a taxi inside a moved silence before an own car run, the move answered taxi",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      22,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41,
+      100
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      39000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 36,
+     "answer": "taxi"
+    },
+    {
+     "start": 41,
+     "end": 100,
+     "answer": "own_car"
+    },
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "a taxi inside a moved silence between two runs",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 30,
+     "east": 18000
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "drive": 30,
+     "east": 18000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      18000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      43,
+      55
+     ],
+     "from": [
+      18000,
+      0
+     ],
+     "to": [
+      21000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      90
+     ],
+     "from": [
+      21000,
+      0
+     ],
+     "to": [
+      39000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 43,
+     "end": 55,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "a stop in a moved silence, then a taxi into an own car run",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      30
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      43
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      43,
+      100
+     ],
+     "from": [
+      3500,
+      0
+     ],
+     "to": [
+      39000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 30,
+     "end": 43,
+     "answer": "taxi"
+    },
+    {
+     "start": 43,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
    "name": "two taxis over a run, own car overlaps the one saved first",
    "car": [
     {
@@ -2015,6 +2289,299 @@
     {
      "start": 10,
      "end": 90,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a stop near the end of a moved silence, then a taxi into an own car run",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      28,
+      32
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      32,
+      44
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      11000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      44,
+      100
+     ],
+     "from": [
+      11000,
+      0
+     ],
+     "to": [
+      45000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 32,
+     "end": 44,
+     "answer": "taxi"
+    },
+    {
+     "start": 44,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a stop near the end of a moved silence, then a taxi into an own car run, the way answered own car",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      28,
+      32
+     ],
+     "at": [
+      7000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      32,
+      44
+     ],
+     "from": [
+      7000,
+      0
+     ],
+     "to": [
+      11000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      44,
+      100
+     ],
+     "from": [
+      11000,
+      0
+     ],
+     "to": [
+      45000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 32,
+     "end": 44,
+     "answer": "taxi"
+    },
+    {
+     "start": 44,
+     "end": 100,
+     "answer": "own_car"
+    },
+    {
+     "start": 32,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a stop in a moved silence between two own car runs, a taxi only after it",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 30,
+     "east": 18000
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      48,
+      52
+     ],
+     "at": [
+      25000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      52,
+      60
+     ],
+     "from": [
+      25000,
+      0
+     ],
+     "to": [
+      27000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      120
+     ],
+     "from": [
+      27000,
+      0
+     ],
+     "to": [
+      63000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 52,
+     "end": 60,
+     "answer": "taxi"
+    },
+    {
+     "start": 60,
+     "end": 120,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a taxi to a stop near the start of a moved silence, then an own car run",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20,
+     "east": 9000
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      28
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      28,
+      32
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41,
+      100
+     ],
+     "from": [
+      9000,
+      0
+     ],
+     "to": [
+      45000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 28,
+     "answer": "taxi"
+    },
+    {
+     "start": 41,
+     "end": 100,
      "answer": "own_car"
     }
    ]
