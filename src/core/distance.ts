@@ -188,7 +188,9 @@ const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.som
 export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { distance: Distance; reviews: Review[] } {
   // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
   // where that one ended, so its carried meters are not part of this path too.
-  const A = from.leave ?? from.position.value, B = to.position.value;
+  // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
+  const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
+  const A = t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value, B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = [];

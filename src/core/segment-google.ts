@@ -1,7 +1,7 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
-import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
+import type { MoveResult, DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
@@ -70,8 +70,8 @@ export interface GoogleCtx {
   noStops: readonly NoStop[];
   /** SEG-13 d (issues #307, #311): test a drive by Google's own distance alone, to ask whether it explains the car's move. */
   byGoogleDistance?: boolean;
-  /** SEG-12 (D-90, D-99): drive answers that apply to nothing because an overlapping drive's answer differs; set once the build knows them. */
-  disputed?: ReadonlySet<DriveAnswer>;
+  /** SEG-17 (e): what the user's answers make of a move of the car over this time; set once the build knows it. */
+  moveOf?: (way: TimeRange) => MoveResult;
 }
 /** REV-08: an answer's (or an item's) time range and position. */
 export interface KeptKey { start: number; end: number; position?: LatLng }
@@ -223,6 +223,8 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
     if (to === 'from') cut.carryInMeters = 0;
+    // SEG-17 (6): only the piece at the move keeps the cut.
+    if (cut.cut) { cut.cut = { ...cut.cut }; delete cut.cut[to === 'to' ? 'end' : 'start']; }
     if (whole) cut.whole = whole;
     return cut;
   };
@@ -737,7 +739,9 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
         if (trip.kept) last.kept = true;
         continue;
       }
-      seq.push(stopFor(last.end, last.to, 'the end of the activity'));
+      // SEG-17 (e): a counted drive that cuts a waiting one short starts at its own point: a point read off the waiting drive would move miles from one to the other.
+      const cutShort = last.awaiting !== null && trip.awaiting === null && p.start <= last.end && facts.activities[last.activities.at(-1)!]!.end > last.end;
+      seq.push(cutShort ? stopFor(last.end, trip.from, 'the start of the activity') : stopFor(last.end, last.to, 'the end of the activity'));
       if (p.start > last.end) seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
     } else if (!last) {
       if (spec.left === 'data') seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
