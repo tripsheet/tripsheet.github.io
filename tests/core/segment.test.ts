@@ -1005,6 +1005,11 @@ describe('rule details', () => {
     expect(kept('a longer taxi inside dashcam time over a run, an own car drive')).toEqual([[at(10), 'taxi'], [at(25), 'own_car']]);
     expect(built('the run keeps the answer of the longer drive').slice(1)).toEqual([['other', at(0), at(13), [0, 2]], ['drive', at(16), at(18), [3]]]);
     expect(kept('the run keeps the answer of the longer drive')).toEqual([[at(0), 'other'], [at(16), 'own_car']]);
+    expect(built('a longer taxi over a run and a silence the car stood in, an own car drive')).toEqual([['taxi', at(0), at(10), [0]], ['drive', at(15), at(35), [1]]]);
+    expect(kept('a longer taxi over a run and a silence the car stood in, an own car drive')).toEqual([[at(0), 'taxi'], [at(15), 'own_car']]);
+    // At a silence's open side the taxi that joins the run keeps its time: it never becomes the car's drive.
+    expect(built('a taxi over a run into its open silence, an own car drive after it')).toContainEqual(['taxi', at(20), at(28), [0]]);
+    expect(built('a taxi from a run into its open silence inside dashcam time, an own car drive after it')).toContainEqual(['taxi', at(28), at(31), [0]]);
     // The silence its own-car answer opened is still the longer drive's.
     expect(built('a longer own car drive over a run and a silence the car stood in')).toEqual([['drive', at(0), at(10), [0]], ['drive', at(20), at(30), [0]]]);
   });
