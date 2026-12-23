@@ -5548,6 +5548,183 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "a taxi inside the record, an own-car drive past it, a drive with no answer at the edge (issue #386)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 8,
+     "east": 6000
+    },
+    {
+     "stand": 8
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 9
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 32,
+     "answer": "taxi"
+    },
+    {
+     "start": 11,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      11,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      26,
+      37
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a taxi inside the record, a drive with no answer at the edge between answered drives past it (issue #386)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 8,
+     "east": 6000
+    },
+    {
+     "stand": 27
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 32,
+     "answer": "taxi"
+    },
+    {
+     "start": 28,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 38,
+     "end": 55,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      28,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      26,
+      37
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      38,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }
