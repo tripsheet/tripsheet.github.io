@@ -226,7 +226,7 @@ your home is your office)". Bulk approve keeps the rule of REV-06.
 | CLS-12 | "Was this drive part of your Flex block? There was a DoorDash pickup or delivery at one end of it." | "Yes, Amazon Flex (business)", "No, DoorDash delivery (business)", "No, to a DoorDash pickup (business)" |
 | CLS-13 | "You marked a drive RANGE as X, but after the last import no drive has these times. Is this drive, RANGE, X too?" | "Yes, X", "No, forget the old answer" (the app's own category applies). On a stop: a statement with "Forget the old answer" |
 | CAN-04, store near | "Did you drive toward STORES for an order that was cancelled? The drive went D off the direct way. The app treats it as X." | "Yes, cancelled order (business)", "No, keep X" |
-| CAN-04, large detour | "This drive took D where the direct way is D. The app treats it as X. Is that right?" | "Yes, X", "No, personal" |
+| CAN-04, large detour | "This drive took D where the direct way is D. The app treats it as X. Is that right?" | "Yes, X", "No, personal"; with an order in hand as REV-02 below |
 | REV-02 | "This drive lasted N min with no order during it. The app treats it as X. Is that right?" | "Yes, X", "No, personal". With an order in hand "personal" is not among the first answers: REV-07 would question it at once |
 | FLX-03, into a block | "Did you drive to the Flex block straight from DoorDash work?" | "Yes, between two jobs (business)", "No, commute to the block" |
 | FLX-03, out, next gig near | "Did you drive from the Flex block straight to your next DoorDash work?" | "Yes, between two jobs (business)", "No, commute home", "No, personal" |
