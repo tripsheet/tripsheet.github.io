@@ -4,7 +4,7 @@ import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS, trackMeters, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0014, section 4) ----
 const SECOND_MS = 1000;
@@ -85,9 +85,9 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   const cum = [0];
   for (let i = 1; i < verts.length; i++) cum.push(cum[i - 1]! + haversineMeters(verts[i - 1]!.p, verts[i]!.p));
   const total = cum[cum.length - 1]!;
+  const span = w.end - w.start - standing.reduce((sum, r) => sum + (r.end - r.start), 0);
   // DIST-05: too sparse a path (fewer than 2 waypoints, or under 1 m) divides by time.
   if ((inside.length < 2 && via.length === 0) || total < 1) {
-    const span = w.end - w.start - standing.reduce((sum, r) => sum + (r.end - r.start), 0);
     return span > 0 ? (t.end - t.start) / span : 1;
   }
   // The car does not move while it stands: inside a leg between two vertices, the position goes by the leg's time
@@ -97,6 +97,8 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   const moving = (s: number, e: number): number => e - s - still.reduce((sum, r) => sum + Math.max(0, Math.min(e, r.end) - Math.max(s, r.start)), 0);
   const at = (time: number): number => {
     if (time <= w.start) return 0;
+    // DIST-05 (issue #325): the parent's end is the end stop, even when a waypoint shares that time.
+    if (time >= w.end) return total;
     // DIST-05: at a moved stop's own time the position is the stop's vertex, not a waypoint sharing that time.
     const vi = verts.findIndex((v) => v.via && v.time === time);
     if (vi >= 0) return cum[vi]!;
@@ -112,7 +114,9 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
     return total;
   };
   const moved = total - standing.reduce((sum, r) => sum + at(r.end) - at(r.start), 0);
-  return moved > 0 ? (at(t.end) - at(t.start)) / moved : 1;
+  if (moved > 0) return (at(t.end) - at(t.start)) / moved;
+  // DIST-05 (issue #325): the standing holds the whole path: the pieces share by time, and one without time gets nothing.
+  return span > 0 ? (t.end - t.start) / span : 0;
 }
 
 /** DIST-10, then DIST-01 to DIST-08 written into the trip (a drive only); a review caps its confidence at 0.5. */
@@ -125,9 +129,68 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
 }
 
+/**
+ * SEG-05 (issue #314): the meters of a measured drive `t` that lie past `arrive`, where the absorbed drive in the stop
+ * `to` began: a drive measured to the stop's position already counts them. Negative when that position lies back along
+ * the way in, so the drive was measured short of where it ended. Google's own distance (DIST-01) holds only what a
+ * floor at the straight line added, never less than 0.
+ */
+export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx): number {
+  if (t.distance === null) return 0;
+  const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
+  const short = measureTrip(t, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
+  const past = t.distance.value - short;
+  return google ? Math.max(0, past) : past;
+}
+
+/**
+ * DIST-05 (issue #318): what a piece of a split drive that SEG-05 absorbed carries: its share of the parent's trusted
+ * total, as the pieces that stayed take theirs. Null when no total is shared there (no trusted total, or DIST-06,
+ * DIST-07 or DIST-11 measures the piece): it carries its own path. The parent's ends must be final.
+ */
+export function absorbedShare(t: WTrip, ctx: DistCtx): number | null {
+  if (t.whole === undefined || t.activities.length === 0 || t.parts.some((p) => p.source === 'dashcam') || t.whole.routeUnknown || routeUnknownOf(t)
+    || overlapsDashcam(t, ctx) || positionsCover(t.whole, ctx)) return null;
+  const s = trustedShare(t, t.whole, legsOf(t, ctx), ctx.facts.points);
+  return s && s.total * s.f;
+}
+
+/** DIST-06 (issue #269): an activity measured over its own time alone: a DIST-02 activity's ends are its first and last waypoints and its meters the path between them, never Google's displaced points. */
+function ownLeg(a: TimelineFacts['activities'][number], points: readonly TimedPoint[]): { meters: number | null; dist02: boolean; from: LatLng; to: LatLng } {
+  const { meters, dist02 } = activityMeters(a, points);
+  if (!dist02) return { meters, dist02, from: a.from, to: a.to };
+  const wps = pointsIn(points, a.start, a.end);
+  return { meters: pathMeters(wps), dist02, from: wps[0]!, to: wps[wps.length - 1]! };
+}
+
+/**
+ * SEG-05 (issue #324): Google's distance over the time of an absorbed piece that has no DIST-05 share (`absorbedShare` is
+ * null): each activity's distance by the piece's fraction of it, without the time the parent gave to its stops. It is
+ * never counted, only compared with what the piece carries. 0 where the dashcam or raw positions (DIST-11) measured the piece.
+ */
+export function absorbedGoogle(t: WTrip, ctx: DistCtx): number {
+  if (t.whole === undefined || t.parts.some((p) => p.source === 'dashcam') || positionsCover(t.whole, ctx)) return 0;
+  const still = t.whole.standing ?? [];
+  return t.activities.map((i) => ctx.facts.activities[i]!).reduce((sum, a) => {
+    const m = ownLeg(a, ctx.facts.points);
+    const start = Math.max(a.start, t.start), end = Math.min(a.end, t.end);
+    if (m.meters === null || end <= start) return sum;
+    const standing = still.map((r) => ({ start: Math.max(r.start, a.start), end: Math.min(r.end, a.end) })).filter((r) => r.end > r.start);
+    return sum + m.meters * pathFraction({ ...t, start, end }, { start: a.start, end: a.end, from: m.from, to: m.to, standing }, ctx.facts.points, m.dist02 ? [] : standing);
+  }, 0);
+}
+
+/** DIST-06: the route is unknown. D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it. */
+export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06'));
+const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
+
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */
 export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { distance: Distance; reviews: Review[] } {
-  const A = from.position.value, B = to.position.value;
+  // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
+  // where that one ended, so its carried meters are not part of this path too.
+  // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
+  const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
+  const A = t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value, B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = [];
@@ -146,7 +209,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   let measuredBy: readonly TimedPoint[] = insideT;
 
   const hasDash = t.parts.some((p) => p.source === 'dashcam');
-  const overlapsDash = ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
+  const overlapsDash = overlapsDashcam(t, ctx);
   const onlyActivity = t.whole === undefined && t.activities.length === 1 && wholeIn(ctx.facts.activities[t.activities[0]!]!, t.start, t.end)
     && from.position.source === 'timeline_visit' && to.position.source === 'timeline_visit';
 
@@ -176,8 +239,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     const reviewed = gaps > GAPS_REVIEW_MS;
     if (reviewed) reviews.push({ rule: 'DIST-07', question: `The dashcam is missing for ${Math.round(gaps / MINUTE_MS)} min of this trip; its distance there comes from Timeline points. Is it right?`, key });
     d = { value: Math.max(sum, line), source: gaps === 0 ? 'track' : 'track_gaps', confidence: gaps === 0 ? TRACK_CONFIDENCE : reviewed ? REVIEW_CONFIDENCE : GAPS_CONFIDENCE, evidence };
-  } else if (t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06'))) {
-    // (D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it.)
+  } else if (routeUnknownOf(t)) {
     // DIST-06: route unknown. A trip with no Google activity is the straight line; a trip that also holds
     // activities (D-37 Q1 joined a drive to lost movement or a SEG-13 d piece) is measured piece by piece.
     routeUnknown = true;
@@ -188,7 +250,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
       ? { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] }
       : mixed(t, A, B, line, ctx);
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
-    if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06')) {
+    // A drive waiting for its SEG-12 answer asks that first: it may be no drive of the car (issue #383).
+    if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06' || (t.awaiting === 'SEG-12' && r.rule === 'SEG-12'))) {
       reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${distanceText(d.value)} (straight lines where there are no Timeline points). Is it right?`, key });
     }
   } else if (overlapsDash && !onlyActivity) {
@@ -209,6 +272,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
 
   // SEG-05: absorbed drives carry their meters into this one.
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added`)); }
+  const stopLine = haversineMeters(from.position.value, B);
+  if (from.leave && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
   // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
   // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
   if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && !routeUnknown) {
@@ -224,17 +289,23 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
 }
 
 /**
- * DIST-11: null unless the parent (DIST-05: the trip before its first split) is covered by raw positions: at least
- * MIN_POSITIONS of them, with no step over MAX_POSITION_GAP_MS between consecutive ones, nor from the parent's start to
- * the first or from the last to its end. Then the path from the start stop through the track inside this trip's own
- * time range to the end stop, at least the straight line; Google's distance is evidence only.
+ * DIST-11: is a parent drive covered by raw positions: at least MIN_POSITIONS of them, with no step over
+ * MAX_POSITION_GAP_MS between consecutive ones, nor from its start to the first or from the last to its end?
+ */
+function positionsCover(w: { start: number; end: number }, ctx: DistCtx): boolean {
+  const P = pointsIn(ctx.facts.positions, w.start, w.end);
+  if (P.length < MIN_POSITIONS) return false;
+  if (P[0]!.time - w.start > MAX_POSITION_GAP_MS || w.end - P[P.length - 1]!.time > MAX_POSITION_GAP_MS) return false;
+  for (let i = 1; i < P.length; i++) if (P[i]!.time - P[i - 1]!.time > MAX_POSITION_GAP_MS) return false;
+  return true;
+}
+
+/**
+ * DIST-11: null unless raw positions cover the parent (DIST-05: the trip before its first split). Then the path from
+ * the start stop through the track inside this trip's own time range to the end stop, at least the straight line; Google's distance is evidence only.
  */
 function coveredByPositions(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Distance | null {
-  const w = t.whole ?? t;
-  const P = pointsIn(ctx.facts.positions, w.start, w.end);
-  if (P.length < MIN_POSITIONS) return null;
-  if (P[0]!.time - w.start > MAX_POSITION_GAP_MS || w.end - P[P.length - 1]!.time > MAX_POSITION_GAP_MS) return null;
-  for (let i = 1; i < P.length; i++) if (P[i]!.time - P[i - 1]!.time > MAX_POSITION_GAP_MS) return null;
+  if (!positionsCover(t.whole ?? t, ctx)) return null;
   const used = pointsIn(ctx.facts.track, t.start, t.end);
   const path = pathMeters([A, ...used, B]);
   const nPositions = used.filter((p) => 'accuracy' in p).length;
@@ -247,6 +318,34 @@ function coveredByPositions(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: D
   return { value: Math.max(path, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence };
 }
 
+interface Leg { a: TimelineFacts['activities'][number]; m: ReturnType<typeof activityMeters> }
+const legsOf = (t: WTrip, { facts }: DistCtx): Leg[] => t.activities.map((i) => facts.activities[i]!).map((a) => ({ a, m: activityMeters(a, facts.points) }));
+
+/** DIST-05: the trusted total of the parent `w` and the fraction of it that `t` takes; null when there is no trusted total. */
+function trustedShare(t: WTrip, w: NonNullable<WTrip['whole']>, legs: readonly Leg[], points: readonly TimedPoint[]): { total: number; f: number; standing: { start: number; end: number }[] } | null {
+  // DIST-05: a trusted total needs every activity to have a distance and to lie whole inside the parent; EVT-08 b's
+  // parent that is itself a part brings its own share as the total (issue #252).
+  if (w.total === undefined && !legs.every(({ a, m }) => m.meters !== null && a.start >= w.start - EDGE_MS && a.end <= w.end + EDGE_MS)) return null;
+  // DIST-02 (issue #269): one walk in time order; a DIST-02 leg is the path through its waypoints joined to where the drive
+  // is known to be (the stop, or the end of the leg before), never to Google's displaced points.
+  let at = w.from, open = false, total = 0;
+  if (w.total !== undefined) total = w.total;
+  else {
+    for (const { a, m } of [...legs].sort((x, y) => x.a.start - y.a.start)) {
+      if (m.dist02) { const wps = pointsIn(points, a.start, a.end); total += pathMeters([at, ...wps]); at = wps[wps.length - 1]!; open = true; }
+      else { if (open) total += haversineMeters(at, a.from); total += m.meters!; at = a.to; open = false; }
+    }
+    if (open) total += haversineMeters(at, w.to);
+  }
+  // DIST-05 (issues #124, #126): Google's own distance (DIST-01) holds none of the standing the parent gave to its
+  // stops, so that time leaves the whole; a DIST-02 path does hold its jitter, so the part under a DIST-02 activity stays.
+  const d02 = legs.filter(({ m }) => m.dist02).map(({ a }) => a);
+  const standing = (w.standing ?? []).flatMap((r) => d02.reduce<{ start: number; end: number }[]>(
+    (rs, a) => rs.flatMap((x) => [{ start: x.start, end: Math.min(x.end, a.start) }, { start: Math.max(x.start, a.end), end: x.end }].filter((y) => y.end > y.start)),
+    [r]));
+  return { total, f: t.whole === undefined ? 1 : pathFraction(t, w, points, standing), standing };
+}
+
 /** DIST-01 to DIST-05 for a trip made of Google activities. */
 function fromActivities(
   t: WTrip, A: LatLng, B: LatLng, line: number, inside: readonly TimedPoint[], padded: number, ctx: DistCtx, key: Review['key'], reviews: Review[],
@@ -254,10 +353,8 @@ function fromActivities(
   const points = ctx.facts.points;
   // DIST-02, DIST-05 (issue #269): the parent's ends are the trip's stops, not the activity's displaced points.
   const w = t.whole ?? { start: t.start, end: t.end, from: A, to: B };
-  const legs = t.activities.map((i) => ctx.facts.activities[i]!).map((a) => ({ a, m: activityMeters(a, points) }));
-  // DIST-05: a trusted total needs every activity to have a distance and to lie whole inside the parent; EVT-08 b's
-  // parent that is itself a part brings its own share as the total (issue #252).
-  const trusted = w.total !== undefined || legs.every(({ a, m }) => m.meters !== null && a.start >= w.start - EDGE_MS && a.end <= w.end + EDGE_MS);
+  const legs = legsOf(t, ctx);
+  const trusted = trustedShare(t, w, legs, points);
   const evidence: Evidence[] = [];
   let value: number, source: Distance['source'], substituted: boolean;
   // DIST-04 (D-40): DIST-02 fixes a known Google bug; only a DIST-03 or missing-distance substitution checks the ratio.
@@ -273,24 +370,7 @@ function fromActivities(
     value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${distanceText(padded)}`));
   } else {
-    // DIST-02 (issue #269): one walk in time order; a DIST-02 leg is the path through its waypoints joined to where the drive
-    // is known to be (the stop, or the end of the leg before), never to Google's displaced points.
-    let at = w.from, open = false, total = 0;
-    if (w.total !== undefined) total = w.total;
-    else {
-      for (const { a, m } of [...legs].sort((x, y) => x.a.start - y.a.start)) {
-        if (m.dist02) { const wps = pointsIn(points, a.start, a.end); total += pathMeters([at, ...wps]); at = wps[wps.length - 1]!; open = true; }
-        else { if (open) total += haversineMeters(at, a.from); total += m.meters!; at = a.to; open = false; }
-      }
-      if (open) total += haversineMeters(at, w.to);
-    }
-    // DIST-05 (issues #124, #126): Google's own distance (DIST-01) holds none of the standing the parent gave to its
-    // stops, so that time leaves the whole; a DIST-02 path does hold its jitter, so the part under a DIST-02 activity stays.
-    const d02 = legs.filter(({ m }) => m.dist02).map(({ a }) => a);
-    const standing = (w.standing ?? []).flatMap((r) => d02.reduce<{ start: number; end: number }[]>(
-      (rs, a) => rs.flatMap((x) => [{ start: x.start, end: Math.min(x.end, a.start) }, { start: Math.max(x.start, a.end), end: x.end }].filter((y) => y.end > y.start)),
-      [r]));
-    const f = t.whole === undefined ? 1 : pathFraction(t, w, points, standing);
+    const { total, f, standing } = trusted;
     value = total * f; source = 'activity';
     substituted = legs.some(({ m }) => m.dist02);
     const bugged = legs.filter(({ m }) => m.dist02);
@@ -306,8 +386,10 @@ function fromActivities(
       : ev('DIST-05', `this drive's share of its distance before the offer split it, ${distanceText(total)}${share}`));
     if (substituted) evidence.push(ev('DIST-02', `Google's distance ${googleBugged} is far under the path through its recorded points (round-trip displacement bug); that path, joined to the stops instead of Google's displaced end points, is used${w.total === undefined ? '' : ' in the share above'}`));
     // DIST-03: never shorter than the straight line between the stops.
-    if (value < line && line >= DIST03_MIN_LINE_M && inside.length > 0) {
-      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; the waypoint path padded with the stops is used, ${distanceText(padded)}`));
+    // Without recorded points only what SEG-05 calls short is checked: under 5 min and 500 m, its stops farther apart than that (issue #311).
+    const farApart = t.end - t.start < SHORT_MS && value < SHORT_METERS && line >= SHORT_METERS;
+    if (value < line && line >= DIST03_MIN_LINE_M && (inside.length > 0 || farApart)) {
+      evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; ${inside.length > 0 ? 'the waypoint path padded with the stops' : 'that line'} is used, ${distanceText(padded)}`));
       const whose = substituted ? (t.whole === undefined ? 'The path through the recorded points' : bothKinds ? 'This part\'s share of the drive\'s distance' : 'This part\'s share of the path through the recorded points') : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
       rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;
@@ -365,16 +447,13 @@ function mixed(t: WTrip, A: LatLng, B: LatLng, line: number, ctx: DistCtx): Dist
   for (const a of acts) {
     const s = Math.max(a.start, t.start), e = Math.min(a.end, t.end);
     if (e <= s || e <= cursorT) continue;
-    // DIST-06 (issue #269): a DIST-02 activity's ends are its first and last waypoints; its share runs along them only.
-    const wps = pointsIn(points, a.start, a.end);
-    const { meters, dist02 } = activityMeters(a, points);
-    const aFrom: LatLng = dist02 ? wps[0]! : a.from, aTo: LatLng = dist02 ? wps[wps.length - 1]! : a.to;
+    const { meters, dist02, from: aFrom, to: aTo } = ownLeg(a, points);
     stretch(s, a.start >= t.start ? aFrom : A);
     // DIST-06 (issue #269): no stretch covers the join to a DIST-02 activity that begins where the walk stands: join it here.
     if (dist02 && a.start >= t.start && s <= cursorT) { const j = haversineMeters(cursorP, aFrom); sum += j; stretchMeters += j; }
     const whole = { start: a.start, end: a.end, from: aFrom, to: aTo };
     const f = s === a.start && e === a.end ? 1 : pathFraction({ ...t, start: s, end: e }, whole, points);
-    sum += dist02 ? pathMeters(wps) * f : meters === null ? pathMeters([a.from, ...wps, a.to]) * f : meters * f;
+    sum += (meters ?? pathMeters([a.from, ...pointsIn(points, a.start, a.end), a.to])) * f;
     cursorT = Math.max(cursorT, e); cursorP = a.end <= t.end ? aTo : B;
     // DIST-06 (issue #269): a DIST-02 activity reaching the trip's end leaves its last waypoint in the trip to be joined to B.
     const inTrip = dist02 ? pointsIn(points, s, e) : [];

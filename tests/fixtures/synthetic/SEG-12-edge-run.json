@@ -201,7 +201,82 @@
     }
    ],
    "expect": "S T S T S",
-   "reviews": []
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "from before the camera to a minute before the run ends (issue #377)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -10,
+      24
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      12000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "over the whole record with a run in it (issue #377)",
+   "carStart": 0,
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 20,
+     "east": 12000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -10,
+      50
+     ],
+     "from": [
+      -3000,
+      0
+     ],
+     "to": [
+      15000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }

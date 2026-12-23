@@ -1,0 +1,955 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "3 km, a 3 min drive of 400 m",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "160 m, a 3 min drive of 160 m",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 160
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      160,
+      0
+     ],
+     "meters": 160
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "600 m, a short drive, then a visit",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 6,
+     "east": 600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      31,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      100,
+      0
+     ],
+     "meters": 110
+    },
+    {
+     "visit": [
+      32.5,
+      34.5
+     ],
+     "at": [
+      100,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "600 m, a visit, then a short drive",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      40
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      43
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ],
+     "meters": 300
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "3 km, a short drive and a walk",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      33,
+      34
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      100,
+      0
+     ],
+     "meters": 100
+    },
+    {
+     "walk": [
+      34,
+      42
+     ],
+     "from": [
+      100,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ],
+     "meters": 100
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "3 km, a short drive, a visit and the real drive",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      31,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      100,
+      0
+     ],
+     "meters": 100
+    },
+    {
+     "visit": [
+      33,
+      38
+     ],
+     "at": [
+      100,
+      0
+     ]
+    },
+    {
+     "drive": [
+      38,
+      46
+     ],
+     "from": [
+      100,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 3100
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "3 km, a short drive between two order events",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 32,
+     "delivery": 45
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "150 m, a 3 min drive of 150 m",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 150
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      150,
+      0
+     ],
+     "meters": 150
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "600 m, two short drives between visits",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      34
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      34,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ],
+     "meters": 300
+    },
+    {
+     "visit": [
+      36,
+      40
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      42
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ],
+     "meters": 300
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "600 m, a drive short once its standing is cut",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 60,
+     "east": 600
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      38
+     ],
+     "at": [
+      300,
+      0
+     ]
+    },
+    {
+     "drive": [
+      38,
+      66
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ],
+     "meters": 330
+    },
+    {
+     "visit": [
+      66,
+      95
+     ],
+     "at": [
+      600,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     38,
+     300,
+     0
+    ],
+    [
+     39,
+     300,
+     0
+    ],
+    [
+     40,
+     300,
+     0
+    ],
+    [
+     41,
+     300,
+     0
+    ],
+    [
+     42,
+     300,
+     0
+    ],
+    [
+     43,
+     300,
+     0
+    ],
+    [
+     44,
+     300,
+     0
+    ],
+    [
+     45,
+     300,
+     0
+    ],
+    [
+     46,
+     300,
+     0
+    ],
+    [
+     47,
+     300,
+     0
+    ],
+    [
+     48,
+     300,
+     0
+    ],
+    [
+     49,
+     300,
+     0
+    ],
+    [
+     50,
+     300,
+     0
+    ],
+    [
+     51,
+     300,
+     0
+    ],
+    [
+     52,
+     300,
+     0
+    ],
+    [
+     53,
+     300,
+     0
+    ],
+    [
+     54,
+     300,
+     0
+    ],
+    [
+     55,
+     300,
+     0
+    ],
+    [
+     56,
+     300,
+     0
+    ],
+    [
+     57,
+     300,
+     0
+    ],
+    [
+     58,
+     300,
+     0
+    ],
+    [
+     59,
+     300,
+     0
+    ],
+    [
+     60,
+     300,
+     0
+    ],
+    [
+     61,
+     300,
+     0
+    ],
+    [
+     62,
+     300,
+     0
+    ],
+    [
+     63,
+     300,
+     0
+    ],
+    [
+     66,
+     600,
+     0
+    ]
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "200 m, a walk and a drive of 5 m answered own car",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 200
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      31,
+      33
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ]
+    },
+    {
+     "visit": [
+      33,
+      45
+     ],
+     "at": [
+      200,
+      0
+     ]
+    },
+    {
+     "drive": [
+      45,
+      58
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ],
+     "meters": 5
+    }
+   ],
+   "drives": [
+    {
+     "start": 45,
+     "end": 58,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-08",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "3 km, a drive of 400 m between visits 3 km apart (issue #311)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      35
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400,
+     "points": false
+    },
+    {
+     "visit": [
+      38,
+      49
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "700 m, a drive of 400 m between visits 650 m apart, the first at the camera's stop (issue #311)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 700
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      31,
+      35
+     ],
+     "at": [
+      -200,
+      0
+     ]
+    },
+    {
+     "drive": [
+      35,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 400,
+     "points": false
+    },
+    {
+     "visit": [
+      38,
+      49
+     ],
+     "at": [
+      450,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "300 m, a short drive split at an order event (issue #312)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 300
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      30,
+      34.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 100
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 29.5,
+     "delivery": 33
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "210 m, a split short drive, then a visit at the first stop (issue #312)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 22.5,
+     "east": 210
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      30.5,
+      31.5
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      31.5,
+      36
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 450,
+     "points": false
+    },
+    {
+     "visit": [
+      36,
+      38
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 30,
+     "delivery": 33
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "900 m, a split short drive, then a gap drive (issue #312)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 14.5,
+     "east": 900
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      36,
+      39.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 330
+    },
+    {
+     "visit": [
+      39.5,
+      47
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": 37.5,
+     "delivery": 38.5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  }
+ ]
+}

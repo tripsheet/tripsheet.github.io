@@ -1,0 +1,757 @@
+{
+ "rule": "SEG-13",
+ "cases": [
+  {
+   "name": "410 m, a kept drive and a visit at the first stop",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 24.5,
+     "east": 410
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 70
+    },
+    {
+     "visit": [
+      38,
+      42.5
+     ],
+     "at": [
+      0,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-08",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "3.2 km, a drive to a visit at home 200 m short",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 24.5,
+     "east": 3200
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 3100
+    },
+    {
+     "visit": [
+      38,
+      42.5
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "1.5 km, a visit after the gap joins the camera's stop",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 25,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      30.5,
+      33.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1280,
+      0
+     ],
+     "meters": 1600
+    },
+    {
+     "visit": [
+      50,
+      60
+     ],
+     "at": [
+      1280,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "300 m, a short drive after the gap joins the camera's stop",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 46.5,
+     "east": 300
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      41,
+      51
+     ],
+     "from": [
+      300,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 563
+    },
+    {
+     "visit": [
+      51,
+      54
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      65.5,
+      68
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 257
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "3.1 km, a drive to a visit 140 m short",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 24.5,
+     "east": 3140
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 3100
+    },
+    {
+     "visit": [
+      38,
+      42.5
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "4 km, a drive to a visit at home 1 km short",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 24.5,
+     "east": 4000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "meters": 3100
+    },
+    {
+     "visit": [
+      38,
+      42.5
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "2.8 km, the drive ends at the camera's place, the visit 200 m away",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 24.5,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2800,
+      0
+     ],
+     "meters": 2850
+    },
+    {
+     "visit": [
+      38,
+      42
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "200 m, an absorbed drive longer than the gap",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 46.5,
+     "east": 200
+    },
+    {
+     "stand": 20
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      41,
+      51
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 900
+    },
+    {
+     "visit": [
+      51,
+      54
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      74.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ],
+     "meters": 480
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-08",
+    "DIST-08",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "200 m, an absorbed drive longer than the gap, a file question over it",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 46.5,
+     "east": 200
+    },
+    {
+     "stand": 20
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      41,
+      51
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      0,
+      0
+     ],
+     "meters": 900
+    },
+    {
+     "visit": [
+      51,
+      54
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      70,
+      74.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      200,
+      0
+     ],
+     "meters": 480
+    }
+   ],
+   "pending": [
+    [
+     56,
+     60
+    ]
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-08",
+    "DIST-08",
+    "SEG-03",
+    "SRC-07"
+   ]
+  },
+  {
+   "name": "1.4 km, raw points show the way from home",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 24.5,
+     "east": 1400
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ],
+     "meters": 450
+    },
+    {
+     "visit": [
+      38,
+      42.5
+     ],
+     "at": [
+      400,
+      0
+     ]
+    }
+   ],
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      400,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     32,
+     0,
+     0
+    ],
+    [
+     38,
+     400,
+     0
+    ],
+    [
+     42,
+     400,
+     0
+    ],
+    [
+     48,
+     900,
+     300
+    ],
+    [
+     54,
+     1400,
+     0
+    ]
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "2.8 km, the drive ends at the camera's place, a walk to a visit 300 m away",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2800,
+      0
+     ],
+     "meters": 2850
+    },
+    {
+     "walk": [
+      38,
+      44
+     ],
+     "from": [
+      2800,
+      0
+     ],
+     "to": [
+      3100,
+      0
+     ]
+    },
+    {
+     "visit": [
+      44,
+      56
+     ],
+     "at": [
+      3100,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "2.8 km, the drive ends 500 m short, a walk ends at the camera's place",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2300,
+      0
+     ],
+     "meters": 2400
+    },
+    {
+     "walk": [
+      38,
+      44
+     ],
+     "from": [
+      2300,
+      0
+     ],
+     "to": [
+      2800,
+      0
+     ]
+    },
+    {
+     "visit": [
+      44,
+      56
+     ],
+     "at": [
+      2300,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "2.8 km, lost movement ends at the camera's place, the visit 300 m away",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      43,
+      55
+     ],
+     "at": [
+      3100,
+      0
+     ]
+    }
+   ],
+   "points": [
+    [
+     32,
+     0,
+     0
+    ],
+    [
+     43,
+     2800,
+     0
+    ]
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-06"
+   ]
+  }
+ ]
+}

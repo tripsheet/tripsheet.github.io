@@ -31,7 +31,7 @@ const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12
 /** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
-const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07']);
+const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07', 'SEG-12']);
 const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
 const label = (c: string): string => c.replaceAll('_', ' ');
 
@@ -203,7 +203,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       return { offers: [...(live.length > 0 ? live : input.vehicles).map(pick), noCar, other], approve: null };
     }
     case 'SEG-12':
-      return { offers: DRIVE_OFFERS.map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })), approve: null };
+      // D-90: on a disputed answer the other choices; keeping it is changing the other drive's answer.
+      return { offers: DRIVE_OFFERS.filter(([k]) => r.about?.kind !== 'drives' || r.about.value.answer !== k).map(([k, text]): Offer => ({ label: text, kind: 'drives', value: { ...range, answer: k } })), approve: null };
     case 'SRC-07':
       return { offers: (r.files ?? []).map((id) => {
         const s = input.sources.get(id);

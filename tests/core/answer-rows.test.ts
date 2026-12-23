@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { answerRows } from '../../src/core/answer-rows';
 import { NO_ANSWERS, runPipeline } from '../../src/core/pipeline';
 import { buildTimeline, type Item } from '../../src/core/segment';
+import { driveAnswer } from '../../src/core/segment-google';
 import { parseTimeline, type StretchAnswer, type TimelineFile } from '../../src/core/timeline';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 import edgeDrive from '../fixtures/synthetic/SEG-12-edge-drive.json';
@@ -18,7 +19,7 @@ const pick = (f: unknown, name: string): DayScenario => (f as { cases: DayScenar
 function shown(sc: DayScenario): string[] {
   const input = expandDay(sc);
   const tl = buildTimeline(input);
-  const rows = answerRows(tl.items, tl.answerSpans, []);
+  const rows = answerRows(tl.items, input.facts.activities, input.answers.drives, []);
   for (const r of rows) expect(input.answers.drives.some((d) => d.start === r.start && d.end === r.end)).toBe(true);
   return rows.map((r) => { const it = tl.items[r.seq]!; return it.kind === 'stop' ? 'stop' : it.mode; });
 }
@@ -40,27 +41,36 @@ describe('answerRows, SEG-12', () => {
     expect(shown(pick(camera, 'one taxi answer over two runs'))).toEqual(['taxi']);
     expect(shown(pick(edgeRun, 'long overhang answered taxi'))).toEqual(['taxi']);
   });
-  it('failure path: an answer that matches no Google drive, or a drive too short to ask, has no row', () => {
+  it('failure path: an answer that matches no Google drive has no row; one about a drive too short to ask is on the stop that stayed', () => {
     const own = pick(notMoved, 'own car');
     expect(shown({ ...own, drives: [{ start: 18, end: 35, answer: 'taxi' }] })).toEqual([]);
-    expect(shown({ ...pick(notMoved, '0.4 mi is nothing'), drives: [{ start: 15, end: 35, answer: 'taxi' }] })).toEqual([]);
+    expect(shown({ ...pick(notMoved, '0.4 mi is nothing'), drives: [{ start: 15, end: 35, answer: 'taxi' }] })).toEqual(['stop']);
   });
-  it('several spans, the first absorbed into a stop: the trip a later span made wins over that stop', () => {
+  it('a drive cut into a sliver of a stop and a trip: the trip', () => {
     const sc: DayScenario = { car: [{ stand: 3 }, { off: 12, file: true }, { stand: 10 }], carStart: 6, google: [{ drive: [2, 15], from: [0, 0], to: [8000, 0] }] };
     expect(shown({ ...sc, drives: [{ start: 2, end: 15, answer: 'taxi' }] })).toEqual(['taxi']);
     expect(shown({ ...sc, drives: [{ start: 2, end: 15, answer: 'own_car' }] })).toEqual(['drive']);
   });
-  it('(c) an answer whose piece another Google stretch holds: the stop whose question it closed', () => {
-    const sc: DayScenario = { car: [{ stand: 30 }, { off: 20, east: 3000 }, { stand: 20 }], google: [{ drive: [12, 32], from: [0, 0], to: [8000, 0] }] };
-    for (const answer of ['own_car', 'taxi', 'other'] as const) expect(shown({ ...sc, drives: [{ start: 12, end: 32, answer }] })).toEqual(['stop']);
+  it('an answer about no Google drive of now: only a trip that says it was answered', () => {
+    const drive = (note: string): Item[] => [{ kind: 'stop', start: 0, end: 100, reviews: [], evidence: [] }, { kind: 'trip', mode: 'taxi', start: 100, end: 200, reviews: [], evidence: [{ rule: 'SEG-12', note }] }] as unknown as Item[];
+    const answers = [{ start: 90, end: 200, answer: 'taxi' as const }];
+    expect(answerRows(drive('the user answered a taxi or ride-share'), [], answers, [])).toEqual([{ kind: 'drives', start: 90, end: 200, seq: 1 }]);
+    expect(answerRows(drive('something else'), [], answers, [])).toEqual([]);
   });
-  it('a drive another rule gave a new mode: the trip, not the stop before it', () => {
-    const items = [{ kind: 'stop', start: 0, end: 100 }, { kind: 'trip', mode: 'taxi', start: 100, end: 200 }] as unknown as Item[];
-    expect(answerRows(items, [{ start: 90, end: 200, answer: { start: 1, end: 2 }, made: 'drive' }], [])[0]!.seq).toBe(1);
-  });
-  it('a trip that was absorbed later: the item that holds its time', () => {
-    const items = [{ kind: 'stop', start: 0, end: 100 }, { kind: 'trip', mode: 'walk', start: 100, end: 200 }, { kind: 'stop', start: 200, end: 300 }] as unknown as Item[];
-    expect(answerRows(items, [{ start: 220, end: 240, answer: { start: 1, end: 2 }, made: 'taxi' }], [])).toEqual([{ kind: 'drives', start: 1, end: 2, seq: 2 }]);
+  it('every fixture case: an answer about a Google drive has one row, and an open item about it is on that row', () => {
+    const files = import.meta.glob(['../fixtures/synthetic/SEG-12-*.json', '../fixtures/synthetic/SEG-17-*.json', '../fixtures/synthetic/REV-07-camera.json'], { eager: true, import: 'default' }) as Record<string, { cases: DayScenario[] }>;
+    let checked = 0;
+    for (const c of Object.values(files).flatMap((f) => f.cases).filter((x) => (x.drives ?? []).length > 0)) {
+      const input = expandDay(c), { items } = buildTimeline(input), all = input.answers.drives;
+      const rows = answerRows(items, input.facts.activities, all, []);
+      for (const d of all) {
+        const mine = rows.filter((r) => r.start === d.start && r.end === d.end);
+        const about = (it: Item): boolean => it.reviews.some((r) => r.about?.kind === 'drives' && r.about.value.start === d.start && r.about.value.end === d.end);
+        if (input.facts.activities.some((a) => a.mode === 'IN_PASSENGER_VEHICLE' && driveAnswer(all, a) === d)) { expect(mine, c.name).toHaveLength(1); checked++; }
+        if (items.some(about)) expect(about(items[mine[0]!.seq]!), c.name).toBe(true);
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
   });
 });
 

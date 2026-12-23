@@ -1,12 +1,12 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
-import type { AnswerSpan } from './answer-rows';
-import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
+import type { MoveResult, DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
-import { dist02Applies, googleMeters, pointsIn } from './track';
+import { routeUnknownOf } from './distance';
+import { dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -26,7 +26,7 @@ const GAP_MOVE_MS = 60_000;
 const HOLE_MS = 60_000;
 const GAP_DRIVE_METERS = 800;
 /** SEG-04 */
-const MERGE_DRIVE_METERS = 20;
+export const MERGE_DRIVE_METERS = 20;
 const MERGE_GAP_MS = 10 * MINUTE_MS;
 const MERGE_STOP_METERS = 800;
 const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
@@ -34,9 +34,6 @@ const MERGE_HOME_GAP_MS = 24 * HOUR_MS;
 const SAME_PLACE_METERS = 150;
 /** EVT-03: an event this close to a trip's start or end moves that boundary (read by SEG-05 too). */
 export const EVENT_EDGE_MS = 60_000;
-/** SEG-05 */
-const SHORT_MS = 5 * MINUTE_MS;
-const SHORT_METERS = 500;
 /** SEG-07, SEG-08, SEG-15; DWELL_MIN_MS is SEG-13 e's and SEG-15's minimum away from known places (SEG-07 b uses AWAY_DWELL_MIN_MS) */
 export const DWELL_MIN_MS = 20 * MINUTE_MS;
 const DWELL_END_METERS = 200;
@@ -59,6 +56,9 @@ const GOOGLE_CONFIDENCE = 0.8;
 const REVIEW_CONFIDENCE = 0.5;
 const POSITION_CONFIDENCE = 0.7;
 
+/** SEG-12 (D-96, issue #376): asked about a drive with no answer that overlaps one answered taxi or other where the camera recorded nothing. */
+export const BESIDE_TAXI_QUESTION = 'Google shows this drive at the same time as one you answered as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?';
+
 export interface GoogleCtx {
   facts: TimelineFacts;
   events: readonly OrderEvent[];
@@ -68,8 +68,10 @@ export interface GoogleCtx {
   drives: readonly DriveAnswer[];
   /** SEG-07, REV-08: the stays the user answered "No stop here" to. */
   noStops: readonly NoStop[];
-  /** REV-05 (design 0066): the build adds a span wherever it applies a SEG-12 answer. */
-  answerSpans: AnswerSpan[];
+  /** SEG-13 d (issues #307, #311): test a drive by Google's own distance alone, to ask whether it explains the car's move. */
+  byGoogleDistance?: boolean;
+  /** SEG-17 (e): what the user's answers make of a move of the car over this time; set once the build knows it. */
+  moveOf?: (way: TimeRange) => MoveResult;
 }
 /** REV-08: an answer's (or an item's) time range and position. */
 export interface KeptKey { start: number; end: number; position?: LatLng }
@@ -82,6 +84,13 @@ export const keptKeyMatches = (a: KeptKey, b: KeptKey): boolean =>
   Math.abs(a.start - b.start) <= KEPT_TOLERANCE_MS && Math.abs(a.end - b.end) <= KEPT_TOLERANCE_MS
   && (a.position === undefined ? b.position === undefined
     : b.position !== undefined && haversineMeters(a.position, b.position) <= KEPT_RADIUS_METERS);
+/** SEG-12: the user's answer about a Google drive: both ends within 2 min, the closest when several match (issue #345), the first saved on a tie. */
+export function driveAnswer(drives: readonly DriveAnswer[], a: { start: number; end: number }): DriveAnswer | undefined {
+  const off = (d: DriveAnswer): number => Math.abs(d.start - a.start) + Math.abs(d.end - a.end);
+  let best: DriveAnswer | undefined;
+  for (const d of drives) if (Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS && (!best || off(d) < off(best))) best = d;
+  return best;
+}
 export interface RangeSpec {
   start: number; end: number;
   left: 'data' | 'seam'; right: 'data' | 'seam';
@@ -89,6 +98,14 @@ export interface RangeSpec {
   leftClosed: boolean; rightClosed: boolean;
   /** SEG-12 a: activities (by index) whose drive waits for an answer. */
   awaiting: ReadonlySet<number>;
+  /** SEG-12 (D-90, issue #349): activities (by index) whose answer an overlapping drive's answer disputes: the drive waits as if not answered; the build asks. */
+  disputed?: ReadonlySet<number>;
+  /** SEG-12 (D-96, issue #376): activities (by index) with no answer that share time outside the camera's record with a drive answered taxi or other: the drive waits. */
+  besideTaxi?: ReadonlySet<number>;
+  /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
+  kept?: ReadonlySet<number>;
+  /** SEG-12 b, c (issue #344): drives (by index) that are not built in this range: the car stood by the camera's fixes and the user has not said they happened. */
+  leftOut?: ReadonlySet<number>;
   /** SEG-13 b (D-43): the dashcam fix at the right side of the range, where the camera starts up; a Google stop that reaches it from over 150 m away ends 3 min before it. */
   rightFix?: LatLng;
 }
@@ -164,6 +181,10 @@ export function addStanding(whole: NonNullable<WTrip['whole']>, ...ranges: reado
   if (add.length > 0) whole.standing = [...(whole.standing ?? []), ...add];
 }
 
+/** DIST-05: the parent record of a drive about to be split or cut at an edge: the one it already has, or the drive as it is now. */
+const parentOf = (t: WTrip): NonNullable<WTrip['whole']> =>
+  t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to, ...(routeUnknownOf(t) ? { routeUnknown: true as const } : {}) };
+
 /** DIST-05, VEN-03: records a split stop moved to a store center, so the parent's share runs through it. Shared like `standing`; keeps time order. */
 export function addVia(whole: NonNullable<WTrip['whole']>, v: { time: number; p: LatLng }): void {
   whole.via = [...(whole.via ?? []), v].sort((a, b) => a.time - b.time);
@@ -179,7 +200,9 @@ const clipPart = <P extends { start: number; end: number }>(p: P, s: number, e: 
 export function clipTrip<T extends Trip>(t: T, start: number, end: number): T {
   const parts = t.parts.map((p) => clipPart(p, start, end)).filter((p): p is typeof t.parts[number] => p !== null);
   if (parts.length === 0) parts.push({ source: 'timeline', start, end });
-  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
+  // REV-07 (c): the item is about the whole recorded drive, so every piece keeps it and none counts as clear while it is open (OUT-05).
+  const onAll = (r: Trip['reviews'][number]): boolean => r.rule === 'REV-07' && r.about?.kind === 'drives' && r.computed === 'own_car';
+  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { if (onAll(r)) return true; const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
 }
 
 /**
@@ -193,13 +216,15 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
   // DIST-05: both pieces share one record of the trip as it was before its first split. The stop's own time (a SEG-07
   // dwell) is standing: it carries no distance under a DIST-01 total (issue #126).
   const w = t as Trip & Partial<WTrip>;
-  const whole = w.from && w.to ? w.whole ?? { start: t.start, end: t.end, from: w.from, to: w.to } : undefined;
+  const whole = w.from && w.to ? parentOf(w as WTrip) : undefined;
   if (whole) addStanding(whole, stop);
   const piece = (s: number, e: number, to: 'to' | 'from'): Trip => {
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
     if (to === 'from') cut.carryInMeters = 0;
+    // SEG-17 (6): only the piece at the move keeps the cut.
+    if (cut.cut) { cut.cut = { ...cut.cut }; delete cut.cut[to === 'to' ? 'end' : 'start']; }
     if (whole) cut.whole = whole;
     return cut;
   };
@@ -207,13 +232,22 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
 }
 
 // ---- Merging ----
-/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. */
-export function mergeStops(a: WStop, b: WStop): void {
+/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. `absorbed`: SEG-05's meters of the drive between them. */
+export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
   const dash = a.src === 'dash' ? a : b.src === 'dash' ? b : null;
   // EVT-02 with SEG-05: a split stop never wins its position over a real stop (design 0013).
   const real = a.split && !b.split ? b : b.split && !a.split ? a : null;
   const keep = real ?? dash ?? (a.synthetic && !b.synthetic ? b : a);
   const other = keep === a ? b : a;
+  // SEG-05 (issue #314): with an absorbed drive on either side, remember where the car came in and went out when that is
+  // not the kept position, so the drives around the stop count the absorbed part once.
+  const ca = absorbed > 0 || a.carryMeters > 0, cb = absorbed > 0 || b.carryMeters > 0;
+  if (ca || cb) {
+    const arrive = ca ? a.arrive ?? (keep === b ? a.position.value : undefined) : keep === a ? undefined : b.arrive;
+    const leave = cb ? b.leave ?? (keep === a ? b.position.value : undefined) : keep === b ? undefined : a.leave;
+    if (arrive) a.arrive = arrive; else delete a.arrive;
+    if (leave) a.leave = leave; else delete a.leave;
+  }
   const keepPos = keep.position, keepVisit = keep.visit ?? other.visit, keepHalt = keep.halt ?? other.halt;
   a.start = Math.min(a.start, b.start);
   a.end = Math.max(a.end, b.end);
@@ -223,7 +257,8 @@ export function mergeStops(a: WStop, b: WStop): void {
   a.split = a.split && b.split;
   // EVT-01: events stay in time order.
   a.events = [...a.events, ...b.events].sort((x, y) => x.time - y.time);
-  a.carryMeters += b.carryMeters;
+  a.carryMeters += b.carryMeters + absorbed;
+  if (b.pieces) a.pieces = [...(a.pieces ?? []), ...b.pieces];
   a.confidence = Math.min(a.confidence, b.confidence);
   a.evidence.push(...b.evidence);
   a.reviews.push(...b.reviews);
@@ -243,6 +278,9 @@ function knownByEvents(ctx: GoogleCtx, a: WStop, b: WStop, ta: string, tb: strin
 /** SEG-04 b (D-44): raw points show the car at two places (SEG-03's scan, `pointsMove`). Never for a dashcam stop: inside dashcam time the camera decides (D-35). */
 const pointsShowMove = (ctx: GoogleCtx, a: WStop, b: WStop): boolean => a.src !== 'dash' && b.src !== 'dash' && pointsMove(ctx, a, b) !== null;
 
+/** SEG-03, SEG-04 b: home at one end and anything but a customer stop at the other. */
+const homeWithOther = (ta: string, tb: string): boolean => (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
+
 /** SEG-04 b and c: may two consecutive stops with no activity between them be one? Returns the rule or null. */
 function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   const gap = Math.max(0, b.start - a.end);
@@ -252,8 +290,7 @@ function mergeRule(ctx: GoogleCtx, a: WStop, b: WStop): string | null {
   // D-44: stops known to be two places never merge, by (b) or (c).
   if (knownByEvents(ctx, a, b, ta, tb) || pointsShowMove(ctx, a, b)) return null;
   if (gap < MERGE_GAP_MS) {
-    const homeWithOther = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
-    if (!homeWithOther) return 'SEG-04';
+    if (!homeWithOther(ta, tb)) return 'SEG-04';
   }
   const pa = placeAt(ctx, a), pb = placeAt(ctx, b);
   if (pa !== null && pa === pb && gap <= MERGE_HOME_GAP_MS && eventsIn(ctx.events, a.end + 1, b.start - 1).length === 0) return 'SEG-04';
@@ -277,9 +314,15 @@ function holdsEvent(ctx: GoogleCtx, s: WStop, t: Pick<WTrip, 'start' | 'end'>, s
   });
 }
 
+/** SRC-07: the overlap that puts an item in a stretch. */
+export const overStretch = (i: { start: number; end: number }, st: { start: number; end: number }): boolean => i.start < st.end && i.end > st.start;
+/** SRC-07: does the item reach into a stretch where the Timeline files disagree and the question is open? */
+export const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): boolean =>
+  ctx.facts.stretches.some((st) => st.resolution === 'pending' && overStretch(i, st));
+
 /**
  * SEG-04 a and SEG-05: does the trip between two stops belong to the stop? Returns the rule or null.
- * Short movement (under 5 min and 500 m) of any mode, except between a venue stop and a customer stop; inside a
+ * Short movement (under 5 min and 500 m; a drive also by the line between its stops) of any mode, except between a venue stop and a customer stop; inside a
  * session any non-drive movement under 5 min; a non-drive loop at home or one labeled place. Never a drive between
  * two stops that each hold an order event (D-42).
  */
@@ -288,7 +331,11 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   if (t.activities.length === 0) return null;
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
   const straight = haversineMeters(a.position.value, b.position.value);
-  if (t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS) return 'SEG-04';
+  const noise = t.mode === 'drive' && t.meters !== null && t.meters < MERGE_DRIVE_METERS && straight < MERGE_DRIVE_METERS;
+  // SEG-12, SRC-07 (issues #321, #322, #323): a drive that waits for an answer stays, so its question stays and its miles count nowhere until answered. An unsplit SEG-04 a drive carries none.
+  if (t.mode === 'drive' && (t.awaiting !== null || inPending(ctx, t)) && !(noise && !t.whole)) return null;
+  if (noise) return 'SEG-04';
+  if (t.kept) return null; // SEG-12 c: the user said this drive happened (issue #304)
   // SEG-05: a drive between two stops that each hold an order event stays a trip, whatever its length (D-42, issue #98).
   if (t.mode === 'drive') {
     const hA = holdsEvent(ctx, a, t, 'start'), hB = holdsEvent(ctx, b, t, 'end');
@@ -304,7 +351,9 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   }
   if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return null;
   if (t.mode !== 'drive' && dur < SHORT_MS && ctx.sessions.some((s) => s.start <= t.start && t.end <= s.end)) return 'SEG-05';
-  const meters = t.meters ?? straight;
+  // SEG-05 (issue #311): a drive is never shorter than the line from where the car left the one stop to where it came to the other (DIST-03), whatever Google's distance.
+  const line = haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value);
+  const meters = t.mode === 'drive' && !ctx.byGoogleDistance ? Math.max(t.meters ?? straight, line) : t.meters ?? straight;
   return dur < SHORT_MS && meters < SHORT_METERS ? 'SEG-05' : null;
 }
 
@@ -396,7 +445,7 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   }
   const ta = typeOfStop(ctx, a).value, tb = typeOfStop(ctx, b).value;
   // Exception, as in v1: home at one end and anything but a customer stop at the other.
-  const homeException = (ta === 'home' && !isCustomer(tb)) || (tb === 'home' && !isCustomer(ta));
+  const homeException = homeWithOther(ta, tb);
   const line = haversineMeters(from, to);
   const far = known || line > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
@@ -421,6 +470,92 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   };
 }
 
+/** Where a drive began or ended: its Google activity's end there, else (SEG-06, no activity) its outermost raw point. */
+function driveEnd(ctx: GoogleCtx, t: WTrip, side: 'from' | 'to'): LatLng {
+  const i = side === 'from' ? 0 : -1;
+  return ctx.facts.activities[t.activities.at(i) ?? -1]?.[side] ?? pointsIn(ctx.facts.points, t.start, t.end).at(i) ?? t[side];
+}
+
+/**
+ * SEG-13 d (issues #332, #336): `out[cam]` is where the camera last saw the car before (`dir` 1), or first saw it after
+ * (`dir` -1), a silence it moved across, in which Google shows a drive. The missing way runs from there to the stop next to
+ * Google's nearest own drive; SEG-03 gaps without miles and Google walks on it become drives when all of it together is
+ * at most 150 m longer than the straight line, so a detour on foot adds no miles.
+ * `edge` is the camera's own time there and the walk that took over the time up to it. Read after the join, because a
+ * Google stop that merged into the camera's stop took its position.
+ */
+export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number, dir: 1 | -1, edge: { time: number; trip: WItem | undefined }): void {
+  const seen = out[cam];
+  if (seen?.kind !== 'stop') return;
+  const near = (p: LatLng): boolean => haversineMeters(p, seen.position.value) <= SAME_PLACE_METERS;
+  // The trips on the way, from the camera's side; the stop next to Google's nearest drive, and the one next to any nearest drive.
+  const legs: { t: WTrip; a: WStop; b: WStop; line: number }[] = [];
+  let car = seen, any: WStop | null = null, gaps = 0;
+  for (let i = cam + dir; i >= 0 && i < out.length; i += dir) {
+    const it = out[i]!;
+    if (it.kind === 'stop') { car = it; if (it.src === 'dash') break; continue; }
+    if (it.mode === 'drive') {
+      any ??= car;
+      // Google's nearest own drive already began or ended where the camera saw the car: the Google stops are not the car's.
+      if (it.activities.length > 0 || it.lost) { if (near(driveEnd(ctx, it, dir === 1 ? 'from' : 'to'))) return; break; }
+      const p = out[i - 1], q = out[i + 1];
+      if (p?.kind === 'stop' && q?.kind === 'stop') gaps += haversineMeters(p.position.value, q.position.value);
+      continue;
+    }
+    const a = out[i - 1], b = out[i + 1];
+    if (a?.kind === 'stop' && b?.kind === 'stop') legs.push({ t: it, a, b, line: haversineMeters(a.position.value, b.position.value) });
+  }
+  if (near(car.position.value) || near((any ?? car).position.value)) return;
+  const missing = haversineMeters(car.position.value, seen.position.value);
+  const isWalk = (t: WTrip): boolean => t.activities.length > 0;
+  const ask = (t: WTrip, question: string): void => { t.reviews.push({ rule: 'SEG-03', question, key: { start: t.start, end: t.end } }); };
+  let drives = legs;
+  if (gaps + legs.reduce((sum, l) => sum + l.line, 0) > missing + SAME_PLACE_METERS) {
+    // A detour on foot: only a leg that covers the missing way by itself, or the gap into the camera's stop after the silence (issue #332).
+    const covers = (l: { a: WStop; b: WStop }): boolean => {
+      const [at, far] = dir === 1 ? [l.a, l.b] : [l.b, l.a];
+      return near(at.position.value) && haversineMeters(far.position.value, car.position.value) <= SAME_PLACE_METERS;
+    };
+    const one = legs.find((l) => l.line > SAME_PLACE_METERS && ((gaps === 0 && covers(l)) || (dir === -1 && l === legs[0] && !isWalk(l.t))));
+    drives = one ? [one] : [];
+    const walks = legs.filter((l) => isWalk(l.t) && l.t.activities.every((i) => ctx.facts.activities[i]!.mode !== DRIVE_MODE));
+    if (!one && walks.length > 0 && gaps < missing - SAME_PLACE_METERS) {
+      ask(walks.reduce((x, y) => (y.line > x.line ? y : x)).t, `The car moved ${distanceText(missing)} around this time while the dashcam was silent, but Google shows no drive for it. Was there a drive?`);
+    }
+  }
+  const noDrive = 'The car moved here while the dashcam was silent, but Google shows no drive. Was there a drive?';
+  for (const leg of drives) {
+    const { t, a, b, line } = leg;
+    const walk = isWalk(t);
+    // A drive the user answered "taxi" or "other" about keeps the answer (SEG-12).
+    if (walk ? t.activities.some((i) => ctx.facts.activities[i]!.mode === DRIVE_MODE) : t.evidence.every((e) => e.rule !== 'SEG-03')) continue;
+    // SEG-16: a gap without time stays in review; a drive with distance needs time.
+    if (line < MERGE_DRIVE_METERS || t.end <= t.start) continue;
+    // D-89: home up to 800 m away is most likely the car parked near home, so the way stays in review without miles.
+    if (line <= GAP_DRIVE_METERS && homeWithOther(typeOfStop(ctx, a).value, typeOfStop(ctx, b).value)) {
+      if (walk) ask(t, noDrive);
+      continue;
+    }
+    // The join gave the time between the walk and the camera's record to the camera's stop; the car was on its way then.
+    // The stop keeps its order events: those in its time (EVT-01), and those EVT-03 gives it from the walk's first or last 60 s.
+    if (walk && t === edge.trip) {
+      if (dir === 1) t.start = a.end = Math.min(t.start, eventsIn(ctx.events, edge.time, t.start + EVENT_EDGE_MS).at(-1)?.time ?? edge.time);
+      else t.end = b.start = Math.max(t.end, eventsIn(ctx.events, t.end - EVENT_EDGE_MS, edge.time)[0]?.time ?? edge.time);
+      t.parts = [{ source: 'timeline', start: t.start, end: t.end }];
+    }
+    t.mode = 'drive'; t.activities = []; t.meters = null; t.noMode = false; t.confidence = REVIEW_CONFIDENCE;
+    // SEG-03: raw points that show the move measure it; without them the route is unknown. A walk's points are not the car's.
+    const shown = !walk && pointsMove(ctx, a, b) !== null;
+    t.route = shown ? null : 'DIST-06';
+    t.from = a.position.value; t.to = b.position.value;
+    t.evidence = walk ? [] : t.evidence.filter((e) => e.rule !== 'SEG-03');
+    t.evidence.push(ev('SEG-03', walk ? `Google shows only a movement without the car between two stops ${distanceText(line)} apart`
+      : shown ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`));
+    t.evidence.push(ev('SEG-13', `the car moved while the dashcam was silent, and this is on the way ${dir === 1 ? 'from where the dashcam last saw it' : 'to where the dashcam next saw it'}`));
+    if (walk) ask(t, noDrive);
+  }
+}
+
 /**
  * Appends a stop to `out`: after a stop, SEG-04 b or c merges them, else SEG-03 puts a gap trip between; after a
  * trip, SEG-04 a or SEG-05 may make stop, trip, stop one stop.
@@ -439,9 +574,19 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        if (last.mode === 'drive' && rule === 'SEG-05') before.carryMeters += last.meters ?? haversineMeters(before.position.value, s.position.value);
+        const from = before.leave ?? before.position.value;
+        // A piece of a split drive carries its own path until `finish` knows its share: `meters` may still be the whole drive's (a SEG-07 dwell).
+        const absorbed = last.mode !== 'drive' || rule !== 'SEG-05' ? 0
+          : last.whole ? pathMeters([from, ...pointsIn(ctx.facts.points, last.start, last.end), s.arrive ?? s.position.value]) : last.meters ?? haversineMeters(from, s.position.value);
+        // DIST-05 (issue #316): the earliest absorbed piece keeps the parent's start, the latest its end. By time: stitching absorbs pieces before the event pass does.
+        if (last.whole) {
+          if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: before.leave ?? before.position.value };
+          if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: s.arrive ?? s.position.value };
+        }
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
-        mergeStops(before, s);
+        mergeStops(before, s, absorbed);
+        // DIST-05 (issues #318, #321): a piece of a split drive, merged by SEG-04 a too, carries its share of the parent, known once every position is final.
+        if (last.whole && last.mode === 'drive') before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];
         return;
       }
     }
@@ -453,8 +598,8 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
 interface ActC {
   kind: 'act'; idx: number; start: number; end: number; from: LatLng; to: LatLng;
   mode: WTrip['mode']; noMode: boolean; lost: boolean; meters: number | null; prio: number; awaiting: boolean;
-  /** SEG-12: the user's answer for this drive. */
-  told: DriveAnswer | null;
+  /** SEG-12: the user answered "my own car, camera off" for this drive. */
+  ownCar: boolean;
 }
 interface VisC { kind: 'visit'; idx: number; start: number; end: number; pos: LatLng; prio: number }
 type Cand = ActC | VisC;
@@ -483,24 +628,30 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   const { facts } = ctx;
   const { start: rs, end: re } = spec;
   const pts = pointsIn(facts.points, rs, re);
-  const answerFor = (a: Activity) => ctx.drives.find((d) => Math.abs(d.start - a.start) <= ANSWER_TOLERANCE_MS && Math.abs(d.end - a.end) <= ANSWER_TOLERANCE_MS);
+  const answerFor = (a: Activity) => driveAnswer(ctx.drives, a);
+
+  // SEG-12 (D-91, D-96): over the time of a disputed drive, or of one that waits beside a taxi, an answered drive wins, and one with no answer never counts instead of it.
+  const waitingActs = [...(spec.disputed ?? []), ...(spec.besideTaxi ?? [])].map((i) => facts.activities[i]!);
+  const driveRank = (a: Activity, idx: number, disputed: boolean, answered: boolean): number =>
+    disputed ? 2.5 : spec.besideTaxi?.has(idx) ? 2.45 : !answered && waitingActs.some((d) => d.start < a.end && d.end > a.start) ? 2.4 : 3;
 
   // Clip the facts.
   const cands: Cand[] = [];
   facts.activities.forEach((a, idx) => {
     const s = Math.max(a.start, rs), e = Math.min(a.end, re);
-    if (e <= s) return;
+    if (e <= s || spec.leftOut?.has(idx)) return;
     const drive = a.mode === DRIVE_MODE;
     // SEG-13 b: a drive that reaches at most 3 min into the range from a closed side is cut off.
     if (drive && spec.leftClosed && a.start < rs && a.end <= rs + CUT_MS) return;
     if (drive && spec.rightClosed && a.end > re && a.start >= re - CUT_MS) return;
     const whole = s === a.start && e === a.end;
-    const ans = drive ? answerFor(a) : undefined;
+    const disputed = drive && spec.disputed?.has(idx) === true;
+    const ans = drive && !disputed ? answerFor(a) : undefined;
     const mode: WTrip['mode'] = ans ? (ans.answer === 'own_car' ? 'drive' : ans.answer) : modeOf(a.mode);
     const c: ActC = {
       kind: 'act', idx, start: s, end: e, from: a.from, to: a.to, mode, noMode: a.mode === null, lost: false,
       meters: whole ? googleMeters(a, facts.points, a.from, a.to) : null,
-      prio: drive ? 3 : 1, awaiting: drive && spec.awaiting.has(idx) && !ans, told: ans ?? null,
+      prio: drive ? driveRank(a, idx, disputed, ans !== undefined) : 1, awaiting: disputed || (drive && (spec.awaiting.has(idx) || spec.besideTaxi?.has(idx) === true) && !ans), ownCar: ans?.answer === 'own_car',
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);
@@ -523,13 +674,15 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (facts.visits.some((v) => v.start <= p.time && v.end >= q.time)) continue;
     let covered = p.time; // visits cover [p.time, covered) without a hole
     for (const v of [...facts.visits].sort((x, y) => x.start - y.start)) if (v.start <= covered && v.end > covered) covered = v.end;
-    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: covered < q.time ? 1 : 3, awaiting: false, told: null });
+    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: covered < q.time ? 1 : 3, awaiting: false, ownCar: false });
   }
 
   // SEG-02: at each instant a Google drive wins over a visit and a visit over other movement and lost movement.
   const sorted = [...cands].sort((x, y) => x.start - y.start || y.end - x.end);
   const times = [...new Set(sorted.flatMap((c) => [c.start, c.end]))].sort((x, y) => x - y);
   const pieces: { c: Cand; start: number; end: number }[] = [];
+  // The start of the whole drive or stop, also where this range clips it: the later drive starts where the earlier one ends (SEG-17).
+  const began = (c: Cand): number => (c.idx < 0 ? c : c.kind === 'act' ? facts.activities[c.idx]! : facts.visits[c.idx]!).start;
   let active: Cand[] = [];
   let next = 0;
   for (let i = 0; i + 1 < times.length; i++) {
@@ -537,7 +690,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     while (next < sorted.length && sorted[next]!.start <= t) active.push(sorted[next++]!);
     active = active.filter((c) => c.end > t);
     let win: Cand | undefined;
-    for (const c of active) if (!win || c.prio > win.prio || (c.prio === win.prio && (c.start < win.start || (c.start === win.start && c.end > win.end)))) win = c;
+    for (const c of active) if (!win || c.prio > win.prio || (c.prio === win.prio && (began(c) < began(win) || (began(c) === began(win) && c.end > win.end)))) win = c;
     if (!win) continue;
     const lastP = pieces[pieces.length - 1];
     if (lastP && lastP.c === win && lastP.end === t) lastP.end = t2; else pieces.push({ c: win, start: t, end: t2 });
@@ -552,14 +705,10 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     confidence: c.lost || c.awaiting ? REVIEW_CONFIDENCE : GOOGLE_CONFIDENCE,
     evidence: [ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
     reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
+    ...(spec.kept?.has(c.idx) ? { kept: true } : {}),
   });
-  // SEG-12: the one place that records an answered Google drive; VEH-04 reads the own-car note so such a drive is never silently taxi.
-  const withAnswer = (t: WTrip, c: ActC): WTrip => {
-    if (c.told === null) return t;
-    ctx.answerSpans.push({ start: t.start, end: t.end, answer: c.told, made: t.mode });
-    if (c.told.answer === 'own_car') t.evidence.push(ev('SEG-12', SEG12_ANSWERED));
-    return t;
-  };
+  // SEG-12: the one place that records an own-car answer; VEH-04 reads it so such a drive is never silently taxi.
+  const withAnswer = (t: WTrip, c: ActC): WTrip => { if (c.ownCar) t.evidence.push(ev('SEG-12', SEG12_ANSWERED)); return t; };
   for (const p of pieces) {
     const c = p.c;
     if (c.kind === 'visit') {
@@ -574,19 +723,25 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     }
     const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
-    if (c.awaiting) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: c.start, end: c.end } });
+    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: spec.besideTaxi?.has(c.idx) ? BESIDE_TAXI_QUESTION : 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
       if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting) {
         // Q1 (D-37): the same mode back to back with no visit between is one trip.
         last.parts = tileParts([...last.parts, ...trip.parts]);
-        last.end = trip.end; last.to = trip.to; last.activities.push(...trip.activities);
-        last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
-        last.reviews.push(...trip.reviews);
+        last.end = trip.end; last.to = trip.to;
+        if (c.idx < 0 || !last.activities.includes(c.idx)) { // a second piece of one drive (around a disputed one) adds its distance once
+          last.activities.push(...trip.activities);
+          last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
+        }
+        last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
         last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
+        if (trip.kept) last.kept = true;
         continue;
       }
-      seq.push(stopFor(last.end, last.to, 'the end of the activity'));
+      // SEG-17 (e): a counted drive that cuts a waiting one short starts at its own point: a point read off the waiting drive would move miles from one to the other.
+      const cutShort = last.awaiting !== null && trip.awaiting === null && p.start <= last.end && facts.activities[last.activities.at(-1)!]!.end > last.end;
+      seq.push(cutShort ? stopFor(last.end, trip.from, 'the start of the activity') : stopFor(last.end, last.to, 'the end of the activity'));
       if (p.start > last.end) seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
     } else if (!last) {
       if (spec.left === 'data') seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
@@ -761,7 +916,7 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
   trip.reviews = [...t.reviews];
   // DIST-05: the trip is measured as a part of the drive as built; the time cut off is recorded on that drive, for
   // every piece of it, because it carries no distance under a DIST-01 total (issue #124).
-  const whole = t.whole ?? { start: t.start, end: t.end, from: t.from, to: t.to };
+  const whole = parentOf(t);
   addStanding(whole, { start: t.start, end: start }, { start: end, end: t.end });
   trip.whole = whole;
   const cut = [start > t.start ? `${mins(start - t.start)} min at the start` : '', end < t.end ? `${mins(t.end - end)} min at the end` : ''].filter(Boolean).join(' and ');

@@ -41,6 +41,12 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     expect(q.items[0]!.offers[0]!.value).toEqual({ ...block.key, vehicle: 'a' });
     expect(q.vehicles).toEqual([{ id: 'a', name: 'Car a' }, { id: 'b', name: 'Car b' }]);
   });
+  it('SEG-12 a: a drive that waits at both edges of the camera record is one queue item (issue #377)', () => {
+    const whole: Review = { rule: 'SEG-12', question: 'your car?', key: { start: T0, end: T0 + 3 * H } };
+    const q = buildQueue(input([stopAt(0), trip(0, [whole]), stopAt(1), trip(1, [whole])]));
+    expect(q.items.map((i) => i.seq)).toEqual([1]);
+    expect(q.items[0]!.offers.map((o) => o.value)).toEqual(['own_car', 'taxi', 'other'].map((answer) => ({ ...whole.key, answer })));
+  });
   it('VEH-03 d offers the vehicles in use that date, then no car and other', () => {
     const d: Review = { rule: 'VEH-03', question: 'which', key: { start: T0, end: T0 + H } };
     const q = buildQueue(input([stopAt(0), trip(0, [d])]));
