@@ -28,8 +28,9 @@ a span needs none of that, because the final items tile time (SEG-01).
   1. `buildGoogleRange`, for each answered Google drive: cases (a) and (c), (b) answered own car,
      a drive over a whole standing range, and a drive outside dashcam time;
   2. case (b) answered taxi or other: the silence, `stop` (the stop stays, the question is closed);
-  3. case (c) whose time the stretch of another answered drive holds: the mode of the answer, so it
-     is shown on the trip there;
+  3. every answered drive of case (c) and (b) own car, where its stretch is made: another Google
+     drive may win its time (SEG-02). When another answered drive already holds part of its time,
+     the span is that part, so the answer is shown on the trip there;
   4. a camera run a taxi or other answer applies to (REV-07 c).
 - `mergeTimelines` puts the deciding answer's range on the stretch (`ConflictStretch.answer`).
 - `answerRows(items, spans, stretches)` (src/core/answer-rows.ts), the pipeline's last step, gives
@@ -57,7 +58,7 @@ file that lost must stay removable.
 - **A drive over recorded standing that reaches at most 3 min into a moved silence**: the answer
   builds the drive (#304), so it is on that trip.
 - **A second reading of a silence** (SRC-07 left open, #322; the SEG-13 d test joins): it records its
-  spans in a list of its own, which is dropped, so each answer is recorded once.
+  spans in a list of its own, which is dropped, so it adds no row.
 
 ## 5. Tests
 

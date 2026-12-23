@@ -732,11 +732,10 @@ export function buildTimeline(input: BuildInput): Timeline {
           // (c) answered, or (b) answered own car (issue #306): the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
           if (e <= s) continue;
-          if (taken.some((x) => x.start < e && x.end > s)) {
-            // REV-05: another answered drive's stretch holds the time, maybe all of it; the answer is shown on the trip there.
-            ctx.answerSpans.push({ start: s, end: e, answer: answered, made: answered.answer === 'own_car' ? 'drive' : answered.answer });
-            continue;
-          }
+          // REV-05: another Google drive may hold this drive's time (SEG-02), so the span is recorded here too; with another answered drive, only the time it holds.
+          const held = taken.find((x) => x.start < e && x.end > s);
+          ctx.answerSpans.push({ start: Math.max(s, held?.start ?? s), end: Math.min(e, held?.end ?? e), answer: answered, made: answered.answer === 'own_car' ? 'drive' : answered.answer });
+          if (held) continue;
           taken.push({ start: s, end: e });
           if (answered.answer === 'own_car') {
             // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).

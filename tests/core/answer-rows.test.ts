@@ -57,6 +57,13 @@ describe('answerRows, SEG-12', () => {
   it('(c) two answered drives over the same time: the one whose time the other holds is on the trip there', () => {
     const sc: DayScenario = { car: [{ stand: 60 }], google: [{ drive: [12, 40], from: [0, 0], to: [8000, 0] }, { drive: [18, 30], from: [1000, 0], to: [6000, 0] }] };
     for (const answer of ['own_car', 'taxi'] as const) expect(shown({ ...sc, drives: [{ start: 12, end: 40, answer: 'own_car' }, { start: 18, end: 30, answer }] }), answer).toEqual(['drive', 'drive']);
+    // The second drive reaches into a moved silence, whose own drive it did not make.
+    const into: DayScenario = { car: [{ stand: 40 }, { off: 30, east: 3000 }, { stand: 20 }], google: [{ drive: [10, 30], from: [0, 0], to: [8000, 0] }, { drive: [20, 42], from: [1000, 0], to: [6000, 0] }] };
+    expect(shown({ ...into, drives: [{ start: 10, end: 30, answer: 'taxi' }, { start: 20, end: 42, answer: 'own_car' }] })).toEqual(['taxi', 'taxi']);
+  });
+  it('(c) an answered drive whose time an unanswered Google drive holds: the trip there', () => {
+    const sc: DayScenario = { car: [{ stand: 60 }], google: [{ drive: [20, 50], from: [0, 0], to: [8000, 0] }, { drive: [25, 40], from: [1000, 0], to: [6000, 0] }] };
+    expect(shown({ ...sc, drives: [{ start: 25, end: 40, answer: 'taxi' }] })).toHaveLength(1);
   });
   it('a drive another rule gave a new mode: the trip, not the stop before it', () => {
     const items = [{ kind: 'stop', start: 0, end: 100 }, { kind: 'trip', mode: 'taxi', start: 100, end: 200 }] as unknown as Item[];
