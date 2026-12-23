@@ -1,10 +1,10 @@
 # 0068. Clear questions
 
 Issue #422 (spec). Rules: REV-05, REV-06, REV-08 and every rule in section 4. Decisions read: D-47, D-52, D-63,
-D-67, D-72, D-75, D-81, D-85, D-103, and D-106 (open PR #421).
+D-67, D-72, D-75, D-81, D-85, D-103, D-106.
 
-**Status: proposal.** The questions of section 6 wait for Kirill. Nothing here is in force before he answers, and
-this note changes no code.
+**Status: accepted** (Kirill, 2026-12-23, D-107): option (a) for all eight questions of section 6. This note changes no
+code; each rule and text changes with its own issue (section 7).
 
 ## 1. Context
 
@@ -21,7 +21,7 @@ Goal: every question can be answered without guessing what is asked, about when 
 Non-goals: code, thresholds, new processing rules; FLX-02 with a block already marked (#419, D-106); the wording of
 the "Why" lines; the golden review screen (`#golden`), a tool for checking test data.
 
-## 3. The standard (proposed)
+## 3. The standard (REV-09)
 
 1. **The answers fit the question.** A yes/no question has a "yes" and a "no".
 2. **"No" has one meaning.** Leave, change and remove are separate answers.
@@ -172,7 +172,7 @@ TIME and RANGE below are local times; D is a distance in miles or feet.
 
 ### 5.1 The standard and the common parts (Q1)
 
-- Section 3 goes into RULES.md as the standard for new questions.
+- Section 3 is REV-09 in RULES.md, the standard for new questions.
 - Every item starts with its date and time, for example "Tue, Mar 3, 14:02 - 14:20".
 - The answer that "Approve N shown" would store is marked on its item ("suggested"), and the button says "Accept N suggested
   answers".
@@ -250,7 +250,8 @@ or never close. Proposed: a statement of what the app did, with one button, "OK"
 | SEG-05, no later drive | "A short movement of D at this stop is not in any drive, so its miles are not counted." |
 | SEG-05, not counted | "D of Google's distance around this stop is not counted, because the app cannot tell whether your car drove it." |
 
-For SEG-05 "OK" is a new answer kind: D-52 (1) and D-67 (1) give it none. The miles stay uncounted, so a tap adds nothing. For the
+For SEG-05 "OK" is a new answer kind: D-52 (1) and D-67 (1) give it none.
+The miles stay uncounted, so a tap adds nothing. For the
 others "OK" is the stored "Leave as computed".
 
 ### 5.5 Stops without an order (Q5)
@@ -290,11 +291,14 @@ VEH-04 answers cover a range, and the latest vehicle answer that holds a drive's
 one drive and then answers the whole date, or "Mark all as no car", the second silently replaces the first. This happens
 while the first answer waits, and also after it was applied: the range runs from the first to the last open drive and can
 span an answered one. Example: "No car" for a drive in the middle, then "Honda" for the date; the taxi ride now counts as
-the Honda's miles. Found by reading `assignVehicles` and `applyAnswer`, not reproduced. Proposed: an answer
+the Honda's miles. Reproduced on synthetic items for an applied answer (#434).
+Proposed: an answer
 for many drives leaves alone the drives that already have their own answer, and the question says so: "N drives already
 have your answer and stay as they are."
 
 ## 6. Questions for Kirill
+
+Answered 2026-12-23: every recommendation (D-107).
 
 | Q | Question | Options | Recommended |
 | --- | --- | --- | --- |
@@ -311,19 +315,21 @@ Decisions this changes: Q4 (for SEG-05), Q6 and Q7 change D-52 (1) and D-67 (1);
 Q2 replace the button texts quoted in D-63. Q8 changes the rule VEH-03 (a), "the latest answer applies". Q7 (a) and (b) let a distance the app is not sure of into the tax log on the
 user's word; with (a) the road distance is on record next to it.
 
-## 7. Follow-up issues, after the answers
+## 7. Follow-up issues
 
-Filed once Kirill has answered; each is one session. No new answers:
+No new answers:
 
-1. The standard's common parts: date and time, rule codes, the waiting answer in the button's words (Q1).
-2. Stops and drives of 5.2. 3. Vehicles, odometer and clock texts of 5.2. 4. The rows of 5.2 marked *, and the other settings texts.
-5. Category questions (Q3).
+- #425: date and time first, rule codes under "Why", the waiting answer in its button's words, "Accept N suggested
+  answers" (Q1). First, since the others build on it.
+- #426: stops and drives of 5.2. #427: vehicles, odometer and clocks of 5.2. #428: settings, confirmations and
+  the home question of 5.2 (Q2).
+- #429: category questions (Q3).
 
-With a new answer kind, or a change of miles or behavior; each needs its own design:
+A new answer, or a change of miles or behavior:
 
-6. Statements with "OK", SEG-05 included (Q4). 7. CAN-01, CAN-02 and CAN-05 with CAN-07's answers (Q5).
-8. "Was there a drive?" for SEG-03, SEG-06 and SEG-09, and "No" for SEG-08 (Q6). 9. "Keep D" as an answer (Q7).
-10. Vehicle answers for many drives (Q8). 11. SRC-07: show what each file has in the range (drives and miles), since a
-file name alone does not say which is right.
-
-RULES.md gets the standard, and DECISIONS.md the answers, in the pull request that records them.
+- #430: statements with "OK", SEG-05 included (Q4).
+- #431: CAN-01, CAN-02 and CAN-05 with CAN-07's answers (Q5).
+- #432: "Was there a drive?" for SEG-03, SEG-06 and SEG-09, and "No" for SEG-08 (Q6).
+- #433: "Keep D" as an answer after a road check (Q7).
+- #434: vehicle answers for many drives (Q8); a bug, since a taxi ride can count as the car's miles.
+- #435: SRC-07 shows what each file has in the range, since a file name alone does not say which is right.
