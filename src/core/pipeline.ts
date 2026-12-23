@@ -16,7 +16,7 @@ import type { PreservedFacts } from './history';
 import { applyRoadAnswers, type RoadAnswer } from './road';
 import { keptKeyMatches, type NoStop } from './segment-google';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
-import { assignVehicles, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
+import { assignParts, assignVehicles, partOnly, piecesOf, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
@@ -24,7 +24,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 49;
+export const PIPELINE_VERSION = 50;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -135,18 +135,31 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 8. Flex blocks and the full sessions (SES-02 to SES-04).
   const blocks = flexBlocks(timelineItems, given.flexMarks);
   // 8a. VEH-02 to VEH-04: the vehicle of each drive trip; after the blocks, which VEH-04 reads, before SES-02 and classify.
-  const { items: built, reviews: vehicleReviews } = assignVehicles(timelineItems, given.vehicles, { timeZone: given.timeZone, orderTimes: eventTimes, blocks, dashcam: dashcam.periods }, answers.tripVehicles);
+  const vehiclesFor = (on: Item[], tripAnswers: readonly TripVehicleAnswer[]) =>
+    assignVehicles(on, given.vehicles, { timeZone: given.timeZone, orderTimes: eventTimes, blocks, dashcam: dashcam.periods }, tripAnswers);
+  const whole = vehiclesFor(timelineItems, answers.tripVehicles);
   // CAN-07 (e), SES-02: the long personal stops the user answered break the orders at their arrival; found against the sessions without them.
   const stopAnswers = answers.kept.filter((k) => k.rule === 'CAN-07');
-  const breaks = personalBreaks({ items: built, orders, places, blocks, gas: answers.gas, categories: answers.categories, kept: stopAnswers, sessions: buildSessions(orders, built, places, blocks) });
-  const sessions = buildSessions(orders, built, places, blocks, breaks);
+  const breaks = personalBreaks({ items: whole.items, orders, places, blocks, gas: answers.gas, categories: answers.categories, kept: stopAnswers, sessions: buildSessions(orders, whole.items, places, blocks) });
+  const sessions = buildSessions(orders, whole.items, places, blocks, breaks);
   // 8b. DoorDash's texts: pair offers with orders and place the offer points (EVT-08); sessions never read them.
   const { offers, info } = pairOffers(orders, mergeSms(input.sms));
   const dist = { facts, periods: dashcam.periods, dashcamTime: rest.dashcamTime, silences: rest.silences };
-  const placed = placeOffers({ items: built, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives, roads: answers.roads } });
+  const placeOn = (items: Item[]) => placeOffers({ items, orders, sessions, places, blocks, offers, ctx: dist, answers: { categories: answers.categories, drives: answers.drives, roads: answers.roads } });
+  // VEH-03 (a), EVT-08 (issue #436): an answer that starts or ends inside a drive may be about one part of its split, so nothing may
+  // decide that drive before the split: the offers are first placed on it as built. Where that splits no drive, the answers apply to the whole one.
+  const partly = new Set<Item>(timelineItems.filter((it) => it.kind === 'trip' && it.mode === 'drive' && answers.tripVehicles.some((a) => partOnly(a, it))));
+  const without = (drives: ReadonlySet<Item>) => placeOn(whole.items.map((it, i) => (drives.has(timelineItems[i]!) ? timelineItems[i]! : it)));
+  const trial = partly.size === 0 ? [] : piecesOf(without(partly).items, timelineItems);
+  const split = new Set(timelineItems.filter((it, i) => partly.has(it) && trial[i]!.length > 1));
+  const placed = split.size === 0 ? placeOn(whole.items) : without(split);
+  // The vehicles are set again with those drives in parts. The parts of any other drive keep what the whole drive got (D-45 (3)).
+  const pieces = piecesOf(placed.items, timelineItems);
+  const { items: built, reviews: vehicleReviews } = split.size === 0 ? { items: placed.items, reviews: whole.reviews }
+    : assignParts(timelineItems, pieces, split, (on) => vehiclesFor(on, answers.tripVehicles));
   // 8c. DIST-09: the road distances the user accepted, on the trips they still fit; after EVT-08, so a part's answer meets that part
   // (the day's road plans are built from the same final items), and EVT-08 never splits a trip an answer fits whole.
-  const roads = applyRoadAnswers(placed.items, answers.roads, facts, dashcam.periods);
+  const roads = applyRoadAnswers(built, answers.roads, facts, dashcam.periods);
   // 9. Categories and review items (CLS, FLX, CAN, REV).
   const classified = classify({
     items: roads.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,

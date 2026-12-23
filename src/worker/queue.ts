@@ -9,7 +9,7 @@ import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
-import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, holds, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { haversineMeters, type LatLng } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
@@ -500,7 +500,7 @@ export async function applyAnswer(
     const stored = new Set(rows.map((s) => s.key));
     const added = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)).filter((k) => !stored.has(k)));
     if (stored.size + added.size > MAX_TRIP_VEHICLE_ANSWERS) throw new Error('Too many vehicle answers are stored. Undo some first.');
-    // A new answer for one drive replaces the stored ones on it that hold no other trip's start, so an older one cannot come back when a
+    // A new answer for one drive replaces the stored ones on it that hold no other trip (VEH-03 a), so an older one cannot come back when a
     // later run moves or splits the drive (issue #434). One that also covers another trip stays for it, even while that trip is no drive.
     const moves = readItems(work).filter((it): it is Trip => it.kind === 'trip' && it.mode !== 'walk');
     for (const a of tripPuts) {
@@ -508,7 +508,7 @@ export async function applyAnswer(
       const own = answerKey('tripVehicles', a);
       for (const s of rows) {
         const v = s.value as TripVehicleAnswer;
-        if (s.key !== own && v.start < a.end && v.end > a.start && !moves.some((t) => t.start !== a.start && v.start <= t.start && t.start <= v.end)) superseded.push(s.key);
+        if (s.key !== own && v.start < a.end && v.end > a.start && !moves.some((t) => (t.start !== a.start || t.end !== a.end) && holds(v, t))) superseded.push(s.key);
       }
     }
   }

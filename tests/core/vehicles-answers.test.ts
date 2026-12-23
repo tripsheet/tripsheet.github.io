@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { ClockPeriod } from '../../src/core/dashcam';
 import {
-  ASSUMED_CAR, assignVehicles, drivesKeepingAnswer, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
+  ASSUMED_CAR, assignParts, assignVehicles, piecesOf, drivesKeepingAnswer, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
 } from '../../src/core/vehicles';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 
@@ -46,13 +46,52 @@ describe('VEH-03 a: veh-answer-matching', () => {
   // Two vehicles in use on every date and no default: every drive asks "Which vehicle?".
   const v: VehicleInput = { vehicles: [car('a'), car('b')], periods: [period('p1', 'a', '2026-03-01', null), period('p2', 'b', '2026-03-01', null)], defaults: [] };
   const items = timeline(['2026-03-05T15:00:00Z', '2026-03-05T17:00:00Z', '2026-03-05T19:00:00Z']);
-  it('the latest answer wins on the overlap; the start on the range edge matches; the answer replaces the question', () => {
-    const r = run(items, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T19:00:00Z', 'a'), ans('2026-03-05T17:00:00Z', '2026-03-05T19:00:00Z', 'b')]);
+  it('the latest answer wins on the overlap; a drive starting with the range matches; the answer replaces the question', () => {
+    const r = run(items, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T19:10:00Z', 'a'), ans('2026-03-05T17:00:00Z', '2026-03-05T19:10:00Z', 'b')]);
     const t = trips(r.items);
     expect(t.map((x) => x.vehicle?.value)).toEqual(['a', 'b', 'b']);
     expect(t.every((x) => x.reviews.length === 0 && x.vehicle!.confidence === 1)).toBe(true);
     expect(t[0]!.vehicle!.evidence.map((e) => [e.rule, e.note])).toEqual([['VEH-03', 'your answer: Car a'], ['VEH-03', 'without your answer: a question']]);
     expect(trips(assignVehicles(items, v, ctx()).items)[0]!.reviews).toHaveLength(1);
+  });
+  it('an answer for one drive says nothing about a drive that starts where it ends (issue #436)', () => {
+    const touching = [stop(0, 1000), trip(1000, 2000), stop(2000, 2000), trip(2000, 3000), stop(3000, 4000)];
+    const both: VehicleInput = { ...v, periods: v.periods.map((p) => ({ ...p, first: '1960-01-01' })) };
+    for (const vehicle of ['taxi', 'a']) {
+      const t = trips(run(touching, both, [{ start: 1000, end: 2000, vehicle }]).items);
+      expect(t[0]!.reviews).toEqual([]);
+      expect(t[1]).toMatchObject({ mode: 'drive', vehicle: null, reviews: [{ rule: 'VEH-03', key: { start: 2000, end: 3000 } }] });
+    }
+    // The whole drive's answer, given before it was split, holds both parts.
+    expect(trips(run(touching, both, [{ start: 1000, end: 3000, vehicle: 'taxi' }]).items).map((t) => t.mode)).toEqual(['taxi', 'taxi']);
+    // An answer that holds no drive's start any more is shown as lost.
+    expect(run([stop(0, 2000), trip(2000, 3000), stop(3000, 4000)], both, [{ start: 1000, end: 2000, vehicle: 'taxi' }]).reviews).toHaveLength(1);
+  });
+  it('a drive of no duration keeps apart from the drives it touches, and one question about several drives holds it (issue #436)', () => {
+    const at = [stop(0, 1000), trip(1000, 2000), stop(2000, 2000), trip(2000, 2000), stop(2000, 2000), trip(2000, 3000), stop(3000, 4000)];
+    const taxis = (start: number, end: number): number[] => trips(run(at, v, [{ start, end, vehicle: 'taxi' }]).items).flatMap((t, i) => (t.mode === 'taxi' ? [i] : []));
+    expect([taxis(1000, 2000), taxis(2000, 2000), taxis(2000, 3000), taxis(1000, 3000)]).toEqual([[0], [1], [2], [0, 1, 2]]);
+    // VEH-04 b asks once; its answer must hold every drive it asks about, also one of no duration at either end.
+    const none: VehicleInput = { vehicles: [car('a'), car('b')], periods: [], defaults: [] };
+    for (const list of [at.slice(0, 5), at.slice(2)]) {
+      const key = run(list, none, []).reviews[0]!.key;
+      const r = run(list, none, [{ ...key, vehicle: 'taxi' }]);
+      expect(trips(r.items).map((t) => t.mode)).toEqual(['taxi', 'taxi']);
+      expect(r.reviews).toEqual([]);
+      expect(trips(run(at, none, [{ ...key, vehicle: 'taxi' }]).items).filter((t) => t.mode === 'taxi')).toHaveLength(2);
+    }
+  });
+  it('vehicles set again on the parts of one drive leave the questions about other split drives as they were (issue #436)', () => {
+    const point = (t: number): Item => stop(t, t);
+    const before = [stop(0, 10), trip(10, 30), stop(30, 40), trip(40, 60), stop(60, 70)];
+    const placed = [before[0]!, trip(10, 20, { mode: 'taxi' }), point(20), trip(20, 30, { mode: 'taxi' }), before[2]!, trip(40, 50, { offerAt: 40 }), point(50), trip(50, 60), before[4]!];
+    const pieces = piecesOf(placed, before);
+    expect(pieces.map((p) => p.length)).toEqual([1, 3, 1, 3, 1]);
+    let seen: Item[] = [];
+    const r = assignParts(before, pieces, new Set([before[3]!]), (on) => { seen = on; return { items: on.map((i) => (i.kind === 'trip' ? { ...i, mode: 'other', offerAt: null } : i)), reviews: [] }; });
+    expect(shape(seen)).toEqual(shape([before[0]!, before[1]!, before[2]!, ...placed.slice(5)]));
+    expect(shape(r.items)).toEqual(shape(placed));
+    expect(trips(r.items).map((t) => [t.mode, t.offerAt])).toEqual([['taxi', null], ['taxi', null], ['other', 40], ['other', null]]);
   });
   it('D-107 (8): an answer for many drives leaves a drive with its own answer alone, in either order (issue #434)', () => {
     const t = trips(items);
