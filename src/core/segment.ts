@@ -499,32 +499,31 @@ function edgeDrive({ D, myRuns }: RangeRuns, a: TimeRange): { left: { to: number
 }
 
 /**
- * SEG-12 (D-90, issue #349): the answers that differ about two overlapping drives, one of which straddles an edge of dashcam
- * time: neither applies. A drive has no time where the camera decides without it: past the first run it reaches, before the
- * last one, and in the up to 3 min that SEG-13 b cuts off. A drive that joins a run and straddles no edge is that run's.
+ * SEG-12 (D-90, issues #349, #355): the answers that differ about two overlapping drives, one of which has time outside
+ * dashcam time: neither applies. A drive has no time where the camera decides without it: past the first run it reaches, before
+ * the last one, and in the up to 3 min that SEG-13 b cuts off. A drive inside dashcam time that joins a run is that run's.
  */
-function edgeDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRange; answer: DriveAnswer }[]): Set<DriveAnswer> {
+function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRange; answer: DriveAnswer }[]): Set<DriveAnswer> {
   const timed = drives.flatMap(({ a, answer }) => {
-    let edge = false;
+    const inside = ranges.some(({ D }) => a.start >= D.start && a.end <= D.end);
     let time: TimeRange[] = [{ start: a.start, end: a.end }];
     for (const r of ranges) {
       const { D } = r;
       if (a.end <= D.start || a.start >= D.end || (a.start >= D.start && a.end <= D.end)) continue;
       const { left, right } = edgeDrive(r, a);
-      if (left || right) edge = true;
       const s = a.start < D.start ? (left?.cuts ? left.to : D.start) : a.start;
       const e = a.end > D.end ? (right?.cuts ? right.from : D.end) : a.end;
       if (e > s) time = time.flatMap((t) => [{ start: t.start, end: Math.min(t.end, s) }, { start: Math.max(t.start, e), end: t.end }].filter((x) => x.end > x.start));
     }
-    if (!edge && ranges.some(({ myRuns }) => myRuns.some((r) => a.start < r.end && a.end > r.start))) return [];
-    return [{ answer, edge, time }];
+    if (inside && ranges.some(({ myRuns }) => myRuns.some((r) => a.start < r.end && a.end > r.start))) return [];
+    return [{ answer, inside, time }];
   });
   const out = new Set<DriveAnswer>();
   // Until nothing is added: a disputed answer settles nothing about a third drive either, so that pair is asked about too.
   for (let size = -1; size !== out.size; ) {
     size = out.size;
     for (const x of timed) for (const y of timed) {
-      if (!(x.edge || out.has(x.answer)) || x.answer.answer === y.answer.answer) continue;
+      if ((x.inside && !out.has(x.answer)) || x.answer.answer === y.answer.answer) continue;
       if (x.time.some((s) => y.time.some((t) => s.start < t.end && s.end > t.start))) out.add(x.answer).add(y.answer);
     }
   }
@@ -587,7 +586,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     return { D, myRuns };
   });
   // SEG-12 (D-90): the answers that apply to nothing, because an overlapping drive has a different one; each range adds its own below.
-  const disputed = edgeDisputes(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }));
+  const disputed = outsideDisputes(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }));
   const isDisputed = (a: TimeRange): boolean => { const d = answerFor(a); return d !== undefined && disputed.has(d); };
   const asked = new Set<DriveAnswer>(); // a disputed answer is asked about once
 
@@ -991,7 +990,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   });
   if (ahead.length === 0) rangesOut.push({ start: lo, end: hi, left: 'data', right: 'data' });
   else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
-  // D-90 (issue #349): outside the camera's record a drive with a disputed answer waits, so nothing else fills its time with miles.
+  // D-90 (issues #349, #355): outside the camera's record a drive with a disputed answer waits, so nothing else fills its time with miles.
   const disputedDrives = new Set(driveActs.filter(({ a }) => isDisputed(a)).map(({ idx }) => idx));
   for (const r of rangesOut) {
     const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives }, ctx);
