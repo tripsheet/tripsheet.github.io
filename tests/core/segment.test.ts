@@ -333,7 +333,7 @@ describe('rule details', () => {
     // Answered own car: absorbed as before, its miles in the next drive. Taxi: they carry nowhere.
     const answered = (answer: 'own_car' | 'taxi') => counted({ drives: [{ start: 10, end: 14.5, answer }] });
     expect(answered('own_car')).toEqual([[null, 5450, 450, '']]);
-    // The next drive is then measured from the stop's position, 5430 m by the straight line, so DIST-04 asks (D-104).
+    // The taxi ride did not move the car: the next drive is measured from the stop's position, 5430 m by the straight line, so DIST-04 asks (D-104, D-105).
     expect(answered('taxi')).toEqual([[null, 5430, 0, 'DIST-04']]);
     // An unsplit drive under 20 m carries no meters (SEG-04 a): still noise, with no question.
     expect(trips(run('SEG-05-short-movement', 'noise waiting for the SEG-12 answer (issue #323)')).map((t) => [t.awaiting, t.carryInMeters])).toEqual([[null, 0]]);
