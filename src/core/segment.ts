@@ -578,6 +578,7 @@ function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: Tim
     if (halt?.moved) moves.add(x.answer).add(y.answer); // D-99: both answers are about the move
     out.add(x.answer); onRun.add(y.answer);
     if (!((where.get(y.answer) ?? Infinity) <= at)) where.set(y.answer, at);
+    if (halt?.moved && !((where.get(x.answer) ?? Infinity) <= at)) where.set(x.answer, at); // D-99: both items on the stop where the move starts
     if (x.overRun) bothOnRun.add(y.answer);
   }
   // Until nothing is added: a disputed answer settles nothing about a third drive either, so that pair is asked about too.
@@ -950,7 +951,8 @@ export function buildTimeline(input: BuildInput): Timeline {
         const sil = overRun ? sils.map(({ s }) => s).find((s) => opens(s, a)) : silenceOf(a);
         if (overRun && !(sil && differs)) continue;
         if (differs) {
-          if (!asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, moves.has(given) || (sil && carMoved(sil) && a.start >= sil.start && a.end <= sil.end) ? 'moved' : 'standing') });
+          // D-99: an answer about a move is asked where the move starts, below.
+          if (!moves.has(given) && !asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, (sil && carMoved(sil) && a.start >= sil.start && a.end <= sil.end) ? 'moved' : 'standing') });
           continue;
         }
         if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b); a disputed answer above is asked about all the same

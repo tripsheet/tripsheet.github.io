@@ -1139,6 +1139,7 @@ describe('rule details', () => {
     expect(trips(items(inMove))[1]!.reviews.map((r) => r.rule)).toEqual(['DIST-06']);
     expect(asked(inMove).filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort()).toEqual(['own_car', 'taxi']);
     expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('standing')))).toEqual([false, false]);
+    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, i.start]))).toEqual([['stop', at(20)], ['stop', at(20)]]);
     const intoRun = run('SEG-12-standing-drive', 'own car in a moved silence under a longer taxi into a run (issue #393)');
     expect(trips(intoRun).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000)])).toEqual([['drive', at(20), at(40), 3], ['taxi', at(40), at(60), null]]);
     // An own-car drive anywhere inside the move, not only one that spans it, is about the move.
