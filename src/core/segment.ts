@@ -778,10 +778,12 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (p.google) {
           const { silences: moved, answered, standing } = p.google;
           const first = moved[0], last = moved.at(-1);
+          // SEG-12 c (issue #344): over recorded standing only an answer makes a drive. One with no answer is built only where it reaches a moved silence of this stretch (SEG-13 c).
+          const leftOut = new Set(driveActs.filter(({ a }) => !answerFor(a) && !moved.some((s) => a.start < s.end && a.end > s.start && !cutOff(s, a))).map(({ idx }) => idx));
           const google = (c: GoogleCtx): WItem[] => {
             const items = buildGoogleRange({
               start: p.start, end: p.end, left: 'seam', right: 'seam', leftClosed: first ? !first.open[0] : false, rightClosed: last ? !last.open[1] : false,
-              awaiting: new Set<number>(), kept: new Set(answered),
+              awaiting: new Set<number>(), kept: new Set(answered), leftOut,
               // SEG-13 b (D-43): in a silence where the car moved, a Google stop reaching its right side from afar is cut.
               ...(last ? { rightFix: fx[Math.min(D.last, idxAtOrAfter(p.end))]! } : {}),
             }, c);

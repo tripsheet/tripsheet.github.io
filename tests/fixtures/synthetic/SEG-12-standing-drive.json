@@ -96,6 +96,314 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "two overlapping drives, no answer (issue #344)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "two overlapping drives, the inner one answered taxi (issue #344)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "two overlapping drives, the inner one answered other (issue #344)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "two overlapping drives, the inner one answered own car (issue #344)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "a drive with no answer into a moved silence overlaps a taxi over standing (issue #344)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 15,
+     "end": 25,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "drive": [
+      15,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "own car into a moved silence, a drive with no answer reaches 2 min further in (issue #344)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 31,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      8,
+      32
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ],
+     "points": false
+    },
+    {
+     "drive": [
+      12,
+      31
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "REV-07"
+   ]
   }
  ]
 }
