@@ -403,6 +403,17 @@ describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split a
       }
     }
   });
+  it('each part follows its own answer beside a wider one, in either order', () => {
+    for (const [part, wide, want] of [
+      [answer(30, 40, 'b'), 'taxi', ['b', 'taxi']], [answer(40, 50, 'a'), 'taxi', ['taxi', 'a']], [answer(40, 50, 'taxi'), 'b', ['b', 'taxi']],
+    ] as const) {
+      for (const list of [[part, answer(20, 55, wide)], [answer(20, 55, wide), part]]) {
+        const r = go(list);
+        expect(parts(r)).toEqual([[at(30), at(40), want[0]], [at(40), at(50), want[1]]]);
+        expect(r.vehicleReviews).toEqual([]);
+      }
+    }
+  });
   it('a split across midnight changes no vehicle when no answer is about one part (D-45 (3))', () => {
     // Local midnight falls inside the drive, at 08:35 UTC, before the offer.
     const zone = '+15:25';

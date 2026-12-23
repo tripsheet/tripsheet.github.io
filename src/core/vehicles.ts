@@ -469,17 +469,30 @@ const endsInside = (a: Range, t: Range): boolean => holds(a, t) && a.end < t.end
 /** VEH-03 (a): the answer starts or ends inside the drive, so it may be about one part of it. */
 export const partOnly = (a: Range, t: Range): boolean => endsInside(a, t) || (t.start < a.start && a.start < t.end);
 
-/**
- * EVT-08, VEH-03 (issue #436): the items after offer points were placed, with the trips as they were before `assignVehicles`, so that
- * it can run on the parts of a split drive. `before` are the items it first ran on; only a drive with no review is ever split.
- */
-export function unassigned(placed: readonly Item[], before: readonly Item[]): Item[] {
-  const whole = new Map(before.flatMap((it) => (it.kind === 'trip' ? [[`${it.start}/${it.end}`, it] as const] : [])));
-  return placed.map((it) => {
-    if (it.kind !== 'trip') return it;
-    const was = whole.get(`${it.start}/${it.end}`);
-    return was !== undefined ? { ...was, offerAt: it.offerAt } : { ...it, vehicle: null, evidence: it.evidence.filter((e) => e.rule !== 'VEH-04') };
+/** EVT-08: for each item of `before`, the items it became when offer points were placed: itself, or the parts of a split drive and the points between them. */
+export function piecesOf(placed: readonly Item[], before: readonly Item[]): Item[][] {
+  let k = 0;
+  return before.map((it) => {
+    const out = [placed[k++]!];
+    while (out.at(-1)!.end < it.end) out.push(placed[k++]!, placed[k++]!);
+    return out;
   });
+}
+/**
+ * VEH-03 (a), EVT-08 (issue #436): the items after offer points were placed, with the vehicles set by `assign` on the parts of the
+ * drives in `split` and on every other drive whole. `before` are the items without vehicles, `pieces` what each became. A drive
+ * split with no answer about one part keeps in its parts what it got as a whole.
+ */
+export function assignParts(before: readonly Item[], pieces: readonly Item[][], split: ReadonlySet<Item>, assign: (items: Item[]) => { items: Item[]; reviews: Review[] }): { items: Item[]; reviews: Review[] } {
+  const r = assign(before.flatMap((it, i) => (split.has(it) ? pieces[i]! : [it])));
+  let k = 0;
+  const items = pieces.flatMap((p, i) => {
+    const cut = split.has(before[i]!);
+    const mine = r.items.slice(k, k += cut ? p.length : 1);
+    if (!cut && p.length > 1) return p;
+    return mine.map((it, x): Item => { const at = p[x]!; return it.kind === 'trip' && at.kind === 'trip' ? { ...it, offerAt: at.offerAt } : at; });
+  });
+  return { items, reviews: r.reviews };
 }
 
 /** REV-07 (c): the fact keys of the camera files a trip's dashcam parts read. */

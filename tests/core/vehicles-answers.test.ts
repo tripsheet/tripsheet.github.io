@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { ClockPeriod } from '../../src/core/dashcam';
 import {
-  ASSUMED_CAR, assignVehicles, drivesKeepingAnswer, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
+  ASSUMED_CAR, assignParts, assignVehicles, piecesOf, drivesKeepingAnswer, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
 } from '../../src/core/vehicles';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 
@@ -80,6 +80,18 @@ describe('VEH-03 a: veh-answer-matching', () => {
       expect(r.reviews).toEqual([]);
       expect(trips(run(at, none, [{ ...key, vehicle: 'taxi' }]).items).filter((t) => t.mode === 'taxi')).toHaveLength(2);
     }
+  });
+  it('vehicles set again on the parts of one drive leave the questions about other split drives as they were (issue #436)', () => {
+    const point = (t: number): Item => stop(t, t);
+    const before = [stop(0, 10), trip(10, 30), stop(30, 40), trip(40, 60), stop(60, 70)];
+    const placed = [before[0]!, trip(10, 20, { mode: 'taxi' }), point(20), trip(20, 30, { mode: 'taxi' }), before[2]!, trip(40, 50, { offerAt: 40 }), point(50), trip(50, 60), before[4]!];
+    const pieces = piecesOf(placed, before);
+    expect(pieces.map((p) => p.length)).toEqual([1, 3, 1, 3, 1]);
+    let seen: Item[] = [];
+    const r = assignParts(before, pieces, new Set([before[3]!]), (on) => { seen = on; return { items: on.map((i) => (i.kind === 'trip' ? { ...i, mode: 'other', offerAt: null } : i)), reviews: [] }; });
+    expect(shape(seen)).toEqual(shape([before[0]!, before[1]!, before[2]!, ...placed.slice(5)]));
+    expect(shape(r.items)).toEqual(shape(placed));
+    expect(trips(r.items).map((t) => [t.mode, t.offerAt])).toEqual([['taxi', null], ['taxi', null], ['other', 40], ['other', null]]);
   });
   it('D-107 (8): an answer for many drives leaves a drive with its own answer alone, in either order (issue #434)', () => {
     const t = trips(items);
