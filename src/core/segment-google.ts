@@ -93,6 +93,8 @@ export interface RangeSpec {
   leftClosed: boolean; rightClosed: boolean;
   /** SEG-12 a: activities (by index) whose drive waits for an answer. */
   awaiting: ReadonlySet<number>;
+  /** SEG-12 (D-90, issue #349): activities (by index) whose answer an overlapping drive's answer disputes: the drive waits as if not answered; the build asks. */
+  disputed?: ReadonlySet<number>;
   /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
   kept?: ReadonlySet<number>;
   /** SEG-12 b, c (issue #344): drives (by index) that are not built in this range: the car stood by the camera's fixes and the user has not said they happened. */
@@ -627,12 +629,14 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (drive && spec.leftClosed && a.start < rs && a.end <= rs + CUT_MS) return;
     if (drive && spec.rightClosed && a.end > re && a.start >= re - CUT_MS) return;
     const whole = s === a.start && e === a.end;
-    const ans = drive ? answerFor(a) : undefined;
+    const disputed = drive && spec.disputed?.has(idx) === true;
+    const ans = drive && !disputed ? answerFor(a) : undefined;
     const mode: WTrip['mode'] = ans ? (ans.answer === 'own_car' ? 'drive' : ans.answer) : modeOf(a.mode);
     const c: ActC = {
       kind: 'act', idx, start: s, end: e, from: a.from, to: a.to, mode, noMode: a.mode === null, lost: false,
       meters: whole ? googleMeters(a, facts.points, a.from, a.to) : null,
-      prio: drive ? 3 : 1, awaiting: drive && spec.awaiting.has(idx) && !ans, ownCar: ans?.answer === 'own_car',
+      // A disputed drive (D-90) never hides another drive over the same time.
+      prio: disputed ? 2.5 : drive ? 3 : 1, awaiting: disputed || (drive && spec.awaiting.has(idx) && !ans), ownCar: ans?.answer === 'own_car',
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);
@@ -702,7 +706,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     }
     const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
-    if (c.awaiting) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: c.start, end: c.end } });
+    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: c.start, end: c.end } });
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
       if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting) {

@@ -470,6 +470,63 @@ function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; ove
   return { ranges: kept, overlaps };
 }
 
+/** SEG-12 (D-90): the item about one of two answers that differ on overlapping drives. */
+const disputeReview = (given: DriveAnswer, standing: boolean): Review => ({
+  rule: 'SEG-12', question: `Your answers about two Google drives at the same time differ${standing ? ', and the camera saw the car standing' : ''}. Neither drive counts until the answers agree. Which one is right? If the answer below is the wrong one, change it or undo it here.`,
+  key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given },
+});
+
+/** A dashcam range with its runs, clipped to it. */
+interface RangeRuns { D: DashRange; myRuns: (Run & { extStart: number; extEnd: number })[] }
+
+/**
+ * SEG-12 a, SEG-13 b: what a Google drive that straddles an edge of dashcam time takes there. `to` (`from`): how far into the
+ * range it reaches, up to the first (from the last) run; `asks`: over 3 min of recorded standing; `cuts`: the drive has that
+ * time, because it asks or reaches the run. Null where the drive does not straddle that edge or a run lies on it.
+ */
+function edgeDrive({ D, myRuns }: RangeRuns, a: TimeRange): { left: { to: number; asks: boolean; cuts: boolean } | null; right: { from: number; asks: boolean; cuts: boolean } | null } {
+  const first = myRuns[0], last = myRuns[myRuns.length - 1];
+  let left = null, right = null;
+  if (a.start < D.start && a.end > D.start && !(first && first.start <= D.start)) {
+    const to = Math.min(a.end, first?.start ?? D.end), asks = to - D.start > CUT_MS;
+    left = { to, asks, cuts: asks || (first !== undefined && a.end > first.start) };
+  }
+  if (a.start < D.end && a.end > D.end && !(last && last.end >= D.end)) {
+    const from = Math.max(a.start, last?.end ?? D.start), asks = D.end - from > CUT_MS;
+    right = { from, asks, cuts: asks || (last !== undefined && a.start < last.end) };
+  }
+  return { left, right };
+}
+
+/**
+ * SEG-12 (D-90, issue #349): the answers that differ about two overlapping drives, one of which straddles an edge of dashcam
+ * time: neither applies. A drive has no time where the camera decides without it: past the first run it reaches, before the
+ * last one, and in the up to 3 min that SEG-13 b cuts off. A drive that joins a run and straddles no edge is that run's.
+ */
+function edgeDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRange; answer: DriveAnswer }[]): Set<DriveAnswer> {
+  const timed = drives.flatMap(({ a, answer }) => {
+    let edge = false;
+    let time: TimeRange[] = [{ start: a.start, end: a.end }];
+    for (const r of ranges) {
+      const { D } = r;
+      if (a.end <= D.start || a.start >= D.end || (a.start >= D.start && a.end <= D.end)) continue;
+      const { left, right } = edgeDrive(r, a);
+      if (left?.cuts || right?.cuts) edge = true;
+      const s = a.start < D.start ? (left?.cuts ? left.to : D.start) : a.start;
+      const e = a.end > D.end ? (right?.cuts ? right.from : D.end) : a.end;
+      if (e > s) time = time.flatMap((t) => [{ start: t.start, end: Math.min(t.end, s) }, { start: Math.max(t.start, e), end: t.end }].filter((x) => x.end > x.start));
+    }
+    if (!edge && ranges.some(({ myRuns }) => myRuns.some((r) => a.start < r.end && a.end > r.start))) return [];
+    return [{ answer, edge, time }];
+  });
+  const out = new Set<DriveAnswer>();
+  for (const x of timed) for (const y of timed) {
+    if (!x.edge || x.answer.answer === y.answer.answer) continue;
+    if (x.time.some((s) => y.time.some((t) => s.start < t.end && s.end > t.start))) out.add(x.answer).add(y.answer);
+  }
+  return out;
+}
+
 interface Block { kind: 'dash' | 'outside' | 'silence' | 'answered'; start: number; end: number; items: WItem[]; silence?: Silence; /** SRC-07 (issue #322): a silence's items built as if no file question were open; absent when none reaches it. */ settled?: WItem[] }
 
 const isDriveTrip = (i: WItem): i is WTrip => i.kind === 'trip' && i.mode === 'drive';
@@ -509,7 +566,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const answeredRuns: { trip: WTrip; answer: DriveAnswer; facts: string[] }[] = [];
   const trafficTrips: WTrip[] = []; // SEG-11 c: halts taken as traffic, part of the drive around them
 
-  for (const D of ranges) {
+  const rangeRuns = ranges.map((D): RangeRuns => {
     const fx = periods[D.period]!.fixes;
     // A run that straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
     // SEG-11 (issue #80): a clipped run is checked again against the run minimum; a shorter piece stays in the halt.
@@ -523,28 +580,25 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (meters < RUN_MIN_METERS) return [];
       return [{ ...r, first, last, start, end, meters, edge: false, orderStops: false, extStart: start, extEnd: end }];
     });
+    return { D, myRuns };
+  });
+  // SEG-12 (D-90): the answers that apply to nothing, because an overlapping drive has a different one; each range adds its own below.
+  const disputed = edgeDisputes(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }));
+  const isDisputed = (a: TimeRange): boolean => { const d = answerFor(a); return d !== undefined && disputed.has(d); };
+  const asked = new Set<DriveAnswer>(); // a disputed answer is asked about once
+
+  for (const { D, myRuns } of rangeRuns) {
+    const fx = periods[D.period]!.fixes;
     // SEG-12 a, SEG-13 b at the edges of dashcam time: a Google drive that straddles an edge.
     let lo2 = D.start, hi2 = D.end;
     const leftOpen = myRuns.length > 0 && myRuns[0]!.start <= D.start;
-    const rightOpen = myRuns.length > 0 && myRuns[myRuns.length - 1]!.end >= D.end;
-    const firstRun = myRuns[0], lastRun = myRuns[myRuns.length - 1];
     const touched: number[] = [];
     for (const { a, idx } of driveActs) {
-      if (a.start < D.start && a.end > D.start && !leftOpen) {
-        // The drive's overhang on recorded standing, up to the first run (SEG-13 b, SEG-12 a).
-        const stop = Math.min(a.end, firstRun?.start ?? D.end);
-        const over = stop - D.start;
-        const reaches = firstRun !== undefined && a.end > firstRun.start;
-        if (reaches || over > CUT_MS) lo2 = Math.max(lo2, stop);
-        if (over > CUT_MS) { if (seg12Asks(a.start)) awaiting.add(idx); touched.push(idx); } // SEG-12 (a): the period gate
-      }
-      if (a.start < D.end && a.end > D.end && !rightOpen) {
-        const from = Math.max(a.start, lastRun?.end ?? D.start);
-        const over = D.end - from;
-        const reaches = lastRun !== undefined && a.start < lastRun.end;
-        if (reaches || over > CUT_MS) hi2 = Math.min(hi2, from);
-        if (over > CUT_MS) { if (seg12Asks(a.start)) awaiting.add(idx); touched.push(idx); } // SEG-12 (a): the period gate
-      }
+      if (isDisputed(a)) continue; // D-90 (issue #349): the camera's record stays as it is
+      const { left, right } = edgeDrive({ D, myRuns }, a);
+      if (left?.cuts) lo2 = Math.max(lo2, left.to);
+      if (right?.cuts) hi2 = Math.min(hi2, right.from);
+      for (const side of [left, right]) if (side?.asks) { if (seg12Asks(a.start)) awaiting.add(idx); touched.push(idx); } // SEG-12 (a): the period gate
     }
     if (hi2 < lo2) hi2 = lo2;
     // SEG-13 b (D-43): the dashcam fix where dashcam time starts open (a run starts there: the camera starts up) for the Google stop before it.
@@ -596,7 +650,6 @@ export function buildTimeline(input: BuildInput): Timeline {
     });
     // SEG-12 (D-90, issue #345): the answers of two overlapping drives differ over time the car stood by the camera: neither
     // applies, and each is asked about. A silence that decides both drives (SEG-13) keeps doing so: the car moved across it, or no answer opens it.
-    const disputed = new Set<DriveAnswer>();
     const allSils = haltSils.flat().map(({ s }) => s);
     const standing = driveActs.filter(({ a }) => a.start >= D.start && a.end <= D.end && !live.some((r) => a.start < r.end && a.end > r.start))
       .flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; });
@@ -656,8 +709,8 @@ export function buildTimeline(input: BuildInput): Timeline {
     halts.forEach((h, hi3) => {
       for (const { s } of haltSils[hi3]!) {
         if (s.verdict !== 'not_moved') continue;
-        if (s.open[0] && h.prev) for (const { a } of driveActs) if (a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
-        if (s.open[1] && h.next) for (const { a } of driveActs) if (a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
+        if (s.open[0] && h.prev) for (const { a } of driveActs) if (!isDisputed(a) && a.start < h.prev.end && a.end > h.prev.start && a.end > s.start) h.prev.extEnd = Math.max(h.prev.extEnd, Math.min(a.end, s.end));
+        if (s.open[1] && h.next) for (const { a } of driveActs) if (!isDisputed(a) && a.end > h.next.start && a.start < h.next.end && a.start < s.end) h.next.extStart = Math.min(h.next.extStart, Math.max(a.start, s.start, departures.get(s)?.at ?? s.start));
         // SEG-13 b on both sides: edge drives that meet or cross make both runs and the silence one trip.
         if (h.prev && h.next && h.prev.extEnd >= h.next.extStart) h.next.extStart = h.prev.extEnd;
       }
@@ -678,7 +731,7 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
       // SEG-12, REV-07 (c) (design 0019 Q2): a taxi or other answer whose drive this run overlaps by more than 2 min; applied below.
-      const told = answers.drives.filter((d) => d.answer !== 'own_car' && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
+      const told = answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && Math.min(d.end, r.end) - Math.max(d.start, r.start) > ANSWER_TOLERANCE_MS).at(-1);
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
@@ -732,7 +785,6 @@ export function buildTimeline(input: BuildInput): Timeline {
       interface GPiece { start: number; end: number; silences: Silence[]; answered: number[]; standing: { idx: number; answer: DriveAnswer; facts: string[] }[] }
       let gPieces: GPiece[] = [];
       const taken: TimeRange[] = []; // the answered drives already in a stretch
-      const asked = new Set<DriveAnswer>(); // D-90: a disputed answer is asked about once
       // SEG-13 e: a Google stretch of a moved silence starts at the departure, not at the silence's start.
       for (const { s } of sils) if (s.verdict === 'moved') gPieces.push({ start: departures.get(s)?.at ?? s.start, end: s.end, silences: [s], answered: [], standing: [] });
       for (const { a, idx } of driveActs) {
@@ -741,8 +793,7 @@ export function buildTimeline(input: BuildInput): Timeline {
         const sil = silenceOf(a);
         const given = answerFor(a);
         if (given && disputed.has(given)) {
-          if (!asked.has(given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: { rule: 'SEG-12', question: 'Your answers about two Google drives at the same time differ, and the camera saw the car standing. Neither drive counts until the answers agree. Which one is right? If the answer below is the wrong one, change it or undo it here.', key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given } } });
-          asked.add(given);
+          if (!asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, true) });
           continue;
         }
         if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b); a disputed answer above is asked about all the same
@@ -909,6 +960,7 @@ export function buildTimeline(input: BuildInput): Timeline {
           const target = stopAt(q.at);
           target.confidence = Math.min(target.confidence, REVIEW_CONFIDENCE);
           target.reviews.push(q.review);
+          if (q.review.about?.kind === 'drives') asked.add(q.review.about.value);
         }
         blocks.push({ kind: 'dash', start: p.start, end: p.end, items });
         firstPiece = false;
@@ -935,8 +987,10 @@ export function buildTimeline(input: BuildInput): Timeline {
   });
   if (ahead.length === 0) rangesOut.push({ start: lo, end: hi, left: 'data', right: 'data' });
   else if (hi > cursor) rangesOut.push({ start: cursor, end: hi, left: 'seam', right: 'data' });
+  // D-90 (issue #349): outside the camera's record a drive with a disputed answer waits, so nothing else fills its time with miles.
+  const disputedDrives = new Set(driveActs.filter(({ a }) => isDisputed(a)).map(({ idx }) => idx));
   for (const r of rangesOut) {
-    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting }, ctx);
+    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives }, ctx);
     for (const it of items) {
       if (it.kind !== 'trip') continue;
       for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
@@ -980,6 +1034,19 @@ export function buildTimeline(input: BuildInput): Timeline {
   const taps = [...(answers.taps ?? [])].sort((a, b) => a.time - b.time);
   const eventCtx: EventCtx = { ...ctx, periods, taps, storeOf: new Map(orders.map((o) => [o.id, o.store])) };
   const out = stitch(all, eventCtx);
+  // D-90 (issue #349): a disputed answer no halt asked about is asked on its waiting trip, else on the camera's stop or another waiting trip over it, else on the nearest stop (never on a trip that counts).
+  for (const given of disputed) {
+    if (asked.has(given)) continue;
+    const stops = out.filter((it): it is WStop => it.kind === 'stop');
+    const away = (it: WStop): number => Math.max(0, it.start - given.end, given.start - it.end);
+    const on = out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && it.activities.some((i) => answerFor(facts.activities[i]!) === given))
+      ?? stops.find((it) => it.src === 'dash' && away(it) === 0)
+      ?? out.find((it) => it.kind === 'trip' && it.awaiting === 'SEG-12' && it.start < given.end && it.end > given.start)
+      ?? stops.sort((x, y) => away(x) - away(y))[0];
+    if (!on) continue;
+    on.confidence = Math.min(on.confidence, REVIEW_CONFIDENCE);
+    on.reviews.push(disputeReview(given, false));
+  }
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, eventCtx);
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
