@@ -404,6 +404,740 @@
     "SEG-12",
     "REV-07"
    ]
+  },
+  {
+   "name": "overlapping drives, own car and taxi (issue #345)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "overlapping drives, taxi and own car (issue #345)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "overlapping drives, both own car (issue #345)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07"
+   ]
+  },
+  {
+   "name": "overlapping drives, both taxi (issue #345)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 50,
+     "answer": "taxi"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a third drive apart from the disputed two still counts (issue #345)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 15,
+     "answer": "own_car"
+    },
+    {
+     "start": 20,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 25,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      15
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      20,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      25,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "REV-07",
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "own car and taxi in a silence the car did not move across (issue #345)",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 30,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 25,
+     "end": 45,
+     "answer": "own_car"
+    },
+    {
+     "start": 30,
+     "end": 40,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      25,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "taxi and other in a silence the car did not move across (issue #345)",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 30,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 25,
+     "end": 45,
+     "answer": "taxi"
+    },
+    {
+     "start": 30,
+     "end": 40,
+     "answer": "other"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      25,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      30,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": []
+  },
+  {
+   "name": "own car into a moved silence, a taxi overlaps it over standing (issue #345)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 15,
+     "end": 25,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "taxi into a moved silence, own car overlaps it over standing (issue #345)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 20,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 12,
+     "end": 40,
+     "answer": "taxi"
+    },
+    {
+     "start": 15,
+     "end": 25,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      12,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      25
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "own car and taxi on drives a minute apart (issue #345)",
+   "car": [
+    {
+     "stand": 60
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 40,
+     "answer": "own_car"
+    },
+    {
+     "start": 21,
+     "end": 41,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      21,
+      41
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "a disputed taxi reaches far into a moved silence (issue #345)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 30,
+     "east": 2500
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 20,
+     "end": 29,
+     "answer": "other"
+    },
+    {
+     "start": 27,
+     "end": 55,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      29
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      27,
+      55
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "a drive that joined the run covers a disputed one (issue #345)",
+   "car": [
+    {
+     "drive": 20,
+     "east": 10000
+    },
+    {
+     "off": 40,
+     "east": 0
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "drives": [
+    {
+     "start": 22,
+     "end": 30,
+     "answer": "taxi"
+    },
+    {
+     "start": 28,
+     "end": 45,
+     "answer": "own_car"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      15,
+      35
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      22,
+      30
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      28,
+      45
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      5000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12",
+    "DIST-07"
+   ]
   }
  ]
 }
