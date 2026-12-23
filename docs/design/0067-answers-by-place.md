@@ -3,8 +3,8 @@
 Issue #404 (spec). Rules: SEG-12, SEG-13 (b) and (d), REV-07 (b) and (c), REV-05; new rule SEG-17.
 Decisions reviewed: D-90 to D-102. Builds on designs 0007 and 0019.
 
-**Status: proposed.** Section 8 has six questions for Kirill. RULES.md, DECISIONS.md and the code
-stay as they are until he answers.
+**Status: accepted** (Kirill, 2026-12-23, D-103): option (a) for all six questions of section 8.
+RULES.md and the code change with the four steps of section 6 (#406 to #409).
 
 ## 1. Context
 
@@ -124,7 +124,7 @@ and its facts, and refer to SEG-17 for when a taxi answer applies.
 | #356 no question under an answered edge drive | Settled by (7). In its second case the taxi answer already applies on today's code (since D-96). |
 | #400 taxi over a move between two stops | Settled by the table (Q2). |
 | #401 seconds of a taxi hold a move | Settled by (2) (Q3). The taxi answer is then only named in evidence, as own-car answers outweigh it (7). |
-| #402 the items say the move counts, but it waits | Settled: the move waits, and the text says so (Q1). If Kirill keeps D-99, the move counts and the text stays. |
+| #402 the items say the move counts, but it waits | Settled: the move waits, and the text says so (Q1). |
 | #352 a drive with miles and no time | Not settled by a principle, and the cause is not known. Re-run both days after step 3 of section 6; if the fault is still there, the issue stays open. |
 
 ## 6. Code and plan
@@ -153,7 +153,7 @@ Four PRs. Each updates RULES.md and its tests, and keeps the timeline valid (SEG
 3. **Moves.** The table's row for the move. Closes #350, #400, #401, #402; re-checks #352.
 4. **Items and text.** Principle 7 in one place; SEG-12, SEG-13 and REV-07 shortened. Closes #356.
 
-The issues for these steps are filed once Kirill has answered.
+The steps are #406, #407, #408 and #409, in this order.
 
 ## 7. What changes, and how it was checked
 
@@ -212,9 +212,9 @@ all fixture cases.
   spreads from pair to pair.
 - **"A taxi" against "another vehicle"** differ too. No miles are at stake, but the answers are asked about.
 
-## 8. Open questions
+## 8. Questions (answered by Kirill 2026-12-23: option (a) each)
 
-Each question can be answered on its own; the rest of section 3 stands whatever Kirill picks.
+Each question can be answered on its own; section 3 already holds option (a).
 
 **Q1. Answers differ and the camera shows the car moved. What counts meanwhile?**
 - **(a) Recommended:** nothing. The move, or a recorded drive that both drives reach, waits until the
