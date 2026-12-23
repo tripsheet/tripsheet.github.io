@@ -1768,6 +1768,256 @@
      "answer": "own_car"
     }
    ]
+  },
+  {
+   "name": "a taxi into the first minutes of a run and an own car drive over the rest share 2 min",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      28,
+      43.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41.5,
+      100
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 28,
+     "end": 43.5,
+     "answer": "taxi"
+    },
+    {
+     "start": 41.5,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "a taxi into the first minutes of a run and an own car drive over the rest share more than 2 min",
+   "car": [
+    {
+     "stand": 20
+    },
+    {
+     "off": 20
+    },
+    {
+     "drive": 60,
+     "east": 36000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      28,
+      43.5
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      41.4,
+      100
+     ],
+     "from": [
+      1000,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 28,
+     "end": 43.5,
+     "answer": "taxi"
+    },
+    {
+     "start": 41.4,
+     "end": 100,
+     "answer": "own_car"
+    }
+   ]
+  },
+  {
+   "name": "two taxis over a run, own car overlaps the one saved first",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 90,
+     "east": 54000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      10,
+      37
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      16200,
+      0
+     ]
+    },
+    {
+     "drive": [
+      37,
+      70
+     ],
+     "from": [
+      16200,
+      0
+     ],
+     "to": [
+      36000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      64,
+      100
+     ],
+     "from": [
+      32400,
+      0
+     ],
+     "to": [
+      54000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 37,
+     "end": 70,
+     "answer": "taxi"
+    },
+    {
+     "start": 64,
+     "end": 100,
+     "answer": "own_car"
+    },
+    {
+     "start": 10,
+     "end": 37,
+     "answer": "taxi"
+    }
+   ]
+  },
+  {
+   "name": "a taxi from before the record into a run, an overlapping own car drive over most of it",
+   "car": [
+    {
+     "drive": 90,
+     "east": 54000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      -20,
+      40
+     ],
+     "from": [
+      -9000,
+      0
+     ],
+     "to": [
+      24000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      90
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      54000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -20,
+     "end": 40,
+     "answer": "taxi"
+    },
+    {
+     "start": 10,
+     "end": 90,
+     "answer": "own_car"
+    }
+   ]
   }
  ]
 }

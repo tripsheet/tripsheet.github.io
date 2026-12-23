@@ -471,9 +471,11 @@ function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; ove
 }
 
 /** SEG-12 (D-90): the item about one of two answers that differ on overlapping drives; D-99: about a move the camera shows the car made. */
-const disputeReview = (given: DriveAnswer, camera: 'standing' | 'moved' | null): Review => ({
+const disputeReview = (given: DriveAnswer, camera: 'standing' | 'moved' | 'run' | null): Review => ({
   rule: 'SEG-12', question: camera === 'moved'
     ? 'Your answers about two Google drives at the same time differ, and the camera shows your car moved then. Until the answers agree, that move counts as your own car\'s drive. Which one is right? If the answer below is the wrong one, change it or undo it here.'
+    : camera === 'run'
+    ? 'Your answers about two Google drives at the same time differ, and the camera recorded your car driving then. Until the answers agree, the recorded drive counts no miles. Which one is right? If the answer below is the wrong one, change it or undo it here.'
     : `Your answers about two Google drives at the same time differ${camera === 'standing' ? ', and the camera saw the car standing' : ''}. Neither drive counts until the answers agree. Which one is right? If the answer below is the wrong one, change it or undo it here.`,
   key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given },
 });
@@ -843,13 +845,16 @@ export function buildTimeline(input: BuildInput): Timeline {
     };
     /**
      * Own-car answers cover more of the run, so they decide it, not this answer (D-100, issue #367). All answers of a side count together, as
-     * Google may split a drive; one with a trip outside dashcam time is weighed alone (D-95). Where this drive lies inside dashcam time and
-     * an own-car drive that reaches the run overlaps it, the run keeps this answer (D-93).
+     * Google may split a drive; one with a trip outside dashcam time is weighed alone (D-95). Where the two drives clash, neither outweighs the other.
      */
-    const outweighed = (d: DriveAnswer, r: TimeRange): boolean => {
-      const own = answers.drives.filter((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > 0);
-      return used.has(d) ? own.some((o) => shared(o, r) > shared(d, r)) : covered(r, true) > covered(r, false) && !own.some((o) => shared(o, d) > 0);
-    };
+    const outweighed = (d: DriveAnswer, r: TimeRange): boolean =>
+      !clashes(d, r) && (used.has(d) ? ownOver(r).some((o) => shared(o, r) > shared(d, r)) : covered(r, true) > covered(r, false));
+    /** The undisputed own-car answers that reach the run. */
+    const ownOver = (r: TimeRange): DriveAnswer[] => answers.drives.filter((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > 0);
+    /** D-101 (issue #397): two drives that share 2 min or less are taken as one after the other; with more, their different answers cannot both be right. */
+    const differ = (o: TimeRange, d: TimeRange): boolean => shared(o, d) > ANSWER_TOLERANCE_MS;
+    /** D-93, D-101: such an own-car drive reaches the run too, so the run keeps this answer, however much of it each covers, and both are asked about. */
+    const clashes = (d: DriveAnswer, r: TimeRange): boolean => ownOver(r).some((o) => differ(o, d));
     /**
      * The answer has time in a silence next to the run that the car moved across: SEG-13 c gives the run that move, against the answer.
      * Not where a taxi or other answer applies to the run on the silence's other side: there SEG-13 d decides the move (D-97).
@@ -860,7 +865,7 @@ export function buildTimeline(input: BuildInput): Timeline {
      * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it that no own-car answer
      * outweighs (D-100). One that also has a trip outside dashcam time must cover more than half of the run too (issue #366). Except under D-93.
      */
-    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => bothOnRun.has(d) || (!outweighed(d, r) && (!used.has(d) || 2 * shared(d, r) > r.end - r.start))).at(-1);
+    const toldOf = (r: TimeRange): DriveAnswer | undefined => about(r).filter((d) => bothOnRun.has(d) || clashes(d, r) || (!outweighed(d, r) && (!used.has(d) || 2 * shared(d, r) > r.end - r.start))).at(-1);
     const answerApplies = (r: TimeRange): boolean => toldOf(r) !== undefined;
     /** D-95 (issue #366): where no answer applies to the run, the answers that cover part of it and apply only to their time outside dashcam time. */
     const partsOf = (r: TimeRange): DriveAnswer[] => (answerApplies(r) ? [] : about(r).filter((d) => !outweighed(d, r)));
@@ -905,7 +910,11 @@ export function buildTimeline(input: BuildInput): Timeline {
       }
       if (r.orderStops) trip.evidence.push(evidence('SEG-11', 'kept whatever its length: the stops on both sides each hold an order event (D-42)'));
       const told = toldOf(r); // applied below
-      if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
+      if (told !== undefined) {
+        answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
+        // D-93, D-101: REV-07 asks about the answer that applies; the own-car answer about an overlapping drive is asked about too, once.
+        for (const o of ownOver(r)) if (about(r).some((d) => differ(o, d)) && !asked.has(o)) { asked.add(o); trip.reviews.push(disputeReview(o, 'run')); }
+      }
       for (const answer of partsOf(r)) partRuns.push({ trip, answer, facts: fixFiles(fx, r.first, r.last) });
       if (told === undefined) for (const d of about(r)) if (outweighed(d, r)) {
         trip.evidence.push(evidence('REV-07', `your answer "${d.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers less of this recorded drive than what you answered as your own car, so it is not applied to it (D-100)`));

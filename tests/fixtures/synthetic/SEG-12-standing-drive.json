@@ -3576,7 +3576,8 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "REV-07"
+    "REV-07",
+    "SEG-12"
    ]
   },
   {
