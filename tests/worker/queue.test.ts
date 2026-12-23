@@ -390,6 +390,35 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
       expect(labels()).toHaveLength(1);
     });
 
+    const noAt = (lat: number) => ({ kind: 'notHome', value: { lat, lng: -91 } });
+    const stored = () => readAnswers(vault, ['labels', 'notHome']);
+    it('issue #297: Yes then No leaves only "not my home"; the item shows it as not applied yet', async () => {
+      await send([loc01().offers[0]!]);
+      await send([loc01().offers[1]!]);
+      expect(stored()).toMatchObject([{ kind: 'notHome', value: position }]);
+      expect(loc01().answered).toMatchObject({ kind: 'notHome', pending: true });
+    });
+
+    it('issue #297: No then Yes leaves only the home label; the item shows it as not applied yet', async () => {
+      await send([loc01().offers[1]!]);
+      await send([loc01().offers[0]!]);
+      expect(stored()).toMatchObject([{ kind: 'labels', value: { center: position } }]);
+      expect(loc01().answered).toMatchObject({ kind: 'labels', pending: true });
+    });
+
+    it('issue #297: the opposite answer is replaced within 150 m only; farther homes and other labels stay (D-38)', async () => {
+      putAnswer(vault, 'labels', { id: 'st', kind: 'flex_station', name: 'Station', center: position, radius: 150 });
+      await send([home(41.0018)]); // 200 m
+      await send([home(40.9991)]); // 100 m
+      await send([noAt(41)]);
+      expect(stored().map((r) => r.kind)).toEqual(['notHome', 'labels', 'labels']);
+      expect(labels().map((r) => (r.value as { center: { lat: number } }).center.lat)).toEqual([41.0018, 41]);
+      await send([home(40.9982)]); // 200 m from the "no"
+      expect(stored().filter((r) => r.kind === 'notHome')).toHaveLength(1);
+      await send([home(40.9991)]); // 100 m from it
+      expect(stored().filter((r) => r.kind === 'notHome')).toHaveLength(0);
+    });
+
     it('a label of another kind at the same place stays', async () => {
       putAnswer(vault, 'labels', { id: 'st', kind: 'flex_station', name: 'Station', center: position, radius: 150 });
       expect(loc01().answered).toBeNull();
@@ -399,6 +428,34 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
   });
 });
 
+
+describe('FLX-02, STO-02: "Yes" and "No" of a suggested block replace each other (issue #297)', () => {
+  const flx = () => readQueue(vault, work).items.find((i) => i.rule === 'FLX-02')!;
+  const send = (put: unknown[]) => save(vault, work, 9000, newId, { computedAt: 5000, put, remove: [] });
+  const stored = () => readAnswers(vault, ['flexMarks', 'kept']);
+  beforeEach(() => { writeSynthetic(); });
+
+  it('the latest answer is the only one stored and the one the item shows, in both orders', async () => {
+    const [yes, no] = flx().offers;
+    await send([yes]);
+    await send([no]);
+    expect(stored()).toMatchObject([{ kind: 'kept', value: { rule: 'FLX-02' } }]);
+    expect(flx().answered).toMatchObject({ kind: 'kept', pending: true });
+    await send([yes]);
+    expect(stored()).toMatchObject([{ kind: 'flexMarks', value: yes!.value }]);
+    expect(flx().answered).toMatchObject({ kind: 'flexMarks', pending: true });
+  });
+
+  it('a mark of another range, and an answer of another rule with the same range, stay', async () => {
+    const [yes, no] = flx().offers;
+    const { start, end } = yes!.value as { start: number; end: number };
+    putAnswer(vault, 'flexMarks', { start: start - 3_600_000, end });
+    putAnswer(vault, 'kept', { rule: 'CAN-05', start, end });
+    await send([no]);
+    await send([yes]);
+    expect(stored().map((r) => r.kind)).toEqual(['flexMarks', 'kept', 'flexMarks']);
+  });
+});
 
 describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)', () => {
   const key = { epoch: 1_000_000, lat: 40, lng: -90 };
