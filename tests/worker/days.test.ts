@@ -524,6 +524,16 @@ describe('REV-05, REV-08: "Leave as computed" and gas answers on their rows (des
     items[4] = closing(items[4]!);
     expect(Object.keys(undoRows([kept(0)], items, 0, TZ))).toEqual(['2']);
   });
+
+  it('design 0066: a gap and a file-choice answer land on the item the run placed them on; one placed on another day, or nowhere, on no row', () => {
+    const key = { start: at(5, 9), end: at(5, 10) };
+    const gap = { kind: 'drives' as const, key: `${key.start}/${key.end}`, value: { ...key, answer: 'taxi' } };
+    const file = { kind: 'stretches' as const, key: gap.key, value: { ...key, fileId: 'f' } };
+    const rows = undoRows([gap, file], plain(), 10, TZ, [{ kind: 'drives', ...key, seq: 11 }, { kind: 'stretches', ...key, seq: 13 }]);
+    expect(rows).toEqual({ 11: [{ ...gap, day: '2026-01-05' }], 13: [{ ...file, day: '2026-01-05' }] });
+    expect(undoRows([gap, file], plain(), 10, TZ, [{ kind: 'drives', ...key, seq: 9 }, { kind: 'stretches', ...key, seq: 15 }])).toEqual({});
+    expect(undoRows([gap], plain(), 10, TZ, [{ kind: 'drives', start: key.start, end: key.end + 1, seq: 11 }])).toEqual({});
+  });
 });
 
 describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design 0050)', () => {

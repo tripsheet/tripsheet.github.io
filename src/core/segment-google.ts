@@ -1,6 +1,7 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
+import type { AnswerSpan } from './answer-rows';
 import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
@@ -67,6 +68,8 @@ export interface GoogleCtx {
   noStops: readonly NoStop[];
   /** SEG-13 d (issues #307, #311): test a drive by Google's own distance alone, to ask whether it explains the car's move. */
   byGoogleDistance?: boolean;
+  /** REV-05 (design 0066): the build adds a span wherever it applies a SEG-12 answer. */
+  answerSpans: AnswerSpan[];
 }
 /** REV-08: an answer's (or an item's) time range and position. */
 export interface KeptKey { start: number; end: number; position?: LatLng }
@@ -576,8 +579,8 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
 interface ActC {
   kind: 'act'; idx: number; start: number; end: number; from: LatLng; to: LatLng;
   mode: WTrip['mode']; noMode: boolean; lost: boolean; meters: number | null; prio: number; awaiting: boolean;
-  /** SEG-12: the user answered "my own car, camera off" for this drive. */
-  ownCar: boolean;
+  /** SEG-12: the user's answer for this drive. */
+  told: DriveAnswer | null;
 }
 interface VisC { kind: 'visit'; idx: number; start: number; end: number; pos: LatLng; prio: number }
 type Cand = ActC | VisC;
@@ -623,7 +626,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const c: ActC = {
       kind: 'act', idx, start: s, end: e, from: a.from, to: a.to, mode, noMode: a.mode === null, lost: false,
       meters: whole ? googleMeters(a, facts.points, a.from, a.to) : null,
-      prio: drive ? 3 : 1, awaiting: drive && spec.awaiting.has(idx) && !ans, ownCar: ans?.answer === 'own_car',
+      prio: drive ? 3 : 1, awaiting: drive && spec.awaiting.has(idx) && !ans, told: ans ?? null,
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);
@@ -646,7 +649,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (facts.visits.some((v) => v.start <= p.time && v.end >= q.time)) continue;
     let covered = p.time; // visits cover [p.time, covered) without a hole
     for (const v of [...facts.visits].sort((x, y) => x.start - y.start)) if (v.start <= covered && v.end > covered) covered = v.end;
-    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: covered < q.time ? 1 : 3, awaiting: false, ownCar: false });
+    cands.push({ kind: 'act', idx: -1, start: p.time, end: q.time, from: p, to: q, mode: 'drive', noMode: false, lost: true, meters: null, prio: covered < q.time ? 1 : 3, awaiting: false, told: null });
   }
 
   // SEG-02: at each instant a Google drive wins over a visit and a visit over other movement and lost movement.
@@ -677,8 +680,13 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
     ...(spec.kept?.has(c.idx) ? { kept: true } : {}),
   });
-  // SEG-12: the one place that records an own-car answer; VEH-04 reads it so such a drive is never silently taxi.
-  const withAnswer = (t: WTrip, c: ActC): WTrip => { if (c.ownCar) t.evidence.push(ev('SEG-12', SEG12_ANSWERED)); return t; };
+  // SEG-12: the one place that records an answered Google drive; VEH-04 reads the own-car note so such a drive is never silently taxi.
+  const withAnswer = (t: WTrip, c: ActC): WTrip => {
+    if (c.told === null) return t;
+    ctx.answerSpans.push({ start: t.start, end: t.end, answer: c.told, made: t.mode });
+    if (c.told.answer === 'own_car') t.evidence.push(ev('SEG-12', SEG12_ANSWERED));
+    return t;
+  };
   for (const p of pieces) {
     const c = p.c;
     if (c.kind === 'visit') {

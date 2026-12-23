@@ -1,5 +1,6 @@
 // The whole pipeline in one call (design 0016): parsed files in, classified timeline out.
 // Pure: no DOM, storage, clock or randomness. The order of steps is fixed by designs 0011, 0013 and 0015.
+import { answerRows, type AnswerRow } from './answer-rows';
 import type { PickedVenue } from './candidates';
 import { mergeCard, type CardFile } from './card';
 import { classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
@@ -23,7 +24,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 26;
+export const PIPELINE_VERSION = 27;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -59,7 +60,7 @@ export interface PipelineInput {
 export interface PipelineResult {
   /** Classified; SEG-01 holds. */
   items: Item[];
-  timeline: Omit<Timeline, 'items'>;
+  timeline: Omit<Timeline, 'items' | 'answerSpans'>;
   home: HomeResult; sessions: Session[]; blocks: FlexBlock[];
   dashcam: DashcamFacts; facts: TimelineFacts;
   /** STO-10 (D-57): the local dates the kept raw positions cover, for the import summary. */
@@ -70,6 +71,8 @@ export interface PipelineResult {
   vehicleReviews: Review[];
   /** LOC-07: the fuel taps, with where each lies and its statement row. */
   fuelPayments: FuelPayment[];
+  /** REV-05 (design 0066): the row of each SEG-12 and SRC-07 answer that applied. */
+  answerRows: AnswerRow[];
   /** SRC-06 (e): one item per dashcam clock period in review (design 0039). */
   clockReviews: Review[];
   /** DIST-09: stale road answers over no drive trip (shown on the day), and answers the dashcam made obsolete (the vault deletes them). */
@@ -122,7 +125,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 6. SES-01 spans, which SEG-05 reads.
   const spans = buildSessions(orders, [], places, []).map((s) => ({ start: s.start, end: s.end }));
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
-  const { items: timelineItems, ...rest } = buildTimeline({
+  const { items: timelineItems, answerSpans, ...rest } = buildTimeline({
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     // LOC-07 step 10: the gas station stops the user added at a fuel payment inside a drive.
     answers: { drives: answers.drives, halts: answers.halts, noStops, taps: answers.gas.flatMap((g) => (g.tap ? [{ time: g.start, position: g.position }] : [])) }, venues: answers.venues,
@@ -157,9 +160,9 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     return { ...it, reviews: it.reviews.filter((r) => !gone.includes(r)), closed: [...(it.closed ?? []), ...gone.map((r) => ({ rule: r.rule, key: r.key }))],
       evidence: [...it.evidence, ...gone.map((r) => ({ rule: 'REV-08', note: `left as computed by your answer (${r.rule})` }))] };
   });
-  // 11. LOC-07: read from the final timeline; it changes no item.
+  // 11. LOC-07 and the answers' rows (REV-05): read from the final timeline; they change no item.
   const fuel = fuelPayments(items, mergeGpay(input.gpay ?? []), mergeCard(input.card ?? []), orders, given.timeZone);
-  return { items, fuelPayments: fuel, timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
+  return { items, fuelPayments: fuel, answerRows: answerRows(items, answerSpans, facts.stretches), timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
     positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam),
     roadReviews: roads.reviews, obsoleteRoads: roads.obsolete };
 }

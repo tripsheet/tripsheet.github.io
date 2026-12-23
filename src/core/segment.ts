@@ -1,5 +1,6 @@
 // Timeline builder: stop -> trip -> stop, dashcam first (design 0011; rules SEG-01 to SEG-14).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
+import type { AnswerSpan } from './answer-rows';
 import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
 import { absorbedGoogle, absorbedShare, countedBefore, measureInto, type DistCtx } from './distance';
@@ -192,6 +193,8 @@ export interface Timeline {
   registry: Registry;
   /** EVT-01: order events outside the data span, on no stop listed as information with no review (D-39). */
   unattached: OrderEvent[];
+  /** REV-05 (design 0066): where SEG-12 answers applied; answerRows turns them into rows of the final timeline. */
+  answerSpans: AnswerSpan[];
 }
 
 export interface BuildInput {
@@ -476,7 +479,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const { periods, facts, orders, sessions, places, answers, venues } = input;
   const events = orderEvents(orders);
   const eventTimes = events.map((e) => e.time);
-  const ctx: GoogleCtx = { facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops };
+  const ctx: GoogleCtx = { facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops, answerSpans: [] };
   const runs = findRuns(periods, facts.visits, eventTimes);
   const { ranges, overlaps } = dashRanges(periods);
   const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));
@@ -488,7 +491,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   facts.visits.forEach((v) => see(v.start, v.end));
   facts.activities.forEach((a) => see(a.start, a.end));
   periods.forEach((p) => { if (p.status !== 'review' && p.fixes.length > 0) see(p.fixes[0]!.time, p.fixes[p.fixes.length - 1]!.time); });
-  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry(input.preserved?.pickups ?? [], venues, []), unattached: events };
+  if (lo > hi) return { items: [], runs, silences, dashcamTime, registry: buildRegistry(input.preserved?.pickups ?? [], venues, []), unattached: events, answerSpans: [] };
 
   const driveActs = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode === 'IN_PASSENGER_VEHICLE');
   const answerFor = (a: { start: number; end: number }) =>
@@ -721,13 +724,19 @@ export function buildTimeline(input: BuildInput): Timeline {
         const answered = answerFor(a);
         if (sil && answered?.answer !== 'own_car') {
           // (b) the car did not move in this silence: a Google drive of 0.5 mi or more asks, nothing counts.
-          if (sil.verdict === 'not_moved' && !answered && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
-            questions.push({ at: sil.start, review: { rule: 'SEG-12', question: 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?', key: { start: a.start, end: a.end } } });
+          if (sil.verdict === 'not_moved' && googleMeters(a, facts.points, a.from, a.to) >= HALF_MILE_METERS) {
+            if (answered) ctx.answerSpans.push({ start: sil.start, end: sil.end, answer: answered, made: 'stop' }); // a taxi or other: the stop stays
+            else questions.push({ at: sil.start, review: { rule: 'SEG-12', question: 'The camera saw the car stay put, but Google shows a drive. Did you move in another vehicle?', key: { start: a.start, end: a.end } } });
           }
         } else if (answered) {
           // (c) answered, or (b) answered own car (issue #306): the drive's time becomes a Google stretch with the answered mode.
           const s = Math.max(a.start, hs), e = Math.min(a.end, he);
-          if (e <= s || taken.some((x) => x.start < e && x.end > s)) continue;
+          if (e <= s) continue;
+          if (taken.some((x) => x.start < e && x.end > s)) {
+            // REV-05: another answered drive's stretch holds the time, maybe all of it; the answer is shown on the trip there.
+            ctx.answerSpans.push({ start: s, end: e, answer: answered, made: answered.answer === 'own_car' ? 'drive' : answered.answer });
+            continue;
+          }
           taken.push({ start: s, end: e });
           if (answered.answer === 'own_car') {
             // The car itself drove, so a moved silence the drive reaches into and the drive are one stretch (issue #304).
@@ -925,6 +934,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   for (const { answer, facts: f } of applied) { const u = runFacts.get(answer) ?? new Set<string>(); f.forEach((x) => u.add(x)); runFacts.set(answer, u); }
   for (const { trip, answer } of applied) {
     trip.mode = answer.answer as 'taxi' | 'other';
+    ctx.answerSpans.push({ start: trip.start, end: trip.end, answer, made: trip.mode });
     trip.evidence.push(evidence('SEG-12', `the user answered ${answer.answer === 'taxi' ? 'a taxi or ride-share' : 'another vehicle, or on foot'}`));
     // SEG-11 c: a traffic halt next to the run is part of that drive and takes the answer too, so the trips stay one.
     for (const t of trafficTrips) if (t.mode === 'drive' && (t.start === trip.end || t.end === trip.start)) t.mode = trip.mode;
@@ -942,7 +952,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, eventCtx);
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
-  return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
+  return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached, answerSpans: ctx.answerSpans };
 }
 
 /** REV-07: the fact keys of the camera files of fixes `first` to `last` of a period. */
@@ -973,8 +983,8 @@ function zeroStop(t: number, pos: LatLng, source: PositionSource, why: string, s
   };
 }
 
-/** SRC-07 (issue #322): the same facts read as if no file question were open. */
-const settledCtx = <C extends GoogleCtx>(ctx: C): C => ({ ...ctx, facts: { ...ctx.facts, stretches: [] } });
+/** SRC-07 (issue #322): the same facts read as if no file question were open; a second reading of the same time, so its answer spans (REV-05) are its own. */
+const settledCtx = <C extends GoogleCtx>(ctx: C): C => ({ ...ctx, facts: { ...ctx.facts, stretches: [] }, answerSpans: [] });
 
 /**
  * SEG-13 d (issue #307): the drives of a moved silence's stretch when joining it to the dashcam stops around it would absorb

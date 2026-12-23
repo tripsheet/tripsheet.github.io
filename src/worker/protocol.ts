@@ -201,7 +201,7 @@ export interface WorkDayDetail {
   vehicleRows: Record<number, TripAnswers>;
   /** CLS-13 (design 0045): seq of a drive trip not awaiting an answer to its category answers and the stored answer it follows. */
   categoryRows: Record<number, TripAnswers>;
-  /** REV-05 (designs 0048, 0052): seq of a row to the stored answers no other row control shows ("No stop here", "Leave as computed", gas station), each with Undo. */
+  /** REV-05 (designs 0048, 0052, 0066): seq of a row to the stored answers no other row control shows ("No stop here", "Leave as computed", gas station, gap, file choice), each with Undo. */
   undoRows: Record<number, StoredAnswer[]>;
   /** CAN-07, REV-05 (design 0050): seq of an unexplained stop to its four answers and the stored ones it follows, each with Undo. */
   stopAnswerRows: Record<number, StopAnswers>;
