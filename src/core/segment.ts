@@ -522,7 +522,7 @@ function edgeDrive({ D, myRuns }: RangeRuns, a: TimeRange): { left: { to: number
 /**
  * SEG-12 (D-90, issues #349, #355, #360): the answers that differ about two overlapping drives, one of which has time outside
  * dashcam time or is an own-car drive over a run that opens a silence: neither applies. A drive has no time where the camera
- * decides without it: past the first run it reaches, before the last one, and in the up to 3 min that SEG-13 b cuts off. A
+ * decides without it: past the first run it reaches, before the last one, and in the up to 3 min cut off at an edge of dashcam time. A
  * drive inside dashcam time that joins a run is that run's; an own-car drive over a run also has time in the silences it opens (b).
  */
 function outsideDisputes(ranges: readonly RangeRuns[], drives: readonly { a: TimeRange; answer: DriveAnswer }[]): Set<DriveAnswer> {
@@ -807,9 +807,9 @@ export function buildTimeline(input: BuildInput): Timeline {
         if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
         const given = answerFor(a);
         // A drive over a run is asked about here only when its disputed answer would have opened a silence of this halt (issue #360).
-        const over = overlapsRun(a);
-        const sil = over ? sils.map(({ s }) => s).find((s) => opens(s, a)) : silenceOf(a);
-        if (over && !(sil && given && disputed.has(given))) continue;
+        const overRun = overlapsRun(a);
+        const sil = overRun ? sils.map(({ s }) => s).find((s) => opens(s, a)) : silenceOf(a);
+        if (overRun && !(sil && given && disputed.has(given))) continue;
         if (given && disputed.has(given)) {
           if (!asked.has(given) && !questions.some((q) => q.review.about?.value === given)) questions.push({ at: sil?.start ?? Math.max(a.start, hs), review: disputeReview(given, true) });
           continue;

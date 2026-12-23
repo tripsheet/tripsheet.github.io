@@ -3168,6 +3168,72 @@
     "SEG-12",
     "SEG-12"
    ]
+  },
+  {
+   "name": "own car over a run and a silence the car stood in, a taxi reaching 2 min into the silence (issue #360)",
+   "carStart": 0,
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "stand": 10
+    },
+    {
+     "off": 10
+    },
+    {
+     "stand": 30
+    }
+   ],
+   "drives": [
+    {
+     "start": 5,
+     "end": 50,
+     "answer": "own_car"
+    },
+    {
+     "start": 15,
+     "end": 22,
+     "answer": "taxi"
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      5,
+      50
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      15,
+      22
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      8000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
   }
  ]
 }

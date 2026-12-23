@@ -1034,7 +1034,7 @@ describe('rule details', () => {
     const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end, t.awaiting]);
     const asked = (name: string) => items(name).flatMap((i) => i.reviews.flatMap((r) => (r.rule === 'SEG-12' && r.about?.kind === 'drives' ? [[i.kind, i.start, r.about.value.answer]] : [])));
     // Neither answer counts; the run stays the car's drive, and both items are on the stop that holds the silence.
-    for (const where of ['in', 'around']) {
+    for (const where of ['in', 'around', 'reaching 2 min into']) {
       const name = `own car over a run and a silence the car stood in, a taxi ${where} the silence`;
       expect(built(name), name).toEqual([['drive', at(0), at(10), null]]);
       expect(asked(name), name).toEqual([['stop', at(10), 'own_car'], ['stop', at(10), 'taxi']]);
