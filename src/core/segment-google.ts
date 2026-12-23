@@ -739,7 +739,9 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
         if (trip.kept) last.kept = true;
         continue;
       }
-      seq.push(stopFor(last.end, last.to, 'the end of the activity'));
+      // SEG-17 (e): a counted drive that cuts a waiting one short starts at its own point: a point read off the waiting drive would move miles from one to the other.
+      const cutShort = last.awaiting !== null && trip.awaiting === null && p.start <= last.end && facts.activities[last.activities.at(-1)!]!.end > last.end;
+      seq.push(cutShort ? stopFor(last.end, trip.from, 'the start of the activity') : stopFor(last.end, last.to, 'the end of the activity'));
       if (p.start > last.end) seq.push(stopFor(p.start, trip.from, 'the start of the activity'));
     } else if (!last) {
       if (spec.left === 'data') seq.push(stopFor(p.start, trip.from, 'the start of the activity'));

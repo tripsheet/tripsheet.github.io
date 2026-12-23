@@ -1284,6 +1284,10 @@ describe('rule details', () => {
     const reach = (name: string) => trips(run('SEG-17-places', `move, an own car drive reaches it by 2 min, a taxi has the rest${name}`)).map((t) => [t.awaiting, t.start, Math.round(t.distance!.value)]);
     expect(reach('')).toEqual([['SEG-12', at(20), 3000], [null, at(35), 353]]);
     expect(reach(', the user answered the move as own car')).toEqual([[null, at(20), 3000], [null, at(35), 353]]);
+    // A counted drive that starts inside a waiting one starts where it was itself: 400 m wait and 1600 m count of the 2 km the car moved.
+    const inside = (name: string) => trips(run('SEG-17-places', name)).map((t) => [t.awaiting, t.start, Math.round(t.distance!.value)]);
+    expect(inside('move, answers differ, a second own car drive starts inside the disputed one')).toEqual([['SEG-12', at(0), 6000], ['SEG-12', at(10), 400], [null, at(14), 1600]]);
+    expect(inside('move, an own car drive starts inside a drive with no answer beside a taxi')).toEqual([[null, at(0), 6000], ['SEG-12', at(13), 400], [null, at(14), 1600]]);
   });
 
   it('SEG-17 (7): answers that differ about a move are asked about, also when the taxi drive only touches a recorded drive (issue #407)', () => {

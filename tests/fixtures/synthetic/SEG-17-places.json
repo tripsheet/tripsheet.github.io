@@ -3786,6 +3786,116 @@
    "reviews": [
     "DIST-06"
    ]
+  },
+  {
+   "name": "move, answers differ, a second own car drive starts inside the disputed one",
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      20
+     ]
+    },
+    {
+     "drive": [
+      0,
+      6
+     ]
+    },
+    {
+     "drive": [
+      14,
+      30
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 0,
+     "end": 20,
+     "answer": "own_car"
+    },
+    {
+     "start": 0,
+     "end": 6,
+     "answer": "taxi"
+    },
+    {
+     "start": 14,
+     "end": 30,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-12",
+    "SEG-12"
+   ]
+  },
+  {
+   "name": "move, an own car drive starts inside a drive with no answer beside a taxi",
+   "car": [
+    {
+     "drive": 10,
+     "east": 6000
+    },
+    {
+     "off": 20,
+     "east": 2000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      0,
+      20
+     ]
+    },
+    {
+     "drive": [
+      10,
+      13
+     ]
+    },
+    {
+     "drive": [
+      14,
+      30
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 10,
+     "end": 13,
+     "answer": "taxi"
+    },
+    {
+     "start": 14,
+     "end": 30,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-12"
+   ]
   }
  ]
 }
