@@ -636,6 +636,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   const answeredRuns: { trip: WTrip; answer: DriveAnswer; facts: string[] }[] = [];
   // REV-07 (c), D-95: run trips a taxi or other answer covers only part of, so it does not apply to them.
   const partRuns: typeof answeredRuns = [];
+  // REV-07 (c), D-100: run trips that own-car answers decide, next to a move across a silence that a taxi or other answer covers.
+  const lostMoves: typeof answeredRuns = [];
   const trafficTrips: WTrip[] = []; // SEG-11 c: halts taken as traffic, part of the drive around them
 
   const rangeRuns = ranges.map((D): RangeRuns => {
@@ -830,12 +832,26 @@ export function buildTimeline(input: BuildInput): Timeline {
     /** The undisputed taxi or other answers whose drive a run overlaps by more than 2 min or more than half of the run (issue #382), in save order. */
     const about = (r: TimeRange): DriveAnswer[] =>
       answers.drives.filter((d) => d.answer !== 'own_car' && !disputed.has(d) && (shared(d, r) > ANSWER_TOLERANCE_MS || 2 * shared(d, r) > r.end - r.start));
+    /** The time of the run that the undisputed own-car answers, or the undisputed taxi and other answers, cover together. */
+    const covered = (r: TimeRange, own: boolean): number => {
+      let ms = 0, to = r.start;
+      for (const d of answers.drives.filter((x) => (x.answer === 'own_car') === own && !disputed.has(x)).sort((x, y) => x.start - y.start)) {
+        const from = Math.max(d.start, to), end = Math.min(d.end, r.end);
+        if (end > from) { ms += end - from; to = end; }
+      }
+      return ms;
+    };
     /**
-     * An own-car answer covers more of the run than this one, so it decides the run (D-100, issue #367). Where the two drives overlap and
-     * this one lies inside dashcam time, the run keeps this answer until the user settles which is right (D-93).
+     * Own-car answers cover more of the run, so they decide it, not this answer (D-100, issue #367). All answers of a side count together, as
+     * Google may split a drive; one with a trip outside dashcam time is weighed alone (D-95). Where this drive lies inside dashcam time and
+     * an own-car drive that reaches the run overlaps it, the run keeps this answer (D-93).
      */
-    const outweighed = (d: DriveAnswer, r: TimeRange): boolean =>
-      answers.drives.some((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > shared(d, r) && (used.has(d) || shared(o, d) <= 0));
+    const outweighed = (d: DriveAnswer, r: TimeRange): boolean => {
+      const own = answers.drives.filter((o) => o.answer === 'own_car' && !disputed.has(o) && shared(o, r) > 0);
+      return used.has(d) ? own.some((o) => shared(o, r) > shared(d, r)) : covered(r, true) > covered(r, false) && !own.some((o) => shared(o, d) > 0);
+    };
+    /** The answer has time in a silence next to the run that the car moved across: SEG-13 c gives the run that move, against the answer. */
+    const losesMove = (d: DriveAnswer, r: TimeRange): boolean => allSils.some((s) => carMoved(s) && (s.end === r.start || s.start === r.end) && shared(d, s) > 0);
     /**
      * SEG-12, REV-07 (c) (design 0019 Q2): the taxi or other answer that applies to a run: the latest about it that no own-car answer
      * outweighs (D-100). One that also has a trip outside dashcam time must cover more than half of the run too (issue #366). Except under D-93.
@@ -887,7 +903,10 @@ export function buildTimeline(input: BuildInput): Timeline {
       const told = toldOf(r); // applied below
       if (told !== undefined) answeredRuns.push({ trip, answer: told, facts: fixFiles(fx, r.first, r.last) });
       for (const answer of partsOf(r)) partRuns.push({ trip, answer, facts: fixFiles(fx, r.first, r.last) });
-      if (told === undefined) for (const d of about(r)) if (outweighed(d, r)) trip.evidence.push(evidence('REV-07', `your answer "${d.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers less of this recorded drive than your answer "own car", so it is not applied to it (D-100)`));
+      if (told === undefined) for (const d of about(r)) if (outweighed(d, r)) {
+        trip.evidence.push(evidence('REV-07', `your answer "${d.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers less of this recorded drive than your answer "own car", so it is not applied to it (D-100)`));
+        if (losesMove(d, r)) lostMoves.push({ trip, answer: d, facts: fixFiles(fx, r.first, r.last) });
+      }
       if (r.extStart < r.start) { trip.parts.unshift({ source: 'timeline', start: r.extStart, end: r.start }); trip.start = r.extStart; }
       if (r.extEnd > r.end) { trip.parts.push({ source: 'timeline', start: r.end, end: r.extEnd }); trip.end = r.extEnd; }
       // SEG-11 a, D-35 (3): Google activities over the run belong to its trip.
@@ -1182,15 +1201,16 @@ export function buildTimeline(input: BuildInput): Timeline {
 
   // One item per answer, naming the files of every run it applies to or covers part of, on each of those trips.
   const runFacts = new Map<DriveAnswer, Set<string>>();
-  for (const { answer, facts: f } of [...answeredRuns, ...partRuns]) { const u = runFacts.get(answer) ?? new Set<string>(); f.forEach((x) => u.add(x)); runFacts.set(answer, u); }
+  for (const { answer, facts: f } of [...answeredRuns, ...partRuns, ...lostMoves]) { const u = runFacts.get(answer) ?? new Set<string>(); f.forEach((x) => u.add(x)); runFacts.set(answer, u); }
   // The queue shows an answer's items once, so one that applies to a run and not to another says both on each (D-95).
   const reviewOf = (answer: DriveAnswer): Review | null => {
     const said = answer.answer === 'taxi' ? 'a taxi' : 'another vehicle';
-    const applies = answeredRuns.some((x) => x.answer === answer), part = partRuns.some((x) => x.answer === answer);
-    const what = !part ? 'the camera recorded your car driving then.'
+    const applies = answeredRuns.some((x) => x.answer === answer), part = partRuns.some((x) => x.answer === answer), lost = lostMoves.some((x) => x.answer === answer);
+    const what = !part && !applies && lost ? 'the camera shows your car moving then.' : !part ? 'the camera recorded your car driving then.'
       : applies ? "the camera recorded your car driving then. Your answer applies to a recorded drive it covers more than half of. Another recorded drive, which it covers no more than half of, stays your car's."
         : "that covers no more than half of a drive the camera recorded. The recorded drive stays your car's, and your answer applies only to its time outside the camera's record.";
-    return contradiction(answer, [...runFacts.get(answer)!], `You said this was ${said}, but ${what} Keep your answer?`, { about: { kind: 'drives', value: answer }, computed: 'own_car' });
+    const move = !lost ? '' : ' Your "own car" answer covers more of a recorded drive, so that drive is your car\'s. The camera also shows that your car moved while it recorded nothing next to that drive, in time you gave this answer.';
+    return contradiction(answer, [...runFacts.get(answer)!], `You said this was ${said}, but ${what}${move} Keep your answer?`, { about: { kind: 'drives', value: answer }, computed: 'own_car' });
   };
   for (const { trip, answer } of answeredRuns) {
     trip.mode = answer.answer as 'taxi' | 'other';
@@ -1201,6 +1221,10 @@ export function buildTimeline(input: BuildInput): Timeline {
     if (review === null) continue;
     trip.reviews.push(review);
     trip.evidence.push(evidence('REV-07', 'the camera recorded this drive (D-19)'));
+  }
+  for (const { trip, answer } of lostMoves) {
+    const review = reviewOf(answer);
+    if (review !== null) trip.reviews.push(review);
   }
   for (const { trip, answer } of partRuns) {
     trip.evidence.push(evidence('REV-07', `your answer "${answer.answer === 'taxi' ? 'a taxi' : 'another vehicle'}" covers no more than half of this recorded drive, so it is not applied to it (D-95)`));

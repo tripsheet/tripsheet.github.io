@@ -89,6 +89,15 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built('a taxi over most of a run, own car over the rest')).toEqual([['taxi', at(10), at(70), null, 1]]);
     // The two drives overlap: the run stays a taxi until the user settles which answer is right (D-93).
     expect(built('a taxi over the first part of a run, an overlapping own car drive over most of it')).toEqual([['taxi', at(10), at(70), null, 1]]);
+    // Google may split a drive: the answers of each side count together.
+    expect(built('two taxis over most of a run, own car over a longer part than each')).toEqual([['taxi', at(10), at(100), null, 1]]);
+    expect(built('two own car drives over most of a run, a taxi over a longer part than each')).toEqual([['drive', at(10), at(100), 54, 0]]);
+    // The car moved while the camera was off, in time answered as a taxi: the item says so until the user keeps or changes the answer.
+    const move = 'a taxi over a short moved silence into the first minutes of a run, own car over the rest';
+    expect(built(move)).toEqual([['drive', at(20), at(84), 39, 1]]);
+    expect(rev07(items(move)[0]!)[0]).toMatchObject({ about: { value: { answer: 'taxi' } }, question: expect.stringContaining('moved while it recorded nothing') });
+    expect(built(`${move}, kept`)).toEqual([['drive', at(20), at(84), 39, 0]]);
+    expect(built('own car over most of a run, a taxi from its last minutes over a short moved silence')).toEqual([['drive', at(10), at(74), 39, 1]]);
   });
   it('(c) a taxi or other answer with time in a silence next to the run still applies to the run, with its item (issue #361)', () => {
     const built = (name: string) => trips(run(pick(cameraFile, name))).map((t) => [t.mode, t.start, t.end, t.distance !== null, rev07(t).map((r) => (r.about?.kind === 'drives' ? r.about.value.answer : null))]);
