@@ -191,8 +191,10 @@ CAN-07 with a position. No migration.
 
 Which distances decide (issue #455): those after the road answers, because an accepted road distance
 is the trip's distance (DIST-09) and the path is the sum of the trips' distances (b). They are those
-of the run without splits, which is the run that shows the question. A split can move an offer
-point, and with it which part a road distance fits; that never takes back the split. Before #455
+of the run without splits, which is the run that shows the question. A split can add an offer
+point that cuts a drive; a road distance accepted on such a part does not take the split back,
+unless it also fits the whole drive by DIST-09's 2 min and 200 m: then it is that drive's distance
+and the window is decided on it. The evidence of a split shows the figures from before it. Before #455
 the split used the distances before the road answers, and the question and the button those after.
 
 Cost: one window per stop in (a); each window walks the items between two order events once.
