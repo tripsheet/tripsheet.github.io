@@ -1,0 +1,4 @@
+/* The homes' map (OUT-12, LOC-01). A map that failed to load leaves only its warning. */
+.homemap { height: 40vh; background: #e8e8e8; margin-bottom: 0.5rem; }
+.homemap > div { height: 100%; }
+.homemap:has(> p.warn) { height: auto; background: none; }

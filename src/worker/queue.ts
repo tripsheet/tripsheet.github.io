@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { DRIVE_WORDS, KEEP_STOP, MOVE_WORDS, ONE_DRIVE } from '../core/answer-words';
+import { DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, MOVE_WORDS, ONE_DRIVE } from '../core/answer-words';
 import { answerMatches, answerTargets } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import type { FuelPayment } from '../core/fuel';
@@ -246,8 +246,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     case 'LOC-01':
       if (r.key.position === undefined) return none;
       return { offers: [ // the id is assigned by the worker when it stores the label
-        { label: 'Yes, this is my home', kind: 'labels', value: { kind: 'home', name: 'Home', center: r.key.position, radius: HOME_RADIUS_METERS } },
-        { label: 'No, this is not my home', kind: 'notHome', value: r.key.position },
+        { label: `${HOME_YES} (drives between home and work count as commuting)`, kind: 'labels', value: { kind: 'home', name: 'Home', center: r.key.position, radius: HOME_RADIUS_METERS } },
+        { label: `${HOME_NO} (the app looks for another place)`, kind: 'notHome', value: r.key.position },
       ], approve: null };
     default:
       return none; // D-52: no answer is defined for this rule

@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LatLng } from '../core/geo';
 import type { OdometerReading, OverlapDefault, Vehicle, VehiclePeriod } from '../core/vehicles';
-import type { FirstCarQuestion, OverlapRange, SetupHome, SetupIndex, SetupOp, SetupReading } from '../worker/protocol';
+import type { FirstCarQuestion, OverlapRange, SetupIndex, SetupOp, SetupReading } from '../worker/protocol';
 import { getSetup, resetHistoryCutoff, watchStorage, writeSetup, type StorageState } from '../worker/client';
 import { historyNotice, longDate } from './reportText';
-import MapView, { type MapData } from './MapView'; // MapView loads maplibre-gl lazily
+import { ASK_EACH_DRIVE, deleteDefaultText, deletePeriodText, deleteVehicleText, sharedDatesQuestion } from './setupText';
+import { Confirm } from './Confirm';
+import { HomeMap } from './HomeMap';
 import './golden.css';
 import './setup.css';
 
@@ -37,6 +39,8 @@ export function Setup() {
   const [busyText, setBusyText] = useState<string | null>(null);
   const busy = busyText !== null;
   const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null); // the shared-dates choice whose deletion is asked about
+  const [defaultError, setDefaultError] = useState<string | null>(null);
 
   useEffect(() => watchStorage(setState), []);
   const reload = useCallback(() => { getSetup().then(setSetup, (e: unknown) => setLoadError(e instanceof Error ? e.message : String(e))); }, []);
@@ -76,17 +80,21 @@ export function Setup() {
           {adding ? <VehicleForm onDone={() => setAdding(false)} save={save} busy={busy} /> : (
             <button type="button" disabled={busy} onClick={() => setAdding(true)}>Add vehicle</button>
           )}
-          <h2>Default vehicle on shared dates</h2>
-          {setup.defaults.length === 0 ? <p>None. A default is asked for when two vehicles are in use on the same dates.</p> : (
+          <h2>Vehicle on shared dates</h2>
+          {setup.defaults.length === 0 ? <p>No choices. When two vehicles are in use on the same dates, the app asks which one to use.</p> : (
             <ul className="rows">
               {setup.defaults.map((d: OverlapDefault) => (
                 <li key={d.id} className="row">
                   <p>{byVehicle.get(d.vehicle)?.name ?? 'A deleted vehicle'}: {rangeText(d)}</p>
-                  <div className="bar"><button type="button" disabled={busy} onClick={() => { void save({ op: 'deleteDefault', id: d.id }); }}>Delete</button></div>
+                  {deleting === d.id ? (
+                    <Confirm text={deleteDefaultText(d, byVehicle.get(d.vehicle)?.name ?? 'a deleted vehicle')} action="Delete" busy={busy} onCancel={() => setDeleting(null)}
+                      onConfirm={() => { void save({ op: 'deleteDefault', id: d.id }).then((r) => { setDefaultError(msg(r)); setDeleting(null); }); }} />
+                  ) : <div className="bar"><button type="button" disabled={busy} onClick={() => setDeleting(d.id)}>Delete</button></div>}
                 </li>
               ))}
             </ul>
           )}
+          {defaultError !== null ? <p className="err">{defaultError}</p> : null}
           <h2>Tax-year settings</h2>
           {setup.years.length === 0 ? <p>Import your files to set the tax-year settings.</p> : null}
           {setup.years.map((y) => <YearSettings key={y} year={y} setup={setup} busy={busy} save={save} />)}
@@ -103,10 +111,8 @@ function VehicleCard({ v, setup, busy, save }: { v: Vehicle; setup: SetupIndex; 
   const [error, setError] = useState<string | null>(null);
   const periods = setup.periods.filter((p) => p.vehicle === v.id);
   const readings = setup.readings.filter((r) => r.vehicle === v.id);
-  const remove = (): void => {
-    if (!window.confirm(`Delete ${v.name}? Its ${periods.length} in-use period${periods.length === 1 ? '' : 's'} and ${readings.length} odometer reading${readings.length === 1 ? '' : 's'} are deleted too.`)) return;
-    void save({ op: 'deleteVehicle', id: v.id }).then((r) => setError(msg(r)));
-  };
+  const [deleting, setDeleting] = useState(false);
+  const remove = (): void => { void save({ op: 'deleteVehicle', id: v.id }).then((r) => { setError(msg(r)); setDeleting(false); }); };
   return (
     <section className="card">
       <h3>{v.name}</h3>
@@ -114,10 +120,12 @@ function VehicleCard({ v, setup, busy, save }: { v: Vehicle; setup: SetupIndex; 
         <>
           <p>{v.ownership === 'owned' ? 'Owned' : 'Rented'}{v.inService !== null ? `, placed in service ${v.inService}` : ''}</p>
           <ul>{PART_V.map(([k, q]) => <li key={k}>{q} {yesNoText(v[k])}</li>)}</ul>
-          <div className="bar">
-            <button type="button" disabled={busy} onClick={() => setEditing(true)}>Edit</button>
-            {setup.assumed ? null : <button type="button" disabled={busy} onClick={remove}>Delete</button>}
-          </div>
+          {deleting ? <Confirm text={deleteVehicleText(v.id, readings.length, setup)} action={`Delete ${v.name}`} busy={busy} onConfirm={remove} onCancel={() => setDeleting(false)} /> : (
+            <div className="bar">
+              <button type="button" disabled={busy} onClick={() => setEditing(true)}>Edit</button>
+              {setup.assumed ? null : <button type="button" disabled={busy} onClick={() => setDeleting(true)}>Delete</button>}
+            </div>
+          )}
           {error !== null ? <p className="err">{error}</p> : null}
         </>
       )}
@@ -192,6 +200,7 @@ function FirstCarForm({ q, error, busy, onSend, onCancel }: { q: FirstCarQuestio
 // ---- In-use periods (VEH-02) ----
 function Periods({ vehicle, periods, busy, save, setup }: { vehicle: Vehicle; periods: VehiclePeriod[]; busy: boolean; save: Save; setup: SetupIndex }) {
   const [editing, setEditing] = useState<VehiclePeriod | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
     <>
@@ -204,10 +213,15 @@ function Periods({ vehicle, periods, busy, save, setup }: { vehicle: Vehicle; pe
             {editing !== null && editing !== 'new' && editing.id === p.id ? <PeriodForm vehicle={vehicle} period={p} onDone={() => setEditing(null)} save={save} busy={busy} setup={setup} /> : (
               <>
                 <p>{rangeText(p)}</p>
-                <div className="bar">
-                  <button type="button" disabled={busy} onClick={() => setEditing(p)}>Edit</button>
-                  <button type="button" disabled={busy} onClick={() => { void save({ op: 'deletePeriod', id: p.id }).then((r) => setError(msg(r))); }}>Delete</button>
-                </div>
+                {deleting === p.id ? (
+                  <Confirm text={deletePeriodText(p, setup)} action="Delete" busy={busy} onCancel={() => setDeleting(null)}
+                    onConfirm={() => { void save({ op: 'deletePeriod', id: p.id }).then((r) => { setError(msg(r)); setDeleting(null); }); }} />
+                ) : (
+                  <div className="bar">
+                    <button type="button" disabled={busy} onClick={() => setEditing(p)}>Edit</button>
+                    <button type="button" disabled={busy} onClick={() => setDeleting(p.id)}>Delete</button>
+                  </div>
+                )}
               </>
             )}
           </li>
@@ -236,25 +250,28 @@ function PeriodForm({ vehicle, period, onDone, save, busy, setup }: { vehicle: V
     });
   };
   const names = new Map(setup.vehicles.map((x) => [x.id, x.name]));
+  const nameOf = (id: string): string => names.get(id) ?? 'A deleted vehicle';
   if (overlap !== null) {
     return (
       <div className="form">
         {overlap.map((r, i) => (
           <div key={`${r.first}/${r.last ?? ''}`}>
-            <p>Which vehicle is the default on {rangeText(r)}?</p>
+            <p>{sharedDatesQuestion(r, r.vehicles.map(nameOf))}</p>
+            {r.default === null ? null : <p>You chose {nameOf(r.default)} for these dates before. To be asked about each drive, delete that choice under Vehicle on shared dates.</p>}
             <div className="bar">
               {r.vehicles.map((id) => (
                 <button key={id} type="button" aria-pressed={picks[i] === id} disabled={busy} onClick={() => setPicks(picks.map((p, k) => (k === i ? id : p)))}>
-                  {names.get(id) ?? 'A deleted vehicle'}
+                  {nameOf(id)}
                 </button>
               ))}
+              {/* An earlier choice stays in force until it is deleted, so this answer is offered only where there is none. */}
+              {r.default === null ? <button type="button" aria-pressed={picks[i] === null} disabled={busy} onClick={() => setPicks(picks.map((p, k) => (k === i ? null : p)))}>{ASK_EACH_DRIVE}</button> : null}
             </div>
           </div>
         ))}
         {error !== null ? <p className="err">{error}</p> : null}
         <div className="bar">
           <button type="button" disabled={busy} onClick={() => send(overlap.flatMap((r, i) => (picks[i] ? [{ first: r.first, last: r.last, vehicle: picks[i]! }] : [])))}>Save period</button>
-          <button type="button" disabled={busy} onClick={() => send([])}>Not now: ask me per trip</button>
           <button type="button" disabled={busy} onClick={onDone}>Cancel</button>
         </div>
       </div>
@@ -357,6 +374,7 @@ function YearSettings({ year, setup, busy, save }: { year: number; setup: SetupI
       <h3>{year}</h3>
       <p>Is your home your principal place of business (a qualifying home office)?</p>
       <p className="note">You and your tax preparer decide this (IRS Pub. 463, ch. 4; Rev. Rul. 99-7).</p>
+      <p className="note">Yes: drives between this home and work can count as business.</p>
       {lost ? <p className="warn">Pick your home office again</p> : null}
       <div className="bar">
         <button type="button" aria-pressed={!yes} disabled={busy} onClick={() => { setAsking(false); void save({ op: 'homeOffice', year, on: false, office: null }).then((r) => setOfficeError(msg(r))); }}>No</button>
@@ -385,11 +403,11 @@ function YearSettings({ year, setup, busy, save }: { year: number; setup: SetupI
         </>
       ) : null}
       {officeError !== null ? <p className="err">{officeError}</p> : null}
-      <p>Count driving after DoorDash offered an order you accepted as business?</p>
+      <p>After you accept an order, does the drive to its pickup count as business, even if it is the first of the day?</p>
       <p className="note">IRS rules treat the drive to the first work stop as commuting (Pub. 463, ch. 4; Rev. Rul. 99-7). Decide this with your tax preparer.</p>
       <div className="bar">
-        <button type="button" aria-pressed={!accepted} disabled={busy} onClick={() => { void save({ op: 'acceptedOrders', year, on: false }).then((r) => setOrdersError(msg(r))); }}>No</button>
-        <button type="button" aria-pressed={accepted} disabled={busy} onClick={() => { void save({ op: 'acceptedOrders', year, on: true }).then((r) => setOrdersError(msg(r))); }}>Yes</button>
+        <button type="button" aria-pressed={!accepted} disabled={busy} onClick={() => { void save({ op: 'acceptedOrders', year, on: false }).then((r) => setOrdersError(msg(r))); }}>No, it is commuting</button>
+        <button type="button" aria-pressed={accepted} disabled={busy} onClick={() => { void save({ op: 'acceptedOrders', year, on: true }).then((r) => setOrdersError(msg(r))); }}>Yes, count it</button>
       </div>
       {ordersError !== null ? <p className="err">{ordersError}</p> : null}
     </section>
@@ -397,18 +415,6 @@ function YearSettings({ year, setup, busy, save }: { year: number; setup: SetupI
 }
 
 const sameSpot = (a: LatLng, b: LatLng): boolean => Math.abs(a.lat - b.lat) < 1e-9 && Math.abs(a.lng - b.lng) < 1e-9;
-
-/** The homes as numbered points; the map's only labels are these numbers (rule 7). */
-function HomeMap({ homes, picked, onPick }: { homes: SetupHome[]; picked: number | null; onPick: (i: number) => void }) {
-  const data = useMemo((): MapData => ({
-    lines: { type: 'FeatureCollection', features: [] },
-    stops: {
-      type: 'FeatureCollection',
-      features: homes.map((h, i) => ({ type: 'Feature', properties: { id: String(i + 1), selected: picked === i, home: true }, geometry: { type: 'Point', coordinates: [h.position.lng, h.position.lat] } })),
-    },
-  }), [homes, picked]);
-  return <div className="homemap"><MapView data={data} scope="homes" onSelect={(id) => onPick(Number(id) - 1)} /></div>;
-}
 
 // ---- History cutoff (STO-13, design 0041, Q1 b) ----
 /** Shows the cutoff, if one is set; Reset deletes the setting only. The kept facts stay and keep standing in for data before the cut. */

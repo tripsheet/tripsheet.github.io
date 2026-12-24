@@ -60,7 +60,7 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text('stretches', { fileId: 'f' }, { file: 'Timeline.json, imported 2026-04-01' })).toContain('Timeline.json, imported 2026-04-01');
     expect(text('gas', { placeId: null })).toContain('Gas station (refueling)');
     expect(text('labels', { kind: 'home', name: 'Home' })).toContain('Yes, this is my home');
-    expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, this is not my home');
+    expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, not my home');
     expect(text('odometerIntervals', { answer: 'computed' })).toContain('Not explained: these are my own trips the app missed; keep the computed factor');
   });
   it('a waiting answer shows its button and the place saved with it', () => {

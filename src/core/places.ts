@@ -148,15 +148,16 @@ export function findHome(
       .sort((a, b) => b.visits.length - a.visits.length || b.time - a.time || a.first - b.first);
     const best = groups[0];
     if (best) {
-      const nights = new Set(best.visits.map((v) => clock(v.start).date)).size;
+      // One night runs from 23:00 to 07:00, so a start before midnight belongs to the next date's night.
+      const nights = new Set(best.visits.map((v) => clock(v.start + HOUR_MS).date)).size;
       const firstVisit = best.visits.reduce((a, b) => (b.start < a.start ? b : a));
       found.push({
         name: 'Home', value: best.center, confidence: HOME_NIGHT_CONFIDENCE, source: 'night_visits',
-        evidence: [evidence('LOC-01', `no Google HOME visit and no home label; largest night cluster: ${best.visits.length} visits on ${nights} nights; runner-up ${groups[1]?.visits.length ?? 0} visits`),
+        evidence: [evidence('LOC-01', `no Google HOME visit and no home label; largest night cluster: ${best.visits.length} visits on ${nights} ${nights === 1 ? 'night' : 'nights'}; runner-up ${groups[1]?.visits.length ?? 0} visits`),
           ...(preservedAt !== null && firstVisit.start < preservedAt ? [evidence('STO-13', 'visits before the seam are kept from removed history')] : [])],
       });
       // The only LOC-01 review: a home found only from night visits is asked once.
-      reviews.push({ rule: 'LOC-01', question: 'Is this your home? It was found only from visits at night.', key: reviewKey(firstVisit, best.center) });
+      reviews.push({ rule: 'LOC-01', question: `Do you live at this place? You were there on at least ${nights} ${nights === 1 ? 'night' : 'nights'}. Until you answer, the app treats it as your home.`, key: reviewKey(firstVisit, best.center) });
     }
   }
 
