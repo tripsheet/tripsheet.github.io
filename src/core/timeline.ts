@@ -16,7 +16,7 @@ const EVIDENCE_MARGIN = 0.3;
 const EVIDENCE_CONFIDENCE = 0.8;
 const ANSWER_CONFIDENCE = 1;
 const PENDING_CONFIDENCE = 0;
-/** SRC-07: an answer applies when it overlaps the stretch by at least this share of each range. */
+/** SRC-07: an answer applies to a stretch that holds at least this share of its range. */
 const ANSWER_MIN_OVERLAP = 0.5;
 const EPSILON = 1e-9;
 /** SEG-09 (only this one value is read here): Google's mode for a drive. */
@@ -412,40 +412,65 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
     }
     return { score: units === 0 ? null : sum / units, units };
   };
-  const decide = (a: number, b: number) => {
+  const decide = (a: number, b: number, used: readonly StretchAnswer[]): void => {
     const s = (kA + a) * MINUTE_MS, e = (kA + b + 1) * MINUTE_MS;
     const olderFiles = [...new Set(oOwn.slice(a, b + 1).filter((o): o is string => o !== null))];
     const ns = score(nL.lab, s, e), os = score(oLab, s, e);
     let resolution: ConflictStretch['resolution'] = 'pending';
     let winner: 'newer' | 'older' = 'newer';
     let confidence = PENDING_CONFIDENCE;
-    // 6a: an answer overlapping at least half of each range.
+    // 6a: the answer that shares the most time with the stretch, at least half of its own range.
     let best = 0;
-    let answer: TimeRange | undefined;
+    let answer: StretchAnswer | undefined;
     for (const ans of answers) {
       const ov = Math.min(ans.end, e) - Math.max(ans.start, s);
-      if (ans.end <= ans.start || ov <= 0 || ov < ANSWER_MIN_OVERLAP * (e - s) || ov < ANSWER_MIN_OVERLAP * (ans.end - ans.start)) continue;
+      if (used.includes(ans) || ans.end <= ans.start || ov <= 0 || ov < ANSWER_MIN_OVERLAP * (ans.end - ans.start)) continue;
       if (ans.fileId !== N.fileId && !olderFiles.includes(ans.fileId)) continue;
-      if (ov > best) { best = ov; resolution = 'answer'; winner = ans.fileId === N.fileId ? 'newer' : 'older'; confidence = ANSWER_CONFIDENCE; answer = { start: ans.start, end: ans.end }; }
+      if (ov > best) { best = ov; answer = ans; }
+    }
+    if (answer !== undefined) {
+      const key: TimeRange = { start: answer.start, end: answer.end }, file = answer.fileId;
+      winner = file === N.fileId ? 'newer' : 'older';
+      const take = (i: number, j: number): void => {
+        stretches.push({ start: (kA + i) * MINUTE_MS, end: (kA + j + 1) * MINUTE_MS, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution: 'answer', winner, confidence: ANSWER_CONFIDENCE, answer: key });
+        for (let k = i; k <= j; k++) own[k] = file;
+      };
+      // It decides the minutes of its own range that its file covers, and up to 2 min around it that no answer for another file names (a boundary
+      // moved by a re-segmented file). Elsewhere the files still disagree, so each other part is settled on its own, without this
+      // answer: by another answer, by evidence, or by a question (issues #448, #451).
+      const lab = file === N.fileId ? nL.lab : labelsOf(older.get(file)!).lab;
+      const holds = (r: TimeRange, mid: number, slack = 0): boolean => r.start - slack <= mid && mid < r.end + slack;
+      const decided = (i: number): boolean => {
+        const mid = (kA + i) * MINUTE_MS + HALF_MINUTE_MS;
+        return lab[i] !== NONE && (holds(key, mid) || (holds(key, mid, TOLERANCE_MIN * MINUTE_MS) && !answers.some((o) => o.fileId !== file && holds(o, mid))));
+      };
+      for (let i = a; i <= b;) {
+        let j = i;
+        while (j < b && decided(j + 1) === decided(i)) j++;
+        if (decided(i)) take(i, j); else settle(i, j, [...used, answer]);
+        i = j + 1;
+      }
+      return;
     }
     // 6b: evidence, when one side scores at least the margin higher.
     if (resolution === 'pending' && ns.score !== null && os.score !== null) {
       if (ns.score - os.score >= EVIDENCE_MARGIN - EPSILON) { resolution = 'evidence'; winner = 'newer'; confidence = EVIDENCE_CONFIDENCE; }
       else if (os.score - ns.score >= EVIDENCE_MARGIN - EPSILON) { resolution = 'evidence'; winner = 'older'; confidence = EVIDENCE_CONFIDENCE; }
     }
-    stretches.push({ start: s, end: e, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution, winner, confidence, ...(answer ? { answer } : {}) });
+    stretches.push({ start: s, end: e, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution, winner, confidence });
     for (let i = a; i <= b; i++) own[i] = winner === 'newer' ? N.fileId : oOwn[i]!;
   };
-  for (const [a, b] of runs) {
+  function settle(a: number, b: number, used: readonly StretchAnswer[]): void {
     for (let i = a; i <= b; i++) own[i] = N.fileId; // step 7: agreeing minutes go to the newer file
     let segStart = a, bad = false;
     for (let i = a; i <= b + 1; i++) {
       if (i === b + 1 || agreedStop[i]) {
-        if (bad && i - 1 >= segStart) decide(segStart, i - 1);
+        if (bad && i - 1 >= segStart) decide(segStart, i - 1, used);
         segStart = i + 1; bad = false;
       } else if (!agree[i]) bad = true;
     }
   }
+  for (const [a, b] of runs) settle(a, b, []);
 
   // Step 8: seams.
   const outside = (t: number): string | null => findRange(cov, t) ? N.fileId : (findRange(owners, t)?.owner ?? null);
@@ -611,9 +636,12 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   // A stretch is superseded only where a stretch of a later fold covers its time (a later conflict decided it
   // again); a later file that merely agrees with the provisional owner leaves it standing.
   const kept: ConflictStretch[] = [];
+  const covers = new Map(folds.some((fs) => fs.length > 0) ? list.map((f) => [f.fileId, coverage(f)] as const) : []);
   folds.forEach((fs, fi) => {
     const later: Rng[] = folds.slice(fi + 1).flat().map((x) => ({ start: x.start, end: x.end })).sort((x, y) => x.start - y.start);
-    kept.push(...subtract(fs, later));
+    for (const s of subtract(fs, later)) { // a narrowed stretch offers only the older files with a record in it
+      kept.push({ ...s, olderFiles: s.olderFiles.filter((id) => { const c = covers.get(id)!.find((r) => r.end > s.start); return c !== undefined && c.start < s.end; }) });
+    }
   });
   // DIST-11: the track the DIST rules measure through.
   return { visits, activities, points, droppedPoints, positions, droppedPositions, track: timelineTrack(points, positions), stretches: kept };

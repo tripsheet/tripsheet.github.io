@@ -49,7 +49,8 @@ export function answerRows(items: readonly Item[], activities: readonly Activity
   for (const s of [...stretches].sort((a, b) => a.start - b.start)) {
     const key = s.answer;
     if (key === undefined || rows.some((r) => r.kind === 'stretches' && r.start === key.start && r.end === key.end)) continue;
-    const over = (it: Item): boolean => sharedMs(it, s) > 0;
+    const parts = stretches.filter((x) => x.answer !== undefined && x.answer.start === key.start && x.answer.end === key.end); // SRC-07: one answer can decide several
+    const over = (it: Item): boolean => parts.some((x) => sharedMs(it, x) > 0);
     const drive = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && over(it));
     const seq = drive >= 0 ? drive : items.findIndex(over);
     if (seq >= 0) rows.push({ kind: 'stretches', start: key.start, end: key.end, seq });

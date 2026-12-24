@@ -232,6 +232,76 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     expect(m.activities).toHaveLength(1);
   });
 
+  describe('an answer that names one of several older files (issue #448)', () => {
+    // a: a 12 km drive 08:10-08:20; c, imported next: a drive 08:50-09:00 and nothing before 08:25; b, the newest: one stay elsewhere.
+    const files = [
+      fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 12_000), vis('08:20', '08:50', 10.1)),
+      fileOf('c', vis('08:25', '08:50', 10.1), drive('08:50', '09:00', 10.1, 10.2, 13_000), vis('09:00', '09:30', 10.2)),
+      fileOf('b', vis('08:00', '09:30', 11)),
+    ];
+    const whole = { start: at('08:00'), end: at('09:30') };
+    const go = (...answers: { start: number; end: number; fileId: string }[]) => mergeTimelines(files, NO_CHECK, answers);
+    const shape = (m: TimelineFacts) => m.stretches.map((s) => [s.start, s.end, s.resolution]);
+
+    it('decides only the time that file covers; the rest, where the other files disagree, still asks', () => {
+      expect(shape(go())).toEqual([[whole.start, whole.end, 'pending']]);
+      const m = go({ ...whole, fileId: 'c' });
+      expect(shape(m)).toEqual([[at('08:00'), at('08:25'), 'pending'], [at('08:25'), at('09:30'), 'answer']]);
+      expect(m.stretches[0]).toMatchObject({ newerFile: 'b', olderFiles: ['a'] });
+      expect(m.activities.map((x) => x.distanceMeters)).toEqual([13_000]); // never a's drive, which the user did not choose
+      const n = go({ ...whole, fileId: 'a' });
+      expect(n.activities.map((x) => x.distanceMeters)).toEqual([12_000]);
+      expect(shape(n)).toEqual([[at('08:00'), at('08:50'), 'answer'], [at('08:50'), at('09:30'), 'pending']]);
+    });
+
+    it('a second answer settles the rest; choosing the newest file settles all at once', () => {
+      const m = go({ ...whole, fileId: 'c' }, { start: at('08:00'), end: at('08:25'), fileId: 'a' });
+      expect(m.stretches.map((s) => s.resolution)).toEqual(['answer', 'answer']);
+      expect(m.activities.map((x) => x.distanceMeters)).toEqual([12_000, 13_000]);
+      expect(shape(go({ ...whole, fileId: 'b' }))).toEqual([[whole.start, whole.end, 'answer']]);
+    });
+
+    it('an answer about one older file does not bring back its drive outside its range, which the user rejected', () => {
+      const x = fileOf('x', vis('08:00', '08:10', 10), drive('08:10', '08:40', 10, 10.1, 12_000), vis('08:40', '08:50', 10.1), drive('08:50', '09:00', 10.1, 10.2, 8000), vis('09:00', '09:10', 10.2));
+      const y = fileOf('y', vis('08:00', '09:10', 10.1)), z = fileOf('z', vis('08:00', '09:10', 12));
+      const answers = [{ start: at('08:00'), end: at('08:40'), fileId: 'x' }, { start: at('08:50'), end: at('09:10'), fileId: 'y' }];
+      expect(mergeTimelines([x, y], NO_CHECK, answers).activities.map((d) => d.distanceMeters)).toEqual([12_000]);
+      const m = mergeTimelines([x, y, z], NO_CHECK, answers);
+      expect(m.activities.map((d) => d.distanceMeters)).toEqual([12_000]);
+      expect(shape(m)).toEqual([[at('08:00'), at('08:42'), 'answer'], [at('08:42'), at('08:48'), 'pending'], [at('08:48'), at('09:10'), 'answer']]);
+      expectSeamless(m);
+    });
+
+    it('a question narrowed by a later file closes when it is answered (issue #451)', () => {
+      const three = [fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 12_000), vis('08:20', '10:00', 10.1)), fileOf('b', vis('08:00', '10:00', 11)), fileOf('c', vis('08:30', '10:00', 12))];
+      const open = mergeTimelines(three, NO_CHECK, []);
+      expect(open.stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:30'), resolution: 'pending' });
+      const m = mergeTimelines(three, NO_CHECK, [{ start: at('08:00'), end: at('08:30'), fileId: 'a' }]);
+      expect(shape(m)).toEqual([[at('08:00'), at('08:30'), 'answer'], [at('08:30'), at('10:00'), 'pending']]);
+      expect(m.activities.map((d) => d.distanceMeters)).toEqual([12_000]);
+    });
+
+    it('an answer to one question neither overrides nor closes the question next to it (issue #451)', () => {
+      const three = [
+        fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 12_000), vis('08:20', '10:00', 10.1)),
+        fileOf('b', vis('08:00', '08:05', 11), drive('08:05', '08:15', 11, 11.05, 7000), vis('08:15', '10:00', 11.05)),
+        fileOf('c', vis('08:30', '10:00', 12)),
+      ];
+      const first = { start: at('08:00'), end: at('08:30'), fileId: 'a' }, second = { start: at('08:30'), end: at('10:00'), fileId: 'b' };
+      const both = mergeTimelines(three, NO_CHECK, [first, second]);
+      expect(both.stretches.every((s) => s.resolution === 'answer')).toBe(true);
+      expect(both.activities.map((d) => d.distanceMeters)).toEqual([12_000]);
+      const one = mergeTimelines(three, NO_CHECK, [second]).stretches.filter((s) => s.resolution === 'pending');
+      expect(one).toHaveLength(1);
+      expect(one[0]!.start).toBe(at('08:00'));
+    });
+
+    it('a narrowed question offers only the files with a record in what is left of it', () => {
+      const four = [fileOf('a', vis('08:00', '08:50', 10)), fileOf('c', vis('08:50', '09:30', 10)), fileOf('b', vis('08:00', '09:30', 11)), fileOf('d', vis('08:40', '09:30', 12))];
+      expect(mergeTimelines(four, NO_CHECK, []).stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:40'), newerFile: 'b', olderFiles: ['a'] });
+    });
+  });
+
   it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {
     const a = fileOf('a', vis('08:00', '09:00', 10));
     const b = fileOf('b', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '09:00', 10.1));
