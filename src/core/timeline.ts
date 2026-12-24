@@ -548,7 +548,9 @@ function showsOf(f: TimelineFile, r: Rng): FileShows {
   const drives = here.filter((a) => a.mode === DRIVE_MODE);
   const meters = drives.reduce((sum, a) => {
     const share = a.end > a.start ? (Math.min(a.end, r.end) - Math.max(a.start, r.start)) / (a.end - a.start) : 1;
-    const whole = activityMeters(a, f.points).dist02 ? pathMeters(pointsIn(f.points, a.start, a.end)) : Math.max(googleMeters(a, f.points, a.from, a.to), haversineMeters(a.from, a.to));
+    // DIST-02 does not trust Google's ends: its path is joined to the stays right before and after the drive.
+    const stay = (t: number, edge: 'start' | 'end'): LatLng[] => f.visits.filter((v) => Math.abs(v[edge] - t) <= TOLERANCE_MIN * MINUTE_MS).slice(0, 1).map((v) => v.position);
+    const whole = activityMeters(a, f.points).dist02 ? pathMeters([...stay(a.start, 'end'), ...pointsIn(f.points, a.start, a.end), ...stay(a.end, 'start')]) : Math.max(googleMeters(a, f.points, a.from, a.to), haversineMeters(a.from, a.to));
     return sum + whole * share;
   }, 0);
   return { fileId: f.fileId, drives: { count: drives.length, meters, untyped: here.filter((a) => a.mode === null).length } };

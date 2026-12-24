@@ -331,6 +331,13 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     expect(m.stretches[0]!.shows!.map((x) => x.fileId)).toEqual(['n1', 'o1']);
   });
 
+  it('issue #435: a drive of a DIST-02 distance shows the path from the stay before to the stay after, not only between its points', () => {
+    const path = { startTime: iso('08:12'), endTime: iso('08:18'), timelinePath: [{ point: ll(10.05), time: iso('08:14') }, { point: ll(10.051), time: iso('08:15') }] };
+    const [s] = mergeTimelines([fileOf('a', vis('08:00', '09:00', 11)), fileOf('b', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 200), path, vis('08:20', '09:00', 10.1))], NO_CHECK, []).stretches;
+    expect(s!.shows![0]!.drives!.count).toBe(1);
+    expect(Math.round(s!.shows![0]!.drives!.meters / 100)).toBe(111);
+  });
+
   it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {
     const a = fileOf('a', vis('08:00', '09:00', 10));
     const b = fileOf('b', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '09:00', 10.1));
