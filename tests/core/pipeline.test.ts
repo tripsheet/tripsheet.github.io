@@ -408,7 +408,7 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     + '2026-03-02 07:55:00,2026-03-02 08:02:00,2026-03-02 08:12:00,Test Burger,1,900,Order Delivered\n'
     + '2026-03-02 08:20:00,2026-03-02 08:45:00,2026-03-02 09:00:00,Sample Tacos,1,900,Order Delivered\n';
   type Answers = PipelineInput['answers'];
-  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number) => {
+  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = []) => {
     const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
       visit(0, 4, [0, 0]), drive(4, 10, [0, 0], A, 2100), visit(10, 14, A), drive(14, 18, A, S, meters.in), visit(18, 28, S), drive(28, 36, S, B, meters.out),
       { startTime: time(28), endTime: time(36), timelinePath: Array.from({ length: 9 }, (_, k) => ({ point: ll([S[0] + (B[0] - S[0]) * k / 8, S[1] + (B[1] - S[1]) * k / 8]), time: time(28 + k) })) },
@@ -417,7 +417,7 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     const d = parseDoorDash('in2', csv);
     const sms = readSmsFile(JSON.stringify({ listSms: offerAt === undefined ? [] : [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: ms(offerAt), type: 1 }] }), 'in3');
     if (!t.ok || !d.ok || (offerAt !== undefined && !sms.ok)) throw new Error('fixture does not parse');
-    return runPipeline({ ...base, timeline: [t.file], doordash: [d.file], sms: sms.ok && offerAt !== undefined ? [sms.file] : [], answers: { ...NO_ANSWERS, ...answers } });
+    return runPipeline({ ...base, given: { ...base.given, labels }, timeline: [t.file], doordash: [d.file], sms: sms.ok && offerAt !== undefined ? [sms.file] : [], answers: { ...NO_ANSWERS, ...answers } });
   };
   type Run = ReturnType<typeof go>;
   const road = (start: number, end: number, from: { lat: number; lng: number }, to: { lat: number; lng: number }, meters: number, replaced: number): Answers['roads'][number] =>
@@ -453,6 +453,18 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     expect(stopOf(r).personal).toBe('long');
     expect(turned(r)).toHaveLength(2);
     expect(stopOf(open).ifPersonal).toMatchObject({ drives: 2, meters: sum(turned(r)) });
+  });
+
+  it('CAN-07 (g): at a labeled place the button and the split follow the road distances too, both ways', () => {
+    const labels = [{ id: 'gym', kind: 'other' as const, name: 'Gym', center: pos(S), radius: 100 }];
+    for (const [before, after, drives] of [[9000, 2200, 0], [2100, 9000, 2]] as const) {
+      const meters = { in: before, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), after, before)];
+      const open = go(meters, { roads }, undefined, labels);
+      expect(stopOf(open)).toMatchObject({ asks: 'CAN-02', ifPersonal: { drives } });
+      const r = go(meters, { roads, kept: [personalStop(open)] }, undefined, labels);
+      expect(turned(r)).toHaveLength(drives);
+      expect(stopOf(r)).toMatchObject({ asks: 'CAN-02', personal: drives === 0 ? null : 'long', reviews: [] });
+    }
   });
 
   it('a road distance accepted on a part of a drive the split itself cut (EVT-08) does not take the split back', () => {

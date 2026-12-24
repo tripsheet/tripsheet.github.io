@@ -5,7 +5,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
-import { CANCELLED_ORDER, categoryButton, REFUELING, WAITING } from '../core/answer-words';
+import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
 import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
@@ -377,7 +377,7 @@ export function stopFinder(items: readonly Item[]): (kind: string, value: Record
 /** CAN-07 (d), REV-09: what "Personal stop" does to the drives around it, as the run worked it out. */
 function personalEffect({ ifPersonal: p }: Stop): string {
   if (p === undefined) return '';
-  if (p.drives === 0) return p.business ? ' (the drives stay business)' : ' (no drive changes)';
+  if (p.drives === 0) return p.business ? ' (the drives stay business)' : NO_CHANGE;
   return ` (${p.drives} ${p.drives === 1 ? 'drive' : 'drives'}${p.meters === null ? '' : `, ${distanceText(p.meters)}`}, ${p.drives === 1 ? 'becomes' : 'become'} personal)`;
 }
 
@@ -385,15 +385,20 @@ function personalEffect({ ifPersonal: p }: Stop): string {
  * CAN-07 (d), REV-05 (design 0050, Q2 b, Q4 a): the four one-tap answers of an unexplained stop, in this order: "Cancelled order" (CLS-13 on the
  * trip into the stop), "Refueling" (LOC-04 d; no Google place id is known here), "Waiting for the next order" and "Personal stop" (REV-08 `kept`
  * answers with rule CAN-07; `waiting` marks the first, as `noStop` marks design 0048's answer, so the two share a key and replace each other).
+ * On a stop outside CAN-07 (a) (`asks`, design 0070) the words say what each answer does there; with no drive in, "Cancelled order" is a `kept` answer.
  */
-export function stopOffers(stop: Stop, into: Trip): Offer[] {
+export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
   const key = { start: stop.start, end: stop.end };
   const position = stop.position.value;
+  const drive = into?.kind === 'trip' && into.mode === 'drive' ? into : null, outside = stop.asks !== undefined;
+  // REV-09 (c): an applied answer that changed drives is undone by another one.
+  const same = stop.undoes === 'split' ? UNDOES_SPLIT : stop.undoes === 'drive' ? DECIDES_AGAIN : NO_CHANGE;
   return [
-    { label: CANCELLED_ORDER, kind: 'categories', value: { start: into.start, end: into.end, category: 'cancelled_order' } },
-    { label: REFUELING, kind: 'gas', value: { ...key, position, placeId: null } },
-    { label: WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
-    { label: `Personal stop${personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+    drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { start: drive.start, end: drive.end, category: 'cancelled_order' } }
+      : { label: `${CANCELLED_NAME}${same}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
+    { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${same}`, kind: 'gas', value: { ...key, position, placeId: null } },
+    { label: outside ? `${WAITING_NAME}${same}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
+    { label: `${PERSONAL_NAME}${stop.undoes === 'drive' && stop.ifPersonal?.drives === 0 ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
   ];
 }
 
@@ -415,7 +420,7 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   items.forEach((it, i) => {
     const into = items[i - 1];
     // LOC-07: a stop the user added is answered already, and another answer would take its `tap` answer away: it offers none.
-    if (it.kind === 'stop' && into?.kind === 'trip' && it.position.source !== 'fuel_tap' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
+    if (it.kind === 'stop' && (into?.kind === 'trip' || it.asks !== undefined) && it.position.source !== 'fuel_tap' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
   });
   for (const s of stored) {
     const v = s.value as Record<string, unknown>;
@@ -520,6 +525,8 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   const items = rows.slice(0, req.last - req.first + 1);
   if (items.length === 0) throw new Error('No such work day.');
   const after = rows[items.length];
+  const led = work.selectValue('SELECT json FROM item WHERE seq = ?', [req.first - 1]);
+  const before = led === undefined ? null : JSON.parse(led as string) as Item;
   const next: Stop | null = after?.kind === 'stop' ? after : null;
   const tracks: Record<number, TrackPiece[]> = {};
   for (const r of work.selectObjects('SELECT seq, json FROM track WHERE seq BETWEEN ? AND ?', [req.first, req.last])) {
@@ -554,7 +561,8 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   return markDay({ items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas', 'drives', 'stretches']).reverse(), items, req.first, timeZone, outputOf<AnswerRow[]>(work, 'answerRows') ?? [], readSourceNames(vault)), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
-    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), items, req.first, timeZone, registryOf(work)),
+    // With the drive that leads into the day's first stop: "Cancelled order" is an answer about it.
+    stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), before === null ? items : [before, ...items], before === null ? req.first : req.first - 1, timeZone, registryOf(work)),
     // LOC-07: the day's fuel marks, pickup stops included.
     fuel: (outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []).filter((p) => p.seq !== null && p.seq >= req.first && p.seq <= req.last),
     ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) }, readAppliedSet(work));

@@ -24,7 +24,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 59;
+export const PIPELINE_VERSION = 60;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -39,7 +39,7 @@ export interface PipelineAnswers {
 /** REV-08: the rules whose review item "Leave as computed", or "OK" on a statement (D-107 (4)), closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, and LOC-07: "No" to a gas station stop, design 0065, which only the queue reads). */
 export const KEPT_RULES = ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-05', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04', 'LOC-07'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No stop here", only with rule SEG-07 and a position; SEG-07 does not make that stay. */
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (g): "Cancelled order" at a stop no drive leads into; as `waiting`, and never with it. */ cancelled?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
 export const NO_ANSWERS: PipelineAnswers = {
   clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [], roads: [],
 };
@@ -164,7 +164,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // on the final distances of the run without splits, the one that shows the question. With a split, 8b and 8c run again on the split sessions.
   const stopAnswers = answers.kept.filter((k) => k.rule === 'CAN-07');
   const unsplit = finish(buildSessions(orders, whole.items, places, blocks));
-  const splits = personalBreaks({ items: unsplit.roads.items, orders, places, blocks: unsplit.blocks, gas: answers.gas, categories: answers.categories, kept: stopAnswers, sessions: unsplit.sessions });
+  const splits = personalBreaks({ registry: rest.registry, items: unsplit.roads.items, orders, places, blocks: unsplit.blocks, gas: answers.gas, categories: answers.categories, kept: stopAnswers, sessions: unsplit.sessions });
   const { sessions, blocks: finalBlocks, vehicleReviews, roads } = splits.breaks.length === 0 ? unsplit : finish(buildSessions(orders, whole.items, places, blocks, splits.breaks));
   // 9. Categories and review items (CLS, FLX, CAN, REV).
   const classified = classify({

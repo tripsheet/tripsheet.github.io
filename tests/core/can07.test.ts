@@ -3,18 +3,19 @@ import { classify, flexBlocks, personalBreaks, type ClassifyInput } from '../../
 import { buildSessions } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
+import file5 from '../fixtures/synthetic/CAN-05-long-stop.json';
 import file from '../fixtures/synthetic/CAN-07-unexplained-stop.json';
 
 type Case = DayScenario & { name: string };
 const day = (name: string, extra: Partial<DayScenario> = {}): DayScenario => ({ ...(file.cases as Case[]).find((c) => c.name === name)!, ...extra });
 /** The pipeline of design 0050 over classify.test.ts's steps: build, flexBlocks, personalBreaks, buildSessions, classify. */
-function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x) {
+function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x, marks: { start: number; end: number }[] = []) {
   const input = expandDay(c);
   const tl = { ...buildTimeline(input) };
   tl.items = edit(tl.items);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
-  const blocks = flexBlocks(tl.items, []);
-  const splits = personalBreaks({ items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
+  const blocks = flexBlocks(tl.items, marks);
+  const splits = personalBreaks({ registry: tl.registry, items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
     sessions: buildSessions(input.orders, tl.items, input.places, blocks) });
   const sessions = buildSessions(input.orders, tl.items, input.places, blocks, splits.breaks);
   const ci: ClassifyInput = { timeZone: 'UTC', items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers,
@@ -283,5 +284,153 @@ describe('CAN-07 (c), edge cases', () => {
     const { items } = run(day('two-stops-short'));
     expect(items.flatMap(can07)).toEqual([]);
     expect(unexplained(items).map((s) => s.personal)).toEqual(['short', 'short']);
+  });
+});
+
+describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () => {
+  /** A delivery at (2000, 0), a walk to a stop at (3000, 500), a drive to the next pickup. */
+  const foot = (extra: Partial<DayScenario> = {}): DayScenario => ({
+    orders: [{ pickup: 2, delivery: 12 }, { pickup: 78, delivery: 90 }], // the pickup over 15 min after the stop: CAN-01's exception does not apply
+    google: [
+      { visit: [0, 4], at: [0, 0] }, { drive: [4, 10], from: [0, 0], to: [2000, 0] }, { visit: [10, 14], at: [2000, 0] }, { walk: [14, 18], from: [2000, 0], to: [3000, 500] },
+      { visit: [18, 60], at: [3000, 500] }, { drive: [60, 68], from: [3000, 500], to: [5000, 0] }, { visit: [68, 80], at: [5000, 0] },
+      { drive: [80, 86], from: [5000, 0], to: [7000, 0] }, { visit: [86, 96], at: [7000, 0] },
+    ], ...extra,
+  });
+  /** The same with the car parked at P (3000, 0) between the delivery and the walk to S (3400, 400). */
+  const parked = (extra: Partial<DayScenario> = {}): DayScenario => foot({
+    google: [
+      { visit: [0, 4], at: [0, 0] }, { drive: [4, 10], from: [0, 0], to: [2000, 0] }, { visit: [10, 14], at: [2000, 0] }, { drive: [14, 18], from: [2000, 0], to: [3000, 0] },
+      { visit: [18, 24], at: [3000, 0] }, { walk: [24, 30], from: [3000, 0], to: [3400, 400] }, { visit: [30, 60], at: [3400, 400] }, { drive: [60, 68], from: [3400, 400], to: [5000, 0] },
+      { visit: [68, 80], at: [5000, 0] }, { drive: [80, 86], from: [5000, 0], to: [7000, 0] }, { visit: [86, 96], at: [7000, 0] },
+    ], ...extra,
+  });
+  const S = { start: 18, end: 60, at: [3000, 500] as [number, number] };
+  const PARK = { start: 18, end: 24, at: [3000, 0] as [number, number] }, WALKED = { start: 30, end: 60, at: [3400, 400] as [number, number] };
+  const asked = (items: readonly Item[]) => stops(items).flatMap((s) => s.reviews).map((r) => r.rule);
+  const outside = (items: readonly Item[]) => stops(items).filter((s) => s.asks !== undefined);
+  const cats = (items: readonly Item[]) => drives(items).map((t) => t.category!.value);
+  const meters = (items: readonly Item[]) => drives(items).reduce((sum, t) => sum + t.distance!.value, 0);
+
+  it('an open item keeps its rule, sits on the stop only and changes no drive; its question says what the app assumes', () => {
+    const { items } = run(foot());
+    const s = outside(items)[0]!;
+    expect(s.asks).toBe('CAN-02');
+    expect(asked(items)).toEqual(['CAN-02']);
+    expect(drives(items).flatMap((t) => t.reviews)).toEqual([]);
+    expect(s.reviews[0]!.question).toBe('What was this stop? You stopped for 42 min during a dash, and your DoorDash data has no order here. The app knows no store near it. Until you answer, the drives around it stay as they are.');
+    expect(run(foot({ venues: [{ store: 'Taco', at: [3000, 500] }] })).items.flatMap((i) => i.reviews)[0]!.question).toContain('during a dash near Taco, and');
+  });
+
+  it('"Waiting", "Cancelled order" and "Refueling" close the item and change no category or distance', () => {
+    const open = run(foot()).items;
+    for (const extra of [{ kept: [{ ...S, waiting: true as const }] }, { kept: [{ ...S, cancelled: true as const }] }, { gas: [S] }]) {
+      const { items, breaks } = run(foot(extra));
+      expect(asked(items)).toEqual([]);
+      expect(outside(items)).toHaveLength(1); // still found: the row shows the answer and offers the others
+      expect(breaks).toEqual([]);
+      expect(cats(items)).toEqual(cats(open));
+      expect(meters(items)).toBe(meters(open));
+    }
+  });
+
+  it('"Personal stop" in a long window splits the dash: exactly the drives and meters the button said', () => {
+    const open = run(foot());
+    const said = outside(open.items)[0]!.ifPersonal!;
+    const { items, sessions, breaks } = run(foot({ kept: [S] }));
+    const s = outside(items)[0]!;
+    expect(breaks).toEqual([s.start]);
+    expect(sessions.map((x) => x.endedBy)).toEqual(['personal', 'last']);
+    expect([s.asks, s.personal]).toEqual(['CAN-02', 'long']);
+    expect(asked(items)).toEqual([]);
+    const personal = drives(items).filter((t) => t.category!.value === 'personal');
+    expect(said.drives).toBe(1);
+    expect(personal).toHaveLength(1);
+    expect(said.meters).toBeCloseTo(personal[0]!.distance!.value, 6);
+    expect(meters(items)).toBe(meters(open.items));
+    expect(s.undoes).toBe('split');
+    expect(s.ifPersonal).toEqual(said); // the button reads the same once applied
+  });
+
+  it('the split decided on the run without it holds: a shorter distance after it changes the meters, not the verdict', () => {
+    const c = day('foot, no venue', { kept: [{ start: 18, end: 28, at: [3000, 500] }] }); // 33 min: long only by a detour
+    const input = expandDay(c), tl = buildTimeline(input);
+    const at36 = (m: number) => tl.items.map((it) => (it.kind === 'trip' && it.start === at(28) ? { ...it, distance: { ...it.distance!, value: m } } : it));
+    const splits = personalBreaks({ items: at36(9000), orders: input.orders, places: input.places, blocks: [], registry: tl.registry, gas: [], categories: [], kept: input.keptAnswers, sessions: buildSessions(input.orders, tl.items, input.places, []) });
+    expect(splits.breaks).toHaveLength(1);
+    const items = classify({ timeZone: 'UTC', items: at36(2200), orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, [], splits.breaks), places: input.places, registry: tl.registry, blocks: [], gas: [], answers: [], info: [], offers: [], kept: input.keptAnswers, splits, points: { facts: input.facts, periods: input.periods } });
+    expect(outside(items)[0]!.personal).toBe('long');
+    expect(outside(items)[0]!.ifPersonal).toMatchObject({ drives: 1, meters: 2200 });
+  });
+
+  for (const [name, c, answer] of [
+    ['a short window', day('foot, no venue'), { start: 18, end: 28, at: [3000, 500] }],
+    ['an order in hand', foot({ orders: [{ pickup: 2, delivery: 12 }, { pickup: 13, delivery: 90 }] }), S],
+    ['between two dashes', (file5.cases as Case[])[0]!, { start: 28, end: 208, at: [3000, 100] }],
+  ] as [string, DayScenario, typeof S][]) {
+    it(`failure path: ${name}: "Personal stop" changes no drive, and the button says so`, () => {
+      const open = run(c).items, { items, breaks } = run({ ...c, kept: [answer] });
+      expect(outside(open)[0]!.ifPersonal).toMatchObject({ drives: 0, business: false });
+      expect(asked(open)).toHaveLength(1);
+      expect(asked(items)).toEqual([]);
+      expect(breaks).toEqual([]);
+      expect(cats(items)).toEqual(cats(open));
+      expect(outside(items)[0]!.personal).toBeNull();
+    });
+  }
+
+  it('a gas station answer on a long stop is one another answer takes back, whatever category the drive in got', () => {
+    const c = (file5.cases as Case[])[0]!, at5 = { start: 28, end: 208, at: [3000, 100] as [number, number] };
+    expect(outside(run(c).items)[0]!.undoes).toBeUndefined();
+    const s = outside(run({ ...c, gas: [at5] }).items)[0]!;
+    expect([s.undoes, s.reviews.length]).toEqual(['drive', 0]);
+  });
+
+  it('a labeled place in a dash gets the split; "Cancelled order" there is the answer on the drive in', () => {
+    const c = day('long-time', { orders: [{ pickup: 2, delivery: 12 }, { pickup: 78, delivery: 90 }], places: [{ kind: 'place', id: 'gym', at: [3000, 500] }] });
+    expect(asked(run(c).items)).toEqual(['CAN-02']);
+    expect(cats(run({ ...c, kept: [LONG_TIME] }).items).filter((x) => x === 'personal')).toHaveLength(2);
+    const into = drives(run(c).items)[1]!;
+    const { items } = run({ ...c, answers: [{ start: minutes(into.start), end: minutes(into.end), category: 'cancelled_order' }] });
+    expect(asked(items)).toEqual([]);
+    expect(cats(items)[1]).toBe('cancelled_order');
+  });
+
+  it('a parked car P and a stop S on foot in one window: either "Personal stop" splits it once and leaves nothing to ask', () => {
+    const open = run(parked()).items;
+    expect(asked(open)).toEqual(['CAN-07', 'CAN-02']);
+    expect(outside(open)[0]!.ifPersonal!.drives).toBe(2);
+    for (const kept of [[PARK], [WALKED], [PARK, WALKED], [{ ...PARK, waiting: true as const }, WALKED]]) {
+      const { items } = run(parked({ kept }));
+      expect(items.flatMap((i) => i.reviews)).toEqual([]);
+      expect(cats(items)).toEqual(['delivery', 'personal', 'personal', 'delivery']);
+      if (kept.length === 2) expect(outside(items)[0]!.undoes).toBe('waiting' in kept[0]! ? 'split' : undefined); // P's own split would hold the drives
+      expect(meters(items)).toBe(meters(open));
+    }
+  });
+
+  it('a drive out of a Flex block into the stop (FLX-03) keeps it outside (a), before the split and after it', () => {
+    const c = foot({
+      orders: [{ pickup: 12, delivery: 30 }, { pickup: 110, delivery: 125 }],
+      google: [
+        { visit: [0, 4], at: [0, 0] }, { drive: [4, 10], from: [0, 0], to: [2000, 0] }, { visit: [10, 14], at: [2000, 0] }, { drive: [14, 24], from: [2000, 0], to: [4000, 0] },
+        { visit: [24, 32], at: [4000, 0] }, { drive: [32, 38], from: [4000, 0], to: [6000, 0] }, { visit: [38, 90], at: [6000, 0] }, { drive: [90, 98], from: [6000, 0], to: [8000, 0] },
+        { visit: [98, 114], at: [8000, 0] }, { drive: [114, 120], from: [8000, 0], to: [10000, 0] }, { visit: [120, 130], at: [10000, 0] },
+      ],
+    });
+    const same = (x: Item[]): Item[] => x, marks = [{ start: at(0), end: at(32) }];
+    const s = outside(run(c, same, marks).items)[0]!;
+    expect(s.asks).toBe('CAN-02');
+    const { items, breaks } = run({ ...c, kept: [{ start: 38, end: 90, at: [6000, 0] }] }, same, marks);
+    expect(breaks).toEqual([s.start]);
+    const personal = drives(items).filter((t) => t.category!.value === 'personal');
+    expect([s.ifPersonal!.drives, personal.length]).toEqual([2, 2]);
+    expect(outside(items)[0]).toMatchObject({ asks: 'CAN-02', personal: 'long' });
+  });
+
+  it('`cancelled` on a stop CAN-07 (a) covers explains nothing: the long window is asked, and no session breaks', () => {
+    const { items, breaks } = run(day('long-time', { kept: [{ ...LONG_TIME, cancelled: true }] }));
+    expect(breaks).toEqual([]);
+    expect(stops(items).flatMap(can07)).toHaveLength(1);
   });
 });

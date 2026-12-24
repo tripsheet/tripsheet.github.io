@@ -53,7 +53,7 @@ function synthetic(): Item[] {
     { rules: ['SEG-09'] },                              // D-52: no answer defined
     { rules: ['SEG-12'] },
     { rules: ['SRC-07'], files: [ID_A, ID_B] },
-    { rules: ['CAN-05'] },                              // REV-08: leave as computed
+    { rules: ['SEG-08'] },                              // REV-08: leave as computed
     { rules: ['FLX-02'] },
     { category: 'cancelled_order', rules: ['CLS-07'], likely: { 'CLS-07': [['Yes, cancelled', 'cancelled_order'], ['No, personal', 'personal']] } }, // D-52: one tap, not an approve
   ];
@@ -97,10 +97,10 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('CLS-07').offers).toHaveLength(13);
 
     // REV-08: "Leave as computed" is the one offer and the approve.
-    const can05 = by('CAN-05');
-    expect(can05.approve).toBe(can05.offers[0]);
-    expect(can05.approve).toMatchObject({ label: 'Leave as computed', kind: 'kept', value: { rule: 'CAN-05', start: at(5, 14), end: at(5, 15) } });
-    expect(can05.offers).toHaveLength(1);
+    const seg08 = by('SEG-08');
+    expect(seg08.approve).toBe(seg08.offers[0]);
+    expect(seg08.approve).toMatchObject({ label: 'Leave as computed', kind: 'kept', value: { rule: 'SEG-08', start: at(5, 14), end: at(5, 15) } });
+    expect(seg08.offers).toHaveLength(1);
     // D-107 (4): a statement has "OK", stored the same way, and no line that says why nothing can be answered.
     expect(by('SEG-05')).toMatchObject({ noAnswer: null, offers: [{ label: 'OK', kind: 'kept', value: { rule: 'SEG-05' } }], approve: { label: 'OK' } });
     // FLX-02: the suggested mark is the approve; "No, not a Flex block" is kept and never approve.
@@ -161,7 +161,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     const approved = q.items.filter((i) => i.approve !== null).map((i) => i.rule);
-    expect(approved).toEqual(['CLS-06', 'CAN-05', 'FLX-02', 'CLS-12']);
+    expect(approved).toEqual(['CLS-06', 'SEG-08', 'FLX-02', 'CLS-12']);
     expect(q.items.map((i) => i.rule)).toContain('SEG-09');
   });
 
@@ -188,7 +188,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('SEG-09').noAnswer).toMatch(/cannot tell whether this was a drive/);
     expect(by('CLS-13')).toMatchObject({ offers: [], noAnswer: null }); // Undo only
     expect(by('CLS-13').undo).toHaveLength(1);
-    for (const rule of ['FLX-03', 'CAN-05', 'CLS-07']) expect(by(rule).noAnswer, rule).toBeNull();
+    for (const rule of ['FLX-03', 'SEG-08', 'CLS-07']) expect(by(rule).noAnswer, rule).toBeNull();
   });
 
   it('items know their work day; weekly open counts add up to the open items', async () => {
@@ -196,7 +196,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const q = readQueue(vault, work);
     expect(q.items.map((i) => [i.rule, i.day])).toEqual([
       ['CLS-06', '2026-01-05'], ['FLX-03', '2026-01-05'], ['REV-02', '2026-01-05'], ['SEG-09', '2026-01-05'],
-      ['SEG-12', '2026-01-05'], ['SRC-07', '2026-01-05'], ['CAN-05', '2026-01-05'], ['FLX-02', '2026-01-05'], ['CLS-07', '2026-01-05'],
+      ['SEG-12', '2026-01-05'], ['SRC-07', '2026-01-05'], ['SEG-08', '2026-01-05'], ['FLX-02', '2026-01-05'], ['CLS-07', '2026-01-05'],
       ['CLS-12', '2026-01-06'],
     ]);
     expect(q.weeks).toEqual([{ week: '2026-W02', monday: '2026-01-05', open: 10 }]);

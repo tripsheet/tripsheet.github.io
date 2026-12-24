@@ -35,6 +35,8 @@ const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07', 'SEG-12']);
+/** CAN-07 (d), (g): the rules that ask "What was this stop?". */
+const STOP_RULES: ReadonlySet<string> = new Set(['CAN-07', 'CAN-01', 'CAN-02', 'CAN-05']);
 const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
 
 export interface QueueInput {
@@ -54,7 +56,7 @@ export interface QueueInput {
   gas?: GasIndex;
   /** LOC-07: the fuel payments inside a drive that ask for a gas station stop. */
   fuel?: readonly FuelPayment[];
-  /** VEN-06: the stores a CAN-07 item lists. */
+  /** VEN-06: the stores an item of STOP_RULES lists. */
   registry?: Pick<Registry, 'venues' | 'pins'>;
 }
 
@@ -180,9 +182,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       { label: 'No, leave the drive as it is', kind: 'kept', value: { rule: 'LOC-07', ...range, position: at } },
     ], approve: null };
   }
-  if (r.rule === 'CAN-07') { // design 0050: before the REV-08 branch; no default, never bulk (REV-06)
-    const into = seq === null ? undefined : input.items[seq - 1];
-    return { offers: carrier?.kind === 'stop' && into?.kind === 'trip' ? stopOffers(carrier, into) : [], approve: null };
+  if (STOP_RULES.has(r.rule)) { // designs 0050, 0070: before the REV-08 branch; no default, never bulk (REV-06)
+    return { offers: carrier?.kind === 'stop' && seq !== null ? stopOffers(carrier, input.items[seq - 1]) : [], approve: null };
   }
   if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null, r.ask), approve: null };
   if (r.clock !== undefined) return { offers: clockOffers(r.clock, input.timeZone), approve: null }; // SRC-06 e: no default, so never approved in bulk (REV-06)
@@ -219,7 +220,6 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     const kept: Offer = { label: keepLabel, kind: 'kept', value };
     // REV-05, REV-06 (design 0048): a SEG-07 item also offers "one drive"; approve stays the stop as computed.
     if (r.rule === 'SEG-07' && r.key.position) return { offers: [kept, { label: ONE_DRIVE, kind: 'kept', value: { ...value, noStop: true } }], approve: kept };
-    if (isGas !== null && (r.rule === 'CAN-01' || r.rule === 'CAN-02')) return { offers: [isGas, kept], approve: null }; // LOC-04 (e): both kinds of answer, never in bulk
     return { offers: [kept], approve: kept };
   }
   switch (r.rule) {
@@ -378,7 +378,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
-      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(r.rule === 'CAN-07' && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
+      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
       ...(r.odometer?.interval && !lowRatio(r.odometer.interval) && r.odometer.interval.ratio !== 0 ? { check: firstDrive(r.odometer.interval) } : {}) });
   };
   items.forEach((it, seq) => {
@@ -446,14 +446,15 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
 }
 
 /**
- * CAN-07 (d), STO-02: saving one of a stop's three answers deletes the other two, so the stop has one. Returns the stored answers to delete:
+ * CAN-07 (d), STO-02: saving one of a stop's four answers deletes the others, so the stop has one. Returns the stored answers to delete:
  * those of the other kinds (and of its own kind under another key, a stop that moved a little) that belong to the same stop as a saved answer. "Personal stop" and "Waiting for the next order" share one key and replace each other.
+ * An old "Leave as computed" of CAN-01, CAN-02 or CAN-05 at the stop goes too (CAN-07 g).
  */
 export function stopExclusions(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
   const stopOf = stopFinder(items);
   const out = new Map<string, { kind: AnswerKind; key: string }>();
   // Each stored answer's stop is found once: a bulk approve can hold hundreds of answers (LOC-04).
-  const own = put.some((p) => isStopAnswer(p.kind, p.value)) ? stored.filter((s) => isStopAnswer(s.kind, s.value as Record<string, unknown>)).map((s) => ({ s, stop: stopOf(s.kind, s.value as Record<string, unknown>) })) : [];
+  const own = put.some((p) => isStopAnswer(p.kind, p.value)) ? stored.filter((s) => isStopAnswer(s.kind, s.value as Record<string, unknown>) || (s.kind === 'kept' && STOP_RULES.has((s.value as KeptAnswer).rule))).map((s) => ({ s, stop: stopOf(s.kind, s.value as Record<string, unknown>) })) : [];
   for (const p of put) {
     if (!isStopAnswer(p.kind, p.value)) continue;
     const at = stopOf(p.kind, p.value);
@@ -590,7 +591,7 @@ export async function applyAnswer(
       if (!ok) throw new Error('These odometer readings changed. Reload the list.');
     }
   }
-  // CAN-07 (d), STO-02: a stop has one of its three answers; the stored others go in the same transaction.
+  // CAN-07 (d), STO-02: a stop has one of its four answers; the stored others go in the same transaction.
   const stopRows = put.some((p) => p.kind === 'kept' || isStopAnswer(p.kind, p.value)) ? readAnswers(vault, ['categories', 'gas', 'kept']) : [];
   const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
   vault.transaction(() => {

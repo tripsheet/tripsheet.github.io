@@ -101,10 +101,11 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   labels: (a) => hasOnly(a, ['id', 'kind', 'name', 'center', 'radius'], ['until'])
     && str(a.id) && oneOf(a.kind, ['home', 'work', 'flex_station', 'other']) && str(a.name) && pos(a.center)
     && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
-  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting', 'venue']) && venueOk(a.venue, a.rule === 'CAN-07') && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
+  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting', 'cancelled', 'venue']) && venueOk(a.venue, a.rule === 'CAN-07') && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
     && (a.noStop === undefined || (a.noStop === true && a.rule === 'SEG-07' && a.position !== undefined)) // REV-08; design 0048: "No stop here" only on SEG-07 with a position
     && ((a.rule !== 'CAN-07' && a.rule !== 'LOC-04' && a.rule !== 'LOC-07') || a.position !== undefined) // designs 0050, 0062, 0065: such an answer is about a place, so it always has a position
-    && (a.waiting === undefined || (a.waiting === true && a.rule === 'CAN-07' && a.position !== undefined)), // design 0050 Q2 (b): "Waiting for the next order" only on CAN-07 with a position
+    && (a.waiting === undefined || (a.waiting === true && a.rule === 'CAN-07' && a.position !== undefined)) // design 0050 Q2 (b): "Waiting for the next order" only on CAN-07 with a position
+    && (a.cancelled === undefined || (a.cancelled === true && a.rule === 'CAN-07' && a.waiting === undefined)), // design 0070: "Cancelled order" with no drive in
   // Design 0032, STO-02: vehicle records keyed by their own id.
   vehicles: (a) => sameKeys(a, ['id', 'name', 'ownership', 'inService', 'line34', 'line35', 'line36'])
     && isId(a.id) && !RESERVED_VEHICLE_WORDS.includes(a.id) && str(a.name) && a.name.trim().length >= 1 && a.name.length <= MAX_VEHICLE_NAME && oneOf(a.ownership, ['owned', 'rented'])

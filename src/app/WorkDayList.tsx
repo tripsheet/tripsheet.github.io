@@ -200,10 +200,10 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
               <div className="vehicleanswer">
                 {detail.stopAnswerRows[seq].answers.filter((a) => !onItem(a)).map((a) => (
-                  <p key={`${a.kind}/${a.key}`}>{(a.pending ? buttonWords(detail.stopAnswerRows[seq]!.offers, a) : null) ?? stopAnswerText(a, it.personal)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+                  <p key={`${a.kind}/${a.key}`}>{(a.pending ? buttonWords(detail.stopAnswerRows[seq]!.offers, a) : null) ?? stopAnswerText(a, it.personal, it.asks !== undefined)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
                 {detail.stopAnswerRows[seq].answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
-                {rowItems.some((q) => q.rule === 'CAN-07') || detail.stopAnswerRows[seq].places === null ? null : (
+                {rowItems.some((q) => q.places !== undefined) || detail.stopAnswerRows[seq].places === null ? null : (
                   <details>
                     <summary>What was this stop?</summary>
                     <StopQuestion key={`${it.start}/${it.end}`} places={detail.stopAnswerRows[seq].places} offers={detail.stopAnswerRows[seq].offers} busy={busy} onOffer={onOffer} />

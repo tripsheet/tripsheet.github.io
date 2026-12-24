@@ -49,4 +49,12 @@ describe('stopAnswerText (CAN-07, design 0050)', () => {
     expect(stopAnswerText({ kind: 'kept', value: {} }, 'short')).toBe('Personal stop: ignored in the IRS log');
     expect(stopAnswerText({ kind: 'kept', value: {} }, 'long')).toBe('Personal stop: dash split here');
   });
+  it('design 0070: outside CAN-07 (a) no answer claims "business" or "ignored" where it changed no drive', () => {
+    const says = (value: object, personal: 'long' | null = null) => stopAnswerText({ kind: 'kept', value }, personal, true);
+    expect(says({ waiting: true })).toBe('Waiting for the next order: no drive changed');
+    expect(says({ cancelled: true })).toBe('Cancelled order: no drive changed');
+    expect(says({})).toBe('Personal stop: no drive changed');
+    expect(says({}, 'long')).toBe('Personal stop: dash split here');
+    expect(stopAnswerText({ kind: 'categories', value: {} }, null, true)).toBe('Cancelled order (business)');
+  });
 });

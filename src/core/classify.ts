@@ -9,7 +9,7 @@ import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import { keptKeyMatches } from './segment-google';
-import { contradiction, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain } from './segment';
+import { contradiction, type AskRule, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain } from './segment';
 import { rangeIn } from './time';
 import type { TimeRange } from './timeline';
 import { pointsIn, type TimedPoint } from './track';
@@ -191,8 +191,9 @@ export function chainsOf(items: readonly Item[], flags: AnchorFlags): Chain[] {
 export const gasAnswerAt = (gas: readonly GasYes[], it: Stop): GasYes | null =>
   gas.find((g) => Math.abs(g.start - it.start) <= ANSWER_MS && Math.abs(g.end - it.end) <= ANSWER_MS && haversineMeters(g.position, it.position.value) <= ANSWER_M) ?? null;
 
-/** CAN-07 (d): a `kept` answer with rule CAN-07 (REV-08's key: the stop's start, end and position); `waiting`: "Waiting for the next order" (Q2 b), else "Personal stop". */
-export interface StopAnswer extends TimeRange { position?: LatLng; waiting?: true }
+/** CAN-07 (d): a `kept` answer with rule CAN-07 (REV-08's key: the stop's start, end and position); `waiting`: "Waiting for the next order" (Q2 b), `cancelled`: "Cancelled order" where no drive leads in (g), else "Personal stop". */
+export interface StopAnswer extends TimeRange { position?: LatLng; waiting?: true; cancelled?: true }
+const isPersonalStop = (a: StopAnswer | undefined): boolean => a !== undefined && a.waiting !== true && a.cancelled !== true;
 export const stopKey = (it: Stop): StopAnswer => ({ start: it.start, end: it.end, position: it.position.value });
 const answerOf = (kept: readonly StopAnswer[], it: Stop): StopAnswer | undefined => kept.find((k) => keptKeyMatches(k, stopKey(it)));
 
@@ -264,42 +265,89 @@ function unexplainedShape(items: readonly Item[], flags: AnchorFlags, places: re
     && !places.some((p) => p.kind === 'place' && placeHolds(p, it.position.value, it.start, it.end));
 }
 
+/** What CAN-01, CAN-02 and CAN-05 read. */
+interface AskCtx { items: readonly Item[]; times: readonly number[]; flags: AnchorFlags; places: readonly KnownPlace[]; registry: Registry; sessions: readonly Session[] }
+const between = (times: readonly number[], a: number, b: number): boolean => { const i = lowerBound(times, a); return i < times.length && times[i]! <= b; };
+const nearWork = (places: readonly KnownPlace[], p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
+
+/** CAN-01, CAN-02, CAN-05: the rule that asks about a stop CAN-07 (a) does not cover (the caller checks that), or null. It reads no answers (CAN-07 g). */
+function asksAt({ items, times, flags: { home, hasEv }, places, registry, sessions }: AskCtx, i: number): AskRule | null {
+  const it = items[i]!;
+  if (it.kind !== 'stop' || it.offerPoint || hasEv[i]) return null; // EVT-08 c: never an offer point
+  const pos = it.position.value;
+  const long = it.end - it.start > LONG_STOP_MS;
+  const inSession = sessions.some((s) => s.start <= it.end && it.start <= s.end);
+  if (!long && !inSession) return null;
+  const venues = venuesNear(registry, pos).length > 0;
+  // CAN-05: a stop over 2 h near a venue is not a venue stop.
+  if (long && venues) {
+    const side = (before: boolean): boolean => {
+      const t = times[before ? upperBound(times, it.start) - 1 : lowerBound(times, it.end)];
+      if (t === undefined || (before ? it.start - t : t - it.end) > NEAR_EVENT_MS) return true;
+      for (let j = i + (before ? -1 : 1); j >= 0 && j < items.length; j += before ? -1 : 1) {
+        if (items[j]!.kind === 'stop' && home[j] && (before ? items[j]!.start >= t : items[j]!.end <= t)) return true;
+        if (before ? items[j]!.end <= t : items[j]!.start >= t) break;
+      }
+      return false;
+    };
+    return side(true) && side(false) ? null : 'CAN-05';
+  }
+  // CAN-01, CAN-02: a stop during a session with no order event on or near it.
+  if (!inSession || home[i] || (nearWork(places, pos) && !between(times, it.start - NEAR_EVENT_MS, it.end + NEAR_EVENT_MS))
+    || (between(times, it.start - BRACKET_MS, it.start) && between(times, it.end, it.end + BRACKET_MS))) return null;
+  return venues ? 'CAN-01' : 'CAN-02';
+}
+
 /** CAN-07 (b), (e): decided once, on the final distances of the run without splits, so the question, the button "Personal stop" and the split agree (issue #455). */
 export interface PersonalSplits {
   /** SES-02: the arrival times of the stops that break the orders. */
   breaks: readonly number[];
-  /** The window of every stop with the shape of CAN-07 (a), by the stop's arrival. */
+  /** By the stop's arrival, the window of every stop with the shape of CAN-07 (a) and of every stop in `outside`. */
   windows: ReadonlyMap<number, StopWindow>;
+  /**
+   * CAN-07 (g): by arrival, the stops CAN-01, CAN-02 or CAN-05 would ask about where that answer splits the dash, given or not. `own`: the
+   * drive in lies inside the session, so the stop is CAN-07 (a)'s unless FLX-03 names that drive; `classify`, which knows its category, tells.
+   */
+  outside: ReadonlyMap<number, { rule: AskRule; own: boolean }>;
 }
 
 /**
  * CAN-07 (e), SES-02: the stops that break the orders: a stop the user answered "Personal stop" whose window is long, with no order in
  * hand on arrival (Q3 c: with one it is passed through), when the trip into it is inside a session (the `between_orders` test of CLS-04)
- * and no gas station or cancelled order answer explains it. `items` are those of the run without splits, after EVT-08 and the accepted
+ * and no gas station or cancelled order answer explains it. The same for a stop outside CAN-07 (a) that lies in a session and in no Flex
+ * block (g). `items` are those of the run without splits, after EVT-08 and the accepted
  * road distances (DIST-09), `blocks` index them, and `sessions` are the sessions without splits.
  */
 export function personalBreaks(a: {
   items: readonly Item[]; orders: readonly Order[]; places: readonly KnownPlace[]; blocks: readonly FlexBlock[];
-  gas: readonly GasYes[]; categories: readonly CategoryAnswer[]; kept: readonly StopAnswer[]; sessions: readonly Session[];
+  gas: readonly GasYes[]; categories: readonly CategoryAnswer[]; kept: readonly StopAnswer[]; sessions: readonly Session[]; registry: Registry;
 }): PersonalSplits {
   const { items, orders, places, gas, categories, kept, sessions } = a;
   const flags = anchorFlags(items, orders, places, a.blocks);
   const evs = orderEvents(orders);
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
+  const asks: AskCtx = { items, times: ctx.times, flags, places, registry: a.registry, sessions };
   const breaks: number[] = [];
   const windows = new Map<number, StopWindow>();
+  const outside = new Map<number, { rule: AskRule; own: boolean }>();
   items.forEach((it, i) => {
-    if (it.kind !== 'stop' || !unexplainedShape(items, flags, places, i)) return;
+    if (it.kind !== 'stop' || it.offerPoint || flags.hasEv[i]) return;
+    const into = items[i - 1];
+    const shape = unexplainedShape(items, flags, places, i), own = shape && into !== undefined && sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2];
+    const given = isPersonalStop(answerOf(kept, it));
+    // (g): a stop with no order event that overlaps a session lies inside it.
+    const rule = flags.blockOf[i]! >= 0 || !sessions.some((s) => s.start <= it.end && it.start <= s.end) ? null : asksAt(asks, i);
+    if (rule === null && !shape) return;
     const w = windowAt(ctx, i);
     if (w === null) return;
     windows.set(it.start, w);
-    const answer = answerOf(kept, it);
-    if (answer === undefined || answer.waiting !== undefined || !w.long || w.inHand || gasAnswerAt(gas, it) !== null) return;
-    const into = items[i - 1] as Trip;
-    if (categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
-    if (sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2]) breaks.push(it.start);
+    if ((rule === null && !own) || !w.long || w.inHand) return;
+    if (rule !== null) outside.set(it.start, { rule, own });
+    if (!given || gasAnswerAt(gas, it) !== null) return;
+    if (into?.kind === 'trip' && into.mode === 'drive' && categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
+    breaks.push(it.start);
   });
-  return { breaks, windows };
+  return { breaks, windows, outside };
 }
 
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
@@ -329,14 +377,14 @@ export function classify(input: ClassifyInput): Item[] {
   // ---- Pass 1: facts ----
   const evs = orderEvents(orders);
   const times = evs.map((e) => e.time);
-  const anyIn = (a: number, b: number): boolean => { const i = lowerBound(times, a); return i < times.length && times[i]! <= b; };
+  const anyIn = (a: number, b: number): boolean => between(times, a, b);
   const ordersById = new Map(orders.map((o) => [o.id, o]));
   const homes = places.filter((p) => p.kind === 'home');
   const atHome = (p: LatLng, start: number, end: number): boolean => homes.some((h) => placeHolds(h, p, start, end));
   // Conventions: each place of a store is its own circle (VEN-01, D-51), and so is each group of Google visits the
   // dashcam rule dropped (design 0024); a store is listed once, at its nearest circle.
   const nearVenue = (p: LatLng): { store: string; meters: number }[] => venuesNear(registry, p);
-  const workNear = (p: LatLng): boolean => places.some((k) => k.kind === 'place' && k.tag === 'work' && haversineMeters(k.center, p) <= k.reach);
+  const workNear = (p: LatLng): boolean => nearWork(places, p);
 
   const { home, hasEv, blockOf } = anchorFlags(items, orders, places, blocks);
   const gasAt: (GasYes | null)[] = new Array(n).fill(null);
@@ -585,10 +633,21 @@ export function classify(input: ClassifyInput): Item[] {
     // (a): the category of the trip in before CLS-13 and CAN-07 (e), CLS-14 aside (a refuel answer explains the stop, it does not unmake it).
     // A long personal stop that broke the session moved the trip in out of the session: the break itself says it was one.
     const c = refuel.has(i - 1) ? base(i - 1, true) : cat.get(i - 1)!;
-    if (!brokeAt.has(it.start) && c.value !== 'delivery' && c.value !== 'between_orders') return;
+    // The same holds for a drive FLX-03 names: its stop is not (a)'s, before the break or after it (g).
+    const known = splits.outside.get(it.start);
+    const mine = brokeAt.has(it.start) && (known === undefined || (known.own && !flexMark.has(i - 1)));
+    if (!mine && c.value !== 'delivery' && c.value !== 'between_orders') return;
     // (b): the window as it was decided; only the item indices are this run's (an offer point can split a drive once the session is split).
     const w = splits.windows.get(it.start), here = windowAt(wctx, i);
     if (w !== undefined && here !== null) unexplained.set(i, { ...w, stop: here.stop, a: here.a, b: here.b, trips: here.trips });
+  });
+  // CAN-07 (g): the stops outside (a) that CAN-01, CAN-02 or CAN-05 asks about; one that split the dash left its session, so its split names it.
+  const outside = new Map<number, AskRule>();
+  const askCtx: AskCtx = { items, times, flags: { home, hasEv, blockOf }, places, registry, sessions };
+  items.forEach((it, i) => {
+    if (it.kind !== 'stop' || it.offerPoint || unexplained.has(i)) return; // one question per stop
+    const rule = asksAt(askCtx, i) ?? (brokeAt.has(it.start) ? splits.outside.get(it.start)?.rule : undefined);
+    if (rule !== undefined && rule !== null) outside.set(i, rule);
   });
 
   // ---- Pass 4: CLS-03 detour home with an order in hand ----
@@ -638,7 +697,7 @@ export function classify(input: ClassifyInput): Item[] {
   const personal = new Map<number, 'short' | 'long'>(); // short: passed through (the log joins its trips); long: the session is split
   const passedWhy = new Map<number, string>();     // why a stop was passed through
   for (const [i, w] of unexplained) {
-    const it = stopOf(i), ans = answerOf(kept, it);
+    const it = stopOf(i), said = answerOf(kept, it), ans = said?.cancelled === true ? undefined : said; // (g): `cancelled` explains nothing here
     if (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order')) continue; // "Refueling", "Cancelled order": explained
     const pass = (why: string): void => { personal.set(i, 'short'); passedWhy.set(i, why); };
     if (ans?.waiting === true) pass('waiting for the next order, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
@@ -651,12 +710,21 @@ export function classify(input: ClassifyInput): Item[] {
     else if (w.inHand && !w.detour && w.path !== null) pass('no answer needed: an order in hand and no detour (time alone does not matter)'); // Q3 (c)
     else unanswered.add(i);
   }
+  // (g): a long "Personal stop" is the split `personalBreaks` made; no other answer here changes a drive.
+  const splitWindow = new Map<number, StopWindow>();
+  for (const i of outside.keys()) {
+    const it = stopOf(i), known = splits.outside.has(it.start) ? splits.windows.get(it.start) : undefined, here = windowAt(wctx, i);
+    const w = known === undefined || here === null ? null : { ...known, stop: here.stop, a: here.a, b: here.b, trips: here.trips };
+    if (w !== null) splitWindow.set(i, w);
+    if (w !== null && brokeAt.has(it.start)) personal.set(i, 'long');
+    if (gasAt[i] === null && !(answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order') && answerOf(kept, it) === undefined) unanswered.add(i);
+  }
   const span = (w: StopWindow): string => `${Math.round((w.to - w.from) / MINUTE_MS)} min from the ${w.fromKind} at ${new Date(w.from).toISOString()} to the ${w.toKind} at ${new Date(w.to).toISOString()}`;
   const figures = (w: StopWindow): string => w.path === null || w.ratio === null ? 'distance of the window trips unknown, so it counts as long'
     : `${distanceText(w.path)} for a straight line of ${distanceText(w.line)} (ratio ${w.ratio.toFixed(2)}, ${w.detour ? 'a detour' : 'no detour'} by CAN-04's values)`;
   const reason = (w: StopWindow): string => (w.detour ? 'a detour' : w.path === null ? 'distance unknown' : `${Math.round((w.to - w.from) / MINUTE_MS)} min is 1 h or more`);
   for (const [i, kind] of personal) {
-    const w = unexplained.get(i)!;
+    const w = (unexplained.get(i) ?? splitWindow.get(i))!;
     if (kind !== 'long') continue;
     for (const k of w.trips) {
       if (answered.has(k)) continue; // a CLS-13 answer on a window trip still wins
@@ -767,33 +835,13 @@ export function classify(input: ClassifyInput): Item[] {
     const r: Review = { rule, question, key: { start: range?.start ?? it.start, end: range?.end ?? it.end, position: it.position.value }, ...(about === undefined ? {} : { about }) };
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), r]);
   };
-  items.forEach((it, i) => {
-    if (it.kind !== 'stop' || it.offerPoint) return; // EVT-08 c: CAN-01 to CAN-05 never test an offer point
-    if (unexplained.has(i)) return; // CAN-07 (design 0050): one question per stop, answered or not; CAN-01, CAN-02 and CAN-05 stay out
-    const pos = it.position.value;
-    const cands = nearVenue(pos);
-    // CAN-05: a stop over 2 h near a venue, with no order event on or near it, is not a venue stop.
-    if (it.end - it.start > LONG_STOP_MS && cands.length > 0 && !hasEv[i]) {
-      const side = (before: boolean): boolean => {
-        const e = before ? upperBound(times, it.start) - 1 : lowerBound(times, it.end);
-        const t = times[e];
-        if (t === undefined || (before ? it.start - t : t - it.end) > NEAR_EVENT_MS) return true;
-        for (let j = i + (before ? -1 : 1); j >= 0 && j < n; j += before ? -1 : 1) {
-          if (items[j]!.kind === 'stop' && home[j] && (before ? items[j]!.start >= t : items[j]!.end <= t)) return true;
-          if (before ? items[j]!.end <= t : items[j]!.start >= t) break;
-        }
-        return false;
-      };
-      if (!(side(true) && side(false))) stopReview(i, 'CAN-05', `Possible work or personal? You stayed ${Math.round((it.end - it.start) / MINUTE_MS)} min near ${cands.map((c) => c.store).join(', ')} with no order, and orders came before or after.`);
-      return;
-    }
-    // CAN-01, CAN-02: a stop during a session with no order event on or near it.
-    if (!hasEv[i] && sessions.some((s) => stopInSpan(i, s)) && !home[i] && gasAt[i] === null && !(workNear(pos) && !anyIn(it.start - NEAR_EVENT_MS, it.end + NEAR_EVENT_MS))
-      && !(anyIn(it.start - BRACKET_MS, it.start) && anyIn(it.end, it.end + BRACKET_MS))) {
-      if (cands.length > 0) stopReview(i, 'CAN-01', `Possible cancelled order? You stopped ${Math.round((it.end - it.start) / MINUTE_MS)} min during a dash near ${cands.map((c) => c.store).join(', ')} with no order event.`);
-      else stopReview(i, 'CAN-02', `Unmatched stop during dash: ${Math.round((it.end - it.start) / MINUTE_MS)} min with no order event and no known venue near. What was it?`);
-    }
-  });
+  for (const [i, rule] of outside) {
+    if (!unanswered.has(i)) continue;
+    const it = stopOf(i), min = Math.round((it.end - it.start) / MINUTE_MS), near = nearVenue(it.position.value).map((c) => c.store).join(' or ');
+    stopReview(i, rule, `What was this stop? ${rule === 'CAN-05' ? `You stayed ${min} min near ${near}, and your DoorDash data has no order here, but it has one within 3 hours before or after.`
+      : rule === 'CAN-01' ? `You stopped for ${min} min during a dash near ${near}, and your DoorDash data has no order here. It may have been a cancelled order.`
+        : `You stopped for ${min} min during a dash, and your DoorDash data has no order here. The app knows no store near it.`} Until you answer, the drives around it stay as they are.`);
+  }
   // CAN-07 (c): one item per open stop, on the stop and on every window trip (one key, design 0033 5.4).
   const canEvidence = new Map<number, Evidence[]>();
   const ifPersonal = new Map<number, NonNullable<Stop['ifPersonal']>>();
@@ -822,6 +870,24 @@ export function classify(input: ClassifyInput): Item[] {
     const review: Review = { rule: 'CAN-07', question, key: { start: it.start, end: it.end, position: it.position.value } };
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), review]);
     for (const k of w.trips) cat.get(k)!.reviews.push(review);
+  }
+  const undoes = new Map<number, NonNullable<Stop['undoes']>>();
+  // CAN-07 (g): the evidence and the button's effect on the stops outside (a); the evidence is what the day view finds them by.
+  for (const i of outside.keys()) {
+    const it = stopOf(i), w = splitWindow.get(i), long = personal.get(i) === 'long';
+    const own = (k: number): boolean => answered.has(k) && !(k === i - 1 && cat.get(k)!.value === 'cancelled_order');
+    const turned = w === undefined ? [] : w.trips.filter((k) => !own(k) && (long || cat.get(k)!.value !== 'personal'));
+    const lengths = turned.map((k) => tripOf(k).distance?.value ?? null);
+    ifPersonal.set(i, { drives: turned.length, meters: lengths.includes(null) ? null : lengths.reduce<number>((sum, m) => sum + m!, 0), business: false });
+    // REV-09: another answer gives the drives back only where no other split holds them all.
+    const held = (k: number): boolean => [...personal].some(([j, kind]) => j !== i && kind === 'long' && (unexplained.get(j) ?? splitWindow.get(j))!.trips.includes(k));
+    if (long) { if (!w!.trips.every(held)) undoes.set(i, 'split'); } else if (isDrive(i - 1) && (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order'))) undoes.set(i, 'drive');
+    const venues = nearVenue(it.position.value).map((c) => c.store), ans = answerOf(kept, it);
+    const note = long ? `personal stop by your answer; ${span(w!)}; ${figures(w!)}; long: ${reason(w!)}: the dash session is split here, trips personal`
+      : unanswered.has(i) || ans === undefined ? (w === undefined || turned.length === 0 ? 'a Personal stop answer would change no drive'
+        : `a Personal stop answer would end the dash here and make ${turned.length} trip${turned.length === 1 ? '' : 's'} personal; ${span(w)}; ${figures(w)}; ${reason(w)}`)
+        : `${ans.waiting === true ? 'waiting for the next order' : ans.cancelled === true ? 'cancelled order' : 'personal stop'} by your answer; no drive changed`;
+    canEvidence.set(i, [ev('CAN-07', note), ...(venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : [])]);
   }
   // FLX-02: a Flex station followed by a run of short stops suggests a block.
   items.forEach((it, i) => {
@@ -876,7 +942,7 @@ export function classify(input: ClassifyInput): Item[] {
       const venue = picked.get(i);
       const pick = venue === undefined ? [] : [ev('VEN-06', `you picked "${venue.name}" (${venue.id === null ? 'a store from your DoorDash pickups' : `OpenStreetMap ${venue.id}`}) for this cancelled order`)];
       const evidence = [...it.evidence, ...(can ?? []), ...(tev ?? []), ...pick];
-      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), reviews: more ? [...it.reviews, ...more] : it.reviews };
+      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), ...(outside.has(i) ? { asks: outside.get(i)! } : {}), ...(undoes.has(i) ? { undoes: undoes.get(i)! } : {}), reviews: more ? [...it.reviews, ...more] : it.reviews };
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
