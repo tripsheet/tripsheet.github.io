@@ -4,7 +4,7 @@ import { answerRows } from '../../src/core/answer-rows';
 import { NO_ANSWERS, runPipeline } from '../../src/core/pipeline';
 import { buildTimeline, type Item } from '../../src/core/segment';
 import { driveAnswer } from '../../src/core/segment-google';
-import { parseTimeline, type StretchAnswer, type TimelineFile } from '../../src/core/timeline';
+import { parseTimeline, type ConflictStretch, type StretchAnswer, type TimelineFile } from '../../src/core/timeline';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 import edgeDrive from '../fixtures/synthetic/SEG-12-edge-drive.json';
 import edgeRun from '../fixtures/synthetic/SEG-12-edge-run.json';
@@ -96,8 +96,14 @@ describe('answerRows, SRC-07', () => {
       expect(r.answerRows, fileId).toEqual([{ kind: 'stretches', start: answer.start, end: answer.end, seq }]);
     }
   });
-  it('failure path: no answer, or one that covers under half of the stretch, has no row', () => {
+  it('an answer that decided several stretches is on the first drive in any of them', () => {
+    const stop = (start: number, end: number): Item => ({ kind: 'stop', start, end } as Item);
+    const items = [stop(0, 10), stop(10, 20), { kind: 'trip', mode: 'drive', start: 20, end: 30 } as Item];
+    const stretch = (start: number, end: number): ConflictStretch => ({ start, end, answer: { start: 0, end: 30 } } as ConflictStretch);
+    expect(answerRows(items, [], [], [stretch(0, 10), stretch(20, 30)])).toEqual([{ kind: 'stretches', start: 0, end: 30, seq: 2 }]);
+  });
+  it('failure path: no answer, or one with under half of its range in the stretch, has no row', () => {
     expect(go([]).answerRows).toEqual([]);
-    expect(go([{ start: s, end: s + 10 * 60_000, fileId: 'a' }]).answerRows).toEqual([]);
+    expect(go([{ start: s - 50 * 60_000, end: s + 10 * 60_000, fileId: 'a' }]).answerRows).toEqual([]);
   });
 });
