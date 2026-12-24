@@ -2,7 +2,9 @@
 // Builds the map-matching request of one drive trip, reads the routing service's answer, and applies the answers
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
 import { distanceText, haversineMeters, type LatLng } from './geo';
+import type { KeptAnswer } from './pipeline';
 import type { Distance, Evidence, Item, Review, Stop, Trip } from './segment';
+import { keptKeyMatches } from './segment-google';
 import type { TimeRange } from './timeline';
 import { pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 
@@ -23,6 +25,12 @@ const MATCH_M = 200;
 export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13'] as const;
 /** DIST-09 (design 0072): the item asks about the trip's distance, so a road check's two answers settle it: one of those rules, or an old answer that no longer fits. */
 export const asksDistance = (r: Pick<Review, 'rule' | 'road'>): boolean => (ROAD_RESOLVES as readonly string[]).includes(r.rule) || r.road !== undefined;
+/** DIST-04 (D-110, design 0073): the drive's distance question when too few route points are its only reason and nothing else doubts the distance; else null. */
+export function lowDistance(it: Item): Review | null {
+  if (it.kind !== 'trip' || it.distance === null) return null;
+  const asked = it.reviews.filter(asksDistance);
+  return asked.length === 1 && asked[0]!.rule === 'DIST-04' && asked[0]!.low === true ? asked[0]! : null;
+}
 /** Plausibility caps on an accepted answer: no drive is longer than this, and the service never measures more points. */
 export const MAX_ROAD_METERS = 2_000_000;
 
@@ -379,4 +387,33 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     }
   }
   return { items: out, reviews, obsolete };
+}
+
+/**
+ * DIST-04, REV-08 (D-110, design 0073): the distances the user kept without a road check. Each answer is about the one drive whose times are
+ * the closest within REV-08's match; of several about one drive the latest applies. It closes a question about too few route points while
+ * the distance reads as it did; else the question stays and names the old one. The distance and its low confidence stay as computed.
+ */
+export function applyKeptDistances(items: readonly Item[], kept: readonly KeptAnswer[]): Item[] {
+  const answers = kept.filter((k) => k.rule === 'DIST-04' && k.meters !== undefined);
+  if (answers.length === 0) return [...items];
+  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
+  const off = (k: KeptAnswer, it: Item): number => Math.abs(k.start - it.start) + Math.abs(k.end - it.end);
+  const about = new Map<Item, number>();
+  for (const k of answers) {
+    let best: Item | undefined;
+    for (const it of drives) if (keptKeyMatches(k, { start: it.start, end: it.end }) && (best === undefined || off(k, it) < off(k, best))) best = it;
+    if (best !== undefined) about.set(best, k.meters!);
+  }
+  return items.map((it): Item => {
+    const old = about.get(it);
+    const r = it.reviews.find((x) => x.rule === 'DIST-04');
+    if (old === undefined || r === undefined || it.kind !== 'trip' || it.distance === null) return it;
+    const was = distanceText(old);
+    if (r.low !== true || distanceText(it.distance.value) !== was) {
+      return { ...it, reviews: it.reviews.map((x) => (x === r ? { ...r, question: `${r.question} You kept ${was} before, but this drive changed since.` } : x)) };
+    }
+    return { ...it, reviews: it.reviews.filter((x) => x !== r), closed: [...(it.closed ?? []), { rule: r.rule, key: r.key }],
+      distance: { ...it.distance, evidence: [...it.distance.evidence, { rule: 'DIST-04', note: `kept by you without a road check: ${was}, a low estimate, because the route has too few recorded points` }] } };
+  });
 }

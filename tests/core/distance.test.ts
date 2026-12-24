@@ -66,6 +66,7 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expect(t.distance!.confidence).toBe(0.5);
     expect(t.confidence).toBeLessThanOrEqual(0.5);
     expect(t.reviews[0]!.question).toContain('its route has only 4 points counting both stops (6 route points needed)');
+    expect(t.reviews[0]!.low).toBe(true); // D-110: too few points is the only reason
   });
   it('issue #230: the DIST-04 question says what was rejected and why, and what replaced it', () => {
     const q = drive('DIST-02-round-trip-bug', '2 points').reviews[0]!.question;
@@ -171,6 +172,7 @@ describe('DIST-03: the straight-line floor', () => {
     expect(t.distance!.source).toBe('points');
     expect(t.distance!.value).toBeGreaterThan(1800);
     expect(rules(t)).toEqual(['DIST-04']);
+    expect(t.reviews[0]!.low).toBeUndefined(); // D-110: a doubtful ratio is never part of the one answer
     // Issue #230: the question names the rejected distance and why, and the replacement, in miles.
     const q = t.reviews[0]!.question;
     expect(q).toMatch(/^The app is not sure how long this drive was: Google's distance \(0\.19 mi\) is shorter than the straight line between the drive's stops \(0\.62 mi\), so the app used the path through the \d+ recorded points between the stops instead, but .*\. It uses \d\.\d\d mi\. /);

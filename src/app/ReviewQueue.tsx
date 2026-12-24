@@ -9,7 +9,8 @@ import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worke
 import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
-import { acceptText, askedBy, undoRequest } from './itemText';
+import { Confirm } from './Confirm';
+import { acceptText, askedBy, isKeptLow, keepLowQuestion, keepLowText, keptLowText, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
@@ -29,6 +30,7 @@ export function ReviewQueue() {
   const [dayFilter, setDayFilter] = useState(ALL);
   const [ruleFilter, setRuleFilter] = useState(ALL);
   const [applied, setApplied] = useState(false);
+  const [keeping, setKeeping] = useState(false); // DIST-04: the question before the one answer for many drives
   const read = useRef<number | null>(null); // the `computedAt` of the list on screen
 
   useEffect(() => watchStorage(setState), []);
@@ -62,9 +64,13 @@ export function ReviewQueue() {
     return shown.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
   }, [shown]);
   const approvable = shown.filter((i) => i.approve !== null && i.answered === null); // STO-16 (e): an item with an answer waiting is left out
+  // DIST-04 (D-110, design 0073): the drives shown that ask only because of too few points; the confirmation and the save use this same list.
+  const low = shown.flatMap((i) => (i.low !== null && i.answered === null ? [i.low] : []));
+  const lowValues = low.map((o) => o.value as Value);
   const dayKeys = [...new Set(items.map((i) => i.day).filter((d): d is string => d !== null))].sort();
   const rules = [...new Set(items.map((i) => i.rule))].sort();
   const answers = (queue?.answers ?? []).filter((a) => dayFilter === ALL || a.day === null || a.day === dayFilter);
+  const keptLow = answers.filter(isKeptLow), otherAnswers = answers.filter((a) => !isKeptLow(a));
   const zone = queue?.timeZone ?? 'UTC';
 
   return (
@@ -86,18 +92,20 @@ export function ReviewQueue() {
       {queue ? (
         <>
           <div className="bar">
-            <select aria-label="Work day" value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
+            <select aria-label="Work day" value={dayFilter} onChange={(e) => { setKeeping(false); setDayFilter(e.target.value); }}>
               <option value={ALL}>All work days</option>
               {dayKeys.map((k) => <option key={k} value={k}>{k}</option>)}
             </select>
-            <select aria-label="Rule" value={ruleFilter} onChange={(e) => setRuleFilter(e.target.value)}>
+            <select aria-label="Rule" value={ruleFilter} onChange={(e) => { setKeeping(false); setRuleFilter(e.target.value); }}>
               <option value={ALL}>All rules</option>
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
             <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable.map((i) => i.approve!), [])}>
               {acceptText(approvable.length)}
             </button>
+            {low.length > 0 && !keeping ? <button type="button" disabled={busy} onClick={() => setKeeping(true)}>{keepLowText(lowValues)}</button> : null}
           </div>
+          {low.length > 0 && keeping ? <Confirm text={keepLowQuestion(lowValues)} action={keepLowText(lowValues)} busy={busy} onCancel={() => setKeeping(false)} onConfirm={() => { setKeeping(false); run(low, []); }} /> : null}
           {items.length === 0 ? <p>Nothing to review.</p> : <p>{shown.length} of {items.length} items shown.</p>}
           <ul className="rows">
             {shown.map((i, n) => (
@@ -122,7 +130,16 @@ export function ReviewQueue() {
           {answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
           {answers.length === 0 ? <p>None yet.</p> : (
             <ul className="rows">
-              {answers.map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} vehicles={queue?.vehicles ?? []} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}
+              {keptLow.length > 0 ? (
+                <li className="row">
+                  <p>{keptLowText(keptLow.map((a) => a.value as Value))}{pendingNote(keptLow.find((a) => a.pending))}</p>
+                  <div className="bar">
+                    <button type="button" disabled={busy} onClick={() => run([], keptLow.map((a) => ({ kind: a.kind, key: a.key })))}>{keptLow.length === 1 ? 'Undo' : `Undo for all ${keptLow.length}`}</button>
+                    <span>To undo one drive, open its day.</span>
+                  </div>
+                </li>
+              ) : null}
+              {otherAnswers.map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} vehicles={queue?.vehicles ?? []} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}
                 onChange={(value) => run([{ kind: a.kind, value }], [{ kind: a.kind, key: a.key }])} />)}
             </ul>
           )}

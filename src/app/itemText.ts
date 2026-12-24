@@ -1,6 +1,7 @@
 // The texts every review item shares on the Review page and in the day view (design 0068, 5.1; REV-05, REV-06, REV-09). Pure, so Node tests run them.
 // Returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
 import { STATEMENT_RULES } from '../core/answer-words';
+import { distanceText } from '../core/geo';
 import { isDroveRule } from '../core/drove';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 
@@ -50,3 +51,17 @@ export const acceptText = (n: number): string => `Accept ${n} suggested ${n === 
 /** What Undo of a stored answer sends: `put` and `remove`. */
 export const undoRequest = (a: StoredAnswer): [{ kind: StoredAnswer['kind']; value: unknown }[], { kind: StoredAnswer['kind']; key: string }[]] =>
   (a.undo ? [a.undo.put, a.undo.remove] : [[], [{ kind: a.kind, key: a.key }]]);
+
+// ---- DIST-04 (D-110, design 0073): one answer for the drives that ask only because of too few recorded points. ----
+/** "12 drives (34.5 mi)": the count and the sum of the distances, of the items or of the saved answers. */
+export const drivesText = (values: readonly { meters?: number }[]): string =>
+  `${values.length} ${values.length === 1 ? 'drive' : 'drives'} (${distanceText(values.reduce((sum, v) => sum + (v.meters ?? 0), 0))})`;
+/** The button, and its question before anything is saved. */
+export const keepLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance for ${values.length === 1 ? 'this' : 'these'} ${drivesText(values)}`;
+export const keepLowQuestion = (values: readonly { meters?: number }[]): string =>
+  `${drivesText(values)}: the app asks about the distance only because the route has too few recorded points. Where the dashcam could check such distances, they were too short, almost never too long, so keeping them may give some miles away. `
+  + 'A drive whose other questions are open stays out of the IRS log until you answer them. You can undo this, and you can still check a drive by road afterwards.';
+/** Its one line under "Your answers". */
+export const keptLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance, without a road check: ${drivesText(values)}`;
+/** Whether a saved answer is one of these. */
+export const isKeptLow = (a: Pick<StoredAnswer, 'kind' | 'value'>): boolean => a.kind === 'kept' && (a.value as { rule?: string }).rule === 'DIST-04';

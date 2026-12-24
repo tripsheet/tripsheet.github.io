@@ -1,7 +1,7 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, drivesLink, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
+import { acceptText, drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import { dayHash } from '../../src/app/dayHash';
 import { categoryButton } from '../../src/core/answer-words';
 import { CATEGORIES, DEDUCTIBLE } from '../../src/core/golden';
@@ -103,6 +103,17 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(answerText(keep, TZ, [])).toMatch(/^Keep 4\.97 mi \(the road check gave 6\.84 mi\): /);
     expect(answerText(road, TZ, [])).toMatch(/^Use the road distance \(6\.84 mi\): /);
     expect([road, keep].map((a) => undoText({ rule: 'DIST-09', offers: [], undo: [a] }))).toEqual(['Remove the old road distance', 'Remove the old answer']);
+  });
+  it('DIST-04 (design 0073): the one answer for many drives names how many and how far, before and after it is saved', () => {
+    const two = [{ meters: 1609.344 }, { meters: 3218.688 }];
+    expect(keepLowText(two)).toBe("Keep the app's distance for these 2 drives (3.00 mi)");
+    expect(keepLowText(two.slice(1))).toBe("Keep the app's distance for this 1 drive (2.00 mi)");
+    expect(keepLowQuestion(two)).toMatch(/^2 drives \(3\.00 mi\): .*too few recorded points.*undo this/);
+    expect(keptLowText(two)).toBe("Keep the app's distance, without a road check: 2 drives (3.00 mi)");
+    const a: StoredAnswer = { kind: 'kept', key: 'k', value: { rule: 'DIST-04', ...range, meters: 8000 }, day: null };
+    expect(isKeptLow(a)).toBe(true);
+    expect(waitingText({ offers: [] }, a, TZ, [])).toBe('Keep 4.97 mi');
+    expect(answerText(a, TZ, [])).toMatch(/^Keep 4\.97 mi \(without a road check\): /);
   });
   it('a waiting answer shows its button and the place saved with it', () => {
     const offers: Offer[] = [{ label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...range } }];

@@ -3,7 +3,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { RoadPlan } from '../../src/core/road';
 import type { Trip } from '../../src/core/segment';
-import { addRawSource, migrateVault, putServiceCache, readAnswers } from '../../src/storage/vault';
+import { addRawSource, migrateVault, putAnswer, putServiceCache, readAnswers } from '../../src/storage/vault';
 import { roadSeqs } from '../../src/storage/work';
 import { readItems, readWorkDay, computedAt } from '../../src/worker/days';
 import { applyAnswer as save, readQueue } from '../../src/worker/queue';
@@ -165,6 +165,62 @@ describe('DIST-09 "Keep D" (design 0072)', () => {
     expect(stale).toMatchObject({ road: seq, answered: null, undo: [{ kind: 'roads' }] });
     expect(items()[0]!.answered).toBeNull();
     expect(detail().roadRows[seq]).toEqual({ plan: true, answer: null });
+  });
+});
+
+describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () => {
+  const doubtful = (): string => {
+    const f = JSON.parse(day) as { semanticSegments: { activity?: { distanceMeters?: number }; timelinePath?: unknown }[] };
+    f.semanticSegments = f.semanticSegments.filter((s) => s.timelinePath === undefined);
+    delete f.semanticSegments.find((s) => s.activity)!.activity!.distanceMeters;
+    return JSON.stringify(f);
+  };
+  const logged = (): number[] => readLog(vault, work, 2026).log?.rows.map((r) => r.miles) ?? [];
+  const item = () => readQueue(vault, work).items.find((i) => i.rule === 'DIST-04');
+  const meters = (): number[] => readItems(work).flatMap((it) => (it.kind === 'trip' ? [it.distance?.value ?? 0] : []));
+  const send = (put: { kind: 'kept'; value: unknown }[], remove: { kind: 'kept'; key: string }[] = []) => save(vault, work, 2000, () => 'x', { computedAt: computedAt(work), put, remove });
+  let seq = 0;
+  beforeEach(async () => {
+    vault.exec('DELETE FROM raw_source');
+    addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'b'.repeat(64), importedAt: 1, bytes: new TextEncoder().encode(doubtful()) });
+    await recompute(vault, work, 1500);
+    seq = item()!.seq!;
+    const t = readItems(work)[seq]!;
+    await applyAnswer(vault, work, 1600, () => 'x', { computedAt: computedAt(work), put: [{ kind: 'categories', value: { start: t.start, end: t.end, category: 'delivery' } }], remove: [] });
+  });
+
+  it('puts the drive in the IRS log with the miles it had, low confidence and the reason; Undo takes it out again', async () => {
+    const before = meters(), q = item()!;
+    expect(logged()).toEqual([]);
+    expect(q).toMatchObject({ offers: [], approve: null, answered: null, low: { kind: 'kept', value: { rule: 'DIST-04', meters: before[(seq - 1) / 2] } } });
+    await send([{ kind: 'kept', value: q.low!.value }]);
+    expect(item()).toMatchObject({ answered: { kind: 'kept', pending: true } }); // STO-16 (e)
+    await recompute(vault, work, 3000);
+    expect(item()).toBeUndefined();
+    expect(meters()).toEqual(before);
+    expect(logged()).toEqual([before[(seq - 1) / 2]! / 1609.344]);
+    const t = readItems(work)[seq] as Trip;
+    expect(t.distance!.confidence).toBe(0.5);
+    expect(t.distance!.evidence.at(-1)).toMatchObject({ rule: 'DIST-04', note: expect.stringContaining('kept by you without a road check') });
+    // The drive can still be checked by road, and its row has the Undo.
+    const detail = readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: readItems(work).length - 1 })!;
+    expect(detail.roadRows[seq]).toEqual({ plan: true, answer: null });
+    const key = readAnswers(vault, ['kept'])[0]!.key;
+    expect(detail.undoRows[seq]).toMatchObject([{ kind: 'kept', key }]);
+    await send([], [{ kind: 'kept', key }]);
+    await recompute(vault, work, 4000);
+    expect(item()).toMatchObject({ answered: null });
+    expect(logged()).toEqual([]);
+  });
+
+  it('a distance that is not the one of now, or not asked about, is refused; a new answer replaces the old one over the drive (critical failure path)', async () => {
+    const value = item()!.low!.value as { start: number; end: number; meters: number };
+    await expect(send([{ kind: 'kept', value: { ...value, meters: value.meters + 500 } }])).rejects.toThrow(/changed/);
+    await expect(send([{ kind: 'kept', value: { ...value, end: value.end + 1 } }])).rejects.toThrow(/changed/);
+    expect(readAnswers(vault, ['kept'])).toEqual([]);
+    putAnswer(vault, 'kept', { ...value, rule: 'DIST-04', start: value.start + 1000 });
+    await send([{ kind: 'kept', value }]);
+    expect(readAnswers(vault, ['kept']).map((s) => s.value)).toEqual([value]);
   });
 });
 

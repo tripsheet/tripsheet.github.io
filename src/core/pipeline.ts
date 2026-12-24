@@ -13,7 +13,7 @@ import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, typ
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
-import { applyRoadAnswers, type RoadAnswer } from './road';
+import { applyKeptDistances, applyRoadAnswers, type RoadAnswer } from './road';
 import { DROVE_RULES, isDroveRule, lostDenials, type Drove, type DroveAnswer } from './drove';
 import { keptKeyMatches, type NoStop } from './segment-google';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
@@ -25,7 +25,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 64;
+export const PIPELINE_VERSION = 65;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -37,10 +37,10 @@ export interface PipelineAnswers {
   /** DIST-09: the road distances the user accepted, save order. */
   roads: readonly RoadAnswer[];
 }
-/** REV-08: the rules whose review item "Leave as computed", or "OK" on a statement (D-107 (4)), closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, and LOC-07: "No" to a gas station stop, design 0065, which only the queue reads; SEG-03, SEG-06, SEG-09: "did you drive?", design 0071, which only the timeline build reads). */
-export const KEPT_RULES = [...DROVE_RULES, 'EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-05', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04', 'LOC-07'] as const;
+/** REV-08: the rules whose review item "Leave as computed", or "OK" on a statement (D-107 (4)), closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, and LOC-07: "No" to a gas station stop, design 0065, which only the queue reads; SEG-03, SEG-06, SEG-09: "did you drive?", design 0071, which only the timeline build reads; DIST-04: the app's distance kept without a road check, design 0073). */
+export const KEPT_RULES = [...DROVE_RULES, 'EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-05', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04', 'LOC-07', 'DIST-04'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No, it was one drive", only with rule SEG-07 or SEG-08 (design 0071) and a position; that rule does not make the stop. */
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; noStop?: true; /** "Did you drive?" (design 0071): always on SEG-03, SEG-06 and SEG-09, with a position, and only there. */ drove?: Drove; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (g): "Cancelled order" at a stop no drive leads into; as `waiting`, and never with it. */ cancelled?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; /** The kept distance (design 0073): always on DIST-04, and only there. */ meters?: number; noStop?: true; /** "Did you drive?" (design 0071): always on SEG-03, SEG-06 and SEG-09, with a position, and only there. */ drove?: Drove; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (g): "Cancelled order" at a stop no drive leads into; as `waiting`, and never with it. */ cancelled?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
 export const NO_ANSWERS: PipelineAnswers = {
   clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [], roads: [],
 };
@@ -87,7 +87,8 @@ export const keptMatches = (k: KeptAnswer, r: Pick<Review, 'rule' | 'key'>): boo
 /** REV-08: whether a review of a rule in KEPT_RULES is closed by a `kept` answer; no other rule is ever resolved. */
 export const isKept = (r: Review, kept: readonly KeptAnswer[]): boolean =>
   // CAN-07: classify reads its own answers (the window decides what they do); an item still open means the answer did nothing, so this step never closes it.
-  r.clock === undefined && r.rule !== 'CAN-07' && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
+  // DIST-04: applyKeptDistances also compares the distance.
+  r.clock === undefined && r.rule !== 'CAN-07' && r.rule !== 'DIST-04' && (KEPT_RULES as readonly string[]).includes(r.rule) && kept.some((k) => keptMatches(k, r));
 
 /**
  * SRC-06 (c), D-54: step 2 of the pipeline alone. Path points and raw positions vote alike; a point held by several files
@@ -175,7 +176,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     answers: answers.categories, points: { facts, periods: dashcam.periods }, info, offers, kept: stopAnswers, splits,
   });
   // 10. REV-08: the last step. Closed items leave; their stop or trip keeps its values and says why. Nothing after reads reviews.
-  const closing = classified.map((it): Item => {
+  const closing = applyKeptDistances(classified, answers.kept).map((it): Item => {
     const gone = it.reviews.filter((r) => isKept(r, answers.kept));
     if (gone.length === 0) return it;
     // REV-08 (design 0052): the carrier keeps the closed items' rule and key, so the day view can show the answer on its row.

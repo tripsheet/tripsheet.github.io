@@ -83,6 +83,8 @@ export interface Review {
   odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null };
   /** DIST-09: the stored road answer (its time range, the answer's key) this stale item is about, and its accepted meters. */
   road?: { start: number; end: number; meters: number };
+  /** DIST-04 (D-110): the item asks only because the route has too few points; the one answer for all such drives may close it. */
+  low?: true;
   /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. `lost` (design 0071): a denied movement where the results now show a drive. */
   ask?: 'move' | 'part' | 'lost';
   /** SEG-03, SEG-06 (design 0071): the camera shows that the car moved then, so "I did not go anywhere" is no answer. */
