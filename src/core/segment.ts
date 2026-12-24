@@ -244,7 +244,7 @@ export interface WStop extends Stop {
   /** SEG-04 a, SEG-05, DIST-05 (issues #318, #321): the absorbed pieces of split drives, with the meters each put in `carryMeters`; `finish` replaces those by the piece's share. */
   pieces?: { trip: WTrip; meters: number }[];
 }
-export interface Untyped { start: number; end: number; from: LatLng; to: LatLng; meters: number | null; activities: number[] }
+export interface Untyped { start: number; end: number; from: LatLng; to: LatLng; meters: number | null; activities: number[]; /** DIST-05: the record its pieces share once cut out. */ whole?: NonNullable<WTrip['whole']> }
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
   noMode: boolean; lost: boolean; meters: number | null;
@@ -258,6 +258,8 @@ export interface WTrip extends Trip {
   denied?: true;
   /** SEG-03, SEG-06 (design 0071): times without a record of a drive the user confirmed; their distance is asked on its own (DIST-06). */
   guessed?: { start: number; end: number }[];
+  /** SEG-09 (design 0071): a piece of an untyped movement whose split stop stands at a guessed place, so its distance is asked (DIST-06). */
+  estimated?: true;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
   /**
@@ -1710,7 +1712,12 @@ function cutUntyped(items: WItem[], u: Untyped, r: Review, a: DroveAnswer): void
   const drive: WTrip = { ...clipTrip(t, start, end), mode: 'drive', from: u.from, to: u.to, meters: u.meters, activities: [...u.activities], evidence: t.evidence.filter((e) => e.rule === 'SEG-02').slice(0, 1) };
   delete drive.untyped; delete drive.whole;
   // DIST-05: a part of the untyped movement gets its share of that movement's distance, never of the joined one's.
-  if (start > u.start || end < u.end) drive.whole = { start: u.start, end: u.end, from: u.from, to: u.to, standing: t.whole?.standing ?? [] };
+  // The order stop that split it was placed along the joined movement, so where the car was then is a guess: the distance is asked.
+  if (start > u.start || end < u.end) {
+    u.whole ??= { start: u.start, end: u.end, from: u.from, to: u.to, standing: t.whole?.standing ?? [] };
+    drive.whole = u.whole;
+    drive.estimated = true;
+  }
   settle(drive, r, a);
   const out: WItem[] = [drive];
   if (t.start < start) out.unshift(known(t.start, start, t.from, u.from), zeroStop(start, u.from, 'timeline_activity', 'the start of the activity', 'google'));

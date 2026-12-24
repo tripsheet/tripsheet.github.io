@@ -150,6 +150,15 @@ describe('miles of each answer (design 0071)', () => {
     expect(trips(build(sc)).filter((t) => t.mode === 'drive').map((t) => [Math.round(t.distance!.value), rules(t)])).toEqual([[10050, []]]);
   });
 
+  it.each([[false, 26], [false, 22], [true, 26]])('a pickup inside the untyped part of a joined movement (points %s, minute %i): no piece counts before its distance is asked', (points, pickup) => {
+    const sc: DayScenario = { google: [visit(0, 10, 0), { other: [10, 20], from: [0, 0], to: [5000, 0], meters: 5000, points }, { nomode: [20, 30], from: [5000, 0], to: [8000, 0], meters: 3300, points }, visit(30, 60, 8000)], orders: [{ pickup, delivery: 31 }] };
+    const l = droveItems(build(sc)), now = build(sc, l.map((r) => answer(r, 'car')));
+    const drives = trips(now).filter((t) => t.mode === 'drive');
+    expect(drives).toHaveLength(2);
+    for (const t of drives) expect(rules(t).filter((x) => x.startsWith('DIST-')), JSON.stringify(drives.map((d) => d.distance!.value))).toHaveLength(1);
+    expect(checkTimeline(now)).toEqual([]);
+  });
+
   it('two untyped movements around a known one: each is answered alone', () => {
     const m = (a: number, b: number) => ({ from: [a, 0] as [number, number], to: [b, 0] as [number, number], meters: b - a, points: false });
     const sc: DayScenario = { google: [visit(0, 10, 0), { nomode: [10, 20], ...m(0, 3000) }, { other: [20, 30], ...m(3000, 9000) }, { nomode: [30, 40], ...m(9000, 13000) }, visit(40, 60, 13000)], orders: [{ pickup: 5, delivery: 41 }] };

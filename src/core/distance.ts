@@ -132,7 +132,7 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   const { distance, reviews } = measureTrip(t, from, to, ctx);
   t.distance = distance;
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
-  if (t.guessed?.length) {
+  if (t.guessed?.length || t.estimated) {
     const asked = (r: Review): boolean => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-');
     if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push(unknownRoute(distance.value, { start: t.start, end: t.end }));
   }

@@ -87,6 +87,7 @@ row shows it with Undo (`undoRows`, src/worker/days.ts:342). `finish` must now c
    Google drive (DIST-01 to DIST-08), whose own items ask when in doubt. The answer is read also when no order event is near any more.
    It is not joined to a drive next to it: the stop at its end holds an order event. Joined to a known movement of mode `other` (D-37), the trip records the untyped
    time (`WTrip.untyped`); the question is about it alone, and only "Yes" cuts it out (`cutUntyped`), so nothing changes without an answer.
+   Where an order event had split that time, the stop's place is a guess, so each piece asks about its distance (`WTrip.estimated`).
 4. **SEG-08: in `splitLoop`**, after the nearest point is chosen: a matching `noStop` returns no split. The next nearest point is not tried, since the
    user said it was one drive. Another place chosen after an import is a new question.
 
