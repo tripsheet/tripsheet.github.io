@@ -658,33 +658,42 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
 }
 
 /**
- * SEG-13 d (issue #340): `out[cam]` is where the camera last saw the car before a silence it moved across. When one of Google's own
- * drives there begins over 150 m from where the one before it ended, the walks between them ask whether the user drove. They stay
- * walks without miles until answered: the second drive may be somebody else's car. Gap trips, drives that wait and movements
- * without a type between them already ask about their own part.
+ * SEG-13 d (issue #340): `out[cam]` is the stop where a silence the car moved across begins. When one of the car's own drives there
+ * begins over 150 m from where the one before it ended, the walks between them ask whether the user drove. They stay walks without
+ * miles until answered: the second drive may be somebody else's car. A run that took the way next to it (SEG-13 c) is such a drive
+ * too; next to the camera's own stop the way is `driveToCamera`'s. Gap trips and drives that wait already ask about their own part.
  */
 export function askBetweenDrives(ctx: GoogleCtx, out: readonly WItem[], cam: number): void {
-  let last: { t: WTrip; stop: WStop } | null = null;
+  const own = (t: WTrip): boolean => t.mode === 'drive' && t.awaiting === null && !t.denied && (t.src === 'dash' || (!isMoveDrive(t) && (t.activities.length > 0 || t.lost)));
+  const end = (t: WTrip, side: 'from' | 'to'): LatLng => (t.src === 'dash' ? t[side] : driveEnd(ctx, t, side));
+  const first = out[cam], run = out[cam - 1];
+  let last: { t: WTrip; stop: WStop } | null = first?.kind === 'stop' && first.src === 'google' && run?.kind === 'trip' && run.src === 'dash' && own(run) ? { t: run, stop: first } : null;
   let walks: { t: WTrip; line: number }[] = [], asked = 0;
-  for (let i = cam + 1; i < out.length - 1; i++) {
+  for (let i = cam + 1; i < out.length; i++) {
     const t = out[i]!, a = out[i - 1], b = out[i + 1];
     if (t.kind === 'stop') { if (t.src === 'dash') break; continue; }
-    if (t.src === 'dash' || a?.kind !== 'stop' || b?.kind !== 'stop') break;
-    const line = haversineMeters(a.position.value, b.position.value);
-    if (t.mode === 'drive' && t.awaiting === null && !isMoveDrive(t) && (t.activities.length > 0 || t.lost)) {
+    if (a?.kind !== 'stop') break;
+    if (own(t)) {
       if (last) {
         const missing = haversineMeters(last.stop.position.value, a.position.value);
-        const apart = haversineMeters(driveEnd(ctx, last.t, 'to'), driveEnd(ctx, t, 'from'));
+        const apart = haversineMeters(end(last.t, 'to'), end(t, 'from'));
         if (Math.min(missing, apart) - asked > SAME_PLACE_METERS) {
           // A detour on foot is longer than the missing way: one question, on the longest walk.
           const detour = walks.reduce((sum, w) => sum + w.line, 0) > missing + SAME_PLACE_METERS;
-          const about = detour ? [walks.reduce((x, y) => (y.line > x.line ? y : x))] : walks.filter((w) => w.line >= MERGE_DRIVE_METERS);
-          for (const w of about) w.t.reviews.push(gapReview(ctx, 'SEG-03', { start: w.t.start, end: w.t.end, position: w.t.from }, detour ? missing : w.line));
+          for (const w of detour ? [walks.reduce((x, y) => (y.line > x.line ? y : x))] : walks.filter((x) => x.line >= MERGE_DRIVE_METERS)) {
+            if (w.t.noMode) w.t.hidesMove = true; // SEG-09's own question
+            else w.t.reviews.push(gapReview(ctx, 'SEG-03', { start: w.t.start, end: w.t.end, position: w.t.from }, missing));
+          }
         }
       }
+      if (t.src === 'dash' || b?.kind !== 'stop') break;
       last = { t, stop: b }; walks = []; asked = 0;
-    } else if (t.activities.length === 0 || t.awaiting !== null || t.noMode) asked += line;
-    else if (t.activities.every((k) => ctx.facts.activities[k]!.mode !== DRIVE_MODE)) walks.push({ t, line });
+      continue;
+    }
+    if (t.src === 'dash' || b?.kind !== 'stop') break;
+    const line = haversineMeters(a.position.value, b.position.value);
+    if (t.awaiting !== null || (t.activities.length === 0 && !t.denied)) asked += line;
+    else if (t.activities.length > 0 && t.activities.every((k) => ctx.facts.activities[k]!.mode !== DRIVE_MODE)) walks.push({ t, line });
   }
 }
 

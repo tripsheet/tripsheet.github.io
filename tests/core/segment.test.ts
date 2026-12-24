@@ -1812,6 +1812,14 @@ describe('rule details', () => {
     // The second drive began where the first one ended, or at most 150 m away.
     expect(seen('3 km, a walk there and back between two drives').flatMap(([, r]) => r)).toEqual([]);
     expect(seen('3 km, a walk of 140 m between two drives').flatMap(([, r]) => r)).toEqual([]);
+    // SEG-09 asks about a movement without a type, also with no order event near.
+    expect(seen('3 km, a movement without a type between two drives')).toEqual([[1500, []], ['other', ['SEG-09']], [1000, []]]);
+    // A drive that joined a dashcam run is the car's too, on either side.
+    expect(seen('a drive that joined the run before, then a walk and a drive')[1]).toEqual(['walk', ['SEG-03']]);
+    expect(seen('a drive, a walk, then a drive that joins the run after')[1]).toEqual(['walk', ['SEG-03']]);
+    // A gap drive asks about its own part already.
+    expect(seen('4 km, a walk of 140 m and a gap drive of 1 km between two drives')[1]).toEqual(['walk', []]);
+    expect(seen('4 km, a walk and a taxi between two drives')).toEqual([[1500, []], ['walk', ['SEG-03']], ['taxi', []], [1000, []]]);
   });
 
   it("SEG-13 d: the new drive leaves the camera's stop its order events (issue #336)", () => {

@@ -263,6 +263,8 @@ export interface WTrip extends Trip {
   estimated?: true;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
+  /** SEG-13 d (issue #340): a movement without a type between two drives of a silence hides a move of the car, so SEG-09 asks also with no order event near. */
+  hidesMove?: true;
   /**
    * DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. `standing` lists the
    * time it gave to stops: SEG-15 edges, a SEG-07 dwell, EVT-03 clips (issues #124, #126). addStanding mutates this
@@ -1755,7 +1757,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     const a = applies(ctx.drove, r, untyped.map((x) => x.r));
     if (a?.drove === 'car' && t.untyped) { cuts.push({ u, r, a }); return; }
     if (a) { settle(t, r, a); if (a.drove === 'car') t.mode = 'drive'; return; }
-    if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
+    if (!t.hidesMove && eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     t.reviews.push(r);
   });
