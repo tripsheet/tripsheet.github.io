@@ -33,7 +33,7 @@ export function itemOf<T extends { rule: string; key: KeptKey }>(a: DroveAnswer,
   return best;
 }
 /** The answer to item `r`, one of `all`: of several about it the closest in time, then the latest saved. */
-export function droveAnswer(drove: readonly DroveAnswer[], r: Review, all: readonly Review[]): DroveAnswer | undefined {
+export function droveAnswer(drove: readonly DroveAnswer[], r: Review, all: readonly Pick<Review, 'rule' | 'key'>[]): DroveAnswer | undefined {
   let best: DroveAnswer | undefined;
   for (const d of drove) if (itemOf(d, all) === r && (!best || offMs(d, r.key) <= offMs(best, r.key))) best = d;
   return best;
@@ -62,7 +62,7 @@ export const untypedReview = (key: Required<KeptKey>, meters: number, timeZone: 
   ({ rule: 'SEG-09', key: plainKey(key), question: `Google shows a movement ${rangeIn(key, timeZone, key.start)} (${distanceText(meters)}) but not how you moved. Did you drive?` });
 
 /** The answer that applies now to item `r`, one of the items `all`. The camera saw the car move over the time of a `none`: it does not apply, and the item says so. */
-export function applies(drove: readonly DroveAnswer[], r: Review, all: readonly Review[]): DroveAnswer | undefined {
+export function applies(drove: readonly DroveAnswer[], r: Review, all: readonly Pick<Review, 'rule' | 'key'>[]): DroveAnswer | undefined {
   const a = droveAnswer(drove, r, all);
   if (a?.drove !== 'none' || r.moved !== true) return a;
   r.question += ' You said that you did not go anywhere.';

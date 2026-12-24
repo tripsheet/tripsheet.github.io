@@ -209,7 +209,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   // where that one ended, so its carried meters are not part of this path too.
   // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
   const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
-  const A = t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value, B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
+  // SEG-18: the missing way of the car runs between its own places, not the stops of the walk that carried the question.
+  const A = t.way?.from ?? (t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value), B = t.way?.to ?? (t.cut?.end ? own.at(-1) ?? t.to : to.position.value);
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = []; // `question` holds the reason alone until the distance is final (`unsure`, at the end)
@@ -292,7 +293,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   // SEG-05: absorbed drives carry their meters into this one.
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added`)); }
   const stopLine = haversineMeters(from.position.value, B);
-  if (from.leave && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
+  if (from.leave && !t.way && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
   // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
   // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
   if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && !routeUnknown) {

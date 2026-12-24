@@ -87,11 +87,16 @@ export const roadEligible = (it: Item): it is Trip & { distance: Distance } =>
 /** The Timeline's points: `points` (timelinePath, the waypoints DIST-09 sends, Conventions) and DIST-11's track (raw positions too, which DIST-07 d measures). */
 export interface RoadPoints { points: readonly TimedPoint[]; track: readonly TimedPoint[] }
 
+/** The two places a drive runs between: its stops, or the missing way of the car (SEG-18). */
+const endsOf = (t: Trip, from: Stop, to: Stop): { from: LatLng; to: LatLng } => t.way ?? { from: from.position.value, to: to.position.value };
+
 /** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
 function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
   // SEG-05: like DIST-01 to DIST-08, from where an absorbed drive ended; its own meters are added on top (`carry`).
-  const A: Vertex = { p: from.leave ?? from.position.value, time: t.start, kind: 'stop' };
-  const B: Vertex = { p: to.position.value, time: t.end, kind: 'stop' };
+  const A: Vertex = { p: t.way?.from ?? from.leave ?? from.position.value, time: t.start, kind: 'stop' };
+  const B: Vertex = { p: endsOf(t, from, to).to, time: t.end, kind: 'stop' };
+  // SEG-18: the points in the time of the missing way are the walk's, not the car's.
+  if (t.way) return { pieces: [{ a: A, b: B, points: [], meters: haversineMeters(A.p, B.p) }], kept: 0, track: 0 };
   if (t.distance?.source !== 'track_gaps') {
     // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.
     return { pieces: [{ a: A, b: B, points: pointsIn(path, t.start, t.end), meters: pathMeters([A.p, ...pointsIn(track, t.start, t.end), B.p]) }], kept: 0, track: 0 };
@@ -129,11 +134,12 @@ const sec = (ms: number): number => Math.round(ms / 1000);
 export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadPlan | null {
   if (!roadEligible(t) || from?.kind !== 'stop' || to?.kind !== 'stop') return null;
   const { pieces: raw, kept, track: trackLen } = routePieces(t, from, to, pts, periods);
-  const stopLine = haversineMeters(from.position.value, to.position.value);
+  const ends = endsOf(t, from, to);
+  const stopLine = haversineMeters(ends.from, ends.to);
   // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
-  const line = from.leave ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
+  const line = from.leave && !t.way ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
-  const base = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, kept, track: trackLen, line, carry: t.carryInMeters, current };
+  const base = { start: t.start, end: t.end, ...ends, kept, track: trackLen, line, carry: t.carryInMeters, current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
   // Anchors, each once: two gaps that share a fix share its index.
   let anchors = 0;
@@ -299,8 +305,9 @@ const notUsed = (a: RoadAnswer): string => `${a.keep ? 'the distance you kept ea
 
 /** DIST-09: whether an answer fits a trip with these stops and gaps (each boundary within 2 min, each stop within 200 m). */
 function fits(a: RoadAnswer, t: Trip, from: Stop, to: Stop, gaps: readonly TimeRange[]): boolean {
+  const ends = endsOf(t, from, to);
   return near(a.start, t.start) && near(a.end, t.end)
-    && haversineMeters(a.from, from.position.value) <= MATCH_M && haversineMeters(a.to, to.position.value) <= MATCH_M
+    && haversineMeters(a.from, ends.from) <= MATCH_M && haversineMeters(a.to, ends.to) <= MATCH_M
     && a.gaps.length === gaps.length && a.gaps.every((g, k) => near(g.start, gaps[k]!.start) && near(g.end, gaps[k]!.end));
 }
 

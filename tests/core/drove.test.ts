@@ -26,7 +26,7 @@ describe('every synthetic day, each item answered alone (design 0071)', () => {
     expect(asked.length).toBeGreaterThan(40);
     expect(new Set(asked.map((x) => x.r.rule))).toEqual(new Set(['SEG-03', 'SEG-06', 'SEG-09']));
     expect(new Set(asked.map((x) => x.r.moved))).toEqual(new Set([true, undefined]));
-    for (const { r } of asked) { expect(r.key.position).toBeDefined(); expect(r.question).toMatch(/Did you drive( then)?\?$/); }
+    for (const { r } of asked) { expect(r.key.position).toBeDefined(); expect(r.question).toMatch(/Did you drive( then)?\?$|Did you drive it there\? "Yes" adds .+, the other answers add nothing\.$/); }
   });
   it.each(asked)('$id', ({ c, items, r }) => {
     const was = holding(items, r);
@@ -43,7 +43,10 @@ describe('every synthetic day, each item answered alone (design 0071)', () => {
       if (open[0]?.about) { expect(open[0].question).toMatch(/leave no time for a drive/); expect(miles(now)).toBe(miles(items)); continue; }
       expect(open, drove).toEqual([]);
       const t = holding(now, r);
-      expect(droveItems(now).length, drove).toBe(droveItems(items).length - 1);
+      // SEG-18: a drive made by "Yes" is a new neighbor, so the way next to it may ask for the first time.
+      const fresh = droveItems(now).filter((x) => !droveItems(items).some((y) => y.rule === x.rule && keptKeyMatches(y.key, x.key)));
+      expect(fresh.every((x) => drove === 'car' && x.question.startsWith('Your drive that ended')), drove).toBe(true);
+      expect(droveItems(now).length - fresh.length, drove).toBe(droveItems(items).length - 1);
       if (drove === 'car') {
         expect(t.mode).toBe('drive');
         if (r.rule !== 'SEG-09') expect(rules(t).some((x) => /^(DIST|SEG-0|SEG-1[23]|SRC-07)/.test(x)), 'the distance is still asked').toBe(true);
