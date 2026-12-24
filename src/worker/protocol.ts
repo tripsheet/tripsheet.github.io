@@ -266,6 +266,8 @@ export interface QueueItem {
   places?: StopPlaces;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;
+  /** VEH-09: only on an interval with more drive miles than odometer miles, which the user checks: its first drive, or null when no day shows one. */
+  check?: { day: string; seq: number } | null;
   /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */
   answered: StoredAnswer | null;
 }

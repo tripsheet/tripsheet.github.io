@@ -4,7 +4,7 @@ import { haversineMeters, type LatLng } from './geo';
 import type { Activity } from './timeline';
 import { dropOutliers, type TimedPoint } from './track';
 import type { Review } from './segment';
-import { utcFromParts } from './time';
+import { datedRangeIn, utcFromParts } from './time';
 import type { PreservedClock } from './history';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
@@ -596,11 +596,16 @@ export function mergeDashcam(
 }
 
 // ---- SRC-06 e: the review item of a clock period (design 0039) ----
-const NO_WINNER_QUESTION = 'The app could not tell how far off the dashcam clock was for this recording, so its drives are not used. Which clock offset is right?';
-const DROPPED_QUESTION = 'Many dashcam fixes in this recording were dropped as glitches, so its drives are not used until you confirm its clock. Is the computed offset right?';
+/** REV-09: every time is in the user's time zone, the uncorrected ones too: the correction to type is then the real time minus the time shown. */
+function clockQuestion(p: ClockPeriod, timeZone: string): string {
+  const start = p.firstEpoch * SECOND_MS, end = p.lastEpoch * SECOND_MS;
+  if (p.reasons.includes('no-winner')) return `The app does not know the real time of a dashcam recording. Without a correction it ran ${datedRangeIn({ start, end }, timeZone)}, your time. Its drives are not used until you say how far off the clock was.`;
+  const offset = interpolator(p.dayOffsets);
+  return `Many GPS points of a dashcam recording were unusable, so its drives are not used yet. By the app's clock correction it ran ${datedRangeIn({ start: start + offset(p.firstEpoch), end: end + offset(p.lastEpoch) }, timeZone)}. Is that right?`;
+}
 
 /** SRC-06 e: one review item for each period in review, in stream order; periods with an answer or settled get none. */
-export function clockReviews(facts: DashcamFacts): Review[] {
+export function clockReviews(facts: DashcamFacts, timeZone: string): Review[] {
   const byId = new Map(facts.files.map((f) => [f.fileId, f]));
   const out: Review[] = [];
   for (const p of facts.periods) {
@@ -611,7 +616,7 @@ export function clockReviews(facts: DashcamFacts): Review[] {
     const shift = p.proposalMs ?? 0;
     out.push({
       rule: 'SRC-06',
-      question: p.reasons.includes('no-winner') ? NO_WINNER_QUESTION : DROPPED_QUESTION,
+      question: clockQuestion(p, timeZone),
       key: { start: p.firstEpoch * SECOND_MS + shift, end: p.lastEpoch * SECOND_MS + shift },
       clock: {
         key: p.key, firstEpoch: p.firstEpoch, lastEpoch: p.lastEpoch, reasons: p.reasons, proposalMs: p.proposalMs,

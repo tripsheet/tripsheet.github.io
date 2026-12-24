@@ -1,9 +1,10 @@
 // VEH-01 to VEH-04 (design 0032, D-59) on invented items; every case checks SEG-01 against the run without vehicles.
+import { distanceText } from '../../src/core/geo';
 import { describe, expect, it } from 'vitest';
 import { parseTimeline } from '../../src/core/timeline';
 import { NO_ANSWERS, PIPELINE_VERSION, runPipeline } from '../../src/core/pipeline';
 import { checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
-import { ASSUMED_CAR, assignVehicles, type OverlapDefault, type Vehicle, type VehicleInput, type VehiclePeriod } from '../../src/core/vehicles';
+import { ASSUMED_CAR, assignVehicles, restateBulk, type OverlapDefault, type Vehicle, type VehicleInput, type VehiclePeriod } from '../../src/core/vehicles';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 
 const NY = 'America/New_York';
@@ -161,11 +162,22 @@ describe('VEH-04: veh-no-vehicle-day', () => {
     const items = timeline(['2026-02-01T15:00:00Z', '2026-02-02T15:00:00Z', '2026-03-20T15:00:00Z']);
     const r = run(items, v);
     expect(trips(r.items).map((t) => t.mode)).toEqual(['drive', 'drive', 'drive']);
+    const miles = (...at: number[]): string => distanceText(at.reduce((sum, k) => sum + trips(items)[k]!.distance!.value, 0));
     expect(r.reviews.map((x) => [x.rule, x.question, x.key])).toEqual([
-      ['VEH-04', 'No vehicle entered for these dates: add a vehicle, or mark as no car', { start: trips(items)[0]!.start, end: trips(items)[1]!.end }],
-      ['VEH-04', 'No vehicle entered for these dates: add a vehicle, or mark as no car', { start: trips(items)[2]!.start, end: trips(items)[2]!.end }],
+      ['VEH-04', `You have 2 drives from Feb 1, 2026 to Feb 2, 2026 (${miles(0, 1)}), before the first date any vehicle was in use. What did you drive?`, { start: trips(items)[0]!.start, end: trips(items)[1]!.end }],
+      ['VEH-04', `You have 1 drive on Mar 20, 2026 (${miles(2)}), after the last date any vehicle was in use. What did you drive?`, { start: trips(items)[2]!.start, end: trips(items)[2]!.end }],
     ]);
     expect(shape(r.items)).toEqual(shape(items));
+  });
+  it('the bulk item counts the drives as they end up: split by EVT-08, with an accepted road distance (DIST-09)', () => {
+    const r = run(timeline(['2026-02-01T15:00:00Z', '2026-02-02T15:00:00Z', '2026-03-20T15:00:00Z']), v);
+    const [x, y] = trips(r.items);
+    const mi = (n: number) => ({ ...x!.distance!, value: n * 1609.344 });
+    const half = (x!.start + x!.end) / 2;
+    const final = [{ ...x!, end: half, distance: mi(1) }, { ...x!, start: half, distance: mi(2) }, { ...y!, distance: mi(20) }];
+    const out = restateBulk(r.reviews, final, v, 'UTC');
+    expect(out[0]).toEqual({ ...r.reviews[0], question: 'You have 3 drives from Feb 1, 2026 to Feb 2, 2026 (23.0 mi), before the first date any vehicle was in use. What did you drive?' });
+    expect(out[1]).toEqual(r.reviews[1]);
   });
   it('an open period reaches past the data, so there is no "after" item', () => {
     const open: VehicleInput = { vehicles: [car('a')], periods: [period('p1', 'a', '2026-03-01', null)], defaults: [] };
@@ -173,7 +185,7 @@ describe('VEH-04: veh-no-vehicle-day', () => {
   });
   it('with two vehicles and no periods every drive is "before"', () => {
     const r = run(timeline(['2026-03-20T15:00:00Z', '2026-03-21T15:00:00Z']), { vehicles: [car('a'), car('b')], periods: [], defaults: [] });
-    expect(r.reviews).toHaveLength(1);
+    expect(r.reviews.map((x) => x.question)).toEqual([expect.stringMatching(/^You have several vehicles but entered no dates for them, so 2 drives \(\d+\.\d\d mi\) have no vehicle\.$/)]);
     expect(trips(r.items).every((t) => t.mode === 'drive' && t.vehicle === null)).toBe(true);
   });
 });
@@ -186,7 +198,7 @@ describe('runPipeline with vehicles', () => {
   const none = runPipeline({ ...base, given });
   const strip = (items: Item[]) => items.map((i) => (i.kind === 'trip' ? { ...i, vehicle: null } : i));
 
-  it('is version 51', () => { expect(PIPELINE_VERSION).toBe(51); });
+  it('is version 52', () => { expect(PIPELINE_VERSION).toBe(52); });
   it('empty vehicles give the assumed car, which only sets the vehicle', () => {
     const r = runPipeline({ ...base, given: { ...given, vehicles: { vehicles: [], periods: [], defaults: [] } } });
     expect(r).toEqual(none);

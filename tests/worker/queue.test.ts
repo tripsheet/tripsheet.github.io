@@ -557,7 +557,7 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     expect(it1.day).toBe('2026-01-05');
     expect(q.weeks.reduce((n, w) => n + w.open, 0)).toBe(q.items.length - q.unplaced);
     expect(it1.approve).toBeNull();
-    expect(it1.offers).toEqual([{ label: "Use +8 h 00 min (the nearest confirmed recording's offset)", kind: 'clock', value: { ...key, offsetMs: 8 * 3_600_000 } }]);
+    expect(it1.offers).toEqual([{ label: expect.stringMatching(/^Use \+8 h 00 min, as in the nearest recording \(the recording becomes Jan 12, 1970, \d\d:\d\d - \d\d:\d\d\)$/), kind: 'clock', value: { ...key, offsetMs: 8 * 3_600_000 } }]);
     expect(it1.evidence.map((e) => e.rule)).toEqual(Array(it1.evidence.length).fill('SRC-06'));
     expect(it1.evidence.some((e) => e.note.includes('camera file: x.json: 2 of 3602'))).toBe(true);
   });
@@ -568,7 +568,7 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     expect(a!.offers).toEqual([]);
     expect(a!.noAnswer).toBeNull(); // the typed offset is its answer
     expect(a!.evidence.at(-1)!.note).toMatch(/^no proposal/);
-    expect(b!.offers.map((o) => [o.label, (o.value as { offsetMs: unknown }).offsetMs])).toEqual([['Keep the computed offsets', null]]);
+    expect(b!.offers.map((o) => [o.label, (o.value as { offsetMs: unknown }).offsetMs])).toEqual([['Yes, use these times', null]]);
     expect(c!.offers.map((o) => (o.value as { offsetMs: unknown }).offsetMs)).toEqual([8 * 3_600_000]);
   });
 
@@ -593,6 +593,16 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     await applyAnswer(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: o.kind, value: o.value }], remove: [] });
     // The period settling by this answer is a core test (pipeline.test.ts); this vault holds no dashcam file.
     expect(readQueue(vault, work).answers).toMatchObject([{ kind: 'clock', value: { offsetMs: 8 * 3_600_000 } }]);
+  });
+
+  it('a typed offset waiting on an item with no proposal is its answer, and the item is not open (STO-16 e, issue #441)', async () => {
+    writeWithClock([clockItem(at(5, 10), { proposalMs: null })]);
+    const q = readQueue(vault, work);
+    const open = (x: typeof q): number => x.weeks.reduce((n, w) => n + w.open, 0) + x.unplaced;
+    await save(vault, work, 2000, newId, { computedAt: q.computedAt, put: [{ kind: 'clock', value: { ...key, offsetMs: -3_600_000 } }], remove: [] });
+    const after = readQueue(vault, work);
+    expect(after.items.find((i) => i.clock !== undefined)!.answered).toMatchObject({ kind: 'clock', value: { offsetMs: -3_600_000 }, pending: true });
+    expect(open(after)).toBe(open(q) - 1);
   });
 
   it('an old null answer the period no longer honors is offered for Undo', () => {
@@ -630,8 +640,9 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     const it1 = item()!;
     expect(it1).toMatchObject({ day: null, seq: null, approve: null, undo: [], key: { start: r1.at, end: r2.at } });
     expect(it1.offers).toEqual([ // ratio 0.5 is below 0.75: both offers (D-63)
-      { label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer },
-      { label: 'Not explained: these are my own trips the app missed; keep the computed factor', kind: 'odometerIntervals', value: { ...answer, answer: 'computed' } }]);
+      { label: 'No, someone else drove', kind: 'odometerIntervals', value: answer },
+      { label: 'Yes, my trips are missing here', kind: 'odometerIntervals', value: { ...answer, answer: 'computed' } }]);
+    expect(it1.check).toBeUndefined();
     expect(it1.evidence.map((e) => e.note).join('\n')).toMatch(/odometer: 1,000 mi on .* to 1,200 mi on .*: 200 mi[\s\S]*measured: 100 mi in 1 drives of Blue car/);
     expect(q.unplaced).toBeGreaterThanOrEqual(1);
     expect(q.weeks.every((w) => w.open === 0)).toBe(true);
@@ -656,13 +667,22 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
   it('D-63: a high ratio has the one offer, and a computed put on it is refused with the vault unchanged', async () => {
     vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
     putAnswer(vault, 'odometer', { ...r2, miles: 1050 }); // odometer 50 mi, drives 100 mi: ratio 2
-    expect(item()!.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: answer }]);
+    expect(item()!.offers).toEqual([{ label: 'I checked, both are right', kind: 'odometerIntervals', value: answer }]);
+    expect(item()!.check).toEqual({ day: '2026-01-05', seq: 1 }); // the link to its first drive
     const rows = (): number => vault.selectValue('SELECT count(*) FROM answer') as number;
     const before = rows();
     await expect(put({ ...answer, answer: 'computed' })).rejects.toThrow(/readings changed/);
     expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
     expect(rows()).toBe(before);
     expect(provisional()).toBe(true);
+  });
+  it('the link skips a drive the interval does not count', () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1050 });
+    const car = { value: 'car', confidence: 1, evidence: [] }, distance = { value: 100 * MI, confidence: 1, evidence: [], source: 'line' };
+    const items = [stop(at(5, 0), at(5, 9), true), { ...trip(at(5, 9), at(5, 10)), distance: null, vehicle: car } as unknown as Item, stop(at(5, 10), at(5, 11), true), { ...trip(at(5, 11), at(5, 12)), distance, vehicle: car } as unknown as Item, stop(at(5, 12), at(5, 13), true)];
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+    expect(item()!.check).toMatchObject({ seq: 3 });
   });
   it('D-63: a stored computed answer on an interval that is no longer below 0.75 is stale and does not close the item', async () => {
     await put({ ...answer, answer: 'computed' });
@@ -681,10 +701,10 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     expect(item()).toBeUndefined();
     expect(provisional()).toBe(false);
   });
-  it('D-63: an interval with no drive miles offers only Explained', async () => {
+  it('D-63: an interval with no drive miles offers only "Someone else drove these miles"', async () => {
     vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r1'" });
     putAnswer(vault, 'odometer', { ...r1, at: Date.UTC(2026, 0, 6) }); // after the drive: the interval holds none
-    expect(item()!.offers).toEqual([{ label: 'Explained (for example, someone else drove)', kind: 'odometerIntervals', value: { ...answer, from: Date.UTC(2026, 0, 6) } }]);
+    expect(item()!.offers).toEqual([{ label: 'Someone else drove these miles', kind: 'odometerIntervals', value: { ...answer, from: Date.UTC(2026, 0, 6) } }]);
   });
   it('security L2: a put for an interval that is not in review and not answered is refused', async () => {
     await expect(put({ ...answer, vehicle: 'no-car' })).rejects.toThrow(/readings changed/);
@@ -699,7 +719,7 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
     const stale = item()!;
     expect(stale).toMatchObject({ day: null, offers: [], approve: null, undo: [{ kind: 'odometerIntervals', key }] });
-    expect(stale.question).toMatch(/Blue car .* no longer matches two readings in a row/);
+    expect(stale.question).toMatch(/^The readings of Blue car changed, so your answer about .* no longer applies\.$/);
     await save(vault, work, 3000, newId, { computedAt: 1000, put: [], remove: [{ kind: 'odometerIntervals', key }] });
     expect(item()).toBeUndefined();
     expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);

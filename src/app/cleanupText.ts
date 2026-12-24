@@ -1,5 +1,6 @@
 // STO-15 (design 0051): the texts of the advanced cleanup's check and result. Plain text; every number is ours, file names are untrusted
 // text and only ever placed in a string that React renders as text (CLAUDE.md rule 7).
+import { TRIPS_MISSING } from '../core/answer-words';
 import type { CleanupChanges, YearFigures } from '../core/cleanup';
 import type { SourceKind } from '../storage/vault';
 import type { CleanupAction, CleanupSummary, Named } from '../worker/cleanup';
@@ -10,7 +11,7 @@ export const bytesText = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed
 
 const KIND_TEXT: Record<'all' | SourceKind, string> = { all: 'all data', timeline: 'Timeline data', doordash: 'DoorDash data', dashcam: 'dashcam data', sms: 'texts', card: 'card statements', gpay: 'Google Pay data' };
 const names = (list: readonly Named[]): string => list.map((n) => n.fileName).join(', ');
-const answerWord = (a: 'explained' | 'computed'): string => (a === 'explained' ? 'Explained' : 'Not explained');
+const answerWord = (a: 'explained' | 'computed'): string => (a === 'explained' ? 'the difference is explained' : TRIPS_MISSING);
 const day = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(ms);
 
 /** The figures of one year that differ, "before → after", in Q6's order (D-74 (6)). */

@@ -1,3 +1,4 @@
+import { datedRangeIn } from '../../src/core/time';
 import { describe, expect, it } from 'vitest';
 import {
   checkDashcamRetention, clockReviews, mergeDashcam, offsetText, parseDashcam, parseOffset,
@@ -394,20 +395,20 @@ describe('checkDashcamRetention (SRC-08)', () => {
 describe('clockReviews (SRC-06 e, design 0039)', () => {
   it('no winner: one item per review period, placed by the raw clock when there is no proposal', () => {
     const { facts } = run(fewVotesScenario, [], false); // no Timeline points: every period in review, no proposal
-    const items = clockReviews(facts);
+    const items = clockReviews(facts, 'UTC');
     expect(items).toHaveLength(facts.periods.length);
     facts.periods.forEach((p, i) => {
       expect(p.proposalMs).toBeNull();
       expect(items[i]).toMatchObject({ rule: 'SRC-06', key: { start: p.firstEpoch * 1000, end: p.lastEpoch * 1000 },
         clock: { key: p.key, reasons: ['no-winner'], proposalMs: null, fixes: p.fixes.length } });
       expect(items[i]!.key.position).toBeUndefined();
-      expect(items[i]!.question).toMatch(/Which clock offset is right/);
+      expect(items[i]!.question).toMatch(/^The app does not know the real time of a dashcam recording\. Without a correction it ran \w+ \d+, \d{4}, \d\d:\d\d - .*\d\d:\d\d, your time\. Its drives are not used until you say how far off the clock was\.$/);
     });
   });
 
   it('a neighbor proposal places the item by it', () => {
     const { facts } = run(noVotesScenario);
-    const items = clockReviews(facts);
+    const items = clockReviews(facts, 'UTC');
     const b = facts.periods[1]!;
     expect(items).toHaveLength(1);
     expect(items[0]!.key).toEqual({ start: b.firstEpoch * 1000 + b.proposalMs!, end: b.lastEpoch * 1000 + b.proposalMs! });
@@ -416,20 +417,35 @@ describe('clockReviews (SRC-06 e, design 0039)', () => {
 
   it('dropped fixes only: the confirm question and the per-file glitch counts', () => {
     const { facts } = run({ segments: [{ ...glitchScenario.segments[0]!, glitches: 72 }] });
-    const [r] = clockReviews(facts);
+    const [r] = clockReviews(facts, 'UTC');
     expect(r!.clock).toMatchObject({ reasons: ['dropped-fixes'], files: [{ fileId: 'f0', read: facts.files[0]!.read, glitches: 72 }] });
-    expect(r!.question).toMatch(/Is the computed offset right/);
+    // REV-09: the times are the corrected ones, in the user's time zone.
+    const p = facts.periods[0]!, times = datedRangeIn({ start: p.firstEpoch * 1000 + p.proposalMs!, end: p.lastEpoch * 1000 + p.proposalMs! }, 'America/Chicago');
+    expect(clockReviews(facts, 'America/Chicago')[0]!.question).toBe(`Many GPS points of a dashcam recording were unusable, so its drives are not used yet. By the app's clock correction it ran ${times}. Is that right?`);
+    expect(r!.question).not.toContain(times);
+  });
+
+  it('no winner: the uncorrected times are local, so the correction is the real time minus the time shown', () => {
+    const { facts } = run(fewVotesScenario, [], false);
+    const p = facts.periods[0]!;
+    expect(clockReviews(facts, 'America/Chicago')[0]!.question).toContain(`it ran ${datedRangeIn({ start: p.firstEpoch * 1000, end: p.lastEpoch * 1000 }, 'America/Chicago')}, your time.`);
+  });
+
+  it('a camera clock no date can hold is shown as text and stops nothing', () => {
+    const { facts } = run(fewVotesScenario, [], false);
+    const p = { ...facts.periods[0]!, firstEpoch: 9e15, lastEpoch: 9e15 };
+    expect(clockReviews({ ...facts, periods: [p] }, 'UTC')[0]!.question).toContain("Without a correction it ran an impossible date");
   });
 
   it('a settled period and a period with an answer get no item', () => {
-    expect(clockReviews(run(knownOffset).facts)).toEqual([]);
+    expect(clockReviews(run(knownOffset).facts, 'UTC')).toEqual([]);
     const weak = run(fewVotesScenario).facts.periods[1]!;
-    expect(clockReviews(run(fewVotesScenario).facts)).toHaveLength(1);
-    expect(clockReviews(run(fewVotesScenario, [{ ...weak.key, offsetMs: 3 * H }]).facts)).toEqual([]);
+    expect(clockReviews(run(fewVotesScenario).facts, 'UTC')).toHaveLength(1);
+    expect(clockReviews(run(fewVotesScenario, [{ ...weak.key, offsetMs: 3 * H }]).facts, 'UTC')).toEqual([]);
   });
 
   it('no files: no items', () => {
-    expect(clockReviews({ periods: [], files: [] })).toEqual([]);
+    expect(clockReviews({ periods: [], files: [] }, 'UTC')).toEqual([]);
   });
 });
 

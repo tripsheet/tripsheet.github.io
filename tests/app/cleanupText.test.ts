@@ -31,7 +31,7 @@ describe('STO-15 the check text', () => {
     expect(t).toContain('Frees about 40.0 MB.');
     expect(t).toContain('This sets no history cutoff: importing a file that holds these dates again brings them back.');
     expect(t).toContain('Also removed: 2 odometer readings.');
-    expect(t).toContain("Your answer 'Explained' on Jan 5, 2025 to Mar 2, 2025 is removed with this reading.");
+    expect(t).toContain("Your answer 'the difference is explained' on Jan 5, 2025 to Mar 2, 2025 is removed with this reading.");
     expect(t).toContain('This cannot be undone: download a full backup first');
   });
   it('a range of one kind names that kind (issue #423)', () => {
