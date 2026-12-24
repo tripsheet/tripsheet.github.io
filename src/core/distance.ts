@@ -121,8 +121,14 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   return span > 0 ? (t.end - t.start) / span : 0;
 }
 
-const unknownRoute = (meters: number, key: Review['key']): Review =>
-  ({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${distanceText(meters)} (straight lines where there are no Timeline points). Is it right?`, key });
+/** DIST-09 (design 0072): the text of every item that doubts a drive's distance; `meters` is null while the drive is not measured yet. */
+export const unsure = (reason: string, meters: number | null): string =>
+  `The app is not sure how long this drive was: ${reason}. ${meters === null ? '' : `It uses ${distanceText(meters)}. `}Until this is settled the drive stays out of the IRS log.`;
+/** SEG-13 d, DIST-06: why the length of the car's own move across a silence is doubted. */
+export const SILENCE_REASON = 'the dashcam recorded nothing while the car moved, so the route is unknown';
+/** DIST-06: why the length of a route-unknown drive is doubted. */
+const unknownReason = (d: Distance): string => (d.source === 'line' ? 'its route is unknown, so the distance is a straight line between the stops'
+  : 'part of its route is unknown, and that part is measured through Timeline points or along straight lines');
 
 /** DIST-10, then DIST-01 to DIST-08 written into the trip (a drive only); a review caps its confidence at 0.5. */
 export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void {
@@ -131,10 +137,12 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   if (t.mode !== 'drive') return;
   const { distance, reviews } = measureTrip(t, from, to, ctx);
   t.distance = distance;
+  // SEG-13 d: the item of a move across a silence was made before the drive was measured, so it gets the distance here.
+  for (const r of t.reviews) if (r.rule === 'DIST-06') r.question = unsure(SILENCE_REASON, distance.value);
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
   if (t.guessed?.length || t.estimated) {
     const asked = (r: Review): boolean => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-');
-    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push(unknownRoute(distance.value, { start: t.start, end: t.end }));
+    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push({ rule: 'DIST-06', question: unsure(unknownReason(distance), distance.value), key: { start: t.start, end: t.end } });
   }
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
 }
@@ -203,7 +211,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   const A = t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value, B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
-  const reviews: Review[] = [];
+  const reviews: Review[] = []; // `question` holds the reason alone until the distance is final (`unsure`, at the end)
   // DIST-01 to DIST-05 read the `timelinePath` points; DIST-06, DIST-07 (c, d, g), DIST-08 and SEG-03 read the Timeline track (DIST-11).
   const points = ctx.facts.points;
   const inside = pointsIn(points, t.start, t.end);
@@ -247,7 +255,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
       if (wholeIn(a, t.start, t.end)) evidence.push(ev('DIST-07', `for reference only, Google's distance for its activity ${distanceText(googleMeters(a, points, a.from, a.to))}`));
     }
     const reviewed = gaps > GAPS_REVIEW_MS;
-    if (reviewed) reviews.push({ rule: 'DIST-07', question: `The dashcam is missing for ${Math.round(gaps / MINUTE_MS)} min of this trip; its distance there comes from Timeline points. Is it right?`, key });
+    if (reviewed) reviews.push({ rule: 'DIST-07', question: `the dashcam is missing for ${Math.round(gaps / MINUTE_MS)} min of it, and that part is measured through Timeline points or along straight lines`, key });
     d = { value: Math.max(sum, line), source: gaps === 0 ? 'track' : 'track_gaps', confidence: gaps === 0 ? TRACK_CONFIDENCE : reviewed ? REVIEW_CONFIDENCE : GAPS_CONFIDENCE, evidence };
   } else if (routeUnknownOf(t)) {
     // DIST-06: route unknown. A trip with no Google activity is the straight line; a trip that also holds
@@ -262,14 +270,14 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
     // A drive waiting for its SEG-12 answer asks that first: it may be no drive of the car (issue #383).
     if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06' || (t.awaiting === 'SEG-12' && r.rule === 'SEG-12'))) {
-      reviews.push(unknownRoute(d.value, key));
+      reviews.push({ rule: 'DIST-06', question: unknownReason(d), key });
     }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
     d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('DIST-07', `path through ${insideT.length} Timeline points between the stops, ${distanceText(paddedT)}; straight line ${distanceText(line)}`)] };
     // SEG-13 d: a stretch of more than 2 mi in a silence where the car moved asks whether the dashcam was off.
     if (d.value > TWO_MILES_M && ctx.silences.some((s) => s.start < t.end && s.end > t.start && s.meters !== null && s.meters > MOVED_M)) {
-      reviews.push({ rule: 'SEG-13', question: `The car moved ${distanceText(d.value)} while the dashcam was silent. Was the dashcam off for this drive?`, key });
+      reviews.push({ rule: 'SEG-13', question: 'the dashcam recorded nothing during it, so the distance comes from Timeline points', key });
     }
   } else if (t.activities.length > 0) {
     // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
@@ -290,11 +298,12 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     if (denselyTracked(measuredBy, t.start, t.end)) {
       d.evidence.push(ev('DIST-08', `${distanceText(d.value)} in ${min1(durMs)}, under 2 mph, measured by a dense track (${measuredBy.length} points); not reviewed`));
     } else {
-      reviews.push({ rule: 'DIST-08', question: 'This drive averages under 2 mph; its distance is probably understated.', key });
+      reviews.push({ rule: 'DIST-08', question: 'it averages under 2 mph, so the distance is probably too short', key });
       d.evidence.push(ev('DIST-08', `${distanceText(d.value)} in ${min1(durMs)}, under 2 mph`));
       d.confidence = Math.min(d.confidence, REVIEW_CONFIDENCE);
     }
   }
+  for (const r of reviews) r.question = unsure(r.question, d.value); // after SEG-05's meters: the distance the drive has
   return { distance: d, reviews };
 }
 
@@ -430,11 +439,9 @@ function fromActivities(
       else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);
       const note = why.join('; ');
       evidence.push(ev('DIST-04', `not well supported: ${note}`));
-      // DIST-04, D-32: the item offers the road check (DIST-09) where the trip has a plan; the text names it.
       reviews.push({
         rule: 'DIST-04', key,
-        question: `${rejected}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : between === 0 ? 'the path between the stops' : `the path through the ${plural(between, 'recorded point')} between the stops`} instead: ${distanceText(value)}. `
-          + `That distance is uncertain: ${note}. Road distance can check it against the roads. Is ${distanceText(value)} right?`,
+        question: `${rejected.replace(/^The|^This/, (w) => w.toLowerCase())}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : between === 0 ? 'the path between the stops' : `the path through the ${plural(between, 'recorded point')} between the stops`} instead, but ${note}`,
       });
     }
   }

@@ -26,7 +26,7 @@ import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInput
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import { fuelQuestions, gasCarrier, readGas } from './gas';
 import type { FuelPayment } from '../core/fuel';
-import { markDay, readAppliedSet } from './pending';
+import { isUnapplied, markDay, readAppliedSet, type AppliedSet } from './pending';
 import type { DayText, Offer, StopAnswers, StopPlaces, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
@@ -434,17 +434,23 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
 }
 
 /**
- * DIST-09 (design 0004): each drive trip that offers Road distance (a plan is stored) or follows an accepted answer, keyed by seq.
- * A trip with a road distance follows the stored answer that overlaps it with the nearest start (the one the pipeline applied).
+ * DIST-09 (design 0004): each drive trip that offers Road distance (a plan is stored) or follows an answer, keyed by seq.
+ * A trip with a road or a kept distance (design 0072) follows the stored answer that overlaps it with the nearest start (the one the pipeline applied).
+ * A trip with a plan shows an answer under its own times only while it waits (STO-16): an applied one there is stale, and its item shows it.
  */
-export function roadRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, plans: readonly number[], timeZone: string): Record<number, { plan: boolean; answer: StoredAnswer | null }> {
+export function roadRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'value'>[], items: readonly Item[], first: number, plans: readonly number[], timeZone: string, applied: AppliedSet): Record<number, { plan: boolean; answer: StoredAnswer | null }> {
   const out: Record<number, { plan: boolean; answer: StoredAnswer | null }> = {};
-  for (const seq of plans) out[seq] = { plan: true, answer: null };
+  const roads = stored.filter((s) => s.kind === 'roads').map((s) => ({ s, v: s.value as RoadAnswer }));
+  const answerOf = ({ s, v }: (typeof roads)[number]): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) });
+  for (const seq of plans) {
+    const it = items[seq - first];
+    const waiting = roads.find(({ s, v }) => v.start === it?.start && v.end === it.end && isUnapplied(applied, s));
+    out[seq] = { plan: true, answer: waiting ? answerOf(waiting) : null };
+  }
   items.forEach((it, i) => {
-    if (it.kind !== 'trip' || it.distance?.source !== 'road') return;
-    const best = stored.filter((s) => s.kind === 'roads').map((s) => ({ s, v: s.value as { start: number; end: number } }))
-      .filter(({ v }) => v.start < it.end && v.end > it.start).sort((a, b) => Math.abs(a.v.start - it.start) - Math.abs(b.v.start - it.start))[0];
-    if (best) out[first + i] = { plan: false, answer: { kind: best.s.kind, key: best.s.key, value: best.s.value, day: localDate(best.v.start, timeZone) } };
+    if (it.kind !== 'trip' || (it.distance?.source !== 'road' && !it.distance?.kept)) return;
+    const best = roads.filter(({ v }) => v.start < it.end && v.end > it.start).sort((a, b) => Math.abs(a.v.start - it.start) - Math.abs(b.v.start - it.start))[0];
+    if (best) out[first + i] = { plan: false, answer: answerOf(best) };
   });
   return out;
 }
@@ -567,16 +573,16 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), before === null ? items : [before, ...items], before === null ? req.first : req.first - 1, timeZone, registryOf(work)),
     // LOC-07: the day's fuel marks, pickup stops included.
     fuel: (outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []).filter((p) => p.seq !== null && p.seq >= req.first && p.seq <= req.last),
-    ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone) }, readAppliedSet(work));
+    ...roadParts(vault, items, req.first, roadSeqs(work, req.first, req.last), timeZone, readAppliedSet(work)) }, readAppliedSet(work));
 }
 
 /** DIST-09: the day's road rows, and the matched route of each accepted answer whose service answer is still saved (issue #266). */
-function roadParts(vault: Database, items: readonly Item[], first: number, plans: readonly number[], timeZone: string): Pick<WorkDayDetail, 'roadRows' | 'roadRoutes'> {
-  const rows = roadRows(readAnswers(vault, ['roads']), items, first, plans, timeZone);
+function roadParts(vault: Database, items: readonly Item[], first: number, plans: readonly number[], timeZone: string, applied: AppliedSet): Pick<WorkDayDetail, 'roadRows' | 'roadRoutes'> {
+  const rows = roadRows(readAnswers(vault, ['roads']), items, first, plans, timeZone, applied);
   const roadRoutes: Record<number, [number, number][][]> = {};
   for (const [seq, r] of Object.entries(rows)) {
     const v = r.answer?.value as RoadAnswer | undefined;
-    if (v === undefined) continue;
+    if (v === undefined || r.plan || v.keep) continue;
     const entry = getServiceCache(vault, v.cacheKey);
     const routes = entry === null ? [] : matchRoutes(entry.answer, v.sent);
     if (routes.length > 0) roadRoutes[Number(seq)] = routes;

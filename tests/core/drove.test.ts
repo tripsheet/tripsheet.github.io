@@ -75,7 +75,7 @@ describe('miles of each answer (design 0071)', () => {
       expect(miles(now)).toBeCloseTo(meters, -1);
       expect(t.end).toBeGreaterThan(t.start);
       expect(rules(t)).toEqual(['DIST-06']);
-      expect(t.reviews[0]!.question).toMatch(/its distance is estimated at/);
+      expect(t.reviews[0]!.question).toMatch(/its route is unknown, so the distance is a straight line between the stops\. It uses \d\.\d\d mi\./);
     }
     expect(only(near).question).toMatch(/^Your timeline has no record \d\d:\d\d - \d\d:\d\d, but you moved .*\. Did you drive\?$/);
     expect(only(home).question).toMatch(/^Your timeline jumps .* from one place to another at \d\d:\d\d\. Did you drive\?$/);

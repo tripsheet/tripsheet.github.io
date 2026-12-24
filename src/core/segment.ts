@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
-import { absorbedGoogle, absorbedShare, countedBefore, measureInto, type DistCtx } from './distance';
+import { absorbedGoogle, absorbedShare, countedBefore, measureInto, SILENCE_REASON, unsure, type DistCtx } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
@@ -180,8 +180,9 @@ export type DistanceSource =
   | 'points'      // a path through Timeline points between the stops: DIST-07 g, SEG-03, DIST-03
   | 'line'        // DIST-06: straight line, route unknown
   | 'road';       // DIST-09: the road distance the user accepted
-/** `track`: DIST-09, VEH-09: of an accepted road distance, the meters of DIST-07 b track it kept (a partly covered trip). */
-export type Distance = Inferred<number> & { source: DistanceSource; track?: number };
+/** `kept`: DIST-09 (design 0072): the user kept this distance after a road check; its value and source stay as computed.
+ * `track`: DIST-09, VEH-09: of an accepted road distance, the meters of DIST-07 b track it kept (a partly covered trip). */
+export type Distance = Inferred<number> & { source: DistanceSource; track?: number; kept?: true };
 /** OUT-12: `straight`: anchors at both ends and only offer points inside; `homes`: ids of the homes (LOC-01) holding either end stop. */
 export interface TripChain { straight: boolean; homes: string[] }
 export interface Trip {
@@ -1396,7 +1397,7 @@ function silenceDrive(start: number, end: number, from: LatLng, to: LatLng, why:
     kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
     awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
     evidence: [evidence('SEG-13', why), evidence('DIST-06', 'route unknown')],
-    reviews: [{ rule: 'DIST-06', question: 'The route of this drive is estimated. Was the dashcam off for this drive?', key: { start, end } }],
+    reviews: [{ rule: 'DIST-06', question: unsure(SILENCE_REASON, null), key: { start, end } }],
     from, to, noMode: false, lost: false, meters: null,
   };
 }

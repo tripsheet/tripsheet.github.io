@@ -47,9 +47,9 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
 });
 
 it('the button that removes an old answer says so in the words of its question (REV-09); elsewhere it names the answer', () => {
-  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13', 'VEH-09'].map((rule) => undoText({ rule, offers: [] }))).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, 'Forget the old answer', 'Remove the old answer']);
-  expect(undoText({ rule: 'CLS-13', offers: [{ label: 'x', kind: 'categories', value: {} }] })).toMatch(/^No, forget the old answer/);
-  expect(undoText({ rule: 'VEH-09', offers: [{ label: 'x', kind: 'odometerIntervals', value: {} }] })).toBeNull(); // an open question with an old answer next to it
+  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13', 'VEH-09'].map((rule) => undoText({ undo: [], rule, offers: [] }))).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, 'Forget the old answer', 'Remove the old answer']);
+  expect(undoText({ undo: [], rule: 'CLS-13', offers: [{ label: 'x', kind: 'categories', value: {} }] })).toMatch(/^No, forget the old answer/);
+  expect(undoText({ undo: [], rule: 'VEH-09', offers: [{ label: 'x', kind: 'odometerIntervals', value: {} }] })).toBeNull(); // an open question with an old answer next to it
 });
 
 it('the Undo of the waiting answer shows once, and the link to an interval\'s drives is one the day view reads', () => {
@@ -95,6 +95,14 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text('odometerIntervals', { answer: 'computed' })).toContain('Yes, my trips are missing here');
     expect(text('odometerIntervals', { answer: 'explained' })).toContain('the difference is explained (someone else drove, or both figures are right)'); // one value, a button for each question
     expect(text('clock', { epoch: 0, offsetMs: null })).toContain('Yes, use these times');
+  });
+  it("DIST-09 (design 0072): a road check's answer reads as its button, and a stored one adds the time and the other distance", () => {
+    const road: StoredAnswer = { kind: 'roads', key: 'k', value: { ...range, meters: 11_000, replaced: { meters: 8000, rules: [] } }, day: null };
+    const keep: StoredAnswer = { ...road, value: { ...(road.value as object), keep: true } };
+    expect([road, keep].map((a) => waitingText({ offers: [] }, a, TZ, []))).toEqual(['Use the road distance (6.84 mi)', 'Keep 4.97 mi']);
+    expect(answerText(keep, TZ, [])).toMatch(/^Keep 4\.97 mi \(the road check gave 6\.84 mi\): /);
+    expect(answerText(road, TZ, [])).toMatch(/^Use the road distance \(6\.84 mi\): /);
+    expect([road, keep].map((a) => undoText({ rule: 'DIST-09', offers: [], undo: [a] }))).toEqual(['Remove the old road distance', 'Remove the old answer']);
   });
   it('a waiting answer shows its button and the place saved with it', () => {
     const offers: Offer[] = [{ label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...range } }];

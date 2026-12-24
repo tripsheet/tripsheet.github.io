@@ -11,7 +11,7 @@ import { storeOf } from '../core/doordash';
 import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, keptMatches, type KeptAnswer } from '../core/pipeline';
-import { ROAD_RESOLVES } from '../core/road';
+import { asksDistance } from '../core/road';
 import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, holds, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { distanceText, haversineMeters, type LatLng } from '../core/geo';
@@ -305,12 +305,10 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
 }
 
 /**
- * REV-05 (design 0045, D-67): the distance items have no interim answer (D-52 (1)). DIST-09 (design 0004, D-32):
- * the distance items of a trip that offers Road distance are answered with it; the others still say why nothing can be answered.
+ * REV-05, DIST-09 (D-32; design 0072): the distance items of a trip that offers the road check are answered after it;
+ * the others say why nothing can be answered.
  */
-const DISTANCE_TEXT = "Nothing to answer yet. The app cannot check this trip's distance on roads, so the trip stays out of the IRS log.";
-/** DIST-09: the rules whose item the Road distance button answers (ROAD_RESOLVES). */
-const ROAD_RULES: ReadonlySet<string> = new Set(ROAD_RESOLVES);
+const DISTANCE_TEXT = 'The app cannot check this drive by road, so this question stays open and the drive stays out of the IRS log.';
 const noAnswerText = (rule: string): string => {
   return rule === 'SEG-13' || rule.startsWith('DIST-') ? DISTANCE_TEXT : 'No answer is defined for this question yet.';
 };
@@ -409,12 +407,14 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input) : [];
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers Road distance, and a stale answer's item, carry the button.
-    const road = seq !== null && input.roads?.has(seq) === true && (ROAD_RULES.has(r.rule) || r.road !== undefined) ? seq : null;
+    const road = seq !== null && input.roads?.has(seq) === true && asksDistance(r) ? seq : null;
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
     const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
     const answered = waiting.size === 0 ? null : covering ?? answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined && !(r.ask === 'lost' && a.kind === 'kept' && (a.value as KeptAnswer).drove !== 'car')) // the denial itself, put back by Undo, is no answer here
       // SRC-06 (e), issue #441: a typed offset is no offer, but it has the item's key.
+      // DIST-09 (design 0072): a road check's answer is no offer either; it has the trip's own times.
+      ?? (carrier?.kind === 'trip' && asksDistance(r) ? waiting.get(`roads/${answerKey('roads', { start: carrier.start, end: carrier.end } as AnswerTypes['roads'])}`) : undefined)
       ?? (r.clock !== undefined ? waiting.get(`clock/${about!.key}`) : undefined) ?? null;
     // Design 0071: until the next run a waiting answer to a lost denial can be changed or taken back whole: the denial and the drives' vehicle answers.
     if (r.ask === 'lost' && r.about?.kind === 'kept' && answered !== null) {

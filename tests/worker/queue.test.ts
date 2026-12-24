@@ -175,7 +175,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const q = readQueue(vault, work);
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
     expect(by('DIST-06')).toMatchObject({ offers: [], undo: [], road: null });
-    expect(by('DIST-06').noAnswer).toMatch(/cannot check this trip's distance on roads.*stays out of the IRS log/);
+    expect(by('DIST-06').noAnswer).toMatch(/cannot check this drive by road, so this question stays open and the drive stays out of the IRS log/);
     // DIST-09, D-32: with a stored plan the distance item carries the Road distance button and needs no explanation; SEG-03 does not.
     writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map(), new Map([[1, {} as RoadPlan], [9, {} as RoadPlan]]));
     const q2 = readQueue(vault, work);

@@ -122,7 +122,7 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   odometerIntervals: (a) => sameKeys(a, ['vehicle', 'from', 'to', 'answer']) && isId(a.vehicle) && isReadingInstant(a.from) && isReadingInstant(a.to)
     && (a.from as number) < (a.to as number) && oneOf(a.answer, ['explained', 'computed']),
   // Design 0004, DIST-09: bounded, so a crafted file cannot put an implausible distance into the log.
-  roads: (a) => sameKeys(a, ['start', 'end', 'from', 'to', 'gaps', 'meters', 'replaced', 'cacheKey', 'fetchedAt', 'confidence', 'sent', 'ignored'])
+  roads: (a) => hasOnly(a, ['start', 'end', 'from', 'to', 'gaps', 'meters', 'replaced', 'cacheKey', 'fetchedAt', 'confidence', 'sent', 'ignored'], ['keep']) && (a.keep === undefined || a.keep === true)
     && range(a) && pos(a.from) && pos(a.to) && Array.isArray(a.gaps) && a.gaps.length < MAX_COORDINATES && a.gaps.every((g: unknown) => isObject(g) && sameKeys(g, ['start', 'end']) && range(g))
     && meters(a.meters) && isObject(a.replaced) && sameKeys(a.replaced, ['meters', 'rules']) && meters(a.replaced.meters)
     && Array.isArray(a.replaced.rules) && a.replaced.rules.length <= 50 && a.replaced.rules.every((r: unknown) => typeof r === 'string' && /^[A-Z]{2,4}-\d{2}$/.test(r))

@@ -1,11 +1,13 @@
 // One review item's answers, shared by the Review page and the day view (design 0045; REV-05, D-67).
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
-import { CANCELLED_NAME, categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, WAITING_NAME } from '../core/answer-words';
+import { CANCELLED_NAME, categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, keepDistance, KEEP_STOP, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, useRoad, WAITING_NAME } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import { DROVE_BUTTONS, type Drove } from '../core/drove';
 import type { Category } from '../core/golden';
 import type { PickedVenue } from '../core/candidates';
+import { distanceText } from '../core/geo';
+import type { RoadAnswer } from '../core/road';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { HomeQuestionMap } from './HomeMap';
 import { drivesLink, isSuggested, itemWhen, otherUndo, undoText } from './itemText';
@@ -29,6 +31,8 @@ const LEFT: Readonly<Record<string, string>> = {
   'CAN-01': 'possible cancelled order', 'CAN-02': 'stop with no order', 'CAN-05': 'long stop with no order', 'VEN-04': 'place of a store',
   'SEG-05': 'short movement not counted', 'SRC-06': 'overlapping dashcam recordings',
 };
+/** DIST-09 (design 0072): a road check's answer in the words of its button. */
+const roadWords = (a: StoredAnswer): string => { const v = a.value as RoadAnswer; return v.keep ? keepDistance(v.replaced.meters) : useRoad(v.meters); };
 /** REV-05, REV-09: a stored answer in the words of its button, with its time. */
 export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
   const v = a.value as Value;
@@ -60,7 +64,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       const who = vehicles.find((x) => x.id === w.vehicle)?.name ?? 'a deleted vehicle';
       return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? TRIPS_MISSING : 'the difference is explained (someone else drove, or both figures are right)'}`;
     }
-    case 'roads': return `Road distance you accepted, ${span}: ${(Number((a.value as { meters?: number }).meters ?? 0) / 1609.344).toFixed(1)} mi`; // DIST-09
+    case 'roads': return `${roadWords(a)}${(a.value as RoadAnswer).keep ? ` (the road check gave ${distanceText((a.value as RoadAnswer).meters)})` : ''}: ${span}`; // DIST-09
     case 'venues': return `Store placed by hand: ${v.store ?? ''}`; // VEN-07 (design 0055): the store name is the file's text, shown as text
     case 'labels': return v.kind === 'home' ? `${HOME_YES}: "${v.name ?? ''}"` : `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
     default: return `${HOME_NO}: ${v.lat ?? ''}, ${v.lng ?? ''}`;
@@ -80,7 +84,7 @@ export function ItemQuestion({ item, zone, computedAt }: { item: Pick<QueueItem,
 
 /** REV-05, STO-16 (e): the answer waiting on an item, in the words of the item's button, with the place saved with it (VEN-06). */
 export function waitingText(item: Pick<QueueItem, 'offers'>, a: StoredAnswer, zone: string, vehicles: readonly { id: string; name: string }[]): string {
-  const button = buttonWords(item.offers, a);
+  const button = a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
   return button === null ? describe(a, zone, vehicles) : `${button}${venueText(a.value)}`;
 }
 

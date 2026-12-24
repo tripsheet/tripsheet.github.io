@@ -2,12 +2,12 @@
 // gives the page a trip's stored plan, and on accept it reads the service answer the page saved in the vault cache and
 // computes the accepted distance itself, so the page never supplies a distance. Pure of the browser, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { readMatch, roadAnswer, ROAD_SERVICE, type RoadPlan } from '../core/road';
+import { asksDistance, readMatch, roadAnswer, ROAD_SERVICE, type RoadPlan } from '../core/road';
 import { Sha256 } from '../storage/sha256';
 import { answerKey, deleteAnswer, getServiceCache, putAnswer, readAnswers } from '../storage/vault';
 import { SHAPES } from '../storage/vaultFile';
 import { readRoadPlan } from '../storage/work';
-import { computedAt } from './days';
+import { computedAt, readItems } from './days';
 import { MSG_CHANGED, type StorageStatus } from './protocol';
 import { readStatus } from './recompute';
 
@@ -30,20 +30,23 @@ export function readRoad(work: Database, req: { computedAt: unknown; seq: unknow
 }
 
 /**
- * DIST-09 (design 0004, 5.5): accept the routed distance of one trip. The answer comes from the cached service answer for the
+ * DIST-09 (design 0004, 5.5; design 0072): accept the routed distance of one trip, or with `keep` keep its current one, which only a trip with an
+ * open question about its distance can. The answer comes from the cached service answer for the
  * trip's current plan; nothing is written unless it reads as a whole routed distance. Accepting deletes every road answer
  * whose time range overlaps the trip's. STO-16: no run here; the answer is pending until a batched run applies it.
  */
-export async function acceptRoad(vault: Database, work: Database, _now: number, req: { computedAt: unknown; seq: unknown }): Promise<StorageStatus> {
+export async function acceptRoad(vault: Database, work: Database, _now: number, req: { computedAt: unknown; seq: unknown; keep: unknown }): Promise<StorageStatus> {
+  if (typeof req.keep !== 'boolean') throw new Error('Not an answer about a distance.');
   const plan = readRoadPlan(work, checkSeq(work, req));
   if (plan === null || plan.path === null) throw new Error('This trip cannot be routed now. Reload the day.');
+  if (req.keep && !readItems(work)[req.seq as number]?.reviews.some(asksDistance)) throw new Error('This drive has no open question about its distance now. Reload the day.');
   const key = roadCacheKey(plan.path);
   const entry = getServiceCache(vault, key);
-  if (entry === null) throw new Error('The routing answer for this trip is not saved. Press Road distance again.');
+  if (entry === null) throw new Error('The routing answer for this trip is not saved. Press Check by road again.');
   const r = readMatch(plan, entry.answer);
   if (!r.ok) throw new Error(r.reason);
-  const answer = roadAnswer(plan, r, key, entry.fetchedAt);
-  if (!SHAPES.roads(answer as unknown as Record<string, unknown>)) throw new Error('This road distance cannot be stored.');
+  const answer = roadAnswer(plan, r, key, entry.fetchedAt, req.keep);
+  if (!SHAPES.roads(answer as unknown as Record<string, unknown>)) throw new Error('This answer cannot be stored.');
   vault.transaction(() => {
     for (const s of readAnswers(vault, ['roads'])) {
       const v = s.value as { start: number; end: number };
