@@ -89,7 +89,7 @@ export function Setup() {
                   {deleting === d.id ? (
                     <Confirm text={deleteDefaultText(d, byVehicle.get(d.vehicle)?.name ?? 'a deleted vehicle')} action="Delete" busy={busy} onCancel={() => setDeleting(null)}
                       onConfirm={() => { void save({ op: 'deleteDefault', id: d.id }).then((r) => { setDefaultError(msg(r)); setDeleting(null); }); }} />
-                  ) : <div className="bar"><button type="button" disabled={busy} onClick={() => setDeleting(d.id)}>Delete</button></div>}
+                  ) : <div className="bar"><button type="button" disabled={busy} onClick={() => { setDefaultError(null); setDeleting(d.id); }}>Delete</button></div>}
                 </li>
               ))}
             </ul>
@@ -123,7 +123,7 @@ function VehicleCard({ v, setup, busy, save }: { v: Vehicle; setup: SetupIndex; 
           {deleting ? <Confirm text={deleteVehicleText(v.id, readings.length, setup)} action={`Delete ${v.name}`} busy={busy} onConfirm={remove} onCancel={() => setDeleting(false)} /> : (
             <div className="bar">
               <button type="button" disabled={busy} onClick={() => setEditing(true)}>Edit</button>
-              {setup.assumed ? null : <button type="button" disabled={busy} onClick={() => setDeleting(true)}>Delete</button>}
+              {setup.assumed ? null : <button type="button" disabled={busy} onClick={() => { setError(null); setDeleting(true); }}>Delete</button>}
             </div>
           )}
           {error !== null ? <p className="err">{error}</p> : null}
@@ -219,7 +219,7 @@ function Periods({ vehicle, periods, busy, save, setup }: { vehicle: Vehicle; pe
                 ) : (
                   <div className="bar">
                     <button type="button" disabled={busy} onClick={() => setEditing(p)}>Edit</button>
-                    <button type="button" disabled={busy} onClick={() => setDeleting(p.id)}>Delete</button>
+                    <button type="button" disabled={busy} onClick={() => { setError(null); setDeleting(p.id); }}>Delete</button>
                   </div>
                 )}
               </>
@@ -257,7 +257,7 @@ function PeriodForm({ vehicle, period, onDone, save, busy, setup }: { vehicle: V
         {overlap.map((r, i) => (
           <div key={`${r.first}/${r.last ?? ''}`}>
             <p>{sharedDatesQuestion(r, r.vehicles.map(nameOf))}</p>
-            {r.default === null ? null : <p>You chose {nameOf(r.default)} for these dates before. To be asked about each drive, delete that choice under Vehicle on shared dates.</p>}
+            {r.default === null ? null : <p>You chose {nameOf(r.default)} for these dates before. To be asked about each drive, delete your choices for these dates under Vehicle on shared dates.</p>}
             <div className="bar">
               {r.vehicles.map((id) => (
                 <button key={id} type="button" aria-pressed={picks[i] === id} disabled={busy} onClick={() => setPicks(picks.map((p, k) => (k === i ? id : p)))}>
