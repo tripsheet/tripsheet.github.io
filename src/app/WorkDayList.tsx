@@ -54,7 +54,7 @@ interface Props {
   onClock: (item: QueueItem, offsetMs: number) => void;
   /** VEN-07 (design 0055): Place or Move on a stop's row starts pick mode; `placing` is the row being placed, else null. */
   onPlace: (seq: number) => void; placing: number | null;
-  /** DIST-09 (design 0004): the results' `computedAt` for the Road distance button, the route for the map, and the reload after an accept. */
+  /** DIST-09 (design 0004): the results' `computedAt` for the "Check by road" button, the route for the map, and the reload after an accept. */
   road: { computedAt: number; onRoutes: (seq: number, routes: [number, number][][] | null) => void; onChanged: (notice: string | null) => void };
 }
 
@@ -169,7 +169,8 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 </p>
                 <ItemAnswers item={q} zone={timeZone} vehicles={vehicles} busy={busy} onOffer={onOffer} onRemove={onRemove} onClock={(ms) => onClock(q, ms)}>
                   {/* DIST-09, D-32: the button inside the first item of the row that doubts the distance. */}
-                  {q.road !== null && rowItems.find((x) => x.road !== null) === q ? <RoadDistance computedAt={road.computedAt} seq={q.road} again={q.rule === 'DIST-09'} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} /> : null}
+                  {q.road !== null && rowItems.find((x) => x.road !== null) === q ? <RoadDistance computedAt={road.computedAt} seq={q.road} asked waiting={q.answered !== null} again={q.rule === 'DIST-09'} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} />
+                    : q.road !== null && q.answered === null ? <span>The answer above settles this too.</span> : null}
                 </ItemAnswers>
               </div>
             )) : null}
@@ -184,8 +185,8 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               );
             }) : null}
             {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Which car was this?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
-            {/* DIST-09 (design 0004): the accepted road distance with Undo, or the button when no item on the row carries it. */}
-            {it.kind === 'trip' && detail.roadRows[seq]?.answer ? (
+            {/* DIST-09 (design 0004): the answer after a road check with Undo, or the button when no item on the row carries it. */}
+            {it.kind === 'trip' && detail.roadRows[seq]?.answer && !onItem(detail.roadRows[seq].answer) ? (
               <p className="reviewitem">{describe(detail.roadRows[seq].answer, timeZone, vehicles)}{pendingNote(detail.roadRows[seq].answer)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(detail.roadRows[seq]!.answer!)}>Undo</button></p>
             ) : null}
             {it.kind === 'trip' && detail.roadRows[seq]?.plan && !rowItems.some((q) => q.road !== null) ? (

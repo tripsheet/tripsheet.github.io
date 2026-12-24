@@ -133,9 +133,9 @@ export const serviceStore: ServiceStore = {
   async spend(service, day, bytes) { await serviceReply({ type: 'serviceSpend', service, day, bytes }); },
 };
 
-/** DIST-09 (design 0004): a trip's road request plan (null: none now), accepting its routed distance, and D-78's clear. */
+/** DIST-09 (design 0004): a trip's road request plan (null: none now), accepting its routed distance or keeping the current one, and D-78's clear. */
 export const getRoadPlan = (computedAt: number, seq: number): Promise<RoadPlan | null> => request({ type: 'roadPlan', computedAt, seq }).then((r) => r.road ?? null);
-export const acceptRoad = (computedAt: number, seq: number): Promise<StorageStatus> => request({ type: 'acceptRoad', computedAt, seq }).then((r) => r.status);
+export const acceptRoad = (computedAt: number, seq: number, keep: boolean): Promise<StorageStatus> => request({ type: 'acceptRoad', computedAt, seq, keep }).then((r) => r.status);
 export const clearMapAnswers = (): Promise<number> => request({ type: 'clearServiceCache' }).then((r) => r.cleared ?? 0);
 /** STO-16 (b): start a batched run now when answers are pending ("Apply now", leaving the day, opening the report or the log); the run goes on in the background and its end comes as a status. */
 export const applyNow = (explicit = false): Promise<StorageStatus> => request({ type: 'apply', ...(explicit ? { explicit: true } : {}) }).then((r) => r.status);

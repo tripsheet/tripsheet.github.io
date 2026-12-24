@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fix } from '../../src/core/dashcam';
-import { droppedIn, measureTrip, type DistCtx } from '../../src/core/distance';
+import { droppedIn, measureInto, measureTrip, type DistCtx } from '../../src/core/distance';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
 import { activityMeters, googleMeters, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
@@ -69,15 +69,15 @@ describe('DIST-02: the round-trip displacement bug', () => {
   });
   it('issue #230: the DIST-04 question says what was rejected and why, and what replaced it', () => {
     const q = drive('DIST-02-round-trip-bug', '2 points').reviews[0]!.question;
-    expect(q).toMatch(/^Google's distance for this drive \(164 ft\) is far shorter than the path through its own recorded points, .* so the app used the path through the 2 recorded points between the stops instead: 1\.86 mi\. /);
+    expect(q).toMatch(/^The app is not sure how long this drive was: Google's distance for this drive \(164 ft\) is far shorter than the path through its own recorded points, .* so the app used the path through the 2 recorded points between the stops instead, but its route has only 4 points counting both stops .*\. It uses 1\.86 mi\. Until this is settled the drive stays out of the IRS log\.$/);
     // Google gave no distance: with no points the replacement is the straight line; one point is singular.
     const noDistance = (points: [number, number, number][]): string => {
       const day = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0] }, { visit: [20, 60], at: [3000, 0] }], points });
       day.facts.activities[0] = { ...day.facts.activities[0]!, distanceMeters: null };
       return trips(buildTimeline(day).items)[0]!.reviews.find((r) => r.rule === 'DIST-04')!.question;
     };
-    expect(noDistance([])).toMatch(/^Google gave no distance for this drive, so the app used the straight line between the stops instead: 1\.86 mi\. That distance is uncertain: its route has only the 2 stops, no recorded points between them \(6 route points needed\)\./);
-    expect(noDistance([[15, 1500, 0]])).toContain('the path through the 1 recorded point between the stops instead: 1.86 mi. That distance is uncertain: its route has only 3 points counting both stops (6 route points needed).');
+    expect(noDistance([])).toMatch(/^The app is not sure how long this drive was: Google gave no distance for this drive, so the app used the straight line between the stops instead, but its route has only the 2 stops, no recorded points between them \(6 route points needed\)\. It uses 1\.86 mi\./);
+    expect(noDistance([[15, 1500, 0]])).toContain('the path through the 1 recorded point between the stops instead, but its route has only 3 points counting both stops (6 route points needed).');
   });
   it('D-79, D-80: 6 route points counting both stops support the path, however sparse in time; 5 do not', () => {
     // 4 recorded points over 40 min (0.1 per minute) plus the 2 stops: no review. 3 recorded points: DIST-04 asks.
@@ -119,6 +119,7 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expectDistance(t, 50, 'activity', 0.5);
     expect(t.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-02');
     expect(rules(t)).toEqual(['DIST-08']);
+    expect(t.reviews[0]!.question).toContain('The app is not sure how long this drive was: it averages under 2 mph, so the distance is probably too short. It uses ');
   });
 });
 
@@ -138,7 +139,7 @@ describe('DIST-03: the straight-line floor', () => {
     const note = (t: Trip) => t.distance!.evidence.find((e) => e.rule === 'DIST-03')!.note;
     const big = of('1.5 km by Google');
     expectDistance(big, 3000, 'points', 0.5);
-    expect(big.reviews[0]!.question).toMatch(/^Google's distance \(0\.93 mi\) is shorter than the straight line between the drive's stops \(1\.86 mi\), so the app used the straight line between the stops instead: 1\.86 mi\./);
+    expect(big.reviews[0]!.question).toMatch(/^The app is not sure how long this drive was: Google's distance \(0\.93 mi\) is shorter than the straight line between the drive's stops \(1\.86 mi\), so the app used the straight line between the stops instead, but .*\. It uses 1\.86 mi\./);
     expect(rules(of('raised by 310 m'))).toEqual(['DIST-04']);
     // A small raise stands: no review, and the evidence names the change.
     const small = of('raised by 290 m');
@@ -170,11 +171,10 @@ describe('DIST-03: the straight-line floor', () => {
     expect(t.distance!.source).toBe('points');
     expect(t.distance!.value).toBeGreaterThan(1800);
     expect(rules(t)).toEqual(['DIST-04']);
-    // Issue #230: the question names the rejected distance and why, the replacement, and the later road check, in miles.
+    // Issue #230: the question names the rejected distance and why, and the replacement, in miles.
     const q = t.reviews[0]!.question;
-    expect(q).toMatch(/^Google's distance \(0\.19 mi\) is shorter than the straight line between the drive's stops \(0\.62 mi\), so the app used the path through the \d+ recorded points between the stops instead: \d\.\d\d mi\. /);
+    expect(q).toMatch(/^The app is not sure how long this drive was: Google's distance \(0\.19 mi\) is shorter than the straight line between the drive's stops \(0\.62 mi\), so the app used the path through the \d+ recorded points between the stops instead, but .*\. It uses \d\.\d\d mi\. /);
     expect(q).toContain('it is 2.89 times as long as the straight line between the stops (0.62 mi)');
-    expect(q).toContain('Road distance can check it against the roads');
     expect(q).not.toMatch(/\d m\b/);
   });
   it('activityMeters plus DIST-03 is googleMeters', () => {
@@ -329,6 +329,8 @@ describe('DIST-06: route unknown, the straight line, one review item', () => {
     const t = drive('DIST-06-straight-line', 'SEG-13 d');
     expectDistance(t, 2000, 'line', 0.5);
     expect(rules(t)).toEqual(['DIST-06']);
+    // Design 0072: the item is made before the drive is measured; its text names the final distance.
+    expect(t.reviews[0]!.question).toBe('The app is not sure how long this drive was: the dashcam recorded nothing while the car moved, so the route is unknown. It uses 1.24 mi. Until this is settled the drive stays out of the IRS log.');
   });
   it('a Google drive then lost movement (D-37 Q1 joins them): both parts count, one review item', () => {
     const ts = trips(run('DIST-06-straight-line', 'a Google drive then lost').items);
@@ -373,6 +375,7 @@ describe('DIST-07: the dashcam distance', () => {
     const t = drive('DIST-07-partly-covered', 'a 6 min');
     expectDistance(t, 6100, 'track_gaps', 0.5);
     expect(rules(t)).toEqual(['DIST-07']);
+    expect(t.reviews[0]!.question).toContain('The app is not sure how long this drive was: the dashcam is missing for 6 min of it, and that part is measured through Timeline points or along straight lines. It uses ');
     expect(t.reviews[0]!.question).toContain('missing for 6 min');
     expect(t.confidence).toBeLessThanOrEqual(0.5);
   });
@@ -380,6 +383,7 @@ describe('DIST-07: the dashcam distance', () => {
     const big = drive('DIST-07-google-stretch', 'a 4 km');
     expectDistance(big, 4000, 'points', 0.8);
     expect(rules(big)).toEqual(['SEG-13']);
+    expect(big.reviews[0]!.question).toContain('The app is not sure how long this drive was: the dashcam recorded nothing during it, so the distance comes from Timeline points. It uses ');
     const small = drive('DIST-07-google-stretch', 'a 2 km');
     expectDistance(small, 2000, 'points', 0.8);
     expect(small.reviews).toEqual([]);
@@ -465,6 +469,10 @@ describe('SEG-05 carry in the distance', () => {
     const { distance } = measureTrip(carried, items[0] as Stop, items[2] as Stop, ctx);
     expect(distance.value).toBeCloseTo(3800, 0);
     expect(distance.evidence.some((e) => e.rule === 'SEG-05' && e.note.includes('0.31 mi'))).toBe(true);
+    // Design 0072: the question names the distance with the carried meters in it, and says when it is a share of Google's.
+    const asks = { ...carried, estimated: true, reviews: [] } as unknown as WTrip;
+    measureInto(asks, items[0] as Stop, items[2] as Stop, ctx);
+    expect(asks.reviews.map((r) => r.question)).toEqual(["The app is not sure how long this drive was: the app does not know exactly when or where it began or ended, so the distance is a share of Google's distance for a longer movement. It uses 2.36 mi. Until this is settled the drive stays out of the IRS log."]);
   });
 });
 

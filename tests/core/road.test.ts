@@ -213,6 +213,43 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   });
 });
 
+describe('DIST-09 "Keep D" after a road check (D-107 (7), design 0072)', () => {
+  const from = stop(0, 0, 0), to = stop(30, 10_000, 40);
+  const t = trip(0, 30, 8000, 'track_gaps', ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13', 'SEG-03', 'SEG-12']);
+  const a: RoadAnswer = { start: t.start, end: t.end, from: from.position.value, to: to.position.value, gaps: [{ start: t.start, end: t.end }], meters: 11_000,
+    replaced: { meters: 8000, rules: ['DIST-01'] }, cacheKey: 'a'.repeat(64), fetchedAt: T0, confidence: 0.8, sent: 2, ignored: 0, keep: true };
+  const apply = (x: Trip, answers: RoadAnswer[] = [a]) => { const r = applyRoadAnswers([from, x, to], answers, pts([]), []); return { ...r, trip: r.items[1] as Trip }; };
+
+  it('leaves the miles and their source as computed, closes the distance items only, and names both distances', () => {
+    const got = apply(t).trip;
+    expect(got.distance).toMatchObject({ value: 8000, source: 'track_gaps', confidence: 1, kept: true });
+    expect(got.reviews.map((r) => r.rule)).toEqual(['SEG-03', 'SEG-12']);
+    expect(got.distance!.evidence.map((e) => e.note)).toContain('kept by you after a road check: 4.97 mi by DIST-01; the road distance was 6.84 mi (37.5%)');
+    expect(roadPlan(got, from, to, pts([]), [])).toBeNull(); // settled: Undo first, as for a road distance
+  });
+  it('a distance the user never saw is not kept: the items stay and one more names both; no older answer steps in (critical failure path)', () => {
+    const other = { ...t, distance: { ...t.distance!, value: 9000 } };
+    const { keep: _, ...road } = a;
+    for (const answers of [[a], [{ ...road, meters: 12_000 }, a]]) {
+      const got = apply(other, answers).trip;
+      expect(got.distance).toEqual(other.distance);
+      expect(got.reviews.slice(0, -1)).toEqual(other.reviews);
+      expect(got.reviews.at(-1)).toMatchObject({ rule: 'DIST-09', question: 'This drive changed, so the distance you kept (4.97 mi) no longer fits. The app uses 5.59 mi now.', road: { start: a.start, end: a.end } });
+    }
+    expect(apply({ ...other, reviews: [] }).trip.reviews.map((r) => r.rule)).toEqual(['DIST-09']); // D-47: said also when nothing is doubted now
+    const { reviews } = apply({ ...t, start: t.start + 3 * MIN }).trip; // other times, the same distance
+    expect(reviews.at(-1)!.question).toBe('The times or stops of this drive changed after you kept its distance (4.97 mi), so the app asks again.');
+    expect(apply({ ...t, distance: { ...t.distance!, value: 8001 } }).trip.distance).toMatchObject({ value: 8001, kept: true }); // reads the same
+  });
+  it('the dashcam covers the drive now: obsolete; no drive there: a day-level item', () => {
+    const covered = apply({ ...t, reviews: [], distance: { ...t.distance!, source: 'track' } });
+    expect(covered.obsolete).toEqual([a]);
+    expect(covered.trip.evidence.map((e) => e.note)).toEqual(['the distance you kept earlier is not used: the dashcam covers this trip']);
+    const gone = apply({ ...t, mode: 'walk' });
+    expect(gone.reviews.map((r) => r.question)).toEqual(['No drive of your car is at this time now, so the distance you kept (4.97 mi) is not used.']);
+  });
+});
+
 describe('DIST-09 the drawn route of a saved answer (issue #266)', () => {
   const answer = (geometry: string) => JSON.stringify({ code: 'Ok', matchings: [{ confidence: 1, distance: 1, geometry, legs: [{ distance: 1 }] }],
     tracepoints: [{ matchings_index: 0, waypoint_index: 0 }, { matchings_index: 0, waypoint_index: 1 }] });

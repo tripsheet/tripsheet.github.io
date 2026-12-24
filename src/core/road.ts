@@ -21,6 +21,8 @@ const MATCH_MS = 2 * 60_000;
 const MATCH_M = 200;
 /** The review items about the trip's distance that an accepted road distance resolves (DIST-09; SEG-13 is its d item). */
 export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13'] as const;
+/** DIST-09 (design 0072): the item asks about the trip's distance, so a road check's two answers settle it: one of those rules, or an old answer that no longer fits. */
+export const asksDistance = (r: Pick<Review, 'rule' | 'road'>): boolean => (ROAD_RESOLVES as readonly string[]).includes(r.rule) || r.road !== undefined;
 /** Plausibility caps on an accepted answer: no drive is longer than this, and the service never measures more points. */
 export const MAX_ROAD_METERS = 2_000_000;
 
@@ -57,7 +59,8 @@ export interface RoadPlan {
   current: { meters: number; rules: string[] };
 }
 
-/** VEH-09, DIST-09: the vault answer: the road distance the user accepted for one trip (STO-02, kind `roads`). */
+/** VEH-09, DIST-09: the vault answer: the road distance the user accepted for one trip, or with `keep` the
+ * app's own distance (`replaced`) the user kept after seeing the road distance `meters` (STO-02, kind `roads`; design 0072). */
 export interface RoadAnswer extends TimeRange {
   from: LatLng; to: LatLng; gaps: TimeRange[];
   meters: number;
@@ -66,11 +69,12 @@ export interface RoadAnswer extends TimeRange {
   /** NET-04: the cache key of the service answer it came from. */
   cacheKey: string; fetchedAt: number;
   confidence: number; sent: number; ignored: number;
+  keep?: true;
 }
 
 /** DIST-09, D-19: a drive trip with a distance that the dashcam does not cover whole. */
 export const roadEligible = (it: Item): it is Trip & { distance: Distance } =>
-  it.kind === 'trip' && it.mode === 'drive' && it.distance !== null && it.distance.source !== 'track' && it.distance.source !== 'road';
+  it.kind === 'trip' && it.mode === 'drive' && it.distance !== null && it.distance.source !== 'track' && it.distance.source !== 'road' && it.distance.kept === undefined;
 
 /** The Timeline's points: `points` (timelinePath, the waypoints DIST-09 sends, Conventions) and DIST-11's track (raw positions too, which DIST-07 d measures). */
 export interface RoadPoints { points: readonly TimedPoint[]; track: readonly TimedPoint[] }
@@ -272,18 +276,18 @@ export function readMatch(plan: RoadPlan, text: string): RoadResult {
   return { ok: true, meters, confidence, sent: plan.coordinates, ignored, empty, routes };
 }
 
-/** DIST-09: the vault answer for an accepted result. */
-export function roadAnswer(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>, cacheKey: string, fetchedAt: number): RoadAnswer {
+/** DIST-09: the vault answer for a result: the road distance accepted, or with `keep` the current one kept (design 0072). */
+export function roadAnswer(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>, cacheKey: string, fetchedAt: number, keep = false): RoadAnswer {
   return {
     start: plan.start, end: plan.end, from: plan.from, to: plan.to, gaps: plan.gaps, meters: r.meters,
-    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored,
+    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored, ...(keep ? { keep: true as const } : {}),
   };
 }
 
 // ---- Applying the answers (design 0004, 5.5 and 5.6) ----
 const ev = (note: string): Evidence => ({ rule: 'DIST-09', note });
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= MATCH_MS;
-const NOT_USED = 'an earlier accepted road distance is not used: the dashcam covers this trip';
+const notUsed = (a: RoadAnswer): string => `${a.keep ? 'the distance you kept earlier' : 'an earlier accepted road distance'} is not used: the dashcam covers this trip`;
 
 /** DIST-09: whether an answer fits a trip with these stops and gaps (each boundary within 2 min, each stop within 200 m). */
 function fits(a: RoadAnswer, t: Trip, from: Stop, to: Stop, gaps: readonly TimeRange[]): boolean {
@@ -303,6 +307,7 @@ export interface RoadApplied {
 /**
  * DIST-09 (design 0004, 5.5, 5.6): the accepted answers applied to the drive trips they still fit; the latest answer wins
  * a trip. A fitting trip takes the accepted meters with confidence 1, and its distance review items are resolved. A
+ * `keep` answer leaves the distance as computed, while it is still the one the user saw (design 0072). A
  * stale answer raises one review on each overlapping drive trip the dashcam does not cover.
  */
 export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadAnswer[], pts: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): RoadApplied {
@@ -324,41 +329,53 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
   };
   const taken = new Set<number>();
   const note = (i: number, e: Evidence): void => { const t = out[i] as Trip; if (!t.evidence.some((x) => x.rule === e.rule && x.note === e.note)) out[i] = { ...t, evidence: [...t.evidence, e] }; };
+  const markStale = (i: number, a: RoadAnswer, r: Review): void => {
+    const t = out[i] as Trip;
+    out[i] = { ...t, reviews: [...t.reviews, r], confidence: Math.min(t.confidence, 0.5),
+      evidence: [...t.evidence, ev(a.keep ? `a distance you kept earlier, ${distanceText(a.replaced.meters)}, no longer fits this trip` : `a road distance you accepted earlier, ${distanceText(a.meters)}, no longer fits this trip`)] };
+  };
   for (const a of [...answers].reverse()) { // save order, latest last: the latest answer chooses first
     const overlapping = drives.filter((i) => items[i]!.start < a.end && items[i]!.end > a.start);
     const covered = (i: number): boolean => (items[i] as Trip).distance!.source === 'track';
     const fitting = drives.filter((i) => !taken.has(i) && !covered(i) && items[i - 1]?.kind === 'stop' && items[i + 1]?.kind === 'stop'
       && fits(a, items[i] as Trip, items[i - 1] as Stop, items[i + 1] as Stop, shape(i).gaps))
       .sort((x, y) => Math.abs(items[x]!.start - a.start) - Math.abs(items[y]!.start - a.start));
+    const old = a.keep ? `the distance you kept (${distanceText(a.replaced.meters)})` : `the road distance you accepted (${distanceText(a.meters)})`;
+    const stale = (question: string): Review => ({ rule: 'DIST-09', question, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } });
+    const changed = (i: number): Review => { const d = (out[i] as Trip).distance;
+      if (a.keep && d !== null && distanceText(d.value) === distanceText(a.replaced.meters)) return stale(`The times or stops of this drive changed after you kept its distance (${distanceText(d.value)}), so the app asks again.`);
+      return stale(`This drive changed, so ${old} no longer fits. ${d === null ? 'The app has no distance for it now' : `The app uses ${distanceText(d.value)} now`}.`); };
     const hit = fitting[0];
     if (hit !== undefined) {
       taken.add(hit);
       const t = out[hit] as Trip;
       const pct = a.replaced.meters > 0 ? ` (${((a.meters - a.replaced.meters) / a.replaced.meters * 100).toFixed(1)}%)` : '';
-      const evidence = [
+      // Design 0072: only the distance the user saw is kept; a new one is asked about again, and no older answer applies in its place.
+      if (a.keep && distanceText(t.distance!.value) !== distanceText(a.replaced.meters)) { markStale(hit, a, changed(hit)); continue; }
+      const matched = ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`);
+      const evidence = a.keep ? [
+        ...t.distance!.evidence,
+        ev(`kept by you after a road check: ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}; the road distance was ${distanceText(a.meters)}${pct}`), matched,
+      ] : [
         ev(`routed through recorded points, accepted by you: ${distanceText(a.meters)}; it was ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}${pct}`),
-        ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`),
+        matched,
       ];
       const gone = t.reviews.filter((r) => (ROAD_RESOLVES as readonly string[]).includes(r.rule));
       const track = shape(hit).track;
       out[hit] = {
-        ...t, distance: { value: a.meters, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
+        ...t, distance: a.keep ? { ...t.distance!, confidence: 1, evidence, kept: true } : { value: a.meters, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
         reviews: t.reviews.filter((r) => !gone.includes(r)),
-        evidence: [...t.evidence, ...gone.map((r) => ev(`resolved by your accepted road distance (${r.rule})`))],
+        evidence: [...t.evidence, ...gone.map((r) => ev(`resolved by ${a.keep ? 'the distance you kept' : 'your accepted road distance'} (${r.rule})`))],
       };
       continue;
     }
-    for (const i of overlapping.filter(covered)) note(i, ev(NOT_USED));
+    for (const i of overlapping.filter(covered)) note(i, ev(notUsed(a)));
     const open = overlapping.filter((i) => !covered(i));
     if (open.length === 0 && overlapping.length > 0) { obsolete.push(a); continue; }
-    const old = `the road distance you accepted (${distanceText(a.meters)})`;
-    const stale = (question: string): Review => ({ rule: 'DIST-09', question, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } });
     if (open.length === 0) { reviews.push(stale(`No drive of your car is at this time now, so ${old} is not used.`)); continue; }
     for (const i of open) {
       if (taken.has(i)) continue; // a later answer fits this trip; the older one is replaced on the next accept
-      const t = out[i] as Trip;
-      out[i] = { ...t, reviews: [...t.reviews, stale(`This drive changed, so ${old} no longer fits. ${t.distance === null ? 'The app has no distance for it now' : `The app uses ${distanceText(t.distance.value)} now`}.`)], confidence: Math.min(t.confidence, 0.5),
-        evidence: [...t.evidence, ev(`a road distance you accepted earlier, ${distanceText(a.meters)}, no longer fits this trip`)] };
+      markStale(i, a, changed(i));
     }
   }
   return { items: out, reviews, obsolete };

@@ -85,8 +85,8 @@ export type StorageRequest = { id: number } & (
   | { type: 'planHistory' } | { type: 'removeHistory'; year: number } | { type: 'resetHistoryCutoff' }
   /** Design 0051 (STO-15): the check of an advanced cleanup (read-only), and its commit with the changes the check showed. */
   | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup }
-  /** Design 0004 (DIST-09): a trip's road request plan; accepting its routed distance; D-78: clearing the saved map answers. */
-  | { type: 'roadPlan'; computedAt: number; seq: number } | { type: 'acceptRoad'; computedAt: number; seq: number } | { type: 'clearServiceCache' }
+  /** Design 0004 (DIST-09): a trip's road request plan; accepting its routed distance, or keeping its current one (`keep`, design 0072); D-78: clearing the saved map answers. */
+  | { type: 'roadPlan'; computedAt: number; seq: number } | { type: 'acceptRoad'; computedAt: number; seq: number; keep: boolean } | { type: 'clearServiceCache' }
   /** Design 0055 (NET-03, NET-04): the shared service client's cache and budget in the vault. */
   | ServiceCall);
 
@@ -209,7 +209,7 @@ export interface WorkDayDetail {
   placeRows: Record<number, { store: string; placed: StoredAnswer | null }>;
   /** LOC-07 (design 0065): the fuel payments on the day's items, in time order. */
   fuel: FuelPayment[];
-  /** DIST-09 (design 0004): seq of a drive trip that offers Road distance (`plan`) or follows an accepted one (`answer`, with Undo). */
+  /** DIST-09 (design 0004): seq of a drive trip that offers the road check (`plan`) or has an answer (`answer`, with Undo): the applied one, or with a plan the one waiting to be applied. */
   roadRows: Record<number, { plan: boolean; answer: StoredAnswer | null }>;
   /** DIST-09 (issue #266): seq of a trip with an accepted road distance to the matched route of its saved answer, [lat, lng] lines; absent when the answer is not saved (D-78). */
   roadRoutes: Record<number, [number, number][][]>;
@@ -260,7 +260,7 @@ export interface QueueItem {
   noAnswer: string | null;
   /** VEN-07 (design 0055): the store of an EVT-02 item whose stop can be placed by hand; else null. */
   place: string | null;
-  /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers Road distance; else null. */
+  /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers the road check; else null. */
   road: number | null;
   /** VEN-06 (design 0063): only on an item that asks "What was this stop?" (CAN-07, CAN-01, CAN-02, CAN-05). */
   places?: StopPlaces;

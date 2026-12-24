@@ -1,6 +1,7 @@
 // The words of the answers that both the review queue's buttons and the saved answers show (design 0068, 5.2; REV-05, REV-09).
 // Pure text; the screen renders it as React text only (CLAUDE.md rule 7).
 import { DEDUCTIBLE, type Category } from './golden';
+import { distanceText } from './geo';
 import type { DriveAnswer } from './segment';
 
 /** CLS-13, D-107 (3): each category in plain words, as questions quote it. */
@@ -39,6 +40,9 @@ export const ONE_DRIVE = 'No, it was one drive';
 export const YES_MY_CAR = 'Yes, in my car';
 export const NOT_MY_CAR = 'Taxi, another vehicle or on foot (no miles)';
 export const STAYED = 'No, I did not go anywhere (no miles)';
+/** DIST-09 (D-107 (7), design 0072): the two answers a road check gives, with the distance each one uses. */
+export const useRoad = (meters: number): string => `Use the road distance (${distanceText(meters)})`;
+export const keepDistance = (meters: number): string => `Keep ${distanceText(meters)}`;
 /** D-107 (4), REV-08: a statement's one answer, and the same next to a link that places the store (EVT-02). */
 export const OK = 'OK';
 export const KEEP_GUESS = 'OK, keep the guess';

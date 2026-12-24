@@ -6,9 +6,10 @@ import type { Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putServiceCache, readAnswers } from '../../src/storage/vault';
 import { roadSeqs } from '../../src/storage/work';
 import { readItems, readWorkDay, computedAt } from '../../src/worker/days';
-import { applyAnswer as save } from '../../src/worker/queue';
+import { applyAnswer as save, readQueue } from '../../src/worker/queue';
 import type { StorageStatus } from '../../src/worker/protocol';
 import { recompute } from '../../src/worker/recompute';
+import { readLog } from '../../src/worker/report';
 import { acceptRoad, clearServiceCache, readRoad, roadCacheKey } from '../../src/worker/road';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -44,10 +45,10 @@ describe('DIST-09 accept and undo', () => {
     expect(plan.path).toMatch(/^\/match\/v1\/driving\//);
     const before = (readItems(work)[seq] as Trip).distance!.value;
     // Not saved yet: refused, nothing written.
-    await expect(acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq })).rejects.toThrow(/not saved/);
+    await expect(acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq, keep: false })).rejects.toThrow(/not saved/);
     expect(readAnswers(vault, ['roads'])).toEqual([]);
     putServiceCache(vault, { key: roadCacheKey(plan.path!), service: 'osrm', request: plan.path!, fetchedAt: 1500, answer: answerFor(plan, 5000) });
-    await acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq });
+    await acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq, keep: false });
     await recompute(vault, work, 2000); // STO-16: the answer is applied by a run, not by the save
     const t = readItems(work)[seq] as Trip;
     expect(t.distance).toMatchObject({ source: 'road', confidence: 1 });
@@ -70,9 +71,9 @@ describe('DIST-09 accept and undo', () => {
 
   it('a stale computedAt, a cached answer that cannot be read, or a road put through the answer screen is refused (critical failure path)', async () => {
     const { seq, plan } = firstPlan();
-    await expect(acceptRoad(vault, work, 2000, { computedAt: 1, seq })).rejects.toThrow(/changed/);
+    await expect(acceptRoad(vault, work, 2000, { computedAt: 1, seq, keep: false })).rejects.toThrow(/changed/);
     putServiceCache(vault, { key: roadCacheKey(plan.path!), service: 'osrm', request: plan.path!, fetchedAt: 1500, answer: '{"code":"Ok","matchings":[],"tracepoints":[]}' });
-    await expect(acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq })).rejects.toThrow(/cannot use/);
+    await expect(acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq, keep: false })).rejects.toThrow(/cannot use/);
     await expect(applyAnswer(vault, work, 3000, () => 'x', { computedAt: computedAt(work), put: [{ kind: 'roads', value: { start: 1, end: 2 } }], remove: [] })).rejects.toThrow(/not one this screen can store/);
     expect(readAnswers(vault, ['roads'])).toEqual([]);
   });
@@ -82,6 +83,88 @@ describe('DIST-09 accept and undo', () => {
     expect(clearServiceCache(vault)).toBe(1);
     expect(vault.selectValue('SELECT count(*) FROM service_cache')).toBe(0);
     expect(vault.selectValue('SELECT count(*) FROM raw_source')).toBe(1);
+  });
+});
+
+describe('DIST-09 "Keep D" (design 0072)', () => {
+  /** Google gave the first drive no distance and few points: DIST-04 asks. */
+  const doubtful = (): string => {
+    const f = JSON.parse(day) as { semanticSegments: { activity?: { distanceMeters?: number }; timelinePath?: unknown }[] };
+    f.semanticSegments = f.semanticSegments.filter((s) => s.timelinePath === undefined);
+    delete f.semanticSegments.find((s) => s.activity)!.activity!.distanceMeters;
+    return JSON.stringify(f);
+  };
+  const setUp = async (): Promise<{ seq: number; plan: RoadPlan; req: (keep: boolean) => { computedAt: number | null; seq: number; keep: boolean } }> => {
+    vault.exec('DELETE FROM raw_source');
+    addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'b'.repeat(64), importedAt: 1, bytes: new TextEncoder().encode(doubtful()) });
+    await recompute(vault, work, 1500);
+    const { seq, plan } = firstPlan();
+    await applyAnswer(vault, work, 1600, () => 'x', { computedAt: computedAt(work), put: [{ kind: 'categories', value: { start: plan.start, end: plan.end, category: 'delivery' } }], remove: [] });
+    return { seq, plan, req: (keep) => ({ computedAt: computedAt(work), seq, keep }) };
+  };
+  const cache = (plan: RoadPlan): void => putServiceCache(vault, { key: roadCacheKey(plan.path!), service: 'osrm', request: plan.path!, fetchedAt: 1500, answer: answerFor(plan, 9000) });
+  const logged = (): number[] => readLog(vault, work, 2026).log?.rows.map((r) => r.miles) ?? [];
+  const detail = () => readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: readItems(work).length - 1 })!;
+  const items = () => readQueue(vault, work).items.filter((i) => i.rule === 'DIST-04');
+
+  it('puts the drive in the IRS log with the miles it had; Undo takes it out again', async () => {
+    const { seq, plan, req } = await setUp();
+    expect((readItems(work)[seq] as Trip).reviews.map((r) => r.rule)).toEqual(['DIST-04']);
+    expect(logged()).toEqual([]);
+    cache(plan);
+    await acceptRoad(vault, work, 2000, req(true));
+    // STO-16 (e): it waits on the item and on the row, and the button stays, so the user can switch.
+    expect(items()[0]).toMatchObject({ road: seq, answered: { kind: 'roads', pending: true, value: { keep: true } } });
+    expect(detail().roadRows[seq]).toMatchObject({ plan: true, answer: { pending: true } });
+    expect(detail().roadRoutes).toEqual({});
+    await acceptRoad(vault, work, 2100, req(false));
+    expect(items()[0]!.answered!.value).not.toHaveProperty('keep');
+    await acceptRoad(vault, work, 2200, req(true));
+    expect(readAnswers(vault, ['roads'])).toHaveLength(1);
+
+    await recompute(vault, work, 3000);
+    const t = readItems(work)[seq] as Trip;
+    expect(t.distance).toMatchObject({ value: plan.current.meters, confidence: 1, kept: true });
+    expect(items()).toEqual([]);
+    expect(logged()).toEqual([plan.current.meters / 1609.344]);
+    const key = readAnswers(vault, ['roads'])[0]!.key;
+    expect(detail().roadRows[seq]).toEqual({ plan: false, answer: expect.objectContaining({ kind: 'roads', key }) });
+    expect(detail().roadRows[seq]!.answer).not.toHaveProperty('pending');
+    expect(detail().roadRoutes).toEqual({}); // the drive is measured as before, so the map draws it as before
+
+    await applyAnswer(vault, work, 4000, () => 'x', { computedAt: computedAt(work), put: [], remove: [{ kind: 'roads', key }] });
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.answered).toBeNull();
+    expect(logged()).toEqual([]);
+  });
+
+  it('is refused without a saved road result, or when nothing asks about the distance (critical failure path)', async () => {
+    const seq0 = firstPlan();
+    cache(seq0.plan);
+    expect((readItems(work)[seq0.seq] as Trip).reviews.some((r) => r.rule.startsWith('DIST-'))).toBe(false);
+    await expect(acceptRoad(vault, work, 2000, { computedAt: computedAt(work), seq: seq0.seq, keep: true })).rejects.toThrow(/no open question/);
+    clearServiceCache(vault);
+    const { plan, req } = await setUp();
+    await expect(acceptRoad(vault, work, 2000, req(true))).rejects.toThrow(/not saved/);
+    putServiceCache(vault, { key: roadCacheKey(plan.path!), service: 'osrm', request: plan.path!, fetchedAt: 1500, answer: '{"code":"NoMatch"}' });
+    await expect(acceptRoad(vault, work, 2000, req(true))).rejects.toThrow(/cannot use/);
+    await expect(acceptRoad(vault, work, 2000, { ...req(true), keep: 'yes' })).rejects.toThrow(/Not an answer/);
+    expect(readAnswers(vault, ['roads'])).toEqual([]);
+    expect(items()).toHaveLength(1);
+  });
+
+  it('a kept distance that changed is stale: its item has the Undo, and it does not look like a waiting answer', async () => {
+    const { seq, plan, req } = await setUp();
+    cache(plan);
+    await acceptRoad(vault, work, 2000, req(true));
+    const v = readAnswers(vault, ['roads'])[0]!.value as { replaced: { meters: number } };
+    vault.exec({ sql: "UPDATE answer SET json = ? WHERE kind = 'roads'", bind: [JSON.stringify({ ...v, replaced: { ...v.replaced, meters: v.replaced.meters + 500 } })] });
+    await recompute(vault, work, 3000);
+    expect(logged()).toEqual([]);
+    const stale = readQueue(vault, work).items.find((i) => i.rule === 'DIST-09')!;
+    expect(stale).toMatchObject({ road: seq, answered: null, undo: [{ kind: 'roads' }] });
+    expect(items()[0]!.answered).toBeNull();
+    expect(detail().roadRows[seq]).toEqual({ plan: true, answer: null });
   });
 });
 
