@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { NO_SPLITS, classify, flexBlocks, type CategoryAnswer, type ClassifyInput } from '../../src/core/classify';
+import { classify, flexBlocks, type CategoryAnswer, type ClassifyInput } from '../../src/core/classify';
 import { DEDUCTIBLE } from '../../src/core/golden';
 import { offerMarkers, pairOffers, placeOffers, type DoorDashText } from '../../src/core/sms';
 import { buildSessions } from '../../src/core/sessions';
 import { applyRoadAnswers, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
+import { withSplits } from '../helpers/splits';
 import fixture from '../fixtures/synthetic/SRC-09-EVT-08-offer-scenarios.json';
 import explains from '../fixtures/synthetic/CAN-04-offer-explains.json';
 
@@ -31,10 +32,10 @@ function run(c: Case, withTexts = true, roads: readonly RoadAnswer[] = []) {
   const dist = { facts: input.facts, periods: input.periods, dashcamTime: tl.dashcamTime, silences: tl.silences };
   const answers: CategoryAnswer[] = input.categoryAnswers;
   const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives, roads } });
-  const ci: ClassifyInput = {
+  const ci = withSplits({
     timeZone: 'UTC', items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
-    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [], splits: NO_SPLITS,
-  };
+    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [],
+  });
   const items = classify(ci);
   return { items, offers, info, built: tl.items, placed: placed.items, blocks: placed.blocks, dist, markers: offerMarkers(items, offers, info, dist) };
 }

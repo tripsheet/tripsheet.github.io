@@ -392,6 +392,100 @@ describe('CAN-07 through runPipeline: personalBreaks, SES-02, EVT-08, classify a
   });
 });
 
+describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the split use one window, by the accepted road distances', () => {
+  // An invented plane, minutes from 08:00 UTC: a delivery at 08:12, a stop S from 08:18 to 08:28, the next pickup at 08:45. The window is 33 min
+  // and 3000 m in a straight line, so only a detour (over 6000 m) makes it long. The drive out of S has a path point every minute.
+  const east = 111_195 * Math.cos((10 * Math.PI) / 180);
+  const pos = ([x, y]: [number, number]) => ({ lat: 10 + y / 111_195, lng: 20 + x / east });
+  const ll = (p: [number, number]): string => `${pos(p).lat.toFixed(6)}°, ${pos(p).lng.toFixed(6)}°`;
+  const ms = (m: number): number => Date.UTC(2026, 2, 2, 8) + m * 60_000;
+  const time = (m: number): string => new Date(ms(m)).toISOString();
+  const visit = (a: number, b: number, p: [number, number]) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(p) } } } });
+  const drive = (a: number, b: number, from: [number, number], to: [number, number], meters: number) =>
+    ({ startTime: time(a), endTime: time(b), activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: meters, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } });
+  const A: [number, number] = [2000, 0], S: [number, number] = [3000, 500], B: [number, number] = [5000, 0];
+  const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 07:55:00,2026-03-02 08:02:00,2026-03-02 08:12:00,Test Burger,1,900,Order Delivered\n'
+    + '2026-03-02 08:20:00,2026-03-02 08:45:00,2026-03-02 09:00:00,Sample Tacos,1,900,Order Delivered\n';
+  type Answers = PipelineInput['answers'];
+  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = []) => {
+    const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
+      visit(0, 4, [0, 0]), drive(4, 10, [0, 0], A, 2100), visit(10, 14, A), drive(14, 18, A, S, meters.in), visit(18, 28, S), drive(28, 36, S, B, meters.out),
+      { startTime: time(28), endTime: time(36), timelinePath: Array.from({ length: 9 }, (_, k) => ({ point: ll([S[0] + (B[0] - S[0]) * k / 8, S[1] + (B[1] - S[1]) * k / 8]), time: time(28 + k) })) },
+      visit(36, 50, B), drive(50, 56, B, [7000, 0], 2100), visit(56, 66, [7000, 0]),
+    ] }));
+    const d = parseDoorDash('in2', csv);
+    const sms = readSmsFile(JSON.stringify({ listSms: offerAt === undefined ? [] : [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: ms(offerAt), type: 1 }] }), 'in3');
+    if (!t.ok || !d.ok || (offerAt !== undefined && !sms.ok)) throw new Error('fixture does not parse');
+    return runPipeline({ ...base, given: { ...base.given, labels }, timeline: [t.file], doordash: [d.file], sms: sms.ok && offerAt !== undefined ? [sms.file] : [], answers: { ...NO_ANSWERS, ...answers } });
+  };
+  type Run = ReturnType<typeof go>;
+  const road = (start: number, end: number, from: { lat: number; lng: number }, to: { lat: number; lng: number }, meters: number, replaced: number): Answers['roads'][number] =>
+    ({ start, end, from, to, gaps: [], meters, replaced: { meters: replaced, rules: ['DIST-05'] }, cacheKey: 'k', fetchedAt: 0, confidence: 1, sent: 2, ignored: 0 });
+  const stopOf = (r: Run) => r.items.find((i): i is Stop => i.kind === 'stop' && i.start === ms(18))!;
+  const personalStop = (r: Run) => { const s = stopOf(r); return { rule: 'CAN-07' as const, start: s.start, end: s.end, position: s.position.value }; };
+  const turned = (r: Run) => r.items.filter((i): i is Trip => i.kind === 'trip' && i.category?.evidence[0]?.rule === 'CAN-07');
+  const asked = (r: Run) => r.items.some((i) => i.reviews.some((x) => x.rule === 'CAN-07'));
+  const sum = (ts: Trip[]) => ts.reduce((n, t) => n + t.distance!.value, 0);
+
+  it('a road distance that removes the detour: the stop is passed through, and "Personal stop" changes no drive', () => {
+    const meters = { in: 9000, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), 2200, 9000)];
+    expect(asked(go(meters, {}))).toBe(true); // without the road distance it is a detour
+    const open = go(meters, { roads });
+    expect(open.items.filter((i): i is Trip => i.kind === 'trip').map((t) => t.distance?.source)).toContain('road');
+    expect(asked(open)).toBe(false);
+    expect(stopOf(open).ifPersonal).toMatchObject({ drives: 0, business: true });
+    const r = go(meters, { roads, kept: [personalStop(open)] });
+    expect(r.sessions).toHaveLength(1);
+    expect(turned(r)).toEqual([]);
+    expect(stopOf(r).personal).toBe('short');
+  });
+
+  it('a road distance that makes a detour: the stop is asked, and "Personal stop" makes the drives of its button personal', () => {
+    const meters = { in: 2100, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), 9000, 2100)];
+    expect(asked(go(meters, {}))).toBe(false);
+    const open = go(meters, { roads });
+    expect(asked(open)).toBe(true);
+    const r = go(meters, { roads, kept: [personalStop(open)] });
+    expect(checkTimeline(r.items)).toEqual([]);
+    expect(asked(r)).toBe(false);
+    expect(r.sessions.map((x) => x.endedBy)).toEqual(['personal', 'last']);
+    expect(stopOf(r).personal).toBe('long');
+    expect(turned(r)).toHaveLength(2);
+    expect(stopOf(open).ifPersonal).toMatchObject({ drives: 2, meters: sum(turned(r)) });
+  });
+
+  it('CAN-07 (g): at a labeled place the button and the split follow the road distances too, both ways', () => {
+    const labels = [{ id: 'gym', kind: 'other' as const, name: 'Gym', center: pos(S), radius: 100 }];
+    for (const [before, after, drives] of [[9000, 2200, 0], [2100, 9000, 2]] as const) {
+      const meters = { in: before, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), after, before)];
+      const open = go(meters, { roads }, undefined, labels);
+      expect(stopOf(open)).toMatchObject({ asks: 'CAN-02', ifPersonal: { drives } });
+      const r = go(meters, { roads, kept: [personalStop(open)] }, undefined, labels);
+      expect(turned(r)).toHaveLength(drives);
+      expect(stopOf(r)).toMatchObject({ asks: 'CAN-02', personal: drives === 0 ? null : 'long', reviews: [] });
+    }
+  });
+
+  it('a road distance accepted on a part of a drive the split itself cut (EVT-08) does not take the split back', () => {
+    const meters = { in: 1174, out: 8000 };
+    const open = go(meters, {}, 31);
+    const kept = [personalStop(open)];
+    const first = go(meters, { kept }, 31);
+    const k = first.items.findIndex((i) => i.kind === 'stop' && i.offerPoint);
+    expect(k).toBeGreaterThan(0); // the offer cuts the drive out of S only once the dash is split
+    expect(open.items.some((i) => i.kind === 'stop' && i.offerPoint)).toBe(false);
+    const [point, last, end] = [first.items[k] as Stop, first.items[k + 1] as Trip, first.items[k + 2] as Stop];
+    const r = go(meters, { kept, roads: [road(last.start, last.end, point.position.value, end.position.value, 1600, last.distance!.value)] }, 31);
+    expect(r.items.some((i) => i.kind === 'trip' && i.distance?.source === 'road')).toBe(true);
+    expect(stopOf(r).personal).toBe('long');
+    expect(turned(r)).toHaveLength(3);
+    expect(sum(turned(r))).toBeLessThan(6000); // no detour by this run's own distances
+    expect(turned(r)[0]!.category!.evidence[0]!.note).toContain('long: a detour');
+    expect(asked(r)).toBe(false);
+  });
+});
+
 describe('VEH-03 (a), EVT-08: vehicle answers about the parts of a drive split at an offer point (issue #436)', () => {
   // An invented straight drive from 08:30 to 08:50 into a pickup, with a path point every minute; the offer comes at 08:40.
   const time = (m: number): string => new Date(Date.UTC(2026, 2, 2, 8, m)).toISOString();

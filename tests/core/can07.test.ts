@@ -352,7 +352,7 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     expect(s.ifPersonal).toEqual(said); // the button reads the same once applied
   });
 
-  it('the split decided before the road distances holds: a shorter road distance changes the meters, not the verdict', () => {
+  it('the split decided on the run without it holds: a shorter distance after it changes the meters, not the verdict', () => {
     const c = day('foot, no venue', { kept: [{ start: 18, end: 28, at: [3000, 500] }] }); // 33 min: long only by a detour
     const input = expandDay(c), tl = buildTimeline(input);
     const at36 = (m: number) => tl.items.map((it) => (it.kind === 'trip' && it.start === at(28) ? { ...it, distance: { ...it.distance!, value: m } } : it));

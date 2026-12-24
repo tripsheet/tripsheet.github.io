@@ -52,8 +52,8 @@ except those with an answer of their own. In every other case no drive changes.
 2. `personalBreaks` runs before the sessions are split. For every outside stop it works out whether "Personal stop" would split there,
    answered or not. The splits are those with that answer and no gas station or cancelled order answer.
    It returns both lists, and says for each split whether it is CAN-07 (a)'s or an outside one.
-3. `classify` takes the verdict from step 2 and does not compute it again. The button and the next run therefore cannot disagree: road
-   distances (DIST-09) are applied between the two steps and could change "long".
+3. `classify` takes the verdict from step 2 and does not compute it again. The button and the next run therefore cannot disagree.
+   The window is the one design 0050 (5.1, issue #455) decides for CAN-07 (a), on the run without splits and with its accepted road distances.
    A stop whose drive in lies inside the session is CAN-07 (a)'s, unless FLX-03 names that drive (out of a Flex block, say). Step 2 does not
    know categories, so it marks such stops and `classify` tells the two apart, the same way before and after the split.
 4. A stop that split the dash is no longer inside a session, so its split keeps it an outside stop.

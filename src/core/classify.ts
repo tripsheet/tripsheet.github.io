@@ -101,7 +101,7 @@ export interface ClassifyInput {
   offers: readonly Offer[];
   /** CAN-07 (d): the `kept` answers with rule CAN-07; [] when there are none. */
   kept: readonly StopAnswer[];
-  /** CAN-07 (e), (g), SES-02: what `personalBreaks` gave the sessions and found outside CAN-07 (a). */
+  /** CAN-07 (b), (e), SES-02: what `personalBreaks` decided; read here, never worked out again. */
   splits: PersonalSplits;
 }
 
@@ -298,23 +298,25 @@ function asksAt({ items, times, flags: { home, hasEv }, places, registry, sessio
   return venues ? 'CAN-01' : 'CAN-02';
 }
 
-/** CAN-07 (e), (g): worked out once, before the sessions are split, so the button "Personal stop" and the run it leads to cannot disagree. */
+/** CAN-07 (b), (e): decided once, on the final distances of the run without splits, so the question, the button "Personal stop" and the split agree (issue #455). */
 export interface PersonalSplits {
-  /** SES-02: the arrival times of the stops whose "Personal stop" answer breaks the orders. */
+  /** SES-02: the arrival times of the stops that break the orders. */
   breaks: readonly number[];
+  /** By the stop's arrival, the window of every stop with the shape of CAN-07 (a) and of every stop in `outside`. */
+  windows: ReadonlyMap<number, StopWindow>;
   /**
    * CAN-07 (g): by arrival, the stops CAN-01, CAN-02 or CAN-05 would ask about where that answer splits the dash, given or not. `own`: the
    * drive in lies inside the session, so the stop is CAN-07 (a)'s unless FLX-03 names that drive; `classify`, which knows its category, tells.
    */
   outside: ReadonlyMap<number, { rule: AskRule; own: boolean }>;
 }
-export const NO_SPLITS: PersonalSplits = { breaks: [], outside: new Map() };
 
 /**
- * CAN-07 (e), SES-02: the arrival times of the stops that break the orders, before the sessions are built. A stop the user answered
- * "Personal stop" whose window is long, with no order in hand on arrival (Q3 c: with one it is passed through), when the trip into it is
- * inside a session (the `between_orders` test of CLS-04) and no gas station or cancelled order answer explains it. The same for a stop
- * outside CAN-07 (a) that lies in a session and in no Flex block (g).
+ * CAN-07 (e), SES-02: the stops that break the orders: a stop the user answered "Personal stop" whose window is long, with no order in
+ * hand on arrival (Q3 c: with one it is passed through), when the trip into it is inside a session (the `between_orders` test of CLS-04)
+ * and no gas station or cancelled order answer explains it. The same for a stop outside CAN-07 (a) that lies in a session and in no Flex
+ * block (g). `items` are those of the run without splits, after EVT-08 and the accepted
+ * road distances (DIST-09), `blocks` index them, and `sessions` are the sessions without splits.
  */
 export function personalBreaks(a: {
   items: readonly Item[]; orders: readonly Order[]; places: readonly KnownPlace[]; blocks: readonly FlexBlock[];
@@ -326,23 +328,26 @@ export function personalBreaks(a: {
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
   const asks: AskCtx = { items, times: ctx.times, flags, places, registry: a.registry, sessions };
   const breaks: number[] = [];
+  const windows = new Map<number, StopWindow>();
   const outside = new Map<number, { rule: AskRule; own: boolean }>();
   items.forEach((it, i) => {
     if (it.kind !== 'stop' || it.offerPoint || flags.hasEv[i]) return;
     const into = items[i - 1];
-    const own = into !== undefined && unexplainedShape(items, flags, places, i) && sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2];
+    const shape = unexplainedShape(items, flags, places, i), own = shape && into !== undefined && sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2];
     const given = isPersonalStop(answerOf(kept, it));
     // (g): a stop with no order event that overlaps a session lies inside it.
     const rule = flags.blockOf[i]! >= 0 || !sessions.some((s) => s.start <= it.end && it.start <= s.end) ? null : asksAt(asks, i);
-    if (rule === null && !(own && given)) return;
+    if (rule === null && !shape) return;
     const w = windowAt(ctx, i);
-    if (w === null || !w.long || w.inHand) return;
+    if (w === null) return;
+    windows.set(it.start, w);
+    if ((rule === null && !own) || !w.long || w.inHand) return;
     if (rule !== null) outside.set(it.start, { rule, own });
     if (!given || gasAnswerAt(gas, it) !== null) return;
     if (into?.kind === 'trip' && into.mode === 'drive' && categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
     breaks.push(it.start);
   });
-  return { breaks, outside };
+  return { breaks, windows, outside };
 }
 
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
@@ -632,8 +637,9 @@ export function classify(input: ClassifyInput): Item[] {
     const known = splits.outside.get(it.start);
     const mine = brokeAt.has(it.start) && (known === undefined || (known.own && !flexMark.has(i - 1)));
     if (!mine && c.value !== 'delivery' && c.value !== 'between_orders') return;
-    const w = windowAt(wctx, i);
-    if (w !== null) unexplained.set(i, w);
+    // (b): the window as it was decided; only the item indices are this run's (an offer point can split a drive once the session is split).
+    const w = splits.windows.get(it.start), here = windowAt(wctx, i);
+    if (w !== undefined && here !== null) unexplained.set(i, { ...w, stop: here.stop, a: here.a, b: here.b, trips: here.trips });
   });
   // CAN-07 (g): the stops outside (a) that CAN-01, CAN-02 or CAN-05 asks about; one that split the dash left its session, so its split names it.
   const outside = new Map<number, AskRule>();
@@ -696,10 +702,10 @@ export function classify(input: ClassifyInput): Item[] {
     const pass = (why: string): void => { personal.set(i, 'short'); passedWhy.set(i, why); };
     if (ans?.waiting === true) pass('waiting for the next order, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
     else if (ans !== undefined) { // "Personal stop"
-      if (brokeAt.has(it.start)) personal.set(i, 'long'); // the break personalBreaks already applied wins over this recomputed window
+      if (brokeAt.has(it.start)) personal.set(i, 'long');
       else if (w.inHand) pass('personal stop by your answer, but an order was in hand on arrival (D-26): the trips stay delivery'); // Q3 (c)
       else if (!w.long) pass('personal stop by your answer');
-      else unanswered.add(i); // the sessions did not break here (the orders changed since): ask again rather than guess
+      else unanswered.add(i); // the sessions did not break here (the drive in is in no session): ask again rather than guess
     } else if (!w.long) pass('no answer needed: under 1 h and no detour'); // Q1 (b, Kirill 2026-12-18): only long windows are asked
     else if (w.inHand && !w.detour && w.path !== null) pass('no answer needed: an order in hand and no detour (time alone does not matter)'); // Q3 (c)
     else unanswered.add(i);
@@ -707,7 +713,8 @@ export function classify(input: ClassifyInput): Item[] {
   // (g): a long "Personal stop" is the split `personalBreaks` made; no other answer here changes a drive.
   const splitWindow = new Map<number, StopWindow>();
   for (const i of outside.keys()) {
-    const it = stopOf(i), w = splits.outside.has(it.start) ? windowAt(wctx, i) : null;
+    const it = stopOf(i), known = splits.outside.has(it.start) ? splits.windows.get(it.start) : undefined, here = windowAt(wctx, i);
+    const w = known === undefined || here === null ? null : { ...known, stop: here.stop, a: here.a, b: here.b, trips: here.trips };
     if (w !== null) splitWindow.set(i, w);
     if (w !== null && brokeAt.has(it.start)) personal.set(i, 'long');
     if (gasAt[i] === null && !(answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order') && answerOf(kept, it) === undefined) unanswered.add(i);
@@ -715,8 +722,7 @@ export function classify(input: ClassifyInput): Item[] {
   const span = (w: StopWindow): string => `${Math.round((w.to - w.from) / MINUTE_MS)} min from the ${w.fromKind} at ${new Date(w.from).toISOString()} to the ${w.toKind} at ${new Date(w.to).toISOString()}`;
   const figures = (w: StopWindow): string => w.path === null || w.ratio === null ? 'distance of the window trips unknown, so it counts as long'
     : `${distanceText(w.path)} for a straight line of ${distanceText(w.line)} (ratio ${w.ratio.toFixed(2)}, ${w.detour ? 'a detour' : 'no detour'} by CAN-04's values)`;
-  const reason = (w: StopWindow): string => (w.detour ? 'a detour' : w.path === null ? 'distance unknown'
-    : w.to - w.from >= SHORT_SPAN_MS ? `${Math.round((w.to - w.from) / MINUTE_MS)} min is 1 h or more` : 'a detour by the distances before the road check'); // (g): the split was decided before DIST-09
+  const reason = (w: StopWindow): string => (w.detour ? 'a detour' : w.path === null ? 'distance unknown' : `${Math.round((w.to - w.from) / MINUTE_MS)} min is 1 h or more`);
   for (const [i, kind] of personal) {
     const w = (unexplained.get(i) ?? splitWindow.get(i))!;
     if (kind !== 'long') continue;
