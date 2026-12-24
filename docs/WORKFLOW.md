@@ -25,7 +25,7 @@ hooks or permission rules from .claude/settings.json, so anything mandatory live
   P2: minor. P3: seen only on invented data.
 - **P0 and P1 need a case from real data or ordinary use** (D-109): the full private dataset shows it, or a user
   gets there with the app's own buttons on a day like those in the dataset. A synthetic or random day alone makes a
-  P3, however wrong its miles are. Data loss and security are exempt: always P0. A bug report says how
+  P3, however wrong its miles are. Data loss and security are exempt from this test. A bug report says how
   often real data has the case; "not checked" is not enough for P0 or P1.
 - P3 bugs stay open and are not picked up one by one. One is raised when real data or Kirill shows the case. Several with
   one cause are settled by one design, not by one fix each.
