@@ -1,10 +1,10 @@
 // "Was there a drive?" (design 0071, D-107 (6)): SEG-03, SEG-06, SEG-09 and SEG-08's "No". Synthetic days only.
 import { describe, expect, it } from 'vitest';
-import type { DroveAnswer } from '../../src/core/drove';
+import { lostDenials, type DroveAnswer } from '../../src/core/drove';
 import { NO_ANSWERS, runPipeline, type KeptAnswer, type PipelineAnswers, type PipelineResult } from '../../src/core/pipeline';
 import { clearDrive } from '../../src/core/report';
 import { buildTimeline, checkTimeline, type Item, type Review, type Stop, type Trip } from '../../src/core/segment';
-import { keptKeyMatches } from '../../src/core/segment-google';
+import { keptKeyMatches, SEG12_ANSWERED } from '../../src/core/segment-google';
 import type { TimelineFile } from '../../src/core/timeline';
 import { at, expandDay, pattern, type DayScenario } from '../helpers/dayScenario';
 
@@ -13,7 +13,8 @@ const files = import.meta.glob(['../fixtures/synthetic/SEG-*.json', '../fixtures
 const CASES = Object.entries(files).flatMap(([f, x]) => (x.cases ?? []).map((c) => ({ id: `${f.split('/').at(-1)}: ${c.name}`, c })));
 const build = (sc: DayScenario, drove: DroveAnswer[] = []): Item[] => { const input = expandDay(sc); return buildTimeline({ ...input, answers: { ...input.answers, drove } }).items; };
 const trips = (items: readonly Item[]): Trip[] => items.filter((i): i is Trip => i.kind === 'trip');
-const droveItems = (items: readonly Item[]): Review[] => items.flatMap((i) => i.reviews).filter((r) => ['SEG-03', 'SEG-06', 'SEG-09'].includes(r.rule));
+/** The questions, once each: every piece of a split gap carries it. */
+const droveItems = (items: readonly Item[]): Review[] => [...new Map(items.flatMap((i) => i.reviews).filter((r) => ['SEG-03', 'SEG-06', 'SEG-09'].includes(r.rule)).map((r) => [JSON.stringify([r.rule, r.key]), r])).values()];
 const answer = (r: Review, drove: DroveAnswer['drove']): DroveAnswer => ({ rule: r.rule as DroveAnswer['rule'], start: r.key.start, end: r.key.end, position: r.key.position!, drove });
 const holding = (items: readonly Item[], r: Review): Trip => trips(items).find((t) => [...t.reviews, ...(t.closed ?? [])].some((x) => x.rule === r.rule && keptKeyMatches(x.key, r.key)))!;
 const miles = (items: readonly Item[]): number => trips(items).reduce((n, t) => n + (t.mode === 'drive' ? t.distance!.value : 0), 0);
@@ -120,6 +121,60 @@ describe('miles of each answer (design 0071)', () => {
     expect(checkTimeline(now)).toEqual([]);
   });
 
+  it('two gaps within the tolerance of one answer: it settles only the closest', () => {
+    const sc: DayScenario = { google: [visit(0, 28.5, 0), visit(30, 30.5, 195), visit(32, 60, 1000)], orders: [{ pickup: 28, delivery: 30.1 }] };
+    const l = droveItems(build(sc));
+    expect(l.map((r) => [r.key.start, r.key.end])).toEqual([[at(28.5), at(30)], [at(30.5), at(32)]]);
+    for (const [mine, other] of [[l[0]!, l[1]!], [l[1]!, l[0]!]] as const) {
+      expect(droveItems(build(sc, [answer(mine, 'none')])).map((r) => r.key)).toEqual([other.key]);
+    }
+  });
+
+  it('an untyped movement right after a known one that is no drive: only its own miles are asked about and counted', () => {
+    const untyped = { nomode: [30, 35] as [number, number], from: [20000, 0] as [number, number], to: [21000, 0] as [number, number], meters: 1100, points: false };
+    const sc = (kind: 'drive' | 'other'): DayScenario => ({ google: [visit(0, 10, 0), { [kind]: [10, 30], from: [0, 0], to: [20000, 0], meters: 20500, points: false }, untyped, visit(35, 60, 21000)],
+      orders: [{ pickup: 5, delivery: 36 }], ...(kind === 'drive' ? { drives: [{ start: 10, end: 30, answer: 'other' as const }] } : {}) });
+    for (const kind of ['drive', 'other'] as const) {
+      const r = only(sc(kind)), now = build(sc(kind), [answer(r, 'car')]);
+      expect(r.key).toMatchObject({ start: at(30), end: at(35) });
+      expect(trips(now).map((t) => t.mode)).toEqual(['other', 'drive']);
+      expect(miles(now)).toBeCloseTo(1100, 0);
+      expect(checkTimeline(now)).toEqual([]);
+    }
+  });
+
+  it('an order event splits a gap its raw points measured: each piece keeps the question, and after "Yes" the distance one', () => {
+    const sc: DayScenario = { google: [visit(0, 30, 0), visit(50, 70, 5000)], points: [[31, 100, 0], [35, 1200, 0], [40, 2400, 0], [45, 3700, 0], [49, 4900, 0]], orders: [{ pickup: 40, delivery: 51 }] };
+    const open = build(sc);
+    expect(trips(open).map(rules)).toEqual([['SEG-03'], ['SEG-03']]);
+    expect(trips(open).every((t) => t.route === null)).toBe(true);
+    const now = build(sc, [answer(only(sc), 'car')]);
+    expect(trips(now).map(rules)).toEqual([['DIST-06'], ['DIST-06']]);
+    expect(miles(now)).toBeCloseTo(miles(open), 3);
+  });
+
+  it('"Yes" on lost movement next to an absorbed short drive changes no miles, also not of the next drive (SEG-05)', () => {
+    const go = (s: number, e: number, a: number, b: number) => ({ drive: [s, e] as [number, number], from: [a, 0] as [number, number], to: [b, 0] as [number, number], meters: Math.abs(b - a), points: false });
+    const sc: DayScenario = { google: [visit(0, 10, 0), go(10, 20, 0, 2000), visit(40, 50, 6000), go(50, 52, 6000, 6100), visit(52, 70, 6100), go(70, 80, 6100, 10600), visit(80, 90, 10600)], points: [[20, 2000, 0], [40, 6000, 0]] };
+    const before = build(sc), r = droveItems(before)[0]!;
+    expect(r.rule).toBe('SEG-06');
+    expect(trips(before).some((t) => t.carryInMeters > 0)).toBe(true);
+    const now = build(sc, [answer(r, 'car')]);
+    const each = (l: readonly Item[]): number[][] => trips(l).map((t) => [t.start, Math.round(t.distance?.value ?? 0), Math.round(t.carryInMeters)]);
+    expect(each(now)).toEqual(each(before));
+    // Denied: what was carried goes to the drive that counts, never to the denied movement.
+    const no = trips(build(sc, [answer(r, 'none')])).find((t) => t.mode === 'other')!;
+    expect([no.distance, no.carryInMeters]).toEqual([null, 0]);
+  });
+
+  it('SEG-09 "Yes" where two files disagree: the drive waits for the file question (SRC-07)', () => {
+    const base = files['../fixtures/synthetic/SEG-09-modes.json']!.cases!.find((c) => c.name === 'no mode into an order stop')!;
+    const r = only(base), pending: DayScenario = { ...base, pending: [[(r.key.start - at(0)) / 60_000, (r.key.end - at(0)) / 60_000]] };
+    const t = holding(build(pending, [answer(r, 'car')]), r);
+    expect(t).toMatchObject({ mode: 'drive', awaiting: 'SRC-07' });
+    expect(rules(t)).toContain('SRC-07');
+  });
+
   it('an answer whose gap moved over 2 min no longer applies: the app asks again', () => {
     const sc: DayScenario = { google: [visit(0, 30, 0), visit(45, 60, 2000)] };
     const a = answer(only(sc), 'other');
@@ -171,6 +226,17 @@ describe('the whole run (design 0071)', () => {
     expect(clearDrive(trips(go(newer, { categories: [category], kept: [{ ...said, drove: 'car' }] }).items)[0]!)).toBe(true);
     const no = go(newer, { kept: [said], tripVehicles: [{ ...t.reviews[0]!.key, vehicle: 'other' }] }).items;
     expect(trips(no)[0]).toMatchObject({ mode: 'other', reviews: [] });
+  });
+
+  it('a drive the user confirmed between the drives a lost denial names is no part of its "No"', () => {
+    const d = (s: number, e: number, a: number, b: number) => ({ drive: [s, e] as [number, number], from: [a, 0] as [number, number], to: [b, 0] as [number, number], meters: 3300 });
+    const sc: DayScenario = { google: [visit(0, 10, 0), d(10, 30, 0, 3000), visit(30, 40, 3000), d(40, 60, 3000, 6000), visit(60, 80, 6000), d(80, 100, 6000, 9000), visit(100, 120, 9000)] };
+    const said: KeptAnswer = { rule: 'SEG-03', start: at(10), end: at(100), position: (go(sc).items[0] as Stop).position.value, drove: 'none' };
+    const items = go(sc).items;
+    const named = (l: readonly Item[]): Review['named'] => trips(lostDenials(l, [said as DroveAnswer], 'UTC'))[0]!.reviews.find((x) => x.ask === 'lost')!.named;
+    expect(named(items)).toEqual([{ start: at(10), end: at(100) }]);
+    const confirmed = items.map((it) => (it.kind === 'trip' && it.start === at(40) ? { ...it, evidence: [...it.evidence, { rule: 'SEG-12', note: SEG12_ANSWERED }] } : it));
+    expect(named(confirmed)).toEqual([{ start: at(10), end: at(30) }, { start: at(80), end: at(100) }]);
   });
 
   it('a denial with no length inside a new drive asks too; next to it, it does not', () => {

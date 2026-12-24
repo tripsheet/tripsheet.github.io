@@ -91,6 +91,39 @@ describe('did you drive? (design 0071)', () => {
     expect(stored()).toEqual([{ ...said, drove: 'car' }]);
   });
 
+  it('an answer to another question never deletes a denial whose drives are still asked about', async () => {
+    const said = { rule: 'SEG-03' as const, start: at(9), end: at(12), position: pos, drove: 'none' as const };
+    putAnswer(vault, 'kept', said);
+    const lost: Review = { rule: 'SEG-03', question: 'q', key: { start: at(9), end: at(10) }, named: [{ start: at(9), end: at(10) }], ask: 'lost', about: { kind: 'kept', value: said } };
+    const gap = { start: at(11), end: at(12), position: pos };
+    write([lost], {}, { reviews: [{ rule: 'SEG-03', question: 'q', key: gap }] });
+    await save([readQueue(vault, work).items.find((i) => i.key.start === at(11))!.offers[1]!]);
+    expect(stored()).toHaveLength(2);
+    expect(stored()).toEqual(expect.arrayContaining([said, { rule: 'SEG-03', ...gap, drove: 'other' }]));
+  });
+
+  it('two questions within the tolerance: answering the second keeps the answer of the first', async () => {
+    const near = { ...key, start: at(9, 1), end: at(10, 1) };
+    write([{ rule: 'SEG-03', question: 'q', key }], {}, { reviews: [{ rule: 'SEG-03', question: 'q', key: near }] });
+    for (const i of readQueue(vault, work).items) await save([i.offers[2]!]);
+    expect(stored()).toHaveLength(2);
+  });
+
+  it('one question on both pieces of a split gap is shown once', () => {
+    const r: Review = { rule: 'SEG-03', question: 'q', key };
+    write([r], {}, { reviews: [r] });
+    expect(readQueue(vault, work).items).toHaveLength(1);
+  });
+
+  it('"No" on a lost denial is a vehicle answer for each named time only', async () => {
+    const said = { rule: 'SEG-03' as const, start: at(9), end: at(14), position: pos, drove: 'none' as const };
+    const named = [{ start: at(9), end: at(10) }, { start: at(11), end: at(12) }];
+    write([{ rule: 'SEG-03', question: 'q', key: { start: at(9), end: at(12) }, named, ask: 'lost', about: { kind: 'kept', value: said } }]);
+    const no = readQueue(vault, work).items[0]!.offers[1]!;
+    await save([no, ...no.also!]);
+    expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual(expect.arrayContaining(named.map((n) => ({ ...n, vehicle: 'other' }))));
+  });
+
   it('an applied answer, and SEG-08\'s "No", are shown with Undo on their drive\'s row', () => {
     const items = [stop(at(8), at(9)), trip(at(9), at(10), { closed: [{ rule: 'SEG-03', key }] }), stop(at(10), at(11)), trip(at(11), at(12), { closed: [{ rule: 'SEG-08', key: { start: at(11, 30), end: at(11, 30), position: pos } }] }), stop(at(12), at(13))];
     const a = (value: object) => ({ kind: 'kept' as const, key: 'k', value });

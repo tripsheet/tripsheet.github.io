@@ -275,7 +275,7 @@
    ],
    "expect": "S T S T S",
    "reviews": [
-    "DIST-06",
+    "SEG-03",
     "EVT-02",
     "SEG-03"
    ]

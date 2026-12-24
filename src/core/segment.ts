@@ -87,6 +87,8 @@ export interface Review {
   ask?: 'move' | 'part' | 'lost';
   /** SEG-03, SEG-06 (design 0071): the camera shows that the car moved then, so "I did not go anywhere" is no answer. */
   moved?: true;
+  /** `ask: 'lost'`: the times of the drives the question names; "No" is a vehicle answer for each. */
+  named?: { start: number; end: number }[];
   /** D-107 (3): the category answers a category question shows first, in the question's words; the others wait under "Something else". */
   likely?: LikelyAnswer[];
 }
@@ -251,6 +253,8 @@ export interface WTrip extends Trip {
   cut?: { start?: true; end?: true };
   /** SEG-06 (design 0071): lost movement the user denied. It stays a drive while the stitch looks for the car's move, joins no other trip, and `answerGaps` makes it `other`. */
   denied?: true;
+  /** SEG-03, SEG-06 (design 0071): times without a record of a drive the user confirmed; their distance is asked on its own (DIST-06). */
+  guessed?: { start: number; end: number }[];
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
   /**
@@ -1665,6 +1669,7 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   // REV-07 (c): one answer's item sits on each run it applies to; the merged trip keeps it once.
   l.reviews.push(...n.reviews.filter((r) => r.about?.kind !== 'drives' || !l.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end && x.about?.kind === r.about?.kind)));
   if (n.closed) l.closed = [...(l.closed ?? []), ...n.closed];
+  if (n.guessed) l.guessed = [...(l.guessed ?? []), ...n.guessed];
   l.route = l.route ?? n.route;
   l.carryInMeters += n.carryInMeters;
   l.gEnd = n.src === 'google' || (n.src === 'dash' && n.gEnd === true);
@@ -1703,12 +1708,14 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   }
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks; an answer about it applies
   // also when no event is near now. Before SRC-07, so a drive the user confirms waits for a file question like any other.
-  items.forEach((t, i) => {
+  const untyped = items.flatMap((t, i) => {
     const before = items[i - 1], stop = items[i + 1];
-    if (t.kind !== 'trip' || !t.noMode || t.mode !== 'other' || before?.kind !== 'stop' || stop?.kind !== 'stop') return;
-    const r = untypedReview({ start: t.start, end: t.end, position: t.from }, t.meters ?? haversineMeters(before.position.value, stop.position.value), ctx.timeZone);
-    const a = applies(ctx.drove, r);
-    if (a) { settle(t, r, a, false); if (a.drove === 'car') t.mode = 'drive'; return; }
+    if (t.kind !== 'trip' || !t.noMode || t.mode !== 'other' || before?.kind !== 'stop' || stop?.kind !== 'stop') return [];
+    return [{ t, stop, r: untypedReview({ start: t.start, end: t.end, position: t.from }, t.meters ?? haversineMeters(before.position.value, stop.position.value), ctx.timeZone) }];
+  });
+  untyped.forEach(({ t, stop, r }) => {
+    const a = applies(ctx.drove, r, untyped.map((x) => x.r));
+    if (a) { settle(t, r, a); if (a.drove === 'car') t.mode = 'drive'; return; }
     if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     t.reviews.push(r);

@@ -1,7 +1,6 @@
 // Trip distances (design 0014; rules DIST-01 to DIST-08 and DIST-10's trip evidence). Pure: no DOM, network,
 // storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is in core/road.ts.
 import type { ClockPeriod } from './dashcam';
-import { UNWORDED } from './drove';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
@@ -133,9 +132,7 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   const { distance, reviews } = measureTrip(t, from, to, ctx);
   t.distance = distance;
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
-  const said = t.reviews.some((r) => r.question === UNWORDED);
-  if (said) {
-    t.reviews = t.reviews.filter((r) => r.question !== UNWORDED);
+  if (t.guessed?.length) {
     const asked = (r: Review): boolean => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-');
     if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push(unknownRoute(distance.value, { start: t.start, end: t.end }));
   }
@@ -193,8 +190,8 @@ export function absorbedGoogle(t: WTrip, ctx: DistCtx): number {
   }, 0);
 }
 
-/** DIST-06: the route is unknown. D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it, or the DIST-06 item a "Yes" left in its place (design 0071). */
-export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06' || (r.rule === 'DIST-06' && r.question === UNWORDED)));
+/** DIST-06: the route is unknown. D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it, or its time after "Yes" (`guessed`, design 0071). */
+export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews' | 'guessed'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && ((t.guessed?.length ?? 0) > 0 || t.reviews.some((r) => r.rule === 'SEG-06')));
 const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
 
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */

@@ -216,7 +216,11 @@ export function clipTrip<T extends Trip>(t: T, start: number, end: number): T {
   if (parts.length === 0) parts.push({ source: 'timeline', start, end });
   // REV-07 (c): the item is about the whole recorded drive, so every piece keeps it and none counts as clear while it is open (OUT-05).
   const onAll = (r: Trip['reviews'][number]): boolean => r.rule === 'REV-07' && r.about?.kind === 'drives' && r.computed === 'own_car';
-  return { ...t, start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { if (onAll(r)) return true; const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
+  // Design 0071: whether the user drove, and how far, stays in doubt on every piece that holds time of a gap (SEG-03, the whole trip) or of lost movement (SEG-06).
+  const inPiece = (r: { start: number; end: number }): boolean => r.start < end && r.end > start;
+  const doubt = (r: Trip['reviews'][number]): boolean => r.rule === 'SEG-03' || (r.rule === 'SEG-06' && inPiece(r.key));
+  const guessed = (t as Partial<WTrip>).guessed?.filter(inPiece);
+  return { ...t, ...(guessed ? { guessed } : {}), start, end, parts, activities: [...t.activities], evidence: [...t.evidence], reviews: t.reviews.filter((r) => { if (onAll(r) || doubt(r)) return true; const k = Math.min(Math.max(r.key.start, t.start), t.end); return k >= start && (k < end || end === t.end); }) };
 }
 
 /**
@@ -484,11 +488,12 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
  * stops, so its mode touches no other trip. A denied SEG-06 piece stood for the car's move until here (SEG-13 d); now it counts no miles.
  */
 export function answerGaps(ctx: GoogleCtx, items: readonly WItem[]): void {
+  const all = items.flatMap((t) => (t.kind === 'trip' ? t.reviews.filter((r) => r.rule === 'SEG-03') : []));
   items.forEach((t, i) => {
     if (t.kind !== 'trip') return;
     if (t.denied) { t.mode = 'other'; t.route = null; return; }
     const r = t.reviews.find((x) => x.rule === 'SEG-03');
-    const a = r && applies(ctx.drove, r);
+    const a = r && applies(ctx.drove, r, all);
     if (!r || !a) return;
     if (a.drove !== 'car') {
       if (t.mode === 'drive') t.mode = 'other';
@@ -498,7 +503,7 @@ export function answerGaps(ctx: GoogleCtx, items: readonly WItem[]): void {
       r.about = { kind: 'kept', value: a };
       return;
     }
-    settle(t, r, a, true);
+    settle(t, r, a, { start: t.start, end: t.end });
   });
 }
 
@@ -766,6 +771,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   });
   // SEG-12: the one place that records an own-car answer; VEH-04 reads it so such a drive is never silently taxi.
   const withAnswer = (t: WTrip, c: ActC): WTrip => { if (c.ownCar) t.evidence.push(ev('SEG-12', SEG12_ANSWERED)); return t; };
+  const lost = new Map(pieces.flatMap((p) => (p.c.kind === 'act' && p.c.lost ? [[p, gapReview(ctx, 'SEG-06', { start: p.start, end: p.end, position: p.c.from }, haversineMeters(p.c.from, p.c.to), p.c.prio === 3)] as const] : [])));
   for (const p of pieces) {
     const c = p.c;
     if (c.kind === 'visit') {
@@ -780,16 +786,17 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     }
     const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) {
-      const r = gapReview(ctx, 'SEG-06', { start: p.start, end: p.end, position: c.from }, haversineMeters(c.from, c.to), c.prio === 3);
+      const r = lost.get(p)!;
       trip.reviews.push(r);
       // Design 0071: answered here, before D-37 (1) joins it, so a denied piece takes no Google drive with it.
-      const a = applies(ctx.drove, r);
-      if (a) { settle(trip, r, a, true); if (a.drove !== 'car') trip.denied = true; }
+      const a = applies(ctx.drove, r, [...lost.values()]);
+      if (a) { settle(trip, r, a, r.key); if (a.drove !== 'car') trip.denied = true; }
     }
     if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: driveQuestion(facts.activities[c.idx]!, spec.why?.(c.idx) ?? WHY_EDGE, ctx.timeZone), key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
-      if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting && !last.denied && !trip.denied) {
+      // SEG-09: a movement without a type never joins one whose type is known, so "Yes, in my car" is about its own time alone.
+      if (last.mode === trip.mode && last.noMode === trip.noMode && p.start <= last.end && last.awaiting === trip.awaiting && !last.denied && !trip.denied) {
         // Q1 (D-37): the same mode back to back with no visit between is one trip.
         last.parts = tileParts([...last.parts, ...trip.parts]);
         last.end = trip.end; last.to = trip.to;
@@ -798,8 +805,9 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
           last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
         }
         last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
-        last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
+        last.lost = last.lost && trip.lost;
         if (trip.kept) last.kept = true;
+        if (trip.guessed) last.guessed = [...(last.guessed ?? []), ...trip.guessed];
         if (trip.closed) { last.closed = [...(last.closed ?? []), ...trip.closed]; last.evidence.push(...trip.evidence.filter((e) => e.rule === 'SEG-06')); }
         continue;
       }

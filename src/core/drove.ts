@@ -1,7 +1,7 @@
 // "Was there a drive?": the user's answers to SEG-03, SEG-06 and SEG-09 (design 0071, D-107 (6)). Pure.
 import { NOT_MY_CAR, STAYED, YES_MY_CAR } from './answer-words';
-import { distanceText } from './geo';
-import type { Evidence, Item, Review, Silence, Trip } from './segment';
+import { distanceText, haversineMeters } from './geo';
+import type { Evidence, Item, Review, Silence, Trip, WTrip } from './segment';
 import { keptKeyMatches, SEG12_ANSWERED, type GoogleCtx, type KeptKey } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 
@@ -18,11 +18,22 @@ export const DROVE_BUTTONS: Readonly<Record<Drove, string>> = { car: YES_MY_CAR,
 const note = (d: Drove): string => `your answer: ${DROVE_BUTTONS[d]}`;
 const LOST_SHARE_MS = 2 * 60_000;
 
-/** The answer to the item of `rule` with this key: of several within REV-08's tolerance the closest in time, then the latest saved. */
-export function droveAnswer(drove: readonly DroveAnswer[], rule: DroveRule, key: KeptKey): DroveAnswer | undefined {
-  const off = (d: DroveAnswer): number => Math.abs(d.start - key.start) + Math.abs(d.end - key.end);
+const offMs = (a: KeptKey, b: KeptKey): number => Math.abs(a.start - b.start) + Math.abs(a.end - b.end);
+const offMeters = (a: KeptKey, b: KeptKey): number => (a.position && b.position ? haversineMeters(a.position, b.position) : 0);
+/** The item an answer is about: of those within REV-08's tolerance the closest in time, then in place. So one answer never settles two movements. */
+export function itemOf<T extends { rule: string; key: KeptKey }>(a: DroveAnswer, items: readonly T[]): T | undefined {
+  let best: T | undefined;
+  for (const r of items) {
+    if (r.rule !== a.rule || !keptKeyMatches(a, r.key)) continue;
+    const ms = best ? offMs(a, r.key) - offMs(a, best.key) : -1;
+    if (ms < 0 || (ms === 0 && offMeters(a, r.key) < offMeters(a, best!.key))) best = r;
+  }
+  return best;
+}
+/** The answer to item `r`, one of `all`: of several about it the closest in time, then the latest saved. */
+export function droveAnswer(drove: readonly DroveAnswer[], r: Review, all: readonly Review[]): DroveAnswer | undefined {
   let best: DroveAnswer | undefined;
-  for (const d of drove) if (d.rule === rule && keptKeyMatches(d, key) && (!best || off(d) <= off(best))) best = d;
+  for (const d of drove) if (itemOf(d, all) === r && (!best || offMs(d, r.key) <= offMs(best, r.key))) best = d;
   return best;
 }
 
@@ -48,23 +59,22 @@ export function gapReview(ctx: GoogleCtx, rule: 'SEG-03' | 'SEG-06', at: Require
 export const untypedReview = (key: Required<KeptKey>, meters: number, timeZone: string): Review =>
   ({ rule: 'SEG-09', key: plainKey(key), question: `Google shows a movement ${rangeIn(key, timeZone, key.start)} (${distanceText(meters)}) but not how you moved. Did you drive?` });
 
-/** The answer that applies to item `r` now. The camera saw the car move over the time of a `none`: it does not apply, and the item says so. */
-export function applies(drove: readonly DroveAnswer[], r: Review): DroveAnswer | undefined {
-  const a = isDroveRule(r.rule) ? droveAnswer(drove, r.rule, r.key) : undefined;
+/** The answer that applies now to item `r`, one of the items `all`. The camera saw the car move over the time of a `none`: it does not apply, and the item says so. */
+export function applies(drove: readonly DroveAnswer[], r: Review, all: readonly Review[]): DroveAnswer | undefined {
+  const a = droveAnswer(drove, r, all);
   if (a?.drove !== 'none' || r.moved !== true) return a;
   r.question += ' You said that you did not go anywhere.';
   r.about = { kind: 'kept', value: a };
   return undefined;
 }
 
-/** Closes item `r` of trip `t` by answer `a`. After "Yes" the distance is still in doubt where the route is a guess: `asks` leaves DIST-06's item in its place (`measureInto` words it). */
-export function settle(t: Pick<Trip, 'reviews' | 'evidence' | 'closed'>, r: Review, a: DroveAnswer, asks: boolean): void {
-  t.reviews = t.reviews.flatMap((x) => (x !== r ? [x] : a.drove === 'car' && asks ? [{ rule: 'DIST-06', question: UNWORDED, key: { start: r.key.start, end: r.key.end } }] : []));
+/** Closes item `r` of trip `t` by answer `a`. After "Yes" `measureInto` asks about the distance over `guessed`, the time no record shows (not on SEG-09). */
+export function settle(t: WTrip, r: Review, a: DroveAnswer, guessed?: { start: number; end: number }): void {
+  t.reviews = t.reviews.filter((x) => x !== r);
+  if (a.drove === 'car' && guessed) t.guessed = [...(t.guessed ?? []), guessed];
   t.evidence.push({ rule: a.rule, note: note(a.drove) } satisfies Evidence);
   t.closed = [...(t.closed ?? []), { rule: r.rule, key: r.key }];
 }
-/** DIST-06: the item of a confirmed drive before its distance is measured. */
-export const UNWORDED = 'The route of this drive is unknown, so its distance is an estimate. Is it right?';
 
 /** The first silence the car moved across that touches `r`, its ends included (SEG-13 a). */
 export const touching = (moved: readonly Silence[], r: { start: number; end: number }): Silence | undefined => moved.find((s) => s.start <= r.end && s.end >= r.start);
@@ -89,7 +99,13 @@ export function lostDenials(items: readonly Item[], drove: readonly DroveAnswer[
     if (at.length === 0) continue;
     const key = { start: items[at[0]!]!.start, end: items[at.at(-1)!]!.end };
     const denied = d.start === d.end ? `at ${timeIn(d.start, timeZone, key.start)}` : rangeIn(d, timeZone, key.start);
-    const review: Review = { rule: d.rule, ask: 'lost', about: { kind: 'kept', value: d }, key,
+    // "No" covers these drives only, never one between them that the question leaves out.
+    const named: { start: number; end: number }[] = [];
+    at.forEach((i, k) => {
+      const joined = k > 0 && !items.slice(at[k - 1]! + 1, i).some((it) => it.kind === 'trip' && it.mode === 'drive');
+      if (joined) named.at(-1)!.end = items[i]!.end; else named.push({ start: items[i]!.start, end: items[i]!.end });
+    });
+    const review: Review = { rule: d.rule, ask: 'lost', about: { kind: 'kept', value: d }, key, named,
       question: `You said that you ${d.drove === 'none' ? 'did not go anywhere' : 'did not drive your car'} ${denied}, but the app now shows your car driving ${listed(at.map((i) => rangeIn(items[i]!, timeZone, key.start)))}. Was it your car?` };
     for (const i of at) {
       const t = out[i]!;

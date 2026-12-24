@@ -185,7 +185,7 @@ export function WorkDays() {
     window.location.hash = hash;
     setHashKey(nextRow.day); setSelected(nextRow.seq); // the target may equal the current hash, which fires no hashchange
   };
-  const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }], o.remove ?? []);
+  const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }, ...(o.also ?? [])], o.remove ?? []);
   const sendClock = (q: QueueItem, offsetMs: number): void => send([{ kind: 'clock', value: { ...q.clock!.key, offsetMs } }], []);
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;

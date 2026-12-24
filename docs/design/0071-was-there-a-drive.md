@@ -52,10 +52,10 @@ Decision: D-107 (6), which changes D-52 (1) and D-67 (1). Builds on designs 0014
 | SEG-08 "Yes, keep the stop" / "No, it was one drive" | as today / `noStop: true` |
 
 - **Key:** the item's own rule, start, end and, new on these items, `key.position`: where the movement starts. The match is `keptKeyMatches`
-  (2 min, 200 m; segment-google.ts:89); of several the closest in time, then the latest. The position tells apart two gaps of no length around a short stop.
+  (2 min, 200 m; segment-google.ts:89); an answer is about its closest item only (`itemOf`); of several about one item the closest in time, then the latest. The position tells apart two gaps of no length around a short stop.
 - **Shape** (src/storage/vaultFile.ts:104): `drove` is required on the three rules and refused elsewhere; `none` is refused on SEG-09. So no
   plain `kept` answer can close such an item. No migration; older vault files stay valid. An older app refuses a newer file, as with every new answer.
-- `Review` gains `moved?: true` (5.3), `ask: 'lost'` and `about.kind: 'kept'` (5.4). `WTrip` gains `denied?: true`, dropped at the end. `NoStop` carries its rule (SEG-07 or SEG-08).
+- `Review` gains `moved?: true` (5.3), `ask: 'lost'` and `about.kind: 'kept'` (5.4). `WTrip` gains `denied?: true` and `guessed?` (time ranges), dropped at the end. `NoStop` carries its rule (SEG-07 or SEG-08).
 - `PIPELINE_VERSION` goes up. History removal and cleanup leave these answers alone, as every answer.
 
 Why not the `drives` kind: its answers match any Google drive within 2 min, so a gap of no length could make a short drive next to it a taxi.
@@ -70,15 +70,15 @@ row shows it with Undo (`undoRows`, src/worker/days.ts:342). `finish` must now c
 ### 5.1 Where each answer applies
 
 1. **SEG-06: where the piece becomes a trip** (segment-google.ts:732), before D-37 (1) joins it.
-   - `car`: it joins as today. Its SEG-06 item is replaced by a DIST-06 item of the same key, so joins and splits carry it the same way and
-     `routeUnknownOf` (distance.ts:186) reads either one. The miles are those from before the answer.
+   - `car`: it joins as today. Its SEG-06 item closes and its time is recorded in `guessed`, which joins and splits carry the same way and
+     `routeUnknownOf` (distance.ts) reads like the item. The miles are those from before the answer.
    - `other`, `none`: mode `other`, route null, `denied`. A denied piece joins nothing, so a zero-length stop lies between it and a drive (SEG-02).
      Google drives around it keep their own distances; only the piece's estimate goes.
    - In a silence the car moved across, a denied piece still stands for that move, else SEG-13 (d) would build the denied drive again. So the piece
      stays a drive marked `denied` until step 2, which gives it mode `other`; the SEG-13 (d) code needs no special case.
 2. **SEG-03: one step after `stitch` and `placeOwed`**, before the order events (segment.ts:1351). A gap trip always lies between two stops, so a new
    mode touches no other trip, and neither the joins nor SEG-13 (d) change.
-   - `car` on a drive: mode, times and distance stay; the item becomes the DIST-06 item.
+   - `car` on a drive: mode, times and distance stay; the item closes and `guessed` holds the trip's time.
    - `car` on `other`: mode `drive`. Raw points that show the move measure it, else route `DIST-06` (straight line). With no time between the stops it
      takes time by SEG-16, with the code of `gapTrip` (:462), moved into one function.
    - `car` on a walk with this question (`driveToCamera`): it becomes a drive as the function's other walks do (:554), keeping its times.
@@ -95,7 +95,7 @@ Stops are the same, so sessions are, except where SEG-16 moves a stop's edge.
 
 ### 5.2 The distance after "Yes"
 
-`measureInto` (distance.ts:125) finishes the item: if the trip still has an open SEG-03 or SEG-06 item, that one stays alone; else if a DIST rule or SEG-13 (d)
+`measureInto` (distance.ts) asks for each trip with `guessed` time: if the trip still has an open SEG-03 or SEG-06 item, that one stays alone; else if a DIST rule or SEG-13 (d)
 raised one, that one stays; else one DIST-06 item with the trip's own range and today's text ("... its distance is estimated at D ... Is it right?").
 It carries "Check by road". #433 adds "Keep D" there.
 
@@ -114,12 +114,12 @@ the build does not apply a stored `none` (from an import, or from before the cam
 - **`other` or `none`, and there is a drive now** (new Google or camera data): never counted silently. At the end of `runPipeline`, on the final drives and vehicles (`lostDenials`), a denial that closed nothing
   goes to review on each drive that shares over 2 min, or over half of the shorter one, with it; a denial of no length when it lies in the drive.
   Drives that wait (SEG-12, SRC-07) or have an open SEG-03 or SEG-06 item are left out: they count nothing yet; so are drives with an own-car or VEH-03 answer. This follows CLS-13's lost answer and needs no separate REV-07 check.
-  One item per denial, shown once. "Yes" replaces the denial with `car` under the same key. "No" stores a VEH-03 answer `other` for the named drives;
+  One item per denial, shown once. "Yes" replaces the denial with `car` under the same key. "No" stores a VEH-03 answer `other` for the named drives (`Review.named`: one per run of them with no other drive between);
   the denial stays, and no longer asks about them. For a recorded drive REV-07 (c) then asks once more, as today.
 - **A category, vehicle or road answer on a drive that is denied later** matches no drive: their own items say so (CLS-13, VEH-03, DIST-09).
 
 One answer per movement: the three share a key, so a new one replaces the old. Saving also deletes stored `drove` answers that share time with it and
-that no `closed` entry shows as applied. Undo deletes the row; the next run asks again.
+that is about no item of now. One is about an item when it is that item's closest match, open or `closed`, or when a lost denial's item names it. Undo deletes the row; the next run asks again.
 
 ## 6. Texts
 
@@ -155,7 +155,7 @@ RANGE is `rangeIn`; D is the straight line of the movement; the item starts with
 - **Lost movement joined to a recorded drive** (open silence). Denied: run, zero-length stop, movement, zero-length stop, run; the runs keep their track. "Yes": one trip,
   DIST-07 (d), and its own item if it raises one.
 - **A gap of no length and "Yes":** SEG-16 gives it at least 90 s. The answer matches the times from before that, so it matches on every run. The road answer is keyed to the new times.
-- **An event inside a confirmed gap:** both parts are drives; each part of unknown route has one DIST-06 item (as today, distance.test.ts:352).
+- **An event inside a gap:** both parts carry the question while it is open. Confirmed, both are drives; each part of unknown route has one DIST-06 item (as today, distance.test.ts:352).
 - **Road distance accepted before "Yes":** the next run raises the DIST-06 item and the road answer resolves it.
 - **Undo of "Yes" after a road distance:** a gap that is a drive keeps it, with SEG-03 open; an `other` one gives DIST-09's "No drive of your car" item.
 - **A rejected SEG-07 stay on a loop:** as design 0048; SEG-08 may still ask about another place.
