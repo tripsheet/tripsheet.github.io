@@ -9,12 +9,12 @@ import file from '../fixtures/synthetic/CAN-07-unexplained-stop.json';
 type Case = DayScenario & { name: string };
 const day = (name: string, extra: Partial<DayScenario> = {}): DayScenario => ({ ...(file.cases as Case[]).find((c) => c.name === name)!, ...extra });
 /** The pipeline of design 0050 over classify.test.ts's steps: build, flexBlocks, personalBreaks, buildSessions, classify. */
-function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x) {
+function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x, marks: { start: number; end: number }[] = []) {
   const input = expandDay(c);
   const tl = { ...buildTimeline(input) };
   tl.items = edit(tl.items);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
-  const blocks = flexBlocks(tl.items, []);
+  const blocks = flexBlocks(tl.items, marks);
   const splits = personalBreaks({ registry: tl.registry, items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
     sessions: buildSessions(input.orders, tl.items, input.places, blocks) });
   const sessions = buildSessions(input.orders, tl.items, input.places, blocks, splits.breaks);
@@ -398,6 +398,25 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
       expect(cats(items)).toEqual(['delivery', 'personal', 'personal', 'delivery']);
       expect(meters(items)).toBe(meters(open));
     }
+  });
+
+  it('a drive out of a Flex block into the stop (FLX-03) keeps it outside (a), before the split and after it', () => {
+    const c = foot({
+      orders: [{ pickup: 12, delivery: 30 }, { pickup: 110, delivery: 125 }],
+      google: [
+        { visit: [0, 4], at: [0, 0] }, { drive: [4, 10], from: [0, 0], to: [2000, 0] }, { visit: [10, 14], at: [2000, 0] }, { drive: [14, 24], from: [2000, 0], to: [4000, 0] },
+        { visit: [24, 32], at: [4000, 0] }, { drive: [32, 38], from: [4000, 0], to: [6000, 0] }, { visit: [38, 90], at: [6000, 0] }, { drive: [90, 98], from: [6000, 0], to: [8000, 0] },
+        { visit: [98, 114], at: [8000, 0] }, { drive: [114, 120], from: [8000, 0], to: [10000, 0] }, { visit: [120, 130], at: [10000, 0] },
+      ],
+    });
+    const same = (x: Item[]): Item[] => x, marks = [{ start: at(0), end: at(32) }];
+    const s = outside(run(c, same, marks).items)[0]!;
+    expect(s.asks).toBe('CAN-02');
+    const { items, breaks } = run({ ...c, kept: [{ start: 38, end: 90, at: [6000, 0] }] }, same, marks);
+    expect(breaks).toEqual([s.start]);
+    const personal = drives(items).filter((t) => t.category!.value === 'personal');
+    expect([s.ifPersonal!.drives, personal.length]).toEqual([2, 2]);
+    expect(outside(items)[0]).toMatchObject({ asks: 'CAN-02', personal: 'long' });
   });
 
   it('`cancelled` on a stop CAN-07 (a) covers explains nothing: the long window is asked, and no session breaks', () => {

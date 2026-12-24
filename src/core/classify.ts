@@ -302,8 +302,11 @@ function asksAt({ items, times, flags: { home, hasEv }, places, registry, sessio
 export interface PersonalSplits {
   /** SES-02: the arrival times of the stops whose "Personal stop" answer breaks the orders. */
   breaks: readonly number[];
-  /** CAN-07 (g): by arrival, the stops outside CAN-07 (a) where that answer splits the dash, given or not, with the rule that asks. */
-  outside: ReadonlyMap<number, AskRule>;
+  /**
+   * CAN-07 (g): by arrival, the stops CAN-01, CAN-02 or CAN-05 would ask about where that answer splits the dash, given or not. `own`: the
+   * drive in lies inside the session, so the stop is CAN-07 (a)'s unless FLX-03 names that drive; `classify`, which knows its category, tells.
+   */
+  outside: ReadonlyMap<number, { rule: AskRule; own: boolean }>;
 }
 export const NO_SPLITS: PersonalSplits = { breaks: [], outside: new Map() };
 
@@ -323,19 +326,18 @@ export function personalBreaks(a: {
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
   const asks: AskCtx = { items, times: ctx.times, flags, places, registry: a.registry, sessions };
   const breaks: number[] = [];
-  const outside = new Map<number, AskRule>();
+  const outside = new Map<number, { rule: AskRule; own: boolean }>();
   items.forEach((it, i) => {
     if (it.kind !== 'stop' || it.offerPoint || flags.hasEv[i]) return;
     const into = items[i - 1];
     const own = into !== undefined && unexplainedShape(items, flags, places, i) && sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2];
     const given = isPersonalStop(answerOf(kept, it));
-    if (own && !given) return;
     // (g): a stop with no order event that overlaps a session lies inside it.
-    const rule = own || flags.blockOf[i]! >= 0 || !sessions.some((s) => s.start <= it.end && it.start <= s.end) ? null : asksAt(asks, i);
-    if (!own && rule === null) return;
+    const rule = flags.blockOf[i]! >= 0 || !sessions.some((s) => s.start <= it.end && it.start <= s.end) ? null : asksAt(asks, i);
+    if (rule === null && !(own && given)) return;
     const w = windowAt(ctx, i);
     if (w === null || !w.long || w.inHand) return;
-    if (rule !== null) outside.set(it.start, rule);
+    if (rule !== null) outside.set(it.start, { rule, own });
     if (!given || gasAnswerAt(gas, it) !== null) return;
     if (into?.kind === 'trip' && into.mode === 'drive' && categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
     breaks.push(it.start);
@@ -626,7 +628,10 @@ export function classify(input: ClassifyInput): Item[] {
     // (a): the category of the trip in before CLS-13 and CAN-07 (e), CLS-14 aside (a refuel answer explains the stop, it does not unmake it).
     // A long personal stop that broke the session moved the trip in out of the session: the break itself says it was one.
     const c = refuel.has(i - 1) ? base(i - 1, true) : cat.get(i - 1)!;
-    if ((!brokeAt.has(it.start) || splits.outside.has(it.start)) && c.value !== 'delivery' && c.value !== 'between_orders') return;
+    // The same holds for a drive FLX-03 names: its stop is not (a)'s, before the break or after it (g).
+    const known = splits.outside.get(it.start);
+    const mine = brokeAt.has(it.start) && (known === undefined || (known.own && !flexMark.has(i - 1)));
+    if (!mine && c.value !== 'delivery' && c.value !== 'between_orders') return;
     const w = windowAt(wctx, i);
     if (w !== null) unexplained.set(i, w);
   });
@@ -635,7 +640,7 @@ export function classify(input: ClassifyInput): Item[] {
   const askCtx: AskCtx = { items, times, flags: { home, hasEv, blockOf }, places, registry, sessions };
   items.forEach((it, i) => {
     if (it.kind !== 'stop' || it.offerPoint || unexplained.has(i)) return; // one question per stop
-    const rule = asksAt(askCtx, i) ?? (brokeAt.has(it.start) ? splits.outside.get(it.start) : undefined);
+    const rule = asksAt(askCtx, i) ?? (brokeAt.has(it.start) ? splits.outside.get(it.start)?.rule : undefined);
     if (rule !== undefined && rule !== null) outside.set(i, rule);
   });
 

@@ -5,6 +5,7 @@ import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import type { Item, Review } from '../../src/core/segment';
 import { migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
+import { readWorkDay } from '../../src/worker/days';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { waitingText } from '../../src/app/ItemAnswers';
 import { memoryDb } from '../helpers/memoryDb';
@@ -125,6 +126,15 @@ describe('CAN-07 (g), design 0070: CAN-01, CAN-02 and CAN-05 offer the four answ
       }
     });
   }
+
+  it('the day view offers the same answers when the stop opens a work day and the drive in belongs to the day before', () => {
+    putAnswer(vault, 'categories', cancelled as never);
+    writeOutside('CAN-01', 'drive', 100);
+    const row = readWorkDay(vault, work, { computedAt: 100, first: 2, last: 4 })!.stopAnswerRows;
+    expect(Object.keys(row)).toEqual(['2']);
+    expect(row[2]!.offers).toEqual(itemOf('CAN-01').offers);
+    expect(row[2]!.answers.map((a) => a.kind)).toEqual(['categories']);
+  });
 
   it('an old "Leave as computed" goes with a new answer; one of another stop stays', async () => {
     putAnswer(vault, 'kept', { rule: 'CAN-05', start: at(10), end: at(11), position: pos });

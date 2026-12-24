@@ -53,6 +53,8 @@ except those with an answer of their own. In every other case no drive changes.
    It returns both lists, and says for each split whether it is CAN-07 (a)'s or an outside one.
 3. `classify` takes the verdict from step 2 and does not compute it again. The button and the next run therefore cannot disagree: road
    distances (DIST-09) are applied between the two steps and could change "long".
+   A stop whose drive in lies inside the session is CAN-07 (a)'s, unless FLX-03 names that drive (out of a Flex block, say). Step 2 does not
+   know categories, so it marks such stops and `classify` tells the two apart, the same way before and after the split.
 4. A stop that split the dash is no longer inside a session, so its split keeps it an outside stop.
 5. The button counts the window drives that have no answer of their own (a cancelled order answer on the drive in goes with the save) and
    are not personal already.
@@ -81,6 +83,10 @@ Questions (the item starts with its date and time; N is minutes, STORE one or mo
 | "Waiting for the next order (no drive changes)" | "Waiting for the next order: no drive changed" |
 | "Personal stop (2 drives, 3.1 mi, become personal)" | "Personal stop: dash split here" |
 | "Personal stop (no drive changes)" | "Personal stop: no drive changed" |
+
+Once an answer that changed drives is applied, another one takes that change back, so the buttons say that instead of "(no drive changes)":
+"(the drives count as before the split again)" after a split, "(the app decides the drive to this stop again)" after a cancelled order or
+refueling answer on the drive in.
 
 Before a run applies it, an answer shows its button's words. "Your answers" on the Review page does not know the stop, so there it says
 only "Cancelled order", "Waiting for the next order" or "Personal stop" for a `kept` answer, on CAN-07's own stops too.

@@ -49,6 +49,9 @@ export const CANCELLED_NAME = 'Cancelled order';
 export const WAITING_NAME = 'Waiting for the next order';
 export const PERSONAL_NAME = 'Personal stop';
 export const NO_CHANGE = ' (no drive changes)';
+/** The same buttons when an answer already applied changed drives, which another answer takes back. */
+export const UNDOES_SPLIT = ' (the drives count as before the split again)';
+export const DECIDES_AGAIN = ' (the app decides the drive to this stop again)';
 export const REFUELING_MAYBE = 'Refueling (a refuel between orders counts as business)';
 /** VEH-09 (D-63): the answers about an odometer interval; `explained` is one stored answer with a button for each question. */
 export const NOT_MY_MILES = 'No, someone else drove';

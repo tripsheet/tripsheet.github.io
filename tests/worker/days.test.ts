@@ -566,6 +566,15 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
     expect(stopAnswerRows([], [can(stop(at(5, 8), at(5, 9)))], 0, TZ)).toEqual({});
   });
 
+  it('design 0070: a button never says "no drive changes" where another applied answer is taken back', () => {
+    const says = (stopOver: object, category: object) => stopOffers({ ...(items[2] as Stop), asks: 'CAN-02', ifPersonal: { drives: 0, meters: 0, business: false }, ...stopOver } as Stop, { ...(items[1] as Trip), category } as Trip).map((o) => o.label);
+    const plain = { value: 'between_orders', confidence: 1, evidence: [] };
+    expect(says({}, plain)[2]).toBe('Waiting for the next order (no drive changes)');
+    expect(says({ personal: 'long' }, plain)[2]).toBe('Waiting for the next order (the drives count as before the split again)');
+    const after = says({}, { value: 'cancelled_order', confidence: 1, evidence: [{ rule: 'CLS-13', note: 'n' }] });
+    expect(after.slice(2)).toEqual(['Waiting for the next order (the app decides the drive to this stop again)', 'Personal stop (the app decides the drive to this stop again)']);
+  });
+
   it('VEN-06 (a), (b): the row carries the stop\'s position and the stores in match distance', () => {
     const venue = { store: 'Taco Town', center: pos, radius: 30, folded: ['a', 'b'], evidence: [] };
     expect(stopAnswerRows([], items, 0, TZ, { venues: [], pins: [venue] })[2]!.places).toEqual({ at: pos, stores: [{ store: 'Taco Town', meters: 0, pickups: 2 }] });

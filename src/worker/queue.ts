@@ -446,7 +446,7 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
 }
 
 /**
- * CAN-07 (d), STO-02: saving one of a stop's three answers deletes the other two, so the stop has one. Returns the stored answers to delete:
+ * CAN-07 (d), STO-02: saving one of a stop's four answers deletes the others, so the stop has one. Returns the stored answers to delete:
  * those of the other kinds (and of its own kind under another key, a stop that moved a little) that belong to the same stop as a saved answer. "Personal stop" and "Waiting for the next order" share one key and replace each other.
  * An old "Leave as computed" of CAN-01, CAN-02 or CAN-05 at the stop goes too (CAN-07 g).
  */
@@ -591,7 +591,7 @@ export async function applyAnswer(
       if (!ok) throw new Error('These odometer readings changed. Reload the list.');
     }
   }
-  // CAN-07 (d), STO-02: a stop has one of its three answers; the stored others go in the same transaction.
+  // CAN-07 (d), STO-02: a stop has one of its four answers; the stored others go in the same transaction.
   const stopRows = put.some((p) => p.kind === 'kept' || isStopAnswer(p.kind, p.value)) ? readAnswers(vault, ['categories', 'gas', 'kept']) : [];
   const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
   vault.transaction(() => {
