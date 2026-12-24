@@ -57,11 +57,11 @@ export const undoRequest = (a: StoredAnswer): [{ kind: StoredAnswer['kind']; val
 export const drivesText = (values: readonly { meters?: number }[]): string =>
   `${values.length} ${values.length === 1 ? 'drive' : 'drives'} (${distanceText(values.reduce((sum, v) => sum + (v.meters ?? 0), 0))})`;
 /** The button, and its question before anything is saved. */
-export const keepLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance for ${values.length === 1 ? 'this' : 'these'} ${drivesText(values)}`;
+export const keepLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance for ${values.length === 1 ? drivesText(values).replace('1 drive', 'this drive') : `these ${drivesText(values)}`}`;
 export const keepLowQuestion = (values: readonly { meters?: number }[]): string =>
   `${drivesText(values)}: the app asks about the distance only because the route has too few recorded points. Where the dashcam could check such distances, they were too short, almost never too long, so keeping them may give some miles away. `
   + 'A drive whose other questions are open stays out of the IRS log until you answer them. You can undo this, and you can still check a drive by road afterwards.';
 /** Its one line under "Your answers". */
 export const keptLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance, without a road check: ${drivesText(values)}`;
-/** Whether a saved answer is one of these. */
-export const isKeptLow = (a: Pick<StoredAnswer, 'kind' | 'value'>): boolean => a.kind === 'kept' && (a.value as { rule?: string }).rule === 'DIST-04';
+/** Whether a saved answer belongs in that line; one that is not used now has a row and an Undo of its own. */
+export const isKeptLow = (a: Pick<StoredAnswer, 'kind' | 'value' | 'unused'>): boolean => a.kind === 'kept' && (a.value as { rule?: string }).rule === 'DIST-04' && a.unused !== true;

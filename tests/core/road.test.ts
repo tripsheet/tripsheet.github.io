@@ -312,5 +312,7 @@ describe('DIST-04: the distances kept without a road check (D-110, design 0073)'
   it('an answer is about the closest drive only, also when two short drives lie within the 2 min of its times', () => {
     const one = asking(0, 1, 500), two = asking(1, 2, 500);
     expect(applyKeptDistances([one, two], [keep(two)]).map(rulesOf)).toEqual([['DIST-04'], []]);
+    // The drive's own answer beats a later one of a neighbour that is gone.
+    expect(applyKeptDistances([one], [keep(one), keep(two, 900)]).map(rulesOf)).toEqual([[]]);
   });
 });

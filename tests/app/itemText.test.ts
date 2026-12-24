@@ -107,11 +107,12 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
   it('DIST-04 (design 0073): the one answer for many drives names how many and how far, before and after it is saved', () => {
     const two = [{ meters: 1609.344 }, { meters: 3218.688 }];
     expect(keepLowText(two)).toBe("Keep the app's distance for these 2 drives (3.00 mi)");
-    expect(keepLowText(two.slice(1))).toBe("Keep the app's distance for this 1 drive (2.00 mi)");
+    expect(keepLowText(two.slice(1))).toBe("Keep the app's distance for this drive (2.00 mi)");
     expect(keepLowQuestion(two)).toMatch(/^2 drives \(3\.00 mi\): .*too few recorded points.*undo this/);
     expect(keptLowText(two)).toBe("Keep the app's distance, without a road check: 2 drives (3.00 mi)");
     const a: StoredAnswer = { kind: 'kept', key: 'k', value: { rule: 'DIST-04', ...range, meters: 8000 }, day: null };
     expect(isKeptLow(a)).toBe(true);
+    expect(isKeptLow({ ...a, unused: true })).toBe(false);
     expect(waitingText({ offers: [] }, a, TZ, [])).toBe('Keep 4.97 mi');
     expect(answerText(a, TZ, [])).toMatch(/^Keep 4\.97 mi \(without a road check\): /);
   });

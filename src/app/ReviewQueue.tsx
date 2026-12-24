@@ -135,7 +135,7 @@ export function ReviewQueue() {
                   <p>{keptLowText(keptLow.map((a) => a.value as Value))}{pendingNote(keptLow.find((a) => a.pending))}</p>
                   <div className="bar">
                     <button type="button" disabled={busy} onClick={() => run([], keptLow.map((a) => ({ kind: a.kind, key: a.key })))}>{keptLow.length === 1 ? 'Undo' : `Undo for all ${keptLow.length}`}</button>
-                    <span>To undo one drive, open its day.</span>
+                    {keptLow.length > 1 ? <span>To undo one drive, open its day.</span> : null}
                   </div>
                 </li>
               ) : null}
@@ -158,7 +158,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
   const [pick, setPick] = useState(current ?? '');
   return (
     <li className="row">
-      <p>{describe(a, zone, vehicles)}{pendingNote(a)}</p>
+      <p>{describe(a, zone, vehicles)}{a.unused === true ? ' (not used now)' : ''}{pendingNote(a)}</p>
       <div className="bar">
         <button type="button" disabled={busy} onClick={onUndo}>Undo</button>
         {a.kind === 'tripVehicles' && keptNote(a, vehicles) !== null ? <span>{keptNote(a, vehicles)}</span> : null}

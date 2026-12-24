@@ -391,7 +391,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
 
 /**
  * DIST-04, REV-08 (D-110, design 0073): the distances the user kept without a road check. Each answer is about the one drive whose times are
- * the closest within REV-08's match; of several about one drive the latest applies. It closes a question about too few route points while
+ * the closest within REV-08's match; of several about one drive the closest applies, the latest on a tie. It closes a question about too few route points while
  * the distance reads as it did; else the question stays and names the old one. The distance and its low confidence stay as computed.
  */
 export function applyKeptDistances(items: readonly Item[], kept: readonly KeptAnswer[]): Item[] {
@@ -399,17 +399,18 @@ export function applyKeptDistances(items: readonly Item[], kept: readonly KeptAn
   if (answers.length === 0) return [...items];
   const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
   const off = (k: KeptAnswer, it: Item): number => Math.abs(k.start - it.start) + Math.abs(k.end - it.end);
-  const about = new Map<Item, number>();
+  const about = new Map<Item, KeptAnswer>();
   for (const k of answers) {
     let best: Item | undefined;
     for (const it of drives) if (keptKeyMatches(k, { start: it.start, end: it.end }) && (best === undefined || off(k, it) < off(k, best))) best = it;
-    if (best !== undefined) about.set(best, k.meters!);
+    const other = best === undefined ? undefined : about.get(best);
+    if (best !== undefined && (other === undefined || off(k, best) <= off(other, best))) about.set(best, k);
   }
   return items.map((it): Item => {
     const old = about.get(it);
     const r = it.reviews.find((x) => x.rule === 'DIST-04');
     if (old === undefined || r === undefined || it.kind !== 'trip' || it.distance === null) return it;
-    const was = distanceText(old);
+    const was = distanceText(old.meters!);
     if (r.low !== true || distanceText(it.distance.value) !== was) {
       return { ...it, reviews: it.reviews.map((x) => (x === r ? { ...r, question: `${r.question} You kept ${was} before, but this drive changed since.` } : x)) };
     }

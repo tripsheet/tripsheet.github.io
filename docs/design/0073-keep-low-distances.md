@@ -37,6 +37,7 @@ A new answer deletes older DIST-04 answers over the same drive.
 
 - Review page: the button covers the items shown (the filters apply) with no waiting answer. It opens a confirmation with the count, the miles and what it means; the same list is saved.
 - "Your answers": one line, "Keep the app's distance, without a road check: N drives (X mi)", with one Undo for all; the work day filter narrows it. The day view has Undo per drive.
+- An answer that closes nothing now (the drive changed, is gone, or has a road distance) is left out of that line and listed alone, marked "not used now", with its own Undo.
 
 ## 7. Measured on the full private dataset (no saved answers)
 

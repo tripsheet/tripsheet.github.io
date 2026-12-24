@@ -180,6 +180,7 @@ describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () 
   const meters = (): number[] => readItems(work).flatMap((it) => (it.kind === 'trip' ? [it.distance?.value ?? 0] : []));
   const send = (put: { kind: 'kept'; value: unknown }[], remove: { kind: 'kept'; key: string }[] = []) => save(vault, work, 2000, () => 'x', { computedAt: computedAt(work), put, remove });
   let seq = 0;
+  const before = (): number => (readItems(work)[seq] as Trip).distance!.value;
   beforeEach(async () => {
     vault.exec('DELETE FROM raw_source');
     addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: 'b'.repeat(64), importedAt: 1, bytes: new TextEncoder().encode(doubtful()) });
@@ -211,6 +212,33 @@ describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () 
     await recompute(vault, work, 4000);
     expect(item()).toMatchObject({ answered: null });
     expect(logged()).toEqual([]);
+  });
+
+  it('a road distance accepted later wins, and its Undo brings the kept distance back; meanwhile the kept answer is listed as not used', async () => {
+    const low = item()!.low!, kept = before();
+    await send([{ kind: 'kept', value: low.value }]);
+    await recompute(vault, work, 3000);
+    const answer = () => readQueue(vault, work).answers.find((a) => a.kind === 'kept');
+    expect(answer()).not.toHaveProperty('unused');
+    const plan = readRoad(work, { computedAt: computedAt(work), seq })!;
+    putServiceCache(vault, { key: roadCacheKey(plan.path!), service: 'osrm', request: plan.path!, fetchedAt: 1500, answer: answerFor(plan, 9000) });
+    await acceptRoad(vault, work, 3100, { computedAt: computedAt(work), seq, keep: false });
+    await recompute(vault, work, 3200);
+    const road = readAnswers(vault, ['roads'])[0]!;
+    expect(logged()).toEqual([(road.value as { meters: number }).meters / 1609.344]);
+    expect(answer()).toMatchObject({ unused: true });
+    await applyAnswer(vault, work, 3300, () => 'x', { computedAt: computedAt(work), put: [], remove: [{ kind: 'roads', key: road.key }] });
+    expect(logged()).toEqual([kept / 1609.344]);
+    expect(item()).toBeUndefined();
+  });
+
+  it('a kept distance that changed reopens the question, and its answer is listed as not used, with an Undo of its own', async () => {
+    const value = item()!.low!.value as { rule: 'DIST-04'; start: number; end: number; meters: number };
+    putAnswer(vault, 'kept', { ...value, meters: value.meters + 500 });
+    await recompute(vault, work, 3000);
+    expect(item()!.question).toContain('but this drive changed since');
+    expect(logged()).toEqual([]);
+    expect(readQueue(vault, work).answers.filter((a) => a.kind === 'kept')).toMatchObject([{ unused: true }]);
   });
 
   it('a distance that is not the one of now, or not asked about, is refused; a new answer replaces the old one over the drive (critical failure path)', async () => {

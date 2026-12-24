@@ -467,9 +467,17 @@ export function buildQueue(input: QueueInput): QueueIndex {
     for (let i = queue.length - 1; i >= 0; i--) if (endOf(queue[i]!) < from) queue.splice(i, 1);
   }
 
+  // DIST-04 (design 0073): a kept distance that closes nothing now (the drive changed, is gone or has a road distance) is listed on its own.
+  const closedLow = items.flatMap((it) => it.closed ?? []).filter((c) => c.rule === 'DIST-04');
+  const closedTimes = new Set(closedLow.map((c) => `${c.key.start}/${c.key.end}`));
+  const unused = (a: StoredAnswer): boolean => {
+    const v = a.value as KeptAnswer;
+    return a.kind === 'kept' && v.rule === 'DIST-04' && a.pending !== true && !closedTimes.has(`${v.start}/${v.end}`) && !closedLow.some((c) => keptMatches(v, c));
+  };
   const answers = input.stored.filter((s) => WRITTEN.includes(s.kind)).map((s): StoredAnswer => {
     const start = (s.value as { start?: unknown }).start;
-    return mark({ kind: s.kind, key: s.key, value: s.value, day: typeof start === 'number' ? (dayOfTime(start)?.key ?? null) : null });
+    const a = mark({ kind: s.kind, key: s.key, value: s.value, day: typeof start === 'number' ? (dayOfTime(start)?.key ?? null) : null });
+    return unused(a) ? { ...a, unused: true } : a;
   });
   const open = new Map<string, number>();
   for (const q of queue) if (q.day !== null && q.answered === null) open.set(q.day, (open.get(q.day) ?? 0) + 1);
