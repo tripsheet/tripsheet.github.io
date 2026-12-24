@@ -28,7 +28,7 @@ export const askedOnRow = (r: { rule: string; question: string }): string => `${
 
 /** REV-05, REV-09: the button that removes the stored answer the question names; null where the button must name the answer itself. */
 export const undoText = ({ rule, offers }: Pick<QueueItem, 'rule' | 'offers'>): string | null =>
-  (rule === 'VEH-09' && offers.length === 0 ? 'Remove the old answer' : rule === 'REV-07' ? 'Remove my answer' : rule === 'SEG-12' ? 'Remove this answer' : rule === 'DIST-09' ? 'Remove the old road distance' : null);
+  (rule === 'VEH-09' && offers.length === 0 ? 'Remove the old answer' : rule === 'CLS-13' ? (offers.length === 0 ? 'Forget the old answer' : 'No, forget the old answer (the app decides the category)') : rule === 'REV-07' ? 'Remove my answer' : rule === 'SEG-12' ? 'Remove this answer' : rule === 'DIST-09' ? 'Remove the old road distance' : null);
 
 /** STO-16 (e): the item's Undo buttons without the answer that waits on it, which shows its own Undo. */
 export const otherUndo = ({ undo, answered }: Pick<QueueItem, 'undo' | 'answered'>): QueueItem['undo'] =>

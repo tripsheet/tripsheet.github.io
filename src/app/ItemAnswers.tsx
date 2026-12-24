@@ -1,8 +1,9 @@
 // One review item's answers, shared by the Review page and the day view (design 0045; REV-05, D-67).
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
-import { DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, ONE_DRIVE, TRIPS_MISSING, USE_TIMES, WAITING } from '../core/answer-words';
+import { categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, ONE_DRIVE, TRIPS_MISSING, USE_TIMES, WAITING } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
+import type { Category } from '../core/golden';
 import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { HomeQuestionMap } from './HomeMap';
@@ -32,7 +33,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
   const v = a.value as Value;
   const span = typeof v.start === 'number' && typeof v.end === 'number' ? `${when(v.start, timeZone)} to ${when(v.end, timeZone)}` : '';
   switch (a.kind) {
-    case 'categories': return `Drive ${span}: ${words(v.category ?? '')}${venueText(v)}`;
+    case 'categories': return `Drive ${span}: ${v.category === undefined ? '' : categoryButton(v.category as Category)}${venueText(v)}`;
     case 'drives': return `Drive ${span}: ${DRIVE_CHOICES.find(([k]) => k === v.answer)?.[1] ?? ''}`;
     case 'stretches': return `Which file is right, ${span}: ${a.file ?? 'a file you chose'}`;
     case 'flexMarks': return `Flex block ${span}`;
@@ -81,11 +82,18 @@ export function waitingText(item: Pick<QueueItem, 'offers'>, a: StoredAnswer, zo
   return button === null ? describe(a, zone, vehicles) : `${button}${venueText(a.value)}`;
 }
 
+/** REV-09 (a): the list of the other categories is the "no" of a yes/no question whose first answers have none. */
+export const moreText = (offers: readonly Offer[]): string => {
+  const first = offers.filter((o) => !o.more);
+  return first.length > 0 && first.every((o) => o.label.startsWith('Yes, ')) ? 'No, something else' : 'Something else';
+};
+
 /** REV-05 (design 0045): the buttons of one item: its offers, Undo, the typed clock offset, the VEH-04 setup link, the kept note, and why there is no answer. */
 export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onClock, children }: {
   item: QueueItem; zone: string; vehicles: readonly { id: string; name: string }[]; busy: boolean;
   onOffer: (o: Offer) => void; onRemove: (a: StoredAnswer) => void; onClock: (offsetMs: number) => void; children?: ReactNode;
 }) {
+  const more = item.offers.filter((o) => o.more);
   return (
     <>
       {item.rule === 'LOC-01' && item.key.position !== undefined ? <HomeQuestionMap lat={item.key.position.lat} lng={item.key.position.lng} /> : null}
@@ -93,13 +101,20 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
       {item.answered !== null ? <p>Your answer: {waitingText(item, item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
       {item.places !== undefined && item.offers.length > 0 ? <StopQuestion key={JSON.stringify(item.key)} places={item.places} offers={item.offers} busy={busy} onOffer={onOffer} /> : null}
       <div className="bar">
-        {item.places !== undefined ? null : item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}{isSuggested(item, o) ? <> <span className="tag">suggested</span></> : null}</button>)}
+        {item.places !== undefined ? null : item.offers.filter((o) => !o.more).map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}{isSuggested(item, o) ? <> <span className="tag">suggested</span></> : null}</button>)}
         {/* REV-07, SEG-12, DIST-09 (design 0004, 5.6): the question names the answer, so the button only removes it. */}
         {otherUndo(item).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or its dates</a> : null}
         {item.check !== undefined ? <><a href="#setup">Check the readings</a> <a href={drivesLink(item.check)}>See the drives</a></> : null}
         {children}
       </div>
+      {/* D-107 (3): the unlikely categories; open when the question has no likely one. */}
+      {more.length > 0 ? (
+        <details className="more" open={more.length === item.offers.length}>
+          <summary>{moreText(item.offers)}</summary>
+          <div className="bar">{more.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}</div>
+        </details>
+      ) : null}
       {item.clock !== undefined ? <ClockOffset key={JSON.stringify(item.clock.key)} clock={item.clock} zone={zone} busy={busy} onSave={onClock} /> : null}
       {item.undo.filter((u) => u.kind === 'tripVehicles').map((u) => keptNote(u, vehicles)).map((t, k) => (t === null ? null : <p key={k}>{t}</p>))}
       {item.noAnswer !== null ? <p>{item.noAnswer}</p> : null}

@@ -2,13 +2,14 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; distances meters.
 import type { PickedVenue } from './candidates';
 import type { DistCtx } from './distance';
+import { CATEGORY_NAMES, categoryButton, categoryWords } from './answer-words';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import { keptKeyMatches } from './segment-google';
-import { contradiction, type Evidence, type Item, type KnownPlace, type Review, type Stop, type Trip, type TripChain } from './segment';
+import { contradiction, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain } from './segment';
 import { rangeIn } from './time';
 import type { TimeRange } from './timeline';
 import { pointsIn, type TimedPoint } from './track';
@@ -292,10 +293,14 @@ export function personalBreaks(a: {
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
 interface Res { value: Category; confidence: number; evidence: Evidence[]; rule: string; reviews: Review[] }
 
-const tripReview = (t: TimeRange, rule: string, question: string): Review => ({ rule, question, key: { start: t.start, end: t.end } });
+// D-107 (3): the first answers of a category question.
+const yes = (category: Category): LikelyAnswer => ({ label: `Yes, ${categoryWords(category)}`, category });
+const no = (category: Category): LikelyAnswer => ({ label: `No, ${categoryWords(category)}`, category });
+const plain = (category: Category): LikelyAnswer => ({ label: categoryButton(category), category });
+const tripReview = (t: TimeRange, rule: string, question: string, likely?: LikelyAnswer[]): Review => ({ rule, question, key: { start: t.start, end: t.end }, ...(likely === undefined ? {} : { likely }) });
 const sure = (value: Category, rule: string, note: string): Res => ({ value, confidence: SURE, evidence: [ev(rule, note)], rule, reviews: [] });
-const asked = (value: Category, rule: string, note: string, t: TimeRange, question: string): Res =>
-  ({ value, confidence: IN_REVIEW, evidence: [ev(rule, note)], rule, reviews: [tripReview(t, rule, question)] });
+const asked = (value: Category, rule: string, note: string, t: TimeRange, question: string, likely: LikelyAnswer[]): Res =>
+  ({ value, confidence: IN_REVIEW, evidence: [ev(rule, note)], rule, reviews: [tripReview(t, rule, question, likely)] });
 
 /** CLS, FLX, CAN, REV-01 to REV-04: a new item list; drive trips get `category`, trips and stops get their review items. */
 export function classify(input: ClassifyInput): Item[] {
@@ -341,6 +346,14 @@ export function classify(input: ClassifyInput): Item[] {
     const hi = ds !== undefined ? ds - 1 : o.delivery <= items[0]!.start ? 0 : n - 2;
     for (let k = lo; k <= hi; k += 2) hand[k]!.push(o.id);
   }
+  /** D-107 (3): with an order in hand no answer that is not business is among the first ones, since REV-07 (a) would question it at once (not CLS-03, whose drives it leaves alone). */
+  const likelyOf = (k: number, ...answers: LikelyAnswer[]): LikelyAnswer[] => answers.filter((a) => !NOT_BUSINESS.includes(a.category) || hand[k]!.length === 0);
+  /** FLX-03: as `likelyOf`, with "delivery" last when an order is in hand (D-26). */
+  const likelyFlex = (k: number, delivery: LikelyAnswer, ...answers: LikelyAnswer[]): LikelyAnswer[] => [...likelyOf(k, ...answers), ...(hand[k]!.length > 0 ? [delivery] : [])];
+  /** CAN-04, REV-02: "The app treats it as X", with X kept first, `fact` following "This drive" or "It"; without a category the question is what the drive was. */
+  const treated = (k: number, x: Category, fact: string): [string, LikelyAnswer[]] => (x === 'unknown'
+    ? [`What was this drive? It ${fact}`, likelyOf(k, plain('personal'))]
+    : [`This drive ${fact} The app treats it as "${CATEGORY_NAMES[x]}". Is that right?`, [yes(x), ...(x === 'personal' ? [] : likelyOf(k, no('personal')))]]);
   // CLS-07 to CLS-09 (D-82, design 0058): a home stop fences the 3 h proximity window. An event at or before the arrival of the
   // latest home stop at or before index i, or at or after the departure of the earliest home stop at or after it, is on the
   // other side of home (as CAN-05 tests it); events during the home stay still count.
@@ -421,7 +434,7 @@ export function classify(input: ClassifyInput): Item[] {
         if (k + 1 === p) {
           const t = items[k]!;
           toDash.set(k, anyNear(k, t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)
-            ? asked('unknown', 'CLS-09', 'the drive to the first pickup starts more than 3 hours before it', t, 'What was this drive? The first pickup of the dash came more than 3 hours after it started.')
+            ? asked('unknown', 'CLS-09', 'the drive to the first pickup starts more than 3 hours before it', t, 'What was this drive? The first pickup came more than 3 hours after it started.', likelyOf(k, plain('personal'), plain('commute_to_dash'), plain('commute_from_dash')))
             : cls08(k));
         }
         continue;
@@ -453,15 +466,16 @@ export function classify(input: ClassifyInput): Item[] {
         if (isDrive(into)) setFlex(into, sure('between_gigs', 'FLX-03', 'straight from a DoorDash delivery to the Flex block'));
       } else {
         const o = c.from;
-        let gigEnd: number | null = null;
+        let gigEnd: number | null = null, fromFlex = false;
         if (o !== null && !home[o]) {
           const e = hasEv[o] ? eventSpan(o) : null;
           const ends = [...(e ? [e.last] : []), ...(blockOf[o]! >= 0 && blockOf[o] !== bi ? [items[o]!.end] : [])];
           if (ends.length > 0) gigEnd = Math.max(...ends);
+          fromFlex = gigEnd !== null && (e === null || gigEnd > e.last); // the previous job is another Flex block
         }
         if (gigEnd !== null && items[F]!.start - gigEnd <= SESSION_GAP_MS) {
           if (isDrive(into)) setFlex(into, asked('unknown', 'FLX-03', `the previous gig ended at ${stamp(gigEnd)}, ${Math.round((items[F]!.start - gigEnd) / MINUTE_MS)} min before the block`, items[into]!,
-            'Is this drive between two gigs (DoorDash, then Flex) or a commute to the Flex block? It starts within 3 hours of the end of the previous gig.'));
+            `Did you drive to the Flex block straight from ${fromFlex ? 'your other Flex block' : 'DoorDash work'}?`, likelyFlex(into, no('delivery'), yes('between_gigs'), no('commute_to_flex'))));
         } else {
           for (const k of c.trips) {
             if (isDrive(k) && (k === into || items[F]!.start - items[k]!.start <= SESSION_GAP_MS)) setFlex(k, sure('commute_to_flex', 'FLX-03', `the drive to the first stop of the Flex block at ${stamp(items[F]!.start)}`));
@@ -480,15 +494,17 @@ export function classify(input: ClassifyInput): Item[] {
         if (c.to !== null && home[c.to] && isDrive(into) && items[into]!.start - items[L]!.end <= SESSION_GAP_MS) {
           for (const k of c.trips) if (isDrive(k)) setFlex(k, sure('commute_from_flex', 'FLX-03', `after the Flex block; the car reaches home at ${stamp(items[c.to]!.start)}`));
         } else if (isDrive(out)) {
-          let begin: number | null = null;
+          let begin: number | null = null, toFlex = false;
           if (c.to !== null && !home[c.to]) {
             const e = hasEv[c.to] ? eventSpan(c.to) : null;
             const starts = [...(e ? [e.first] : []), ...(blockOf[c.to]! >= 0 && blocks[blockOf[c.to]!]!.first === c.to ? [items[c.to]!.start] : [])];
             if (starts.length > 0) begin = Math.min(...starts);
+            toFlex = begin !== null && (e === null || begin < e.first);
           }
           const between = begin !== null && begin - items[L]!.end <= SESSION_GAP_MS;
           setFlex(out, asked('unknown', 'FLX-03', between ? 'the next gig begins within 3 hours of the Flex block' : 'the drive out of the Flex block does not reach home or a gig', items[out]!,
-            between ? 'Is this drive between two gigs (Flex, then DoorDash) or something else? The next gig begins within 3 hours of the Flex block.' : 'Where did this drive go? It leaves the Flex block and does not end at home or at a DoorDash pickup.'));
+            between ? `Did you drive from the Flex block straight to your next ${toFlex ? 'Flex block' : 'DoorDash work'}?` : 'What was this drive after the Flex block? It did not end at home or at a pickup.',
+            between ? likelyFlex(out, no('delivery'), yes('between_gigs'), no('commute_from_flex'), no('personal')) : likelyFlex(out, plain('delivery'), plain('commute_from_flex'), plain('personal'), plain('between_gigs'))));
         }
       }
     }
@@ -520,7 +536,7 @@ export function classify(input: ClassifyInput): Item[] {
     const m12 = flexMark.get(k); if (m12) return m12; // CLS-12
     if (blockOf[S]! >= 0 && blockOf[S] === blockOf[E]) {
       return hasEv[S] || hasEv[E]
-        ? asked('flex', 'CLS-12', 'inside a Flex block next to a DoorDash order event', t, 'Is this drive part of the Flex block? A DoorDash pickup or delivery happened at one end of it.')
+        ? asked('flex', 'CLS-12', 'inside a Flex block next to a DoorDash order event', t, 'Was this drive part of your Flex block? There was a DoorDash pickup or delivery at one end of it.', [yes('flex'), no('delivery'), no('to_pickup')])
         : sure('flex', 'CLS-12', 'inside a Flex block');
     }
     const m01 = toDash.get(k); if (m01) return m01;
@@ -529,7 +545,8 @@ export function classify(input: ClassifyInput): Item[] {
     if (tripInSpan(k) && !home[S] && !home[E]) return sure('between_orders', 'CLS-04', 'after a delivery, before the next pickup, inside a session'); // CLS-04
     const m05 = fromDash.get(k); if (m05) return m05;
     if (home[E] && sessions.some((s) => stopInSpan(E, s))) { // CLS-06
-      return asked('personal', 'CLS-06', 'ends at home while the session continues, no order in hand', t, 'Was this a trip home in the middle of a dash? It counts as personal until you say otherwise.');
+      return asked('personal', 'CLS-06', 'ends at home while the session continues, no order in hand', t, 'Did you drive home in the middle of a dash, with no order? The app treats this drive as personal.',
+        [yes('personal'), { label: 'No, I was working (business)', category: 'between_orders' }]);
     }
     // CLS-07
     const v = nearVenue(stopOf(E).position.value)[0];
@@ -538,12 +555,13 @@ export function classify(input: ClassifyInput): Item[] {
       const note = `ends ${distanceText(v.meters)} from ${v.store}, no order in hand, an order event within 3 hours`;
       return bracketed
         ? { value: 'cancelled_order', confidence: WEAK, evidence: [ev('CLS-07', `${note}; order events within 15 min on both sides`)], rule: 'CLS-07', reviews: [] }
-        : asked('cancelled_order', 'CLS-07', note, t, `Did you drive to ${v.store} for an order that was cancelled? ${distanceText(haversineMeters(stopOf(S).position.value, stopOf(E).position.value))}, no order event for it.`);
+        : asked('cancelled_order', 'CLS-07', note, t, `Did you drive to ${v.store} for an order that was cancelled? Your DoorDash data has no order for this drive.`, [yes('cancelled_order'), no('personal')]);
     }
     // CLS-08
     if (!anyNear(k, t.start - NEAR_EVENT_MS, t.end + NEAR_EVENT_MS)) return cls08(k);
     // CLS-09
-    return asked('unknown', 'CLS-09', 'an order event within 3 hours on the trip\'s side of home but no session context', t, 'What was this drive? An order event lies within 3 hours but nothing explains the trip.');
+    return asked('unknown', 'CLS-09', 'an order event within 3 hours on the trip\'s side of home but no session context', t, 'What was this drive? There was an order within 3 hours of it, but nothing links this drive to it.',
+      likelyOf(k, plain('personal'), plain('commute_to_dash'), plain('commute_from_dash')));
   };
   for (const k of drives) cat.set(k, base(k));
 
@@ -573,7 +591,7 @@ export function classify(input: ClassifyInput): Item[] {
     if (sum > DETOUR_RATIO * line && sum - line > DETOUR_EXTRA_M) {
       for (const k of [h - 1, h + 1]) {
         detour.add(k);
-        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `A detour home with an order in hand: ${distanceText(sum)} around the home stop against ${distanceText(line)} in a straight line. Is the whole drive business?`));
+        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `You had an order with you and went home on the way: ${distanceText(sum)} instead of ${distanceText(line)} in a straight line. Does this drive count as delivery?`, [yes('delivery'), no('personal')]));
       }
     }
   });
@@ -590,7 +608,7 @@ export function classify(input: ClassifyInput): Item[] {
       // REV-07 (a) (D-26, D-47): a personal or commute answer on a drive with an order in hand, outside CLS-03's detour home.
       const inHand = NOT_BUSINESS.includes(a.category) && !detour.has(hit) ? hand[hit]!.map((id) => orderById.get(id)!) : [];
       const rev07 = contradiction(a, inHand.map((o) => `order:${o.id}`),
-        `You said ${a.category.replaceAll('_', ' ')}, but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} with you on this drive, which makes it business. Is your answer still right?${a.category === 'personal' ? '' : ' Until you answer, this drive stays out of the IRS log.'}`,
+        `You said "${CATEGORY_NAMES[a.category]}", but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} with you on this drive, which makes it business. Is your answer still right?${a.category === 'personal' ? '' : ' Until you answer, this drive stays out of the IRS log.'}`,
         { about: { kind: 'categories', value: a }, computed: old.value });
       const facts = rev07 === null ? [] : [ev('REV-07', 'an order in hand makes a drive business (D-26)'),
         ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];
@@ -713,24 +731,27 @@ export function classify(input: ClassifyInput): Item[] {
           r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only: explained by the order offer at ${new Date(offer.text.time).toISOString()}, ${offer.text.store} (text message), for order ${offer.order}; the car went ${distanceText(farM)} off the straight line ${after} min after the text${venues}`));
         } else if (cands.length > 0) {
           r.evidence.push(ev('CAN-04', `${fact}; a venue near the farthest point: ${cands.map((c) => c.store).join(', ')}`));
-          r.reviews.push(tripReview(t, 'CAN-04', `Possible cancelled order? This drive of ${distanceText(dist)} went ${distanceText(farM)} off the straight line, near ${cands.map((c) => c.store).join(', ')}.`));
+          const near = cands.map((c) => c.store).join(' or '), off = `went ${distanceText(farM)} off the straight line`;
+          r.reviews.push(r.value === 'unknown' ? tripReview(t, 'CAN-04', ...treated(k, 'unknown', `${off}, near ${near}.`))
+            : tripReview(t, 'CAN-04', `Did you drive toward ${near} for an order that was cancelled? The drive ${off}. The app treats it as "${CATEGORY_NAMES[r.value]}".`,
+              [yes('cancelled_order'), ...(r.value === 'cancelled_order' ? likelyOf(k, no('personal')) : [{ label: `No, keep ${categoryWords(r.value)}`, category: r.value }])]));
         } else if (ratio > LARGE_DETOUR_RATIO) {
           r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point`));
-          r.reviews.push(tripReview(t, 'CAN-04', `Large detour: ${distanceText(dist)} for a straight line of ${distanceText(line)}, and no venue near the farthest point. What was this drive?`));
+          r.reviews.push(tripReview(t, 'CAN-04', ...treated(k, r.value, `was ${distanceText(dist)}, and the straight line is ${distanceText(line)}.`)));
         } else r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point, ratio recorded only`));
       }
     }
     // REV-02
     if (t.end - t.start > LONG_DRIVE_MS && !confidentPersonal && !anyIn(t.start, t.end)) {
-      r.reviews.push(tripReview(t, 'REV-02', `This drive took ${Math.round((t.end - t.start) / MINUTE_MS)} min and no order event happened during it. Was it one drive?`));
+      r.reviews.push(tripReview(t, 'REV-02', ...treated(k, r.value, `lasted ${Math.round((t.end - t.start) / MINUTE_MS)} min with no pickup or delivery during it.`)));
     }
   }
 
   // ---- Pass 8: stop reviews (CAN-05, CAN-01, CAN-02, FLX-02) ----
   const stopReviews = new Map<number, Review[]>();
-  const stopReview = (i: number, rule: string, question: string, range?: TimeRange): void => {
+  const stopReview = (i: number, rule: string, question: string, range?: TimeRange, about?: Review['about']): void => {
     const it = stopOf(i);
-    const r: Review = { rule, question, key: { start: range?.start ?? it.start, end: range?.end ?? it.end, position: it.position.value } };
+    const r: Review = { rule, question, key: { start: range?.start ?? it.start, end: range?.end ?? it.end, position: it.position.value }, ...(about === undefined ? {} : { about }) };
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), r]);
   };
   items.forEach((it, i) => {
@@ -805,15 +826,18 @@ export function classify(input: ClassifyInput): Item[] {
   // when it overlaps no drive, the stops and other trips it overlaps carry the item, so the answer never vanishes.
   const otherTrip = new Map<number, Review[]>();
   for (const a of orphans) {
-    const lost = (it: Item): string => `Your earlier answer "${a.category}" no longer matches any drive after the last import. Is it still right for this ${it.kind === 'stop' ? 'stop' : 'trip'}?`;
+    // On a drive the user can give the answer again; elsewhere it is a statement (REV-09 g).
+    const lost = (it: Item, drive: boolean): string => `You marked a drive ${rangeIn(a, timeZone, it.start)} as "${CATEGORY_NAMES[a.category]}", but no drive has these times now`
+      + (drive ? `. Is this drive, ${rangeIn(it, timeZone, it.start)}, "${CATEGORY_NAMES[a.category]}" too?` : ', so your answer is not used.');
+    const about = { kind: 'categories' as const, value: a };
     const overlaps = (i: number): boolean => items[i]!.start < a.end && items[i]!.end > a.start;
     const hit = drives.filter((k) => overlaps(k) && !answered.has(k));
-    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-13', lost(items[k]!))); continue; }
+    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push({ ...tripReview(items[k]!, 'CLS-13', lost(items[k]!, true), [yes(a.category)]), about }); continue; }
     if (drives.some((k) => overlaps(k))) continue;
     items.forEach((it, i) => {
       if (!overlaps(i)) return;
-      if (it.kind === 'stop') stopReview(i, 'CLS-13', lost(it));
-      else otherTrip.set(i, [...(otherTrip.get(i) ?? []), tripReview(it, 'CLS-13', lost(it))]);
+      if (it.kind === 'stop') stopReview(i, 'CLS-13', lost(it, false), undefined, about);
+      else otherTrip.set(i, [...(otherTrip.get(i) ?? []), { ...tripReview(it, 'CLS-13', lost(it, false)), about }]);
     });
   }
 

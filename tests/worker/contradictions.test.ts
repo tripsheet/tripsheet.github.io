@@ -29,8 +29,8 @@ describe('REV-07 offers (REV-05, REV-06)', () => {
     const i = q.items[0]!;
     expect(i.approve).toBeNull();
     expect(i.offers.slice(0, 2).map((o) => [o.label, o.value])).toEqual([
-      ['Yes, keep personal', { ...a, keptFacts: ['order:o0', 'order:o1'] }],
-      ['No, it was delivery', { start: a.start, end: a.end, category: 'delivery' }],
+      ['Yes, keep personal (not business)', { ...a, keptFacts: ['order:o0', 'order:o1'] }],
+      ['No, it was delivery (business)', { start: a.start, end: a.end, category: 'delivery' }],
     ]);
     const cats = i.offers.slice(1).map((o) => (o.value as { category: string }).category);
     expect(cats).not.toContain('personal');

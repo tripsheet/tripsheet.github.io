@@ -5,7 +5,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
-import { CANCELLED_ORDER, REFUELING, WAITING } from '../core/answer-words';
+import { CANCELLED_ORDER, categoryButton, REFUELING, WAITING } from '../core/answer-words';
 import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
@@ -254,7 +254,7 @@ type Range = { start: number; end: number };
 export const NOT_OFFERED: readonly Category[] = ['unknown'];
 /** CLS-13 (D-52, design 0045): the category answers of a drive over `r`, every category but `unknown`; the queue and the day view show these. */
 export const categoryOffers = (r: Range): Offer[] =>
-  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: c.replaceAll('_', ' '), kind: 'categories', value: { start: r.start, end: r.end, category: c } }));
+  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: categoryButton(c), kind: 'categories', value: { start: r.start, end: r.end, category: c } }));
 /** VEH-03 (a) (designs 0033, 0038): the answers naming a vehicle, no car and other; the queue and the day view show these. */
 export const vehicleOffer = (r: Range, v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: v.id } });
 export const noCarOffer = (r: Range): Offer => ({ label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: 'taxi' } });
@@ -299,10 +299,10 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
   for (const { it, seq } of drives) {
     if (it.kind !== 'trip' || it.awaiting !== null) continue;
     const a = follower.get(seq);
-    const v = a?.value as { category: string } | undefined;
+    const v = a?.value as { category: Category } | undefined;
     out[seq] = {
       offers: categoryOffers(it),
-      answer: a === undefined ? null : { stored: { kind: a.kind, key: a.key, value: a.value, day: localDate((a.value as { start: number }).start, timeZone) }, text: v!.category.replaceAll('_', ' ') },
+      answer: a === undefined ? null : { stored: { kind: a.kind, key: a.key, value: a.value, day: localDate((a.value as { start: number }).start, timeZone) }, text: categoryButton(v!.category) },
     };
   }
   return out;

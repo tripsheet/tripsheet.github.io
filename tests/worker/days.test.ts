@@ -1,3 +1,5 @@
+import { categoryButton } from '../../src/core/answer-words';
+import type { Category } from '../../src/core/golden';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mergeDoorDash, parseDoorDash } from '../../src/core/doordash';
@@ -422,7 +424,7 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
     expect(after.category!.value).toBe(chosen);
     expect(after.category!.evidence.map((e) => e.rule)).toContain('CLS-13');
     const shown = theDay(seq).detail.categoryRows[seq]!.answer!;
-    expect(shown.text).toBe(chosen.replaceAll('_', ' '));
+    expect(shown.text).toBe(categoryButton(chosen as Category));
     expect(shown.stored.value).toEqual(pick.value);
 
     await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [], remove: [{ kind: shown.stored.kind, key: shown.stored.key }] });
@@ -448,7 +450,7 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
     write(its);
     const rows = theDay(0).detail.categoryRows;
     expect(rows[1]!.answer).toBeNull();
-    expect(rows[3]!.answer).toMatchObject({ text: 'personal' });
+    expect(rows[3]!.answer).toMatchObject({ text: 'Personal (not business)' });
   });
 
   it('regression: a row shows an answer exactly when the pipeline applied one (CLS-13), with the same category, even with a close second answer', async () => {
@@ -467,7 +469,7 @@ describe('CLS-13 (design 0045): category answers on every drive row', () => {
       if (row === undefined) continue; // awaiting an answer
       const cls13 = t.category?.evidence.some((e) => e.rule === 'CLS-13') === true;
       expect(row.answer !== null, `drive ${seq}`).toBe(cls13);
-      if (row.answer !== null) expect(row.answer.text).toBe(t.category!.value.replaceAll('_', ' '));
+      if (row.answer !== null) expect(row.answer.text).toBe(categoryButton(t.category!.value));
     }
     expect((items()[drives[0]!.seq] as Trip).category!.value).toBe('personal');
   });

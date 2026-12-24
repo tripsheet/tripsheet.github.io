@@ -241,7 +241,7 @@ export const MSG_CHANGED = 'The results changed; the list was reloaded.';
 /** STO-16 (d): `applyError` after a page closed during a batched run (not STO-11's memory notice); the pages offer "Apply now" with it. */
 export const MSG_BATCH_CUT = 'Applying your answers did not finish last time.';
 /** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
-export interface Offer { label: string; kind: AnswerKind; value: unknown; /** FLX-02 (D-106): the stored answers this one deletes in the same request. */ remove?: { kind: AnswerKind; key: string }[] }
+export interface Offer { label: string; kind: AnswerKind; value: unknown; /** D-107 (3): shown under "Something else". */ more?: true; /** FLX-02 (D-106): the stored answers this one deletes in the same request. */ remove?: { kind: AnswerKind; key: string }[] }
 export interface QueueItem {
   /** Work day key; null for an item outside every work day. */
   day: string | null;

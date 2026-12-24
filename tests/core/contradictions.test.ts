@@ -27,7 +27,7 @@ describe('REV-07 (a): a category answer against an order in hand', () => {
     expect(t.category).toMatchObject({ value: 'personal', confidence: 1 });
     const [r] = rev07(t);
     expect(r).toMatchObject({ facts: ['order:o0'], computed: 'delivery', about: { kind: 'categories', value: { category: 'personal' } } });
-    expect(r!.question).toBe('You said personal, but you had an order with you on this drive, which makes it business. Is your answer still right?');
+    expect(r!.question).toBe('You said "personal", but you had an order with you on this drive, which makes it business. Is your answer still right?');
     expect(t.category!.evidence.some((e) => e.rule === 'REV-07' && e.note.startsWith('order from Store 0'))).toBe(true);
   });
   it('the same order kept: no item, the answer still applies', () => {
