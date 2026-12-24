@@ -6,7 +6,7 @@ import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
 import { addStanding, addVia, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
-import { timeIn } from './time';
+import { listed, timeIn } from './time';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
@@ -61,8 +61,15 @@ function lowerBound(xs: readonly { time: number }[], t: number): number {
   return lo;
 }
 
-/** REV-09 (e): the events a statement is about, "pickup", "delivery" or "pickup and delivery". */
-const kindsText = (evs: readonly { kind: 'pickup' | 'delivery' }[]): string => (['pickup', 'delivery'] as const).filter((k) => evs.some((e) => e.kind === k)).join(' and ');
+/** REV-09 (e): the events a statement is about with their times and the verb after them: "pickup at 08:20" was, "2 pickups at 08:20 and 08:21" were. */
+function eventsText(evs: readonly OrderEvent[], timeZone: string, near: number): { text: string; was: string } {
+  const kinds = ([['pickup', 'pickups'], ['delivery', 'deliveries']] as const).flatMap(([kind, many]) => {
+    const n = evs.filter((e) => e.kind === kind).length;
+    return n === 0 ? [] : [n === 1 ? kind : `${n} ${many}`];
+  });
+  const times = [...new Set(evs.map((e) => timeIn(e.time, timeZone, near)))];
+  return { text: `${listed(kinds)} at ${listed(times)}`, was: evs.length === 1 ? 'was' : 'were' };
+}
 
 /** Events at the same instant, in time order. */
 function groupByTime(evs: readonly OrderEvent[]): { time: number; events: OrderEvent[] }[] {
@@ -248,7 +255,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       const note = `the car's fix nearest the event, ${Math.round(best.diff / 1000)} s away`;
       const stop = splitStop(trip.src, t, pos, 'event_fix', FIX_CONFIDENCE, note, 'EVT-07', best.moving ? REVIEW_CONFIDENCE : FIX_CONFIDENCE,
         best.moving ? 'an order event while the car was moving: split at the nearest fix' : 'an order event while the car stood: split at the nearest fix',
-        best.moving ? { rule: 'EVT-07', question: `You marked the ${kindsText(evs)} at ${timeIn(t, ctx.timeZone, t)} while the car was moving. The app put it where the car was then.` } : null);
+        best.moving ? { rule: 'EVT-07', question: `You marked the ${eventsText(evs, ctx.timeZone, t).text} while the car was moving. The app put it where the car was then.` } : null);
       return { stop, rule: 'EVT-07' };
     }
     waypoints.sort((a, b) => a.time - b.time);
@@ -276,9 +283,10 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
   function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
     const p = interpolate(waypoints, t, before.leave ?? before.position.value, after.arrive ?? after.position.value, trip.start, trip.end);
+    const about = eventsText(evs, ctx.timeZone, t);
     return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
-      p.why ? { rule: 'EVT-02', question: `The app had to guess where the ${kindsText(evs)} at ${timeIn(t, ctx.timeZone, t)} was: ${p.why}.` } : null);
+      p.why ? { rule: 'EVT-02', question: `The app had to guess where the ${about.text} ${about.was}: ${p.why}.` } : null);
   }
 
   // ---- EVT-03 and EVT-02: any other trip. Returns true when it joined the stop after it. ----
