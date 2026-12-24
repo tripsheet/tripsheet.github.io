@@ -1,5 +1,5 @@
 // The day view (design 0026; OUT-11, OUT-08): one work day at a time, stops and trips next to a map; Flex marking (design 0036);
-// "Not my car" on drive trips (design 0038); every review item's answers and the category answer on its row (design 0045; REV-05, CLS-13).
+// "Which car was this?" on drive trips (design 0038); every review item's answers and the category answer on its row (design 0045; REV-05, CLS-13).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type QueueIndex, type QueueItem, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
 import { applyNow, getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { utcFromParts } from '../../src/core/time';
+import { listed, rangeIn, utcFromParts } from '../../src/core/time';
 
 describe('utcFromParts', () => {
   it('returns the UTC instant of a real date and time', () => {
@@ -15,5 +15,18 @@ describe('utcFromParts', () => {
     expect(utcFromParts(2024, 1, 1, 10, 60, 0)).toBeNull();
     expect(utcFromParts(2024, 1, 1, 24, 0, 0)).toBeNull();
     expect(utcFromParts(99, 1, 1)).toBeNull();
+  });
+});
+
+describe('REV-09 (e): times inside a question', () => {
+  const t = (iso: string) => Date.parse(iso);
+  it('shows local times, and the date only where it is not the date the item shows', () => {
+    const near = t('2026-03-04T04:00:00Z'); // Mar 3, 22:00 in Chicago
+    expect(rangeIn({ start: near, end: t('2026-03-04T05:30:00Z') }, 'America/Chicago', near)).toBe('22:00 - 23:30');
+    expect(rangeIn({ start: near, end: t('2026-03-04T06:10:00Z') }, 'America/Chicago', near)).toBe('22:00 - Mar 4, 00:10');
+    expect(rangeIn({ start: t('2026-03-04T06:10:00Z'), end: t('2026-03-04T06:20:00Z') }, 'America/Chicago', near)).toBe('Mar 4, 00:10 - 00:20');
+  });
+  it('lists names in plain words', () => {
+    expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(listed)).toEqual(['', 'a', 'a and b', 'a, b and c']);
   });
 });

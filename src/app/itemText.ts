@@ -26,6 +26,10 @@ export const askedBy = (r: { rule: string }): string => `${r.rule}: asks this qu
 /** The same on a day-view row, whose one "Why" covers every question of the row. */
 export const askedOnRow = (r: { rule: string; question: string }): string => `${r.rule}: asks "${r.question}"`;
 
+/** REV-05, REV-09: the button that removes the stored answer the question names; null where the button must name the answer itself. */
+export const undoText = (rule: string): string | null =>
+  (rule === 'REV-07' ? 'Remove my answer' : rule === 'SEG-12' ? 'Remove this answer' : rule === 'DIST-09' ? 'Remove the old road distance' : null);
+
 /** REV-06: whether bulk approve would store this offer of the item now; an item with an answer waiting is left out (STO-16 e). */
 export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Offer): boolean =>
   item.approve !== null && item.answered === null && o.label === item.approve.label && o.kind === item.approve.kind;

@@ -29,7 +29,7 @@ export interface FuelPayment {
   /** The card statement row it pairs with; `merchant` is untrusted text. */
   row: { date: string; cents: number; merchant: string } | null;
   confidence: number; evidence: Evidence[];
-  /** Step 10: asks "Add a gas station stop?". */
+  /** Step 10: asks whether to add a gas station stop. */
   ask: boolean;
 }
 

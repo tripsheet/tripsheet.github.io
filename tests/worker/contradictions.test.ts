@@ -29,8 +29,8 @@ describe('REV-07 offers (REV-05, REV-06)', () => {
     const i = q.items[0]!;
     expect(i.approve).toBeNull();
     expect(i.offers.slice(0, 2).map((o) => [o.label, o.value])).toEqual([
-      ['Keep my answer', { ...a, keptFacts: ['order:o0', 'order:o1'] }],
-      ['Change to delivery', { start: a.start, end: a.end, category: 'delivery' }],
+      ['Yes, keep personal', { ...a, keptFacts: ['order:o0', 'order:o1'] }],
+      ['No, it was delivery', { start: a.start, end: a.end, category: 'delivery' }],
     ]);
     const cats = i.offers.slice(1).map((o) => (o.value as { category: string }).category);
     expect(cats).not.toContain('personal');
@@ -42,9 +42,18 @@ describe('REV-07 offers (REV-05, REV-06)', () => {
     const f = `dashcam:${'a'.repeat(64)}`;
     const r: Review = { rule: 'REV-07', question: 'keep?', key: { start: a.start, end: a.end }, facts: [f], about: { kind: 'drives', value: a }, computed: null };
     const i = buildQueue(input([stop, trip([r])], [])).items[0]!;
-    expect(i.offers.map((o) => o.label)).toEqual(['Keep my answer', 'A taxi or ride-share', 'Another vehicle, or on foot']);
+    expect(i.offers.map((o) => o.label)).toEqual(['Yes, keep my own car', 'No, it was a taxi or ride-share (no miles)', 'No, it was another vehicle, or on foot (no miles)']);
+    expect(i.offers.map((o) => (o.value as { answer: string }).answer)).toEqual(['own_car', 'taxi', 'other']);
     expect(i.offers[0]!.value).toEqual({ ...a, keptFacts: [f] });
   });
+});
+
+it('REV-07 (c), D-95: keeping an answer that covers less than half of the recorded drive says that the drive stays the car\'s, and stores the same', () => {
+  const a = { start: T0, end: T0 + H, answer: 'taxi' as const };
+  const r = (ask?: 'part'): Review => ({ rule: 'REV-07', question: 'q', key: { start: a.start, end: a.end }, facts: ['dashcam:x'], about: { kind: 'drives', value: a }, computed: 'own_car', ...(ask ? { ask } : {}) });
+  const [part, whole] = (['part', undefined] as const).map((ask) => buildQueue(input([stop, trip([r(ask)])], [])).items[0]!.offers[0]!);
+  expect([part!.label, whole!.label]).toEqual(["OK, the recorded drive stays my car's", 'Yes, keep a taxi (no miles)']);
+  expect(part!.value).toEqual(whole!.value);
 });
 
 describe('REV-07 Keep is written in place', () => {

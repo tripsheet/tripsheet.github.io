@@ -17,7 +17,7 @@ function pipeline(c: DayScenario) {
   expect(checkTimeline(tl.items)).toEqual([]);
   const blocks = flexBlocks(tl.items, (c.flex ?? []).map(([start, end]) => ({ start: at(start), end: at(end) })));
   const sessions = c.sessionsFrom === 'none' ? [] : c.sessionsFrom === 'ses01' ? buildSessions(input.orders, [], [], []) : buildSessions(input.orders, tl.items, input.places, blocks);
-  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } };
+  const ci: ClassifyInput = { timeZone: 'UTC', items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } };
   const items = classify(ci);
   expect(checkTimeline(items)).toEqual([]);
   return { items, input: ci, built: tl.items };
@@ -200,6 +200,7 @@ describe('FLX-02: the suggested range', () => {
     const { items } = pipeline(fixture('FLX-02-suggest', 'station and 3'));
     const r = items.flatMap((i) => i.reviews).find((x) => x.rule === 'FLX-02')!;
     expect(r.key).toMatchObject({ start: at(16), end: at(60) });
+    expect(r.question).toMatch(/^Were you working an Amazon Flex block \d\d:\d\d - \d\d:\d\d\? You visited the Flex station, then made 3 short stops\.$/); // REV-09 (e)
   });
   it('a long stop after the run is not part of it: the range ends at the 4th short stop\'s departure', () => {
     const { items } = pipeline(fixture('FLX-02-suggest', '4 short stops'));
@@ -247,7 +248,7 @@ describe('CAN-07 and CAN-01 with a store of several places (VEN-01, D-51, issue 
     const input = expandDay({ ...c, venues: [] });
     const tl = buildTimeline(input);
     const sessions = buildSessions(input.orders, tl.items, input.places, []);
-    const items = classify({ items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
+    const items = classify({ timeZone: 'UTC', items: tl.items, orders: input.orders, sessions, places: input.places, registry: { observations: [], venues: places, pins, skipped: [] }, blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
     const stops = items.filter((i): i is Stop => i.kind === 'stop');
     expect(stops.flatMap((i) => i.reviews)).toEqual([]); // a short window is passed through (Q1 b); never CAN-01 or CAN-02
     return stops.flatMap((i) => i.evidence).find((e) => e.rule === 'CAN-07' && e.note.startsWith('venues near the stop: '))?.note.slice('venues near the stop: '.length) ?? null;

@@ -108,7 +108,7 @@ export function ReviewQueue() {
                 </details>
                 <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o], o.remove ?? [])} onRemove={(u) => run([], [{ kind: u.kind, key: u.key }])}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
-                  {/* DIST-09, D-32: the Road distance button inside the trip's distance items (and Route again on a stale answer's). */}
+                  {/* DIST-09, D-32: the Road distance button inside the trip's distance items (and "Check by road again" on a stale answer's). */}
                   {i.road !== null ? <RoadDistance computedAt={queue.computedAt} seq={i.road} again={i.rule === 'DIST-09'} busy={busy} onRoutes={() => {}} onChanged={(notice) => { if (notice !== null) setError(notice); reload(); }} /> : null}
                   {i.place !== null && i.day !== null && i.seq !== null ? <a href={`#days/${encodeURIComponent(i.day)}/${i.seq}/place`}>Place {i.place} on the map</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}

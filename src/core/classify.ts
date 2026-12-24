@@ -9,6 +9,7 @@ import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import { keptKeyMatches } from './segment-google';
 import { contradiction, type Evidence, type Item, type KnownPlace, type Review, type Stop, type Trip, type TripChain } from './segment';
+import { rangeIn } from './time';
 import type { TimeRange } from './timeline';
 import { pointsIn, type TimedPoint } from './track';
 import type { DoorDashText, Offer } from './sms';
@@ -82,6 +83,8 @@ export interface FlexBlock {
 /** `keptFacts`: REV-07's kept facts, `order:<SRC-04 id>` each. */
 export interface CategoryAnswer extends TimeRange { category: Category; keptFacts?: string[]; /** CAN-07 (d), VEN-06: only with `cancelled_order`. */ venue?: PickedVenue }
 export interface ClassifyInput {
+  /** The user's time zone, for the times in questions (REV-09). */
+  timeZone: string;
   items: readonly Item[];
   orders: readonly Order[];
   sessions: readonly Session[];
@@ -296,7 +299,7 @@ const asked = (value: Category, rule: string, note: string, t: TimeRange, questi
 
 /** CLS, FLX, CAN, REV-01 to REV-04: a new item list; drive trips get `category`, trips and stops get their review items. */
 export function classify(input: ClassifyInput): Item[] {
-  const { items, orders, sessions, places, registry, blocks, gas, answers, points, info, offers, kept, breaks } = input;
+  const { timeZone, items, orders, sessions, places, registry, blocks, gas, answers, points, info, offers, kept, breaks } = input;
   const n = items.length;
   if (n === 0) return [];
   const stopOf = (i: number): Stop => items[i] as Stop;
@@ -587,7 +590,7 @@ export function classify(input: ClassifyInput): Item[] {
       // REV-07 (a) (D-26, D-47): a personal or commute answer on a drive with an order in hand, outside CLS-03's detour home.
       const inHand = NOT_BUSINESS.includes(a.category) && !detour.has(hit) ? hand[hit]!.map((id) => orderById.get(id)!) : [];
       const rev07 = contradiction(a, inHand.map((o) => `order:${o.id}`),
-        `You said ${a.category.replaceAll('_', ' ')}, but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} in hand on this drive, which makes it business (D-26). Keep your answer?`,
+        `You said ${a.category.replaceAll('_', ' ')}, but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} with you on this drive, which makes it business. Is your answer still right? Until you confirm it, this drive stays out of the IRS log.`,
         { about: { kind: 'categories', value: a }, computed: old.value });
       const facts = rev07 === null ? [] : [ev('REV-07', 'an order in hand makes a drive business (D-26)'),
         ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];
@@ -759,10 +762,16 @@ export function classify(input: ClassifyInput): Item[] {
   });
   // CAN-07 (c): one item per open stop, on the stop and on every window trip (one key, design 0033 5.4).
   const canEvidence = new Map<number, Evidence[]>();
+  const ifPersonal = new Map<number, NonNullable<Stop['ifPersonal']>>();
   for (const [i, w] of unexplained) {
     const it = stopOf(i);
     const trips = `${w.trips.length} trip${w.trips.length === 1 ? '' : 's'}`;
     const kind = personal.get(i);
+    // REV-09: what the button "Personal stop" does. A drive with an answer of its own keeps it; "Cancelled order" on the drive into the stop goes with a new answer.
+    const turned = kind === 'long' || (w.long && !w.inHand) ? w.trips.filter((k) => !answered.has(k) || (k === i - 1 && cat.get(k)!.value === 'cancelled_order')) : [];
+    const lengths = turned.map((k) => tripOf(k).distance?.value ?? null);
+    ifPersonal.set(i, { drives: turned.length, meters: lengths.includes(null) ? null : lengths.reduce<number>((sum, m) => sum + m!, 0),
+      business: w.trips.every((k) => { const v = cat.get(k)!.value; return v !== 'unknown' && !NOT_BUSINESS.includes(v); }) });
     const venues = nearVenue(it.position.value).map((c) => c.store);
     const venueLine = venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : []; // CAN-01's candidates
     if (kind !== undefined) {
@@ -789,7 +798,7 @@ export function classify(input: ClassifyInput): Item[] {
     for (let j = i + 2; j < n && items[j]!.end - items[j]!.start < FLEX_SHORT_STOP_MS && !home[j] && !hasEv[j]; j += 2) {
       if (!stopOf(j).offerPoint) { run++; last = j; } // EVT-08 c: an offer point is no stop of the run
     }
-    if (run >= FLEX_MIN_STOPS) stopReview(i, 'FLX-02', `Is this a Flex block? A visit to the Flex station is followed by ${run} short stops.`, { start: it.start, end: items[last]!.end });
+    if (run >= FLEX_MIN_STOPS) stopReview(i, 'FLX-02', `Were you working an Amazon Flex block ${rangeIn({ start: it.start, end: items[last]!.end }, timeZone, it.start)}? You visited the Flex station, then made ${run} short stops.`, { start: it.start, end: items[last]!.end });
   });
 
   // CLS-13 (answered 2026-12-09, option a): an answer that matches no trip sends the drive trips its range overlaps to review;
@@ -830,7 +839,7 @@ export function classify(input: ClassifyInput): Item[] {
       const venue = picked.get(i);
       const pick = venue === undefined ? [] : [ev('VEN-06', `you picked "${venue.name}" (${venue.id === null ? 'a store from your DoorDash pickups' : `OpenStreetMap ${venue.id}`}) for this cancelled order`)];
       const evidence = [...it.evidence, ...(can ?? []), ...(tev ?? []), ...pick];
-      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, reviews: more ? [...it.reviews, ...more] : it.reviews };
+      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), reviews: more ? [...it.reviews, ...more] : it.reviews };
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }

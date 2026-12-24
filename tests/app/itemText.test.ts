@@ -1,7 +1,7 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, askedBy, askedOnRow, isSuggested, itemWhen } from '../../src/app/itemText';
+import { acceptText, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import type { Offer, StoredAnswer } from '../../src/worker/protocol';
 
 const TZ = 'America/New_York';
@@ -40,6 +40,10 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
   });
 });
 
+it('the button that removes an old answer says so in the words of its question (REV-09); elsewhere it names the answer', () => {
+  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13'].map(undoText)).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, null]);
+});
+
 describe('stored answers repeat their button (REV-05, REV-09)', () => {
   const range = { start: at('2026-03-03T19:02:00Z'), end: at('2026-03-03T19:20:00Z') };
   const text = (kind: StoredAnswer['kind'], value: object, more: Partial<StoredAnswer> = {}): string => answerText({ kind, key: 'k', value: { ...range, ...value }, day: null, ...more }, TZ, []);
@@ -47,7 +51,10 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     for (const rule of ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'LOC-04', 'LOC-07', 'CAN-07']) {
       expect(text('kept', { rule }), rule).not.toMatch(/[A-Z]{3}-\d\d|earlier question/);
     }
-    expect(text('kept', { rule: 'SEG-07' })).toBe('Leave as computed (stop during a drive): 03/03/2026, 14:02 to 03/03/2026, 14:20');
+    expect(text('kept', { rule: 'SEG-07' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
+    expect(text('kept', { rule: 'SEG-07', noStop: true })).toContain('No, it was one drive: ');
+    expect(text('kept', { rule: 'SEG-08' })).toContain('Leave as computed (stop on a round trip): ');
+    expect(text('drives', { answer: 'taxi' })).toBe('Drive 03/03/2026, 14:02 to 03/03/2026, 14:20: Taxi or ride-share (no miles)');
   });
   it('names the chosen file, the home and the odometer answer as their buttons do', () => {
     expect(text('stretches', { fileId: 'f' }, { file: 'Timeline.json, imported 2026-04-01' })).toContain('Timeline.json, imported 2026-04-01');

@@ -99,7 +99,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(can05.offers).toHaveLength(1);
     // FLX-02: the suggested mark is the approve; "No, not a Flex block" is kept and never approve.
     const flx = by('FLX-02');
-    expect(flx.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, a Flex block', 'flexMarks'], ['No, not a Flex block', 'kept']]);
+    expect(flx.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, mark this block (its drives count as business)', 'flexMarks'], ['No, not a Flex block', 'kept']]);
     expect(flx.approve).toBe(flx.offers[0]);
 
     // D-52: no answer defined, so nothing to tap and nothing to approve.
@@ -116,12 +116,12 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(loc.offers.map((o) => o.kind)).toEqual(['labels', 'notHome']);
   });
 
-  it('REV-05, REV-06: a SEG-07 item offers "Leave as computed" and "No stop here"; the approve is the first (design 0048)', () => {
+  it('REV-05, REV-06: a SEG-07 item offers the stop and "one drive"; the approve is the first (design 0048)', () => {
     const position = { lat: 41, lng: -91 };
     writeSynthetic([{ rule: 'SEG-07', question: 'stop?', key: { start: at(5, 20), end: at(5, 30), position } }]);
     const item = readQueue(vault, work).items.find((i) => i.rule === 'SEG-07')!;
     const value = { rule: 'SEG-07', start: at(5, 20), end: at(5, 30), position };
-    expect(item.offers.map((o) => [o.label, o.kind])).toEqual([['Leave as computed', 'kept'], ['No stop here', 'kept']]);
+    expect(item.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, keep the stop', 'kept'], ['No, it was one drive', 'kept']]);
     expect(item.offers[1]!.value).toEqual({ ...value, noStop: true });
     expect(item.approve).toBe(item.offers[0]);
     expect(item.approve!.value).toEqual(value);
@@ -136,6 +136,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const item = readQueue(vault, work).items.find((i) => i.question === 'differ')!;
     expect(item.undo.map((u) => [u.kind, u.value])).toEqual([['drives', mine]]);
     expect(item.offers.map((o) => o.value)).toEqual([{ ...mine, answer: 'taxi' }, { ...mine, answer: 'other' }]);
+    expect(item.offers.map((o) => o.label)).toEqual(['This one: it was a taxi or ride-share (no miles)', 'This one: it was another vehicle, or on foot (no miles)']);
     expect(item.approve).toBeNull();
   });
 

@@ -50,7 +50,7 @@ describe('CAN-07 in the queue', () => {
     expect(mine).toHaveLength(1);
     expect(mine[0]!.seq).toBe(2);
     expect(mine[0]!.approve).toBeNull();
-    expect(mine[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Cancelled order', 'categories'], ['Refueling', 'gas'], ['Waiting for the next order', 'kept'], ['Personal stop', 'kept']]);
+    expect(mine[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Cancelled order (business)', 'categories'], ['Refueling (business)', 'gas'], ['Waiting for the next order (business)', 'kept'], ['Personal stop', 'kept']]);
     expect(mine[0]!.offers[0]!.value).toEqual(cancelled);
     expect(mine[0]!.offers[1]!.value).toEqual(gas);
     expect(mine[0]!.noAnswer).toBeNull();

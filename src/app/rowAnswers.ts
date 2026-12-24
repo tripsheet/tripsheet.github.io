@@ -1,4 +1,5 @@
 // Which controls of a day-view row a review item already covers (design 0045; REV-05, CLS-13, VEH-03).
+import { CANCELLED_ORDER, WAITING } from '../core/answer-words';
 
 /** The per-trip control (category or vehicle) hides what a review item on the same row already offers: its buttons and its Undo of the same key. */
 export function controlHidden(
@@ -33,7 +34,7 @@ export const undoHidden = (rowItems: readonly { undo: readonly { kind: string; k
  */
 export function stopAnswerText(a: { kind: string; value: unknown }, personal: 'short' | 'long' | null): string {
   if (a.kind === 'gas') return GAS_ANSWER;
-  if (a.kind === 'categories') return 'Cancelled order';
-  if ((a.value as { waiting?: boolean }).waiting === true) return 'Waiting for the next order: ignored in the IRS log';
+  if (a.kind === 'categories') return CANCELLED_ORDER;
+  if ((a.value as { waiting?: boolean }).waiting === true) return `${WAITING}: ignored in the IRS log`;
   return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? 'Personal stop: ignored in the IRS log' : 'Personal stop: saved, but the question above stays open';
 }

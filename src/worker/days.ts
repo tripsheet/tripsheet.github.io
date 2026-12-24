@@ -5,7 +5,8 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
-import { haversineMeters, type LatLng } from '../core/geo';
+import { CANCELLED_ORDER, REFUELING, WAITING } from '../core/answer-words';
+import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
 import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
@@ -234,7 +235,7 @@ export function flexOffers(r: Review, marked: readonly { key: string }[]): Offer
       { label: `There is no Flex here at all, remove the existing ${one ? 'one' : 'ones'}`, kind: 'kept', value, remove },
     ];
   }
-  return [{ label: 'Yes, a Flex block', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
+  return [{ label: 'Yes, mark this block (its drives count as business)', kind: 'flexMarks', value: range }, { label: 'No, not a Flex block', kind: 'kept', value }];
 }
 
 /** FLX-02 (D-106): the question when blocks of other ranges are already marked in the suggested range; it names every range. */
@@ -373,6 +374,13 @@ export function stopFinder(items: readonly Item[]): (kind: string, value: Record
   };
 }
 
+/** CAN-07 (d), REV-09: what "Personal stop" does to the drives around it, as the run worked it out. */
+function personalEffect({ ifPersonal: p }: Stop): string {
+  if (p === undefined) return '';
+  if (p.drives === 0) return p.business ? ' (the drives stay business)' : ' (no drive changes)';
+  return ` (${p.drives} ${p.drives === 1 ? 'drive' : 'drives'}${p.meters === null ? '' : `, ${distanceText(p.meters)}`}, ${p.drives === 1 ? 'becomes' : 'become'} personal)`;
+}
+
 /**
  * CAN-07 (d), REV-05 (design 0050, Q2 b, Q4 a): the four one-tap answers of an unexplained stop, in this order: "Cancelled order" (CLS-13 on the
  * trip into the stop), "Refueling" (LOC-04 d; no Google place id is known here), "Waiting for the next order" and "Personal stop" (REV-08 `kept`
@@ -382,10 +390,10 @@ export function stopOffers(stop: Stop, into: Trip): Offer[] {
   const key = { start: stop.start, end: stop.end };
   const position = stop.position.value;
   return [
-    { label: 'Cancelled order', kind: 'categories', value: { start: into.start, end: into.end, category: 'cancelled_order' } },
-    { label: 'Refueling', kind: 'gas', value: { ...key, position, placeId: null } },
-    { label: 'Waiting for the next order', kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
-    { label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+    { label: CANCELLED_ORDER, kind: 'categories', value: { start: into.start, end: into.end, category: 'cancelled_order' } },
+    { label: REFUELING, kind: 'gas', value: { ...key, position, placeId: null } },
+    { label: WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
+    { label: `Personal stop${personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
   ];
 }
 

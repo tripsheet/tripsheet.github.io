@@ -29,7 +29,8 @@ export interface GasStop {
 }
 /** An OpenStreetMap `amenity=fuel` element: `id` as `node/123`; `name` is untrusted text. */
 export interface Fuel { id: string; name: string | null; position: LatLng }
-export interface GasSuggestion { confidence: number; evidence: Evidence[] }
+/** `station`: the nearest OpenStreetMap station's name (untrusted text), null when it has none or only a learned station matches; absent when only a payment suggests it. */
+export interface GasSuggestion { confidence: number; evidence: Evidence[]; station?: string | null }
 
 /**
  * LOC-04 (b): the stops that are not home, last 3 to 15 min (to 30 min with a fuel payment, LOC-07) and have no order event inside
@@ -76,7 +77,7 @@ export function suggestGas(stop: Pick<GasStop, 'position' | 'placeId' | 'paid' |
     evidence.push({ rule: 'LOC-04', note: `OpenStreetMap has a gas station ${distanceText(near.meters)} away${near.fuel.name === null ? '' : `, "${near.fuel.name}"`} (${near.fuel.id}, amenity=fuel; confidence ${FUEL_CONFIDENCE})` });
   }
   if (stop.paid) { confidence = Math.max(confidence, stop.paid.confidence); evidence.push(...stop.paid.evidence); }
-  return evidence.length === 0 ? null : { confidence, evidence };
+  return evidence.length === 0 ? null : { confidence, evidence, ...(at !== null || near !== null ? { station: near?.fuel.name ?? null } : {}) };
 }
 
 /**

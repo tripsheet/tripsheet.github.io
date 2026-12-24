@@ -44,8 +44,8 @@ describe('undoHidden (REV-05, design 0066)', () => {
 describe('stopAnswerText (CAN-07, design 0050)', () => {
   it('names each answer; a personal answer says what it did', () => {
     expect(stopAnswerText({ kind: 'gas', value: {} }, null)).toBe('Gas station (refueling)');
-    expect(stopAnswerText({ kind: 'categories', value: { category: 'cancelled_order' } }, null)).toBe('Cancelled order');
-    expect(stopAnswerText({ kind: 'kept', value: { waiting: true } }, 'short')).toBe('Waiting for the next order: ignored in the IRS log');
+    expect(stopAnswerText({ kind: 'categories', value: { category: 'cancelled_order' } }, null)).toBe('Cancelled order (business)');
+    expect(stopAnswerText({ kind: 'kept', value: { waiting: true } }, 'short')).toBe('Waiting for the next order (business): ignored in the IRS log');
     expect(stopAnswerText({ kind: 'kept', value: {} }, 'short')).toBe('Personal stop: ignored in the IRS log');
     expect(stopAnswerText({ kind: 'kept', value: {} }, 'long')).toBe('Personal stop: dash split here');
   });

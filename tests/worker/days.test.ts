@@ -302,7 +302,7 @@ describe('day view requests (STO-03, worker glue)', () => {
     // REV-05 (design 0045): the day view reads the station row's answers from the queue.
     const queued = readQueue(vault, work).items.filter((i) => i.day === idx.days[0]!.key && i.seq !== null);
     expect(queued.map((i) => [i.rule, i.seq])).toEqual([['FLX-02', 2]]);
-    expect(queued[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, a Flex block', 'flexMarks'], ['No, not a Flex block', 'kept']]);
+    expect(queued[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, mark this block (its drives count as business)', 'flexMarks'], ['No, not a Flex block', 'kept']]);
     expect(queued[0]!.noAnswer).toBeNull();
     const d2 = readWorkDay(vault, work, { computedAt: idx.computedAt, first: idx.days[1]!.first, last: idx.days[1]!.last })!;
     expect(d2.marks.map((m) => m.key)).toEqual([`${at(6, 9)}/${at(6, 10)}`]);
@@ -545,7 +545,13 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
   it('main path: the stop row gets the four answers in order and each stored answer that matches it', () => {
     const rows = stopAnswerRows([kept({ waiting: true })], items, 10, TZ);
     expect(Object.keys(rows)).toEqual(['12']);
-    expect(rows[12]!.offers.map((o) => o.label)).toEqual(['Cancelled order', 'Refueling', 'Waiting for the next order', 'Personal stop']);
+    expect(rows[12]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (business)', 'Waiting for the next order (business)', 'Personal stop']);
+    // REV-09: "Personal stop" says what the run worked out it would do.
+    const says = (ifPersonal: NonNullable<Stop['ifPersonal']>) => stopOffers({ ...(items[2] as Stop), ifPersonal }, items[1] as Trip)[3]!.label;
+    expect(says({ drives: 2, meters: 8046.72, business: true })).toBe('Personal stop (2 drives, 5.00 mi, become personal)');
+    expect(says({ drives: 1, meters: null, business: true })).toBe('Personal stop (1 drive, becomes personal)');
+    expect(says({ drives: 0, meters: 0, business: true })).toBe('Personal stop (the drives stay business)');
+    expect(says({ drives: 0, meters: 0, business: false })).toBe('Personal stop (no drive changes)');
     expect(rows[12]!.offers.map((o) => o.kind)).toEqual(['categories', 'gas', 'kept', 'kept']);
     expect(rows[12]!.offers[2]!.value).toMatchObject({ rule: 'CAN-07', waiting: true });
     expect(rows[12]!.answers).toEqual([{ ...kept({ waiting: true }), day: '2026-01-05' }]);

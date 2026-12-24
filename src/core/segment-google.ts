@@ -1,6 +1,7 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
+import { rangeIn, timeIn } from './time';
 import type { MoveResult, DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
@@ -57,9 +58,15 @@ const REVIEW_CONFIDENCE = 0.5;
 const POSITION_CONFIDENCE = 0.7;
 
 /** SEG-12 (D-96, issue #376): asked about a drive with no answer that overlaps one answered taxi or other where the camera recorded nothing. */
-export const BESIDE_TAXI_QUESTION = 'Google shows this drive at the same time as one you answered as a taxi or another vehicle. Was this your car, a taxi, or another vehicle?';
+/** SEG-12, REV-09: the question about a Google drive with no answer; `why` says what makes the app ask. */
+export const driveQuestion = (drive: TimeRange, why: string, timeZone: string): string => `Google shows a drive ${rangeIn(drive, timeZone, drive.start)}, but ${why}. How did you travel?`;
+export const WHY_EDGE = 'the camera has no record for part of it';
+export const WHY_STANDING = 'the camera saw your car standing';
+export const WHY_SILENCE = 'the camera was off and your car did not move';
 
 export interface GoogleCtx {
+  /** The user's time zone, for the times in questions (REV-09). */
+  timeZone: string;
   facts: TimelineFacts;
   events: readonly OrderEvent[];
   eventTimes: readonly number[];
@@ -102,6 +109,8 @@ export interface RangeSpec {
   disputed?: ReadonlySet<number>;
   /** SEG-12 (D-96, issue #376): activities (by index) with no answer that share time outside the camera's record with a drive answered taxi or other: the drive waits. */
   besideTaxi?: ReadonlySet<number>;
+  /** REV-09: what makes the app ask about a waiting drive (by activity index), in the question's words; WHY_EDGE when absent. */
+  why?: (idx: number) => string;
   /** SEG-05, SEG-12 c: activities (by index) the user answered about; their trips are never absorbed. */
   kept?: ReadonlySet<number>;
   /** SEG-12 b, c (issue #344): drives (by index) that are not built in this range: the car stood by the camera's fixes and the user has not said they happened. */
@@ -723,7 +732,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     }
     const trip = withAnswer(tripOf(c, p.start, p.end), c);
     if (c.lost) trip.reviews.push({ rule: 'SEG-06', question: 'The driver seems to have moved here, but there is no trip. Is this drive real?', key: { start: p.start, end: p.end } });
-    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: spec.besideTaxi?.has(c.idx) ? BESIDE_TAXI_QUESTION : 'Was this your car with the camera off, a taxi, or another vehicle?', key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
+    if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: driveQuestion(facts.activities[c.idx]!, spec.why?.(c.idx) ?? WHY_EDGE, ctx.timeZone), key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
       if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting) {
@@ -1007,6 +1016,6 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
     const mins = Math.round((b.end - b.start) / MINUTE_MS);
     stop.evidence = [ev('SEG-07', `a stay of ${mins} min at the known place ${b.place.id} inside a Google drive, at the mean position of ${run.length} waypoint(s)${b.gap ? '; its start or end was placed in a gap with no points, at 25 mph over the straight line to the nearest point' : ''}`)];
   }
-  stop.reviews.push({ rule: 'SEG-07', question: 'The car seems to have stopped during this drive. Was there a stop?', key: { start: stop.start, end: stop.end, position: mean } });
+  stop.reviews.push({ rule: 'SEG-07', question: `The car stood still from ${timeIn(stop.start, ctx.timeZone, stop.start)} to ${timeIn(stop.end, ctx.timeZone, stop.start)} during this drive. Did you stop there?`, key: { start: stop.start, end: stop.end, position: mean } });
   return splitTrip(items, i, stop);
 }

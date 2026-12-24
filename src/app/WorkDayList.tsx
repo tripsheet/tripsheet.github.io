@@ -183,7 +183,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 </p>
               );
             }) : null}
-            {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Not my car?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
+            {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Which car was this?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
             {/* DIST-09 (design 0004): the accepted road distance with Undo, or the button when no item on the row carries it. */}
             {it.kind === 'trip' && detail.roadRows[seq]?.answer ? (
               <p className="reviewitem">{describe(detail.roadRows[seq].answer, timeZone, vehicles)}{pendingNote(detail.roadRows[seq].answer)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(detail.roadRows[seq]!.answer!)}>Undo</button></p>
@@ -200,7 +200,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
               <div className="vehicleanswer">
                 {detail.stopAnswerRows[seq].answers.filter((a) => !onItem(a)).map((a) => (
-                  <p key={`${a.kind}/${a.key}`}>{stopAnswerText(a, it.personal)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+                  <p key={`${a.kind}/${a.key}`}>{(a.pending ? buttonWords(detail.stopAnswerRows[seq]!.offers, a) : null) ?? stopAnswerText(a, it.personal)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
                 {detail.stopAnswerRows[seq].answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
                 {rowItems.some((q) => q.rule === 'CAN-07') || detail.stopAnswerRows[seq].places === null ? null : (
