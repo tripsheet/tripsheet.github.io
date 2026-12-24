@@ -319,7 +319,7 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     expect(cut!.shows).toEqual([{ fileId: 'c', drives: { count: 0, meters: 0, untyped: 0 } }, { fileId: 'a', drives: { count: 1, meters: 18_000, untyped: 0 } }]);
   });
 
-  it('issue #435: a drive never shows less than its straight line, a movement of no type is named, a file with no record there says so', () => {
+  it('issue #435: a drive never shows less than its straight line, a movement of no type is named, a file with no record there is not offered', () => {
     const short = drive('08:10', '08:20', 10, 10.1, 500);
     const untyped = { ...drive('08:30', '08:40', 10.1, 10.2, 11_000), activity: { ...drive('08:30', '08:40', 10.1, 10.2, 11_000).activity, topCandidate: {} } };
     const [s] = mergeTimelines([fileOf('a', vis('08:00', '09:00', 11)), fileOf('b', vis('08:00', '08:10', 10), short, vis('08:20', '08:30', 10.1), untyped, vis('08:40', '09:00', 10.2))], NO_CHECK, []).stretches;
@@ -328,7 +328,7 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     // A later conflict takes 08:30-09:00, so the first stretch is narrowed to a half hour in which o2 has no record.
     const m = mergeTimelines([fileOf('o1', vis('08:00', '08:30', 10)), fileOf('o2', vis('08:30', '09:00', 10)), fileOf('n1', vis('08:00', '09:00', 11)), fileOf('n2', vis('08:30', '09:00', 12))], NO_CHECK, []);
     expect(m.stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:30') });
-    expect(m.stretches[0]!.shows!.find((x) => x.fileId === 'o2')!.drives).toBeNull();
+    expect(m.stretches[0]!.shows!.map((x) => x.fileId)).toEqual(['n1', 'o1']);
   });
 
   it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {
