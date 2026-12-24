@@ -14,14 +14,14 @@ function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x) {
   tl.items = edit(tl.items);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
   const blocks = flexBlocks(tl.items, []);
-  const breaks = personalBreaks({ items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
+  const splits = personalBreaks({ items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
     sessions: buildSessions(input.orders, tl.items, input.places, blocks) });
-  const sessions = buildSessions(input.orders, tl.items, input.places, blocks, breaks);
+  const sessions = buildSessions(input.orders, tl.items, input.places, blocks, splits.breaks);
   const ci: ClassifyInput = { timeZone: 'UTC', items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers,
-    info: [], offers: [], kept: input.keptAnswers, breaks, points: { facts: input.facts, periods: input.periods } };
+    info: [], offers: [], kept: input.keptAnswers, splits, points: { facts: input.facts, periods: input.periods } };
   const items = classify(ci);
   expect(checkTimeline(items)).toEqual([]); // SEG-01: no stop or trip added, removed or moved
-  return { items, sessions, breaks, built: tl.items };
+  return { items, sessions, breaks: splits.breaks, built: tl.items };
 }
 const stops = (items: readonly Item[]) => items.filter((i): i is Stop => i.kind === 'stop');
 const drives = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip' && i.mode === 'drive');
