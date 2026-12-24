@@ -434,7 +434,7 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
 }
 
 /**
- * DIST-09 (design 0004): each drive trip that offers Road distance (a plan is stored) or follows an answer, keyed by seq.
+ * DIST-09 (design 0004): each drive trip that offers the road check (a plan is stored) or follows an answer, keyed by seq.
  * A trip with a road or a kept distance (design 0072) follows the stored answer that overlaps it with the nearest start (the one the pipeline applied).
  * A trip with a plan shows an answer under its own times only while it waits (STO-16): an applied one there is stale, and its item shows it.
  */

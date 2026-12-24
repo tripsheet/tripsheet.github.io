@@ -70,6 +70,7 @@ D is the final distance, so the text is made at the end of `measureTrip`. Today 
 | DIST-04 | distance.ts:434 | "REJECTED, so the app used HOW instead, but NOTE". REJECTED, HOW and NOTE are today's strings; the first letter of REJECTED is lower case unless it is "Google" |
 | DIST-06, no activity | distance.ts:124 (from :137, :265) | "its route is unknown, so the distance is a straight line between the stops" |
 | DIST-06, with activities, or raw points measured it | same | "part of its route is unknown, and that part is measured through Timeline points or along straight lines" |
+| DIST-06, part of an untyped movement | same | "the app does not know exactly when or where it began or ended, so the distance is a share of Google's distance for a longer movement" |
 | DIST-06, silence | segment.ts:1399 | "the dashcam recorded nothing while the car moved, so the route is unknown" |
 | DIST-07 | distance.ts:250 | "the dashcam is missing for N min of it, and that part is measured through Timeline points or along straight lines" |
 | DIST-08 | distance.ts:293 | "it averages under 2 mph, so the distance is probably too short" |
@@ -85,12 +86,12 @@ run keeps the item, but DIST-07 then measures the trip and would add none, so dr
 | Button | "Check by road" (was "Road distance"); "Check by road again" on a stale item |
 | Result, trip with a distance item | "Use the road distance (R)", "Keep D" |
 | Result, no distance item | "Use the road distance (R)", "Close, change nothing" (stores nothing) |
-| Check failed, on an item | the reason, then "This question stays open, and the drive stays out of the IRS log." |
+| Check failed, on an item | the reason, then (unless an answer waits, or the data changed) "This question stays open, and the drive stays out of the IRS log." |
 | No check possible | "The app cannot check this drive by road, so this question stays open and the drive stays out of the IRS log." |
 | Waiting | "Your answer: Keep D (not applied yet)" or "Your answer: Use the road distance (R) (not applied yet)", Undo |
 | Applied, on the row | "Keep D (the road check gave R): times" or "Use the road distance (R): times", Undo |
 | Evidence (DIST-09) | "kept by you after a road check: D by RULES; the road distance was R (+x%)", then today's OSRM line |
-| Stale | "This drive changed, so the distance you kept (D) no longer fits. The app uses D2 now."; no drive: "No drive of your car is at this time now, so the distance you kept (D) is not used." Button: "Remove the old answer" |
+| Stale | "This drive changed, so the distance you kept (D) no longer fits. The app uses D2 now."; same D, other times or stops: "The times or stops of this drive changed after you kept its distance (D), so the app asks again."; no drive: "No drive of your car is at this time now, so the distance you kept (D) is not used." Button: "Remove the old answer" |
 | Dashcam now covers it | "the distance you kept earlier is not used: the dashcam covers this trip" |
 
 The two button texts live in core/answer-words.ts; `waitingText` uses them alone, `describe` adds the times. The row hides its line when an item shows the answer (`onItem`). After a save the panel goes back to its button; today the success path leaves "Saving..." in place.

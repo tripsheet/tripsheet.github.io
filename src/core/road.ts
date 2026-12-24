@@ -342,7 +342,9 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       .sort((x, y) => Math.abs(items[x]!.start - a.start) - Math.abs(items[y]!.start - a.start));
     const old = a.keep ? `the distance you kept (${distanceText(a.replaced.meters)})` : `the road distance you accepted (${distanceText(a.meters)})`;
     const stale = (question: string): Review => ({ rule: 'DIST-09', question, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } });
-    const changed = (i: number): Review => { const d = (out[i] as Trip).distance; return stale(`This drive changed, so ${old} no longer fits. ${d === null ? 'The app has no distance for it now' : `The app uses ${distanceText(d.value)} now`}.`); };
+    const changed = (i: number): Review => { const d = (out[i] as Trip).distance;
+      if (a.keep && d !== null && distanceText(d.value) === distanceText(a.replaced.meters)) return stale(`The times or stops of this drive changed after you kept its distance (${distanceText(d.value)}), so the app asks again.`);
+      return stale(`This drive changed, so ${old} no longer fits. ${d === null ? 'The app has no distance for it now' : `The app uses ${distanceText(d.value)} now`}.`); };
     const hit = fitting[0];
     if (hit !== undefined) {
       taken.add(hit);

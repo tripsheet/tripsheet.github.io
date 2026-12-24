@@ -6,7 +6,7 @@ import { clearDrive } from '../../src/core/report';
 import type { Item } from '../../src/core/segment';
 import { addRawSource, answerKey, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
-import { readItems, readWorkDays } from '../../src/worker/days';
+import { readItems, readWorkDays, roadRows } from '../../src/worker/days';
 import { readReport } from '../../src/worker/report';
 import { MSG_CHANGED, type Offer } from '../../src/worker/protocol';
 import { applyAnswer as save, readQueue } from '../../src/worker/queue';
@@ -184,6 +184,19 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('CLS-13')).toMatchObject({ offers: [], noAnswer: null }); // Undo only
     expect(by('CLS-13').undo).toHaveLength(1);
     for (const rule of ['FLX-03', 'SEG-08', 'CLS-07', 'SEG-03', 'SEG-09']) expect(by(rule).noAnswer, rule).toBeNull();
+  });
+
+  it('DIST-09, STO-16 (design 0072): a waiting road answer shows on every distance item of its drive, and on the row of one with only SEG-03', () => {
+    const items = synthetic();
+    items[1] = trip(at(5, 8), at(5, 9), { rules: ['DIST-04', 'DIST-08', 'CLS-06'] });
+    items[9] = trip(at(5, 12), at(5, 13), { rules: ['SEG-03'] });
+    for (const [start, end] of [[at(5, 8), at(5, 9)], [at(5, 12), at(5, 13)]] as const) putAnswer(vault, 'roads', { start, end, from: { lat: 41, lng: -91 }, to: { lat: 41, lng: -91 }, gaps: [], meters: 5000,
+      replaced: { meters: 4000, rules: [] }, cacheKey: 'a'.repeat(64), fetchedAt: 0, confidence: 1, sent: 2, ignored: 0 });
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map(), new Map([[1, {} as RoadPlan], [9, {} as RoadPlan]]));
+    const on = (seq: number) => readQueue(vault, work).items.filter((i) => i.seq === seq).map((i) => [i.rule, i.answered?.kind ?? null]);
+    expect(on(1)).toEqual([['CLS-06', null], ['DIST-04', 'roads'], ['DIST-08', 'roads']]);
+    expect(on(9)).toEqual([['SEG-03', null]]);
+    expect(roadRows(readAnswers(vault, ['roads']), items, 0, [1, 9], 'UTC', new Set())[9]).toMatchObject({ plan: true, answer: { kind: 'roads', value: { start: at(5, 12) } } });
   });
 
   it('items know their work day; weekly open counts add up to the open items', async () => {

@@ -128,6 +128,7 @@ export const unsure = (reason: string, meters: number | null): string =>
 export const SILENCE_REASON = 'the dashcam recorded nothing while the car moved, so the route is unknown';
 /** DIST-06: why the length of a route-unknown drive is doubted. */
 const unknownReason = (d: Distance): string => (d.source === 'line' ? 'its route is unknown, so the distance is a straight line between the stops'
+  : d.source === 'activity' ? "the app does not know exactly when or where it began or ended, so the distance is a share of Google's distance for a longer movement"
   : 'part of its route is unknown, and that part is measured through Timeline points or along straight lines');
 
 /** DIST-10, then DIST-01 to DIST-08 written into the trip (a drive only); a review caps its confidence at 0.5. */
@@ -386,7 +387,7 @@ function fromActivities(
   if (!trusted) {
     rejected = legs.some(({ m }) => m.meters === null)
       ? `Google gave no distance for ${part}`
-      : `Google's activity for ${part} reaches past the drive, so its distance is not this drive's alone`;
+      : `Google's distance for ${part} also covers time outside it`;
     // DIST-04: no Google distance counts as a substitution; the trip takes the padded waypoint path.
     value = Math.max(padded, line); source = 'points'; substituted = true; ratioChecked = true;
     evidence.push(ev('DIST-04', `no usable Google distance for this trip; waypoint path padded with its stops, ${distanceText(padded)}`));

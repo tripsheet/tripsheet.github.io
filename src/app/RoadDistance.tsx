@@ -10,9 +10,13 @@ import { roadButtons, roadLines, STAYS_OPEN } from './roadText';
 
 type Phase = { kind: 'idle' } | { kind: 'working'; text: string } | { kind: 'failed'; text: string } | { kind: 'shown'; plan: RoadPlan; result: Extract<RoadResult, { ok: true }> };
 
-export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, asked = false, again = false }: {
+const RELOAD = 'The data changed; reload the day.';
+
+export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, asked = false, waiting = false, again = false }: {
   /** Design 0072: the button sits on an item that asks about the distance, so the result offers to keep the current one. */
   asked?: boolean;
+  /** An answer saved for that item waits to be applied, so a failed check does not leave the question open. */
+  waiting?: boolean;
   /** Design 0004, 5.6: on a stale answer's item the button reads "Check by road again". */
   again?: boolean;
   computedAt: number; seq: number; busy: boolean;
@@ -27,7 +31,7 @@ export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, asked
     setPhase({ kind: 'working', text: 'Asking the routing service...' });
     onRoutes(seq, null);
     let plan: RoadPlan | null;
-    try { plan = await getRoadPlan(computedAt, seq); } catch (e) { setPhase({ kind: 'failed', text: e instanceof Error && e.message !== MSG_CHANGED ? e.message : 'The data changed; reload the day.' }); return; }
+    try { plan = await getRoadPlan(computedAt, seq); } catch (e) { setPhase({ kind: 'failed', text: e instanceof Error && e.message !== MSG_CHANGED ? e.message : RELOAD }); return; }
     if (plan === null) { setPhase({ kind: 'failed', text: 'The app cannot check this drive by road now.' }); return; }
     if (plan.path === null) { setPhase({ kind: 'failed', text: 'Too many gaps to route in one request. Nothing was sent.' }); return; }
     const res = await services.request({ service: ROAD_SERVICE, path: plan.path, valid: validMatch(plan), onWait: () => setPhase({ kind: 'working', text: 'Waiting for the routing service (one request per second)...' }) });
@@ -45,7 +49,7 @@ export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, asked
     setPhase({ kind: 'working', text: 'Saving...' });
     acceptRoad(computedAt, seq, keep).then(() => { setPhase({ kind: 'idle' }); onRoutes(seq, null); onChanged(null); }, (e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
-      setPhase({ kind: 'failed', text: msg === MSG_CHANGED ? 'The data changed; reload the day.' : msg });
+      setPhase({ kind: 'failed', text: msg === MSG_CHANGED ? RELOAD : msg });
       onChanged(null);
     });
   };
@@ -57,7 +61,7 @@ export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, asked
           <small>Sends this trip's recorded points to the OSRM demo server.</small>
         </p>
       ) : null}
-      {phase.kind === 'working' || phase.kind === 'failed' ? <p className={phase.kind === 'failed' ? 'err' : ''}>{phase.text}{phase.kind === 'failed' && asked ? ` ${STAYS_OPEN}` : ''}</p> : null}
+      {phase.kind === 'working' || phase.kind === 'failed' ? <p className={phase.kind === 'failed' ? 'err' : ''}>{phase.text}{phase.kind === 'failed' && asked && !waiting && phase.text !== RELOAD ? ` ${STAYS_OPEN}` : ''}</p> : null}
       {phase.kind === 'shown' ? (
         <>
           <ul>{roadLines(phase.plan, phase.result).map((t, k) => <li key={k}>{t}</li>)}</ul>

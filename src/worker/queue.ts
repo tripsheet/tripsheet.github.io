@@ -49,7 +49,7 @@ export interface QueueInput {
   vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[];
   /** STO-13 (i): the history cutoff K in epoch ms while the setting is present; an item whose work day ends before it is hidden. */
   historyFrom?: number;
-  /** DIST-09: the seqs of the trips that offer Road distance (a plan is stored). */
+  /** DIST-09: the seqs of the trips that offer the road check (a plan is stored). */
   roads?: ReadonlySet<number>;
   /** STO-16: the answer rows the working DB's run read; without it every answer reads as applied. */
   applied?: AppliedSet;
@@ -406,7 +406,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
     const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input) : [];
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
-    // DIST-09, D-32: the distance items of a trip that offers Road distance, and a stale answer's item, carry the button.
+    // DIST-09, D-32: the distance items of a trip that offers the road check, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && asksDistance(r) ? seq : null;
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.

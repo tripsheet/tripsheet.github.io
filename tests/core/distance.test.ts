@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fix } from '../../src/core/dashcam';
-import { droppedIn, measureTrip, type DistCtx } from '../../src/core/distance';
+import { droppedIn, measureInto, measureTrip, type DistCtx } from '../../src/core/distance';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
 import { activityMeters, googleMeters, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
@@ -119,6 +119,7 @@ describe('DIST-02: the round-trip displacement bug', () => {
     expectDistance(t, 50, 'activity', 0.5);
     expect(t.distance!.evidence.map((e) => e.rule)).not.toContain('DIST-02');
     expect(rules(t)).toEqual(['DIST-08']);
+    expect(t.reviews[0]!.question).toContain('The app is not sure how long this drive was: it averages under 2 mph, so the distance is probably too short. It uses ');
   });
 });
 
@@ -374,6 +375,7 @@ describe('DIST-07: the dashcam distance', () => {
     const t = drive('DIST-07-partly-covered', 'a 6 min');
     expectDistance(t, 6100, 'track_gaps', 0.5);
     expect(rules(t)).toEqual(['DIST-07']);
+    expect(t.reviews[0]!.question).toContain('The app is not sure how long this drive was: the dashcam is missing for 6 min of it, and that part is measured through Timeline points or along straight lines. It uses ');
     expect(t.reviews[0]!.question).toContain('missing for 6 min');
     expect(t.confidence).toBeLessThanOrEqual(0.5);
   });
@@ -381,6 +383,7 @@ describe('DIST-07: the dashcam distance', () => {
     const big = drive('DIST-07-google-stretch', 'a 4 km');
     expectDistance(big, 4000, 'points', 0.8);
     expect(rules(big)).toEqual(['SEG-13']);
+    expect(big.reviews[0]!.question).toContain('The app is not sure how long this drive was: the dashcam recorded nothing during it, so the distance comes from Timeline points. It uses ');
     const small = drive('DIST-07-google-stretch', 'a 2 km');
     expectDistance(small, 2000, 'points', 0.8);
     expect(small.reviews).toEqual([]);
@@ -466,6 +469,10 @@ describe('SEG-05 carry in the distance', () => {
     const { distance } = measureTrip(carried, items[0] as Stop, items[2] as Stop, ctx);
     expect(distance.value).toBeCloseTo(3800, 0);
     expect(distance.evidence.some((e) => e.rule === 'SEG-05' && e.note.includes('0.31 mi'))).toBe(true);
+    // Design 0072: the question names the distance with the carried meters in it, and says when it is a share of Google's.
+    const asks = { ...carried, estimated: true, reviews: [] } as unknown as WTrip;
+    measureInto(asks, items[0] as Stop, items[2] as Stop, ctx);
+    expect(asks.reviews.map((r) => r.question)).toEqual(["The app is not sure how long this drive was: the app does not know exactly when or where it began or ended, so the distance is a share of Google's distance for a longer movement. It uses 2.36 mi. Until this is settled the drive stays out of the IRS log."]);
   });
 });
 

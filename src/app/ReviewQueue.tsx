@@ -110,7 +110,7 @@ export function ReviewQueue() {
                 <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o, ...(o.also ?? [])], o.remove ?? [])} onRemove={(u) => run(...undoRequest(u))}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
                   {/* DIST-09, D-32: the "Check by road" button inside the trip's distance items (and "Check by road again" on a stale answer's). */}
-                  {i.road !== null ? <RoadDistance computedAt={queue.computedAt} seq={i.road} asked again={i.rule === 'DIST-09'} busy={busy} onRoutes={() => {}} onChanged={(notice) => { if (notice !== null) setError(notice); reload(); }} /> : null}
+                  {i.road !== null ? <RoadDistance computedAt={queue.computedAt} seq={i.road} asked waiting={i.answered !== null} again={i.rule === 'DIST-09'} busy={busy} onRoutes={() => {}} onChanged={(notice) => { if (notice !== null) setError(notice); reload(); }} /> : null}
                   {i.place !== null && i.day !== null && i.seq !== null ? <a href={`#days/${encodeURIComponent(i.day)}/${i.seq}/place`}>Place {i.place} on the map</a> : null}
                   {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
                 </ItemAnswers>

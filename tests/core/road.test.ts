@@ -237,6 +237,8 @@ describe('DIST-09 "Keep D" after a road check (D-107 (7), design 0072)', () => {
       expect(got.reviews.at(-1)).toMatchObject({ rule: 'DIST-09', question: 'This drive changed, so the distance you kept (4.97 mi) no longer fits. The app uses 5.59 mi now.', road: { start: a.start, end: a.end } });
     }
     expect(apply({ ...other, reviews: [] }).trip.reviews.map((r) => r.rule)).toEqual(['DIST-09']); // D-47: said also when nothing is doubted now
+    const { reviews } = apply({ ...t, start: t.start + 3 * MIN }).trip; // other times, the same distance
+    expect(reviews.at(-1)!.question).toBe('The times or stops of this drive changed after you kept its distance (4.97 mi), so the app asks again.');
     expect(apply({ ...t, distance: { ...t.distance!, value: 8001 } }).trip.distance).toMatchObject({ value: 8001, kept: true }); // reads the same
   });
   it('the dashcam covers the drive now: obsolete; no drive there: a day-level item', () => {
