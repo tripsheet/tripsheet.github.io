@@ -9,7 +9,12 @@ interface Case extends DayScenario { name: string; expect: string; reviews: stri
 const files = import.meta.glob('../fixtures/synthetic/SEG-*.json', { eager: true, import: 'default' }) as Record<string, { rule: string; cases: Case[] }>;
 const all = Object.entries(files).flatMap(([path, f]) => f.cases.map((c) => ({ file: path.split('/').pop()!.replace('.json', ''), ...c })));
 
-const build = (sc: DayScenario) => buildTimeline(expandDay(sc));
+/** `noDistance`: an activity with `meters: NaN` has no Google distance. */
+const build = (sc: DayScenario, noDistance = false) => {
+  const input = expandDay(sc);
+  if (noDistance) for (const a of input.facts.activities) if (Number.isNaN(a.distanceMeters)) a.distanceMeters = null;
+  return buildTimeline(input);
+};
 const reviewsOf = (items: readonly Item[]) => items.flatMap((i) => i.reviews.map((r) => r.rule)).sort();
 const stops = (items: readonly Item[]) => items.filter((i): i is Stop => i.kind === 'stop');
 const trips = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip');
@@ -424,6 +429,24 @@ describe('rule details', () => {
     const both = asked('several merged pieces of one drive ask once');
     expect(both.map((x) => x.key)).toEqual([{ start: at(16), end: at(22) }]);
     expect(both[0]!.q).toContain('1.12 mi');
+  });
+
+  it('SEG-05: the uncounted distance of pieces in two stops names the range of the stops, not "this stop" (D-107 (4), issue #430)', () => {
+    // One drive of three activities, the middle one without a distance; a pickup 1.12 min in and a delivery 1.1 min before its end.
+    const items = build({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 14], from: [0, 0], to: [1600, 0], meters: 12_000 }, { drive: [14, 16], from: [1600, 0], to: [2400, 0], meters: NaN },
+      { drive: [16, 20], from: [2400, 0], to: [4000, 0], meters: 12_000 }, { visit: [20, 30], at: [4000, 0] }, { drive: [30, 40], from: [4000, 0], to: [9000, 0], meters: 5100 }, { visit: [40, 60], at: [9000, 0] }],
+      orders: [{ pickup: 11.12, delivery: 18.9 }] } as DayScenario, true).items;
+    const [q, ...more] = items.flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-05'));
+    expect(more).toEqual([]);
+    expect(q!.question).toMatch(/^[\d.]+ mi of Google's distance around the stops of 12:10 - 12:20 is not counted, because /);
+  });
+
+  it('SRC-06: the overlap statement holds for two and for three recordings (D-107 (4), issue #430)', () => {
+    const car = (minutes: number) => [{ stand: minutes }];
+    const asked = (more: DayScenario[]) => build({ car: car(30), more }).items.flatMap((i) => i.reviews.filter((r) => r.rule === 'SRC-06').map((r) => r.question));
+    const text = (range: string) => `More than one dashcam recording covers ${range}. Where they overlap, the app uses the one that started first.`;
+    expect(asked([{ car: car(40), carStart: 10 }])).toEqual([text('12:10 - 12:30')]);
+    expect(asked([{ car: car(40), carStart: 10 }, { car: car(40), carStart: 20 }])).toEqual([text('12:10 - 12:30'), text('12:20 - 12:50')]);
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
