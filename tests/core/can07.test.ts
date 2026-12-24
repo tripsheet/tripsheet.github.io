@@ -348,6 +348,7 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     expect(personal).toHaveLength(1);
     expect(said.meters).toBeCloseTo(personal[0]!.distance!.value, 6);
     expect(meters(items)).toBe(meters(open.items));
+    expect(s.undoes).toBe('split');
     expect(s.ifPersonal).toEqual(said); // the button reads the same once applied
   });
 
@@ -378,6 +379,13 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     });
   }
 
+  it('a gas station answer on a long stop is one another answer takes back, whatever category the drive in got', () => {
+    const c = (file5.cases as Case[])[0]!, at5 = { start: 28, end: 208, at: [3000, 100] as [number, number] };
+    expect(outside(run(c).items)[0]!.undoes).toBeUndefined();
+    const s = outside(run({ ...c, gas: [at5] }).items)[0]!;
+    expect([s.undoes, s.reviews.length]).toEqual(['drive', 0]);
+  });
+
   it('a labeled place in a dash gets the split; "Cancelled order" there is the answer on the drive in', () => {
     const c = day('long-time', { orders: [{ pickup: 2, delivery: 12 }, { pickup: 78, delivery: 90 }], places: [{ kind: 'place', id: 'gym', at: [3000, 500] }] });
     expect(asked(run(c).items)).toEqual(['CAN-02']);
@@ -396,6 +404,7 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
       const { items } = run(parked({ kept }));
       expect(items.flatMap((i) => i.reviews)).toEqual([]);
       expect(cats(items)).toEqual(['delivery', 'personal', 'personal', 'delivery']);
+      if (kept.length === 2) expect(outside(items)[0]!.undoes).toBe('waiting' in kept[0]! ? 'split' : undefined); // P's own split would hold the drives
       expect(meters(items)).toBe(meters(open));
     }
   });

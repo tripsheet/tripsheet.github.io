@@ -155,6 +155,8 @@ export interface Stop {
   ifPersonal?: { drives: number; meters: number | null; business: boolean };
   /** CAN-07 (g): the rule that asks about this stop outside CAN-07 (a), its item open or closed; absent elsewhere. */
   asks?: AskRule;
+  /** CAN-07 (g), REV-09: what another answer takes back here: the split of the dash, or a gas station or cancelled order answer the drive in follows; absent when nothing. */
+  undoes?: 'split' | 'drive';
   /** VEN-06, LOC-06 (design 0063): the place the user picked with "Cancelled order" on the trip into this stop; absent when none. */
   picked?: PickedVenue;
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */

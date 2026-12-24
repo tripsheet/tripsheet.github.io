@@ -865,6 +865,7 @@ export function classify(input: ClassifyInput): Item[] {
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), review]);
     for (const k of w.trips) cat.get(k)!.reviews.push(review);
   }
+  const undoes = new Map<number, NonNullable<Stop['undoes']>>();
   // CAN-07 (g): the evidence and the button's effect on the stops outside (a); the evidence is what the day view finds them by.
   for (const i of outside.keys()) {
     const it = stopOf(i), w = splitWindow.get(i), long = personal.get(i) === 'long';
@@ -872,6 +873,9 @@ export function classify(input: ClassifyInput): Item[] {
     const turned = w === undefined ? [] : w.trips.filter((k) => !own(k) && (long || cat.get(k)!.value !== 'personal'));
     const lengths = turned.map((k) => tripOf(k).distance?.value ?? null);
     ifPersonal.set(i, { drives: turned.length, meters: lengths.includes(null) ? null : lengths.reduce<number>((sum, m) => sum + m!, 0), business: false });
+    // REV-09: another answer gives the drives back only where no other split holds them all.
+    const held = (k: number): boolean => [...personal].some(([j, kind]) => j !== i && kind === 'long' && (unexplained.get(j) ?? splitWindow.get(j))!.trips.includes(k));
+    if (long) { if (!w!.trips.every(held)) undoes.set(i, 'split'); } else if (isDrive(i - 1) && (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order'))) undoes.set(i, 'drive');
     const venues = nearVenue(it.position.value).map((c) => c.store), ans = answerOf(kept, it);
     const note = long ? `personal stop by your answer; ${span(w!)}; ${figures(w!)}; long: ${reason(w!)}: the dash session is split here, trips personal`
       : unanswered.has(i) || ans === undefined ? (w === undefined || turned.length === 0 ? 'a Personal stop answer would change no drive'
@@ -932,7 +936,7 @@ export function classify(input: ClassifyInput): Item[] {
       const venue = picked.get(i);
       const pick = venue === undefined ? [] : [ev('VEN-06', `you picked "${venue.name}" (${venue.id === null ? 'a store from your DoorDash pickups' : `OpenStreetMap ${venue.id}`}) for this cancelled order`)];
       const evidence = [...it.evidence, ...(can ?? []), ...(tev ?? []), ...pick];
-      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), ...(outside.has(i) ? { asks: outside.get(i)! } : {}), reviews: more ? [...it.reviews, ...more] : it.reviews };
+      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), ...(outside.has(i) ? { asks: outside.get(i)! } : {}), ...(undoes.has(i) ? { undoes: undoes.get(i)! } : {}), reviews: more ? [...it.reviews, ...more] : it.reviews };
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }

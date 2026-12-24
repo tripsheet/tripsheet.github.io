@@ -42,6 +42,7 @@ except those with an answer of their own. In every other case no drive changes.
 - `KeptAnswer` and `StopAnswer`: `cancelled?: true`. Vault shape: only on rule CAN-07, with a position, never with `waiting`. The key does
   not change, so the three `kept` answers replace each other. `cancelled` joins the fields that tell a button's answer apart.
 - `Stop.asks?: 'CAN-01' | 'CAN-02' | 'CAN-05'` marks an outside stop, also when its item is closed. The words of the buttons need it.
+- `Stop.undoes?: 'split' | 'drive'`: what another answer would take back at an outside stop. The words of the buttons need it.
 - `Stop.personal`: `long` when the stop split the dash, else null, so the IRS log never joins rows at it.
 - `PIPELINE_VERSION` goes up.
 

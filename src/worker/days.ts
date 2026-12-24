@@ -392,14 +392,13 @@ export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
   const position = stop.position.value;
   const drive = into?.kind === 'trip' && into.mode === 'drive' ? into : null, outside = stop.asks !== undefined;
   // REV-09 (c): an applied answer that changed drives is undone by another one.
-  const by = drive?.category?.evidence[0]?.rule, was = drive?.category?.value;
-  const same = stop.personal === 'long' ? UNDOES_SPLIT : (by === 'CLS-13' && was === 'cancelled_order') || was === 'refuel' ? DECIDES_AGAIN : NO_CHANGE;
+  const same = stop.undoes === 'split' ? UNDOES_SPLIT : stop.undoes === 'drive' ? DECIDES_AGAIN : NO_CHANGE;
   return [
     drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { start: drive.start, end: drive.end, category: 'cancelled_order' } }
       : { label: `${CANCELLED_NAME}${same}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
     { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${same}`, kind: 'gas', value: { ...key, position, placeId: null } },
     { label: outside ? `${WAITING_NAME}${same}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
-    { label: `${PERSONAL_NAME}${outside && stop.ifPersonal?.drives === 0 ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+    { label: `${PERSONAL_NAME}${stop.undoes === 'drive' && stop.ifPersonal?.drives === 0 ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
   ];
 }
 

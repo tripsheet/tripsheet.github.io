@@ -567,11 +567,11 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
   });
 
   it('design 0070: a button never says "no drive changes" where another applied answer is taken back', () => {
-    const says = (stopOver: object, category: object) => stopOffers({ ...(items[2] as Stop), asks: 'CAN-02', ifPersonal: { drives: 0, meters: 0, business: false }, ...stopOver } as Stop, { ...(items[1] as Trip), category } as Trip).map((o) => o.label);
-    const plain = { value: 'between_orders', confidence: 1, evidence: [] };
-    expect(says({}, plain)[2]).toBe('Waiting for the next order (no drive changes)');
-    expect(says({ personal: 'long' }, plain)[2]).toBe('Waiting for the next order (the drives count as before the split again)');
-    const after = says({}, { value: 'cancelled_order', confidence: 1, evidence: [{ rule: 'CLS-13', note: 'n' }] });
+    const says = (stopOver: object) => stopOffers({ ...(items[2] as Stop), asks: 'CAN-02', ifPersonal: { drives: 0, meters: 0, business: false }, ...stopOver } as Stop, items[1]).map((o) => o.label);
+    expect(says({})[2]).toBe('Waiting for the next order (no drive changes)');
+    expect(says({ personal: 'long', undoes: 'split' })[2]).toBe('Waiting for the next order (the drives count as before the split again)');
+    expect(says({ personal: 'long', undoes: 'split' })[3]).toBe('Personal stop (no drive changes)'); // it is the applied one
+    const after = says({ undoes: 'drive' });
     expect(after.slice(2)).toEqual(['Waiting for the next order (the app decides the drive to this stop again)', 'Personal stop (the app decides the drive to this stop again)']);
   });
 
