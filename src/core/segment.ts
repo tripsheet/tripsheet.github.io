@@ -60,6 +60,8 @@ const EVENT_NEAR_MS = 2 * MINUTE_MS;
 // ---- Types (design 0011, section 4) ----
 export interface Evidence { rule: string; note: string }
 export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[] }
+/** D-107 (3): one of the first answers of a category question. */
+export interface LikelyAnswer { label: string; category: Category }
 /** key: what an answer is stored against (source facts, never an item index). */
 export interface Review {
   rule: string; question: string; key: TimeRange & { position?: LatLng };
@@ -69,7 +71,7 @@ export interface Review {
   answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
   /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
   facts?: string[];
-  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90). */
+  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90). CLS-13: the answer that matches no drive. */
   about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
   computed?: string | null;
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
@@ -80,6 +82,8 @@ export interface Review {
   road?: { start: number; end: number; meters: number };
   /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. */
   ask?: 'move' | 'part';
+  /** D-107 (3): the category answers a category question shows first, in the question's words; the others wait under "Something else". */
+  likely?: LikelyAnswer[];
 }
 
 /**

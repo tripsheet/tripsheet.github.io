@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
 import { acceptText, drivesLink, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import { dayHash } from '../../src/app/dayHash';
+import { categoryButton } from '../../src/core/answer-words';
+import { CATEGORIES, DEDUCTIBLE } from '../../src/core/golden';
 import type { Offer, StoredAnswer } from '../../src/worker/protocol';
 
 const TZ = 'America/New_York';
@@ -42,7 +44,8 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
 });
 
 it('the button that removes an old answer says so in the words of its question (REV-09); elsewhere it names the answer', () => {
-  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13', 'VEH-09'].map((rule) => undoText({ rule, offers: [] }))).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, null, 'Remove the old answer']);
+  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13', 'VEH-09'].map((rule) => undoText({ rule, offers: [] }))).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, 'Forget the old answer', 'Remove the old answer']);
+  expect(undoText({ rule: 'CLS-13', offers: [{ label: 'x', kind: 'categories', value: {} }] })).toMatch(/^No, forget the old answer/);
   expect(undoText({ rule: 'VEH-09', offers: [{ label: 'x', kind: 'odometerIntervals', value: {} }] })).toBeNull(); // an open question with an old answer next to it
 });
 
@@ -52,6 +55,14 @@ it('the Undo of the waiting answer shows once, and the link to an interval\'s dr
   expect(otherUndo({ undo: [a!], answered: null })).toEqual([a]);
   expect(dayHash(drivesLink({ day: '2026-01-05', seq: 7 }))).toEqual({ key: '2026-01-05', seq: 7, place: false });
   expect(drivesLink(null)).toBe('#days');
+});
+
+it('D-107 (3): every category says in plain words what it does to the miles', () => {
+  for (const c of CATEGORIES) {
+    const effect = DEDUCTIBLE.includes(c) ? /\(business\)$/ : c === 'personal' ? /\(not business\)$/ : c === 'unknown' ? /^Not known$/ : /\(commute: /;
+    expect(categoryButton(c)).toMatch(effect);
+    expect(categoryButton(c)).not.toMatch(/_|gig/);
+  }
 });
 
 describe('stored answers repeat their button (REV-05, REV-09)', () => {
@@ -64,6 +75,7 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text('kept', { rule: 'SEG-07' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
     expect(text('kept', { rule: 'SEG-07', noStop: true })).toContain('No, it was one drive: ');
     expect(text('kept', { rule: 'SEG-08' })).toContain('Leave as computed (stop on a round trip): ');
+    expect(text('categories', { category: 'between_gigs' })).toBe('Drive 03/03/2026, 14:02 to 03/03/2026, 14:20: Between two jobs (business)');
     expect(text('drives', { answer: 'taxi' })).toBe('Drive 03/03/2026, 14:02 to 03/03/2026, 14:20: Taxi or ride-share (no miles)');
   });
   it('names the chosen file, the home and the odometer answer as their buttons do', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, flexBlocks, type ClassifyInput } from '../../src/core/classify';
+import { categoryButton } from '../../src/core/answer-words';
 import { buildSessions, sessionContext } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
@@ -134,6 +135,35 @@ describe('REV-01: a category under 0.65 carries a review item', () => {
         for (const t of trips(pipeline(c).items)) if (t.category && t.category.confidence < 0.65) expect(t.reviews.length, `${c.name}`).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe('D-107 (3): category questions show the likely answers first', () => {
+  const CATEGORY_QUESTIONS = ['CLS-03', 'CLS-06', 'CLS-07', 'CLS-09', 'CLS-12', 'CLS-13', 'CAN-04', 'REV-02', 'FLX-03'];
+  const all = Object.values(files).flatMap((f) => f.cases).flatMap((c) => {
+    const { items, input } = pipeline(c);
+    return trips(items).filter((t) => t.mode === 'drive').flatMap((t) => t.reviews.filter((r) => CATEGORY_QUESTIONS.includes(r.rule)).map((r) => ({ t, r, name: c.name, input })));
+  });
+  it('covers every category rule', () => { expect(new Set(all.map((x) => x.r.rule))).toEqual(new Set(CATEGORY_QUESTIONS)); });
+  it('each first answer is another category in its own words, and the computed one that bulk approve may store is among them (REV-06)', () => {
+    for (const { t, r, name } of all) {
+      const cats = r.likely!.map((l) => l.category);
+      expect(new Set(cats).size, name).toBe(cats.length);
+      for (const l of r.likely!) expect(l.label, name).toContain(l.category === 'between_orders' && r.rule === 'CLS-06' ? 'No, I was working (business)' : categoryButton(l.category).slice(1));
+      if (['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02'].includes(r.rule) && t.category!.value !== 'unknown') expect(cats, name).toContain(t.category!.value);
+    }
+  });
+  it('no question uses the codes of the categories', () => {
+    for (const { r } of all) expect(r.question).not.toMatch(/[a-z]_[a-z]|gig/);
+  });
+  it('with an order in hand "personal" is not offered first by a rule that REV-07 would question', () => {
+    const block = (orders: DayScenario['orders']): Trip => drive(pipeline({
+      flex: [[0, 170]], ...(orders ? { orders } : {}),
+      google: [{ visit: [0, 20], at: [0, 0] }, { drive: [20, 120], from: [0, 0], to: [60_000, 0] }, { visit: [120, 170], at: [60_000, 0] }],
+    }).items, 0);
+    const likely = (t: Trip) => t.reviews.find((r) => r.rule === 'REV-02')!.likely!.map((l) => l.label);
+    expect(likely(block(undefined))).toEqual(['Yes, Amazon Flex (business)', 'No, personal (not business)']);
+    expect(likely(block([{ pickup: 10, delivery: 130 }]))).toEqual(['Yes, Amazon Flex (business)']);
   });
 });
 

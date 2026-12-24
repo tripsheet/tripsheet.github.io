@@ -1,6 +1,7 @@
 // The review queue (design 0027; REV-05, REV-06): open items with their question, evidence and one-tap answers.
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The page never decides; the worker stores.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { categoryButton } from '../core/answer-words';
 import { CATEGORIES } from '../core/golden';
 import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
@@ -134,7 +135,7 @@ export function ReviewQueue() {
 /** REV-05: undo for every kind; change for categories and drives, with the same range and a new choice (a picked place belongs to the old one, VEN-06). */
 function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAnswer; zone: string; vehicles: readonly { id: string; name: string }[]; busy: boolean; onUndo: () => void; onChange: (value: unknown) => void }) {
   const v = a.value as Value;
-  const choices: readonly (readonly [string, string])[] | null = a.kind === 'categories' ? CATEGORY_CHOICES.map((c) => [c, words(c)] as const) : a.kind === 'drives' ? DRIVE_CHOICES : null;
+  const choices: readonly (readonly [string, string])[] | null = a.kind === 'categories' ? CATEGORY_CHOICES.map((c) => [c, categoryButton(c)] as const) : a.kind === 'drives' ? DRIVE_CHOICES : null;
   const field = a.kind === 'categories' ? 'category' : 'answer';
   const current = a.kind === 'categories' ? v.category : v.answer;
   const [pick, setPick] = useState(current ?? '');

@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { BOTH_RIGHT, DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, ONE_DRIVE, SOMEONE_ELSE, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
+import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, ONE_DRIVE, SOMEONE_ELSE, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
 import { answerMatches, answerTargets } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { datedRangeIn } from '../core/time';
@@ -35,7 +35,6 @@ const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12'
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07', 'SEG-12']);
 const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
-const label = (c: string): string => c.replaceAll('_', ' ');
 
 export interface QueueInput {
   computedAt: number; timeZone: string;
@@ -79,8 +78,8 @@ function contradictionOffers(about: NonNullable<Review['about']>, facts: readonl
     const others = CATEGORIES.filter((c) => !NOT_OFFERED.includes(c) && c !== about.value.category);
     const first = others.filter((c) => c === computed), rest = others.filter((c) => c !== computed);
     return [
-      { label: `Yes, keep ${label(about.value.category)}`, kind: 'categories', value: { ...about.value, keptFacts } },
-      ...[...first, ...rest].map((c): Offer => ({ label: `No, it was ${label(c)}`, kind: 'categories', value: { ...range, category: c } })),
+      { label: `Yes, keep ${categoryWords(about.value.category)}`, kind: 'categories', value: { ...about.value, keptFacts } },
+      ...[...first, ...rest].map((c): Offer => ({ label: `No, it was ${categoryWords(c)}`, kind: 'categories', value: { ...range, category: c } })),
     ];
   }
   return [
@@ -190,18 +189,15 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
-    const offers = categoryOffers(range);
+    // D-107 (3): the likely answers first, in the question's words; every other category waits under "Something else".
+    const likely = r.likely ?? [];
+    const first = likely.map((a): Offer => ({ label: a.label, kind: 'categories', value: { ...range, category: a.category } }));
+    const rest = categoryOffers(range).filter((o) => !likely.some((a) => a.category === (o.value as { category: string }).category)).map((o): Offer => ({ ...o, more: true }));
     const computed = carrier.category?.value;
     // REV-06 (D-52): a drive that also carries a CLS-13 item has a lost answer of the user's; bulk approve never replaces it.
     const hasLostAnswer = carrier.reviews.some((x) => x.rule === 'CLS-13');
-    if (r.rule === 'CLS-07') { // D-52: "Keep: cancelled order" is one tap at a time, never an approve
-      return { offers: [{ label: 'Keep: cancelled order', kind: 'categories', value: { ...range, category: 'cancelled_order' } }, ...offers.filter((o) => (o.value as { category: string }).category !== 'cancelled_order')], approve: null };
-    }
-    if (APPROVE_RULES.has(r.rule) && !hasLostAnswer && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order') {
-      const approve: Offer = { label: `Keep: ${label(computed)}`, kind: 'categories', value: { ...range, category: computed } };
-      return { offers: [approve, ...offers], approve };
-    }
-    return { offers, approve: null };
+    const approvable = APPROVE_RULES.has(r.rule) && !hasLostAnswer && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order';
+    return { offers: [...first, ...rest], approve: approvable ? first[likely.findIndex((a) => a.category === computed)] ?? null : null };
   }
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
     // REV-08: "Leave as computed" closes the item and changes nothing else.
@@ -314,8 +310,6 @@ export function buildQueue(input: QueueInput): QueueIndex {
     if (!last || t < items[days[0]!.first]!.start || t > items[last.last]!.end) return null;
     return days.filter((d) => items[d.first]!.start <= t).at(-1) ?? null;
   };
-  // CLS-13: the stored category answers that match no drive trip; only these are offered for Undo.
-  const lost = lostAnswers(input.stored, items);
   // STO-16 (e): a stored answer the working DB's run did not read is marked; `waiting` finds one by kind and key.
   const mark = (a: StoredAnswer): StoredAnswer => withFile(input.applied === undefined ? a : marked(input.applied, a), input.sources, input.timeZone);
   const waiting = new Map<string, StoredAnswer>();
@@ -350,12 +344,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // DIST-09 (design 0004, 5.6): a stale road answer's item has "Remove the old road distance" (the answer's Undo) and "Check by road again".
     const roadKey = r.road !== undefined ? answerKey('roads', { start: r.road.start, end: r.road.end } as AnswerTypes['roads']) : null;
     const undo = roadKey !== null ? input.stored.filter((s) => s.kind === 'roads' && s.key === roadKey).map((s): StoredAnswer => mark({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
-      : about !== null // VEH-03, REV-07: the stored answer the item is about
+      : about !== null // VEH-03, REV-07, CLS-13: the stored answer the item is about
       ? input.stored.filter((s) => s.kind === about.kind && s.key === about.key)
         .map((s): StoredAnswer => mark({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }))
-      : r.rule !== 'CLS-13' ? [] : lost
-      .filter((s) => { const v = s.value as { start: number; end: number }; return v.start < r.key.end && v.end > r.key.start; })
-      .map((s): StoredAnswer => mark({ kind: s.kind, key: s.key, value: s.value, day: day?.key ?? null }));
+      : [];
     // Design 0033, 5.4: a block or answer item sits on several trips with one key (as SRC-07 does); the first carrier shows it.
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}`;

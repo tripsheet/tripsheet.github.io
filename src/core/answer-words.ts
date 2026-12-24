@@ -1,6 +1,23 @@
 // The words of the answers that both the review queue's buttons and the saved answers show (design 0068, 5.2; REV-05, REV-09).
 // Pure text; the screen renders it as React text only (CLAUDE.md rule 7).
+import { DEDUCTIBLE, type Category } from './golden';
 import type { DriveAnswer } from './segment';
+
+/** CLS-13, D-107 (3): each category in plain words, as questions quote it. */
+export const CATEGORY_NAMES: Readonly<Record<Category, string>> = {
+  to_pickup: 'drive to a DoorDash pickup', delivery: 'delivery', between_orders: 'between orders', commute_to_dash: 'commute to the dash',
+  commute_from_dash: 'commute home from the dash', personal: 'personal', cancelled_order: 'cancelled order', unknown: 'not known', flex: 'Amazon Flex',
+  commute_to_flex: 'commute to the Flex block', commute_from_flex: 'commute home from the Flex block', between_gigs: 'between two jobs', refuel: 'refueling',
+  commute_accepted: 'drive to the pickup after you accepted an order',
+};
+/** What a category does to the miles (OUT-02, OUT-12, OUT-13). */
+const effectOf = (c: Category): string =>
+  (DEDUCTIBLE.includes(c) ? ' (business)' : c === 'personal' ? ' (not business)' : c === 'unknown' ? ''
+    : c === 'commute_accepted' ? ' (commute: business only if your tax-year settings count it)' : ' (commute: not business unless your home is your office)');
+/** The name and the effect, after "Yes, " or "No, ". */
+export const categoryWords = (c: Category): string => `${CATEGORY_NAMES[c]}${effectOf(c)}`;
+/** The same as a button of its own. */
+export const categoryButton = (c: Category): string => { const w = categoryWords(c); return w.charAt(0).toUpperCase() + w.slice(1); };
 
 /** SEG-12: how the user travelled: the answer stored, its button, and the same after "it was" (REV-07, SEG-17). */
 export const DRIVE_WORDS: readonly { answer: DriveAnswer['answer']; button: string; was: string }[] = [

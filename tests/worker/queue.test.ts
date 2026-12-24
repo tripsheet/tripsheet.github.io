@@ -24,13 +24,15 @@ const stop = (start: number, end: number, home = false): Item => ({
   kind: 'stop', start, end, type: { value: home ? 'home' : 'venue', confidence: 1, evidence: [], place: home ? 'home-1' : null },
   position: { value: { lat: 40, lng: -90 }, confidence: 1, evidence: [], source: 'dashcam_fix' }, events: [], reviews: [], confidence: 1, evidence: [],
 }) as unknown as Item;
-const trip = (start: number, end: number, o: { category?: string; rules?: string[]; files?: string[] } = {}): Item => ({
+const trip = (start: number, end: number, o: { category?: string; rules?: string[]; files?: string[]; likely?: Record<string, [string, string][]> } = {}): Item => ({
   kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null, vehicle: null, chain: null,
   category: { value: o.category ?? 'delivery', confidence: 1, evidence: [{ rule: 'CLS-08', note: 'n' }] },
   distance: { value: 1000, confidence: 1, evidence: [], source: 'line' },
-  reviews: (o.rules ?? []).map((rule) => ({ rule, question: `q ${rule}`, key: { start, end }, ...(o.files ? { files: o.files } : {}) })),
+  reviews: (o.rules ?? []).map((rule) => ({ rule, question: `q ${rule}`, key: { start, end }, ...(o.files ? { files: o.files } : {}), ...(o.likely?.[rule] ? { likely: o.likely[rule].map(([label, category]) => ({ label, category })) } : {}) })),
   confidence: 1, evidence: [],
 }) as unknown as Item;
+/** CLS-13: the lost answer the item is about. */
+const about = (it: Item, value: { start: number; end: number; category: 'delivery' }): Item => ({ ...it, reviews: it.reviews.map((r) => (r.rule === 'CLS-13' ? { ...r, about: { kind: 'categories', value } } : r)) }) as Item;
 const ID_A = 'a'.repeat(64), ID_B = 'b'.repeat(64);
 
 let vault: Database;
@@ -45,19 +47,19 @@ beforeEach(async () => {
 /** Day 1: home, then a trip per case; day 2: home again with a trip that has one open item. */
 function synthetic(): Item[] {
   const rules: Parameters<typeof trip>[2][] = [
-    { category: 'personal', rules: ['CLS-06'] },        // approve: personal
+    { category: 'personal', rules: ['CLS-06'], likely: { 'CLS-06': [['Yes, personal', 'personal'], ['No, working', 'between_orders']] } },        // approve: personal
     { category: 'unknown', rules: ['FLX-03'] },         // category buttons, no approve
-    { category: 'cancelled_order', rules: ['REV-02'] }, // approve defined by rule, but the computed category is not approvable
+    { category: 'cancelled_order', rules: ['REV-02'], likely: { 'REV-02': [['Yes, cancelled', 'cancelled_order']] } }, // approve defined by rule, but the computed category is not approvable
     { rules: ['SEG-09'] },                              // D-52: no answer defined
     { rules: ['SEG-12'] },
     { rules: ['SRC-07'], files: [ID_A, ID_B] },
     { rules: ['CAN-05'] },                              // REV-08: leave as computed
     { rules: ['FLX-02'] },
-    { category: 'cancelled_order', rules: ['CLS-07'] }, // D-52: Keep: cancelled order, not an approve
+    { category: 'cancelled_order', rules: ['CLS-07'], likely: { 'CLS-07': [['Yes, cancelled', 'cancelled_order'], ['No, personal', 'personal']] } }, // D-52: one tap, not an approve
   ];
   const items: Item[] = [stop(at(5, 0), at(5, 8), true)];
   rules.forEach((o, i) => items.push(trip(at(5, 8 + i), at(5, 9 + i), o), stop(at(5, 9 + i), at(5, 9 + i))));
-  items.push(trip(at(5, 18), at(5, 20)), stop(at(5, 20), at(6, 8), true), trip(at(6, 8), at(6, 9), { category: 'personal', rules: ['CLS-12'] }), stop(at(6, 9), at(6, 10)));
+  items.push(trip(at(5, 18), at(5, 20)), stop(at(5, 20), at(6, 8), true), trip(at(6, 8), at(6, 9), { category: 'personal', rules: ['CLS-12'], likely: { 'CLS-12': [['Yes, personal', 'personal']] } }), stop(at(6, 9), at(6, 10)));
   return items;
 }
 function writeSynthetic(others: unknown[] = []): Item[] {
@@ -75,10 +77,12 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
 
     const cls06 = by('CLS-06');
-    expect(cls06.approve).toMatchObject({ kind: 'categories', label: 'Keep: personal', value: { category: 'personal', start: at(5, 8), end: at(5, 9) } });
-    expect(cls06.offers[0]).toBe(cls06.approve); // "Keep" first
+    expect(cls06.approve).toMatchObject({ kind: 'categories', label: 'Yes, personal', value: { category: 'personal', start: at(5, 8), end: at(5, 9) } });
+    expect(cls06.offers[0]).toBe(cls06.approve);
+    expect(cls06.offers.filter((o) => !o.more).map((o) => o.label)).toEqual(['Yes, personal', 'No, working']); // D-107 (3): the rest wait under "Something else"
     const cats = cls06.offers.map((o) => (o.value as { category: string }).category);
-    expect(cats).toHaveLength(14); // keep + the thirteen; only unknown is not offered (D-52)
+    expect(cats).toHaveLength(13); // each category once; only unknown is not offered (D-52)
+    expect(new Set(cats).size).toBe(13);
     expect(cats).not.toContain('unknown');
     expect(cats).toContain('cancelled_order');
 
@@ -87,9 +91,9 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('REV-02').approve).toBeNull(); // computed cancelled_order: not approved in bulk
     expect(by('REV-02').offers.length).toBe(13);
 
-    // CLS-07: "Keep: cancelled order" first, one tap at a time, never an approve.
+    // CLS-07: "Yes, cancelled order" first, one tap at a time, never an approve.
     expect(by('CLS-07').approve).toBeNull();
-    expect(by('CLS-07').offers[0]).toMatchObject({ label: 'Keep: cancelled order', kind: 'categories', value: { category: 'cancelled_order' } });
+    expect(by('CLS-07').offers[0]).toMatchObject({ label: 'Yes, cancelled', kind: 'categories', value: { category: 'cancelled_order' } });
     expect(by('CLS-07').offers).toHaveLength(13);
 
     // REV-08: "Leave as computed" is the one offer and the approve.
@@ -152,8 +156,9 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const items = synthetic();
     items[1] = trip(at(5, 8), at(5, 9), { rules: ['DIST-06'] }); // replaces the CLS-06 trip: no answer is defined for a distance item
     items[9] = trip(at(5, 12), at(5, 13), { rules: ['SEG-03'] }); // replaces the SEG-12 trip
-    items[11] = { ...trip(at(5, 13), at(5, 14), { rules: ['CLS-13'] }), mode: 'walk' } as Item; // no drive to answer: only the lost answer's Undo
-    putAnswer(vault, 'categories', { start: at(5, 13), end: at(5, 14), category: 'delivery' });
+    const lost = { start: at(5, 13), end: at(5, 14), category: 'delivery' as const };
+    items[11] = about({ ...trip(at(5, 13), at(5, 14), { rules: ['CLS-13'] }), mode: 'walk' } as Item, lost); // no drive to answer: only the lost answer's Undo
+    putAnswer(vault, 'categories', lost);
     writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
     const q = readQueue(vault, work);
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
@@ -193,7 +198,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     putAnswer(vault, 'categories', { start: at(5, 8), end: at(5, 8) + 30 * m, category: 'delivery' }); // lost: matches no drive
     putAnswer(vault, 'categories', { start: at(5, 9) - m, end: at(5, 10) + m, category: 'personal' }); // still matches the next trip
     putAnswer(vault, 'categories', { start: at(9, 8), end: at(9, 9), category: 'delivery' }); // lost, outside the data
-    work.exec({ sql: 'UPDATE item SET json = ? WHERE seq = 1', bind: [JSON.stringify(trip(at(5, 8), at(5, 9), { category: 'personal', rules: ['CLS-13', 'CLS-06'] }))] });
+    work.exec({ sql: 'UPDATE item SET json = ? WHERE seq = 1', bind: [JSON.stringify(about(trip(at(5, 8), at(5, 9), { category: 'personal', rules: ['CLS-13', 'CLS-06'] }), { start: at(5, 8), end: at(5, 8) + 30 * m, category: 'delivery' }))] });
     const q = readQueue(vault, work);
     const lost = q.items.find((i) => i.rule === 'CLS-13')!;
     expect(lost.undo.map((u) => u.key)).toEqual([`${at(5, 8)}/${at(5, 8) + 30 * m}`]);
