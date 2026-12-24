@@ -2702,7 +2702,6 @@
    ],
    "expect": "S T S T S T S T S",
    "reviews": [
-    "SEG-03",
     "SEG-03"
    ]
   },
@@ -2999,7 +2998,7 @@
    ],
    "expect": "S T S T S T S",
    "reviews": [
-    "SEG-09"
+    "SEG-03"
    ]
   },
   {

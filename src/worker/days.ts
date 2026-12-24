@@ -181,11 +181,12 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
       const after = next?.source === 'dashcam' ? fixesOf(next).slice(0, 1) : next === undefined ? stopPos(seq + 1) : [];
       pieces.push({ source: 'timeline', points: downsample([...before, ...pointsIn(times, part.start, part.end), ...after], TRACK_STEP_METERS) });
     });
-    const usable = pieces.filter((p) => p.points.length >= 2);
-    if (usable.length === 0) { // DIST-06 look: a straight line between the two stops
+    const usable = it.way ? [] : pieces.filter((p) => p.points.length >= 2); // SEG-18: the points are the walk's, not the car's
+    if (usable.length === 0) { // DIST-06 look: a straight line between the two stops, or over the missing way (SEG-18)
       const a = result.items[seq - 1], b = result.items[seq + 1];
       if (a?.kind === 'stop' && b?.kind === 'stop') {
-        usable.push({ source: 'line', points: [[round5(a.position.value.lat), round5(a.position.value.lng)], [round5(b.position.value.lat), round5(b.position.value.lng)]] });
+        const { from, to } = it.way ?? { from: a.position.value, to: b.position.value };
+        usable.push({ source: 'line', points: [[round5(from.lat), round5(from.lng)], [round5(to.lat), round5(to.lng)]] });
       }
     }
     out.set(seq, usable);
