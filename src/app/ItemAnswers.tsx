@@ -22,7 +22,7 @@ const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(
 export const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
-export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; drove?: Drove; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
+export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; drove?: Drove; meters?: number; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
 /** CAN-07 (d), VEN-06 (design 0063): the place saved with an answer, as text. */
 export const venueText = (v: unknown): string => { const name = (v as Value).venue?.name; return name === undefined ? '' : ` (${name})`; };
 /** REV-08, REV-09 (f): what each question left as computed, or statement answered "OK", was about, in plain words. */
@@ -52,6 +52,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       if ((a.value as { rule?: string }).rule === 'LOC-07') return `Did you stop for gas? No, leave the drive as it is: ${when(v.start!, timeZone)}`; // LOC-07
       if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers
       if (['SEG-07', 'SEG-08'].includes((a.value as { rule?: string }).rule ?? '')) return `${(a.value as { noStop?: boolean }).noStop === true ? ONE_DRIVE : KEEP_STOP}: ${span}`; // designs 0048, 0071
+      if (v.meters !== undefined) return `${keepDistance(v.meters)} (without a road check): ${span}`; // design 0073
       if (v.drove !== undefined) return `${DROVE_BUTTONS[v.drove]}: ${span}`; // design 0071
       return `${STATEMENT_RULES.includes((a.value as { rule?: string }).rule ?? '') ? OK : 'Leave as computed'} (${LEFT[(a.value as { rule?: string }).rule ?? ''] ?? 'an earlier question'}): ${span}`;
     case 'gas': return (a.value as { tap?: true }).tap === true ? `Yes, add the gas station stop: ${when(v.start!, timeZone)}` : `${GAS_ANSWER}${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
@@ -84,7 +85,8 @@ export function ItemQuestion({ item, zone, computedAt }: { item: Pick<QueueItem,
 
 /** REV-05, STO-16 (e): the answer waiting on an item, in the words of the item's button, with the place saved with it (VEN-06). */
 export function waitingText(item: Pick<QueueItem, 'offers'>, a: StoredAnswer, zone: string, vehicles: readonly { id: string; name: string }[]): string {
-  const button = a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
+  const low = a.kind === 'kept' ? (a.value as Value).meters : undefined; // design 0073
+  const button = low !== undefined ? keepDistance(low) : a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
   return button === null ? describe(a, zone, vehicles) : `${button}${venueText(a.value)}`;
 }
 

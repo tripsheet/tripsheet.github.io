@@ -436,12 +436,13 @@ function fromActivities(
           ? `its route has only the 2 stops, no recorded points between them (${SUPPORT_ROUTE_POINTS} route points needed)`
           : `its route has only ${routePoints} points counting both stops (${SUPPORT_ROUTE_POINTS} route points needed)`);
       }
+      const few = why.length;
       if (ratioChecked && line <= 0) why.push('the drive ends where it started, so the path cannot be compared with a straight line');
       else if (ratioChecked && value / line > SUPPORT_RATIO) why.push(`it is ${(value / line).toFixed(2)} times as long as the straight line between the stops (${distanceText(line)})`);
       const note = why.join('; ');
       evidence.push(ev('DIST-04', `not well supported: ${note}`));
       reviews.push({
-        rule: 'DIST-04', key,
+        rule: 'DIST-04', key, ...(why.length === few ? { low: true as const } : {}), // D-110: no doubt about the ratio
         question: `${rejected.replace(/^The|^This/, (w) => w.toLowerCase())}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : between === 0 ? 'the path between the stops' : `the path through the ${plural(between, 'recorded point')} between the stops`} instead, but ${note}`,
       });
     }

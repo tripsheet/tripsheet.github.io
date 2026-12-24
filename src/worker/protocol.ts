@@ -262,6 +262,8 @@ export interface QueueItem {
   place: string | null;
   /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers the road check; else null. */
   road: number | null;
+  /** DIST-04 (D-110, design 0073): what the one answer for many drives stores for this one (its `meters` is the drive's distance now); null when the item is not part of it. */
+  low: Offer | null;
   /** VEN-06 (design 0063): only on an item that asks "What was this stop?" (CAN-07, CAN-01, CAN-02, CAN-05). */
   places?: StopPlaces;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
@@ -272,7 +274,7 @@ export interface QueueItem {
   answered: StoredAnswer | null;
 }
 /** `pending`: STO-16 (e), not applied yet (present only when true). `file` (SRC-07): the chosen file in the words of its button, shown as text. */
-export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string; /** Design 0071: what Undo sends where removing this one answer is not enough. */ undo?: { put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] } }
+export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string; /** DIST-04 (design 0073): a kept distance the last run read and that closes no question now. */ unused?: true; /** Design 0071: what Undo sends where removing this one answer is not enough. */ undo?: { put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] } }
 export interface QueueIndex {
   computedAt: number; timeZone: string; items: QueueItem[];
   /** The kinds this screen writes, newest first. */

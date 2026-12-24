@@ -341,7 +341,11 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
       if (v.rule === 'LOC-07') i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= v.start && v.start <= it.end); // "No" to a gas station stop
       else if (v.rule === 'LOC-04') i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && keptKeyMatches(v as KeptAnswer, stopKey(it))); // "Not a gas station"
       else if ((v as KeptAnswer).drove !== undefined) { const own = itemOf(v as unknown as DroveAnswer, items.flatMap((it) => it.closed ?? [])); i = own ? items.findIndex((it) => it.closed?.includes(own) === true) : -1; }
-      else i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
+      else {
+        // Its own item first: short drives in a row can lie within REV-08's 2 min of one answer (design 0073).
+        i = items.findIndex((it) => it.closed?.some((c) => c.key.start === v.start && c.key.end === v.end && keptMatches(v as KeptAnswer, c)) === true);
+        if (i < 0) i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
+      }
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
       i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);

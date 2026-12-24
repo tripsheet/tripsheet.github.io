@@ -1,6 +1,7 @@
 // DIST-09 (design 0004, section 7): the request, the reading of the answer and the accepted answers. Invented data only.
 import { describe, expect, it } from 'vitest';
-import { applyRoadAnswers, decodePolyline6, matchRoutes, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
+import { applyKeptDistances, applyRoadAnswers, decodePolyline6, lowDistance, matchRoutes, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
+import type { KeptAnswer } from '../../src/core/pipeline';
 import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { TimedPoint } from '../../src/core/track';
 import { expandDay, plane } from '../helpers/dayScenario';
@@ -276,5 +277,42 @@ describe('DIST-09 after an absorbed drive (SEG-05, issue #314)', () => {
       const r = readMatch(plan, answer(plan, routed / last));
       expect(r.ok && r.meters).toBeCloseTo(total, -1);
     }
+  });
+});
+
+describe('DIST-04: the distances kept without a road check (D-110, design 0073)', () => {
+  const asking = (a: number, b: number, meters: number, rules = ['DIST-04'], low = true): Trip => {
+    const t = trip(a, b, meters, 'points', rules);
+    return { ...t, reviews: t.reviews.map((r) => (r.rule === 'DIST-04' && low ? { ...r, low: true } : r)) };
+  };
+  const keep = (t: Trip, meters = t.distance!.value): KeptAnswer => ({ rule: 'DIST-04', start: t.start, end: t.end, meters });
+  const rulesOf = (it: Item | undefined): string[] => it!.reviews.map((r) => r.rule);
+
+  it('closes the question and changes neither the distance nor its confidence; other questions stay', () => {
+    const t = asking(0, 30, 8000, ['DIST-04', 'CLS-06']);
+    const [got] = applyKeptDistances([t], [keep(t)]) as [Trip];
+    expect(rulesOf(got)).toEqual(['CLS-06']);
+    expect(got.distance).toMatchObject({ value: 8000, source: 'points', confidence: 0.8 });
+    expect(got.distance!.evidence.at(-1)!.note).toContain('kept by you without a road check: 4.97 mi, a low estimate');
+    expect(got.closed).toEqual([{ rule: 'DIST-04', key: t.reviews[0]!.key }]);
+  });
+
+  it('a doubtful ratio, or a distance that changed, keeps the question, which names the old distance (critical failure path)', () => {
+    const doubtful = asking(0, 30, 8000, ['DIST-04'], false), changed = asking(0, 30, 9000);
+    for (const [t, was] of [[doubtful, 8000], [changed, 8000]] as const) {
+      const [got] = applyKeptDistances([t], [keep(t, was)]);
+      expect(rulesOf(got)).toEqual(['DIST-04']);
+      expect(got!.reviews[0]!.question).toContain('You kept 4.97 mi before, but this drive changed since.');
+    }
+    expect(lowDistance(doubtful)).toBeNull();
+    expect(lowDistance(asking(0, 30, 8000, ['DIST-04', 'DIST-08']))).toBeNull(); // another doubt about the distance
+    expect(lowDistance(asking(0, 30, 8000, ['DIST-04', 'CLS-06']))).not.toBeNull();
+  });
+
+  it('an answer is about the closest drive only, also when two short drives lie within the 2 min of its times', () => {
+    const one = asking(0, 1, 500), two = asking(1, 2, 500);
+    expect(applyKeptDistances([one, two], [keep(two)]).map(rulesOf)).toEqual([['DIST-04'], []]);
+    // The drive's own answer beats a later one of a neighbour that is gone.
+    expect(applyKeptDistances([one], [keep(one), keep(two, 900)]).map(rulesOf)).toEqual([[]]);
   });
 });

@@ -114,6 +114,11 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(rows).toHaveLength(1);
     expect(String(rows[0]!.json)).toContain('waiting');
   });
+  it('design 0073: DIST-04 always has the kept distance and no position; no other rule has one', () => {
+    const low = { rule: 'DIST-04', start: 1, end: 2, meters: 1500 };
+    expect(SHAPES.kept(low)).toBe(true);
+    for (const bad of [{ rule: 'DIST-04', start: 1, end: 2 }, { ...low, meters: -1 }, { ...low, meters: 3_000_000 }, { ...low, meters: '1500' }, { ...low, position: pt }, { ...ok, meters: 1500 }]) expect(SHAPES.kept(bad), JSON.stringify(bad)).toBe(false);
+  });
   it('refuses a rule outside KEPT_RULES, an extra field, a bad range or a bad position', () => {
     expect(SHAPES.kept({ ...ok, rule: 'CLS-09' })).toBe(false);
     expect(SHAPES.kept({ ...ok, extra: 1 })).toBe(false);
