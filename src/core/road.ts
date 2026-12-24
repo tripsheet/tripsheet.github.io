@@ -353,7 +353,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     if (open.length === 0 && overlapping.length > 0) { obsolete.push(a); continue; }
     const old = `the road distance you accepted (${distanceText(a.meters)})`;
     const stale = (question: string): Review => ({ rule: 'DIST-09', question, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } });
-    if (open.length === 0) { reviews.push(stale(`There is no drive at this time now, so ${old} is not used.`)); continue; }
+    if (open.length === 0) { reviews.push(stale(`No drive of your car is at this time now, so ${old} is not used.`)); continue; }
     for (const i of open) {
       if (taken.has(i)) continue; // a later answer fits this trip; the older one is replaced on the next accept
       const t = out[i] as Trip;

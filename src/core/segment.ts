@@ -501,14 +501,14 @@ function notAppliedReview(given: DriveAnswer, not: NotApplied, timeZone: string)
   let question: string;
   if (not.why === 'differ') {
     const one = new Set(not.from).size === 1;
-    question = `${said}, and ${drivesSaid(told(not.from), timeZone, near, ' at the same time')}. ${one ? 'Both cannot be right, so neither counts yet.' : 'They cannot all be right, so none of them counts yet.'}${not.moved ? ' The camera shows your car moved then, and those miles wait too.' : ''} Which one is wrong? ${one ? 'The other drive has its own question' : 'The other drives have their own questions'}, at ${times(not.from)}.`;
+    question = `${said}, and ${drivesSaid(told(not.from), timeZone, near, ' at the same time')}. ${one ? 'Both cannot be right, so for the time they share neither counts yet.' : 'They cannot all be right, so for the time they share none of them counts yet.'}${not.moved ? ' The camera shows your car moved then, and those miles wait too.' : ''} Which one is wrong? ${one ? 'The other drive has its own question' : 'The other drives have their own questions'}, at ${times(not.from)}.`;
   } else if (not.why === 'others') {
     question = `${said}, but your answers about other drives around that time cannot all be right, so this one does not count yet.${not.first.length > 0 ? ` First answer the ${not.first.length === 1 ? 'question' : 'questions'} about ${times(not.first)}.` : ''}`;
   } else if (not.why === 'open') {
-    question = `${said}, but another drive at the same time still waits for your answer, so this one does not count yet.${not.first.length > 0 ? ` First answer the question about ${times(not.first)}.` : ''}`;
+    question = `${said}, but ${not.first.length > 1 ? 'other drives at the same time still wait' : 'another drive at the same time still waits'} for your answer, so this one does not count yet.${not.first.length > 0 ? ` First answer the ${not.first.length === 1 ? 'question' : 'questions'} about ${times(not.first)}.` : ''}`;
   } else {
     const by = told(not.by);
-    question = `${said}, but the drive the camera recorded then counts as ${by.length > 0 ? `${saidOf(by.at(-1)!.said)} by your ${by.length === 1 ? 'answer about the drive' : 'answers about the drives'} ${times(by)}` : 'a taxi or another vehicle by another answer of yours'}, so this one does not count.`;
+    question = `${said}, but the drive the camera recorded then counts as ${by.length > 0 ? `${by.every((d) => d.said.answer === by[0]!.said.answer) ? saidOf(by[0]!.said) : 'a drive that was not in your car'} by your ${by.length === 1 ? 'answer about the drive' : 'answers about the drives'} ${times(by)}` : 'a taxi or another vehicle by another answer of yours'}, so this one does not count.`;
   }
   return { rule: 'SEG-12', question, key: { start: given.start, end: given.end }, about: { kind: 'drives', value: given } };
 }
@@ -604,7 +604,7 @@ type RunResult =
   /** Two drives that share time reach it, one the user's own car, one not: it counts nothing until these answers agree. */
   | { is: 'waits'; reviews: Review[] }
   /** The taxi and other answers cover half of it or more, together: the latest one gives the mode. `asks`: the answers with an item. */
-  | { is: 'taxi'; answer: DriveAnswer; asks: DriveAnswer[] }
+  | { is: 'taxi'; answer: DriveAnswer; /** every answer that together covers half of it or more */ by: DriveAnswer[]; asks: DriveAnswer[] }
   /** They cover less: it is the car's. Each has an item, unless own-car answers cover more of it (`outweighed`, D-100). */
   | { is: 'car'; answers: DriveAnswer[]; outweighed: boolean };
 
@@ -720,7 +720,7 @@ function answersByPlace(ranges: readonly RangeRuns[], drives: readonly Told[], a
     const covered = (l: readonly Told[]): number => r.end - r.start - outsideOf(r, l.map(({ a }) => ({ start: out.startsAt.get(a) ?? a.start, end: a.end }))).reduce((ms, x) => ms + x.end - x.start, 0);
     if (2 * covered(taxi) >= r.end - r.start) {
       const told = taxi.at(-1)!.answer;
-      out.onRuns.set(r, { is: 'taxi', answer: told, asks: answersOf(taxi).filter((d) => d === told || (d.answer !== told.answer && !out.disputed.has(d))) });
+      out.onRuns.set(r, { is: 'taxi', answer: told, by: answersOf(taxi), asks: answersOf(taxi).filter((d) => d === told || (d.answer !== told.answer && !out.disputed.has(d))) });
     } else out.onRuns.set(r, { is: 'car', answers: answersOf(taxi), outweighed: covered(own) > covered(taxi) });
   }
   return out;
@@ -1332,7 +1332,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     const recorded = (i: WTrip): boolean => i.parts.some((p) => p.source === 'dashcam');
     if (over.some((i) => i.mode === 'drive' && i.awaiting === null && (saysOn(a, i) || (i.activities.includes(idx) && !recorded(i))))) continue;
     const waits = over.filter((i) => i.awaiting === 'SEG-12');
-    if (over.some((i) => recorded(i) && i.mode !== 'drive')) oweAnswer(given, { why: 'run', by: over.flatMap((i) => (recorded(i) && i.mode !== 'drive' ? [...onRuns].flatMap(([r, on]) => (on.is === 'taxi' && overlapMs(r, i) > 0 ? [on.answer] : [])) : [])) });
+    if (over.some((i) => recorded(i) && i.mode !== 'drive')) oweAnswer(given, { why: 'run', by: over.flatMap((i) => (recorded(i) && i.mode !== 'drive' ? [...onRuns].flatMap(([r, on]) => (on.is === 'taxi' && overlapMs(r, i) > 0 ? on.by : [])) : [])) });
     else if (waits.some((i) => !recorded(i) && (i.activities.some((x) => !answerFor(facts.activities[x]!)) || i.reviews.some((r) => r.about === undefined)))) oweAnswer(given, { why: 'open', first: waits.filter((i) => !recorded(i)).flatMap(openIn) });
     else if (waits.length > 0) oweAnswer(given, { why: 'others', first: waits.flatMap((i) => i.reviews.flatMap((r) => (r.about?.kind === 'drives' && r.about.value !== given ? [r.about.value] : []))) });
   }

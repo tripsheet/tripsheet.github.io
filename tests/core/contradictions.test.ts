@@ -27,7 +27,7 @@ describe('REV-07 (a): a category answer against an order in hand', () => {
     expect(t.category).toMatchObject({ value: 'personal', confidence: 1 });
     const [r] = rev07(t);
     expect(r).toMatchObject({ facts: ['order:o0'], computed: 'delivery', about: { kind: 'categories', value: { category: 'personal' } } });
-    expect(r!.question).toBe('You said personal, but you had an order with you on this drive, which makes it business. Is your answer still right? Until you confirm it, this drive stays out of the IRS log.');
+    expect(r!.question).toBe('You said personal, but you had an order with you on this drive, which makes it business. Is your answer still right?');
     expect(t.category!.evidence.some((e) => e.rule === 'REV-07' && e.note.startsWith('order from Store 0'))).toBe(true);
   });
   it('the same order kept: no item, the answer still applies', () => {
@@ -70,6 +70,9 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built(cameraFile, `${part}, own car over the rest`)).toEqual([['drive', at(20), at(40), true, []], past]);
     expect(built(cameraFile, 'a taxi over most of a run, on past the end of the record, own car over all of it')).toEqual([['waits', at(20), at(40), true, ['SEG-12 own_car', 'SEG-12 taxi']], ['waits', at(40), at(75), true, []]]); // the drives share 13 min (Q1)
     // The taxi answers count together: 18 and 8 of 40 min.
+    // REV-09: the own car answer's item names both answers that together make the recorded drive a taxi.
+    expect(run(pick(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).flatMap((i) => i.reviews).find((r) => r.rule === 'SEG-12')!.question)
+      .toMatch(/counts as a taxi by your answers about the drives \d\d:\d\d - \d\d:\d\d and \d\d:\d\d - \d\d:\d\d, so this one does not count\.$/);
     expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['taxi', at(0), at(40), false, ['REV-07 taxi']], past]);
     // Applied to one run, not to the next: the queue shows one item per answer, so both say the same.
     const both = trips(run(pick(cameraFile, 'a taxi from before the record over one run and the first part of the next'))).filter((t) => rev07(t).length > 0);

@@ -205,7 +205,7 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   it('an answer over no drive trip is a day-level review', () => {
     const later = { ...a, start: a.start + 600 * MIN, end: a.end + 600 * MIN };
     const r = applyRoadAnswers(items, [later], pts([]), []);
-    expect(r.reviews.map((x) => [x.rule, x.question])).toEqual([['DIST-09', 'There is no drive at this time now, so the road distance you accepted (6.84 mi) is not used.']]);
+    expect(r.reviews.map((x) => [x.rule, x.question])).toEqual([['DIST-09', 'No drive of your car is at this time now, so the road distance you accepted (6.84 mi) is not used.']]);
   });
   it('the latest of two answers on one trip wins', () => {
     const newer = { ...a, meters: 12_000 };

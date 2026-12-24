@@ -57,7 +57,6 @@ const GOOGLE_CONFIDENCE = 0.8;
 const REVIEW_CONFIDENCE = 0.5;
 const POSITION_CONFIDENCE = 0.7;
 
-/** SEG-12 (D-96, issue #376): asked about a drive with no answer that overlaps one answered taxi or other where the camera recorded nothing. */
 /** SEG-12, REV-09: the question about a Google drive with no answer; `why` says what makes the app ask. */
 export const driveQuestion = (drive: TimeRange, why: string, timeZone: string): string => `Google shows a drive ${rangeIn(drive, timeZone, drive.start)}, but ${why}. How did you travel?`;
 export const WHY_EDGE = 'the camera has no record for part of it';

@@ -590,7 +590,7 @@ export function classify(input: ClassifyInput): Item[] {
       // REV-07 (a) (D-26, D-47): a personal or commute answer on a drive with an order in hand, outside CLS-03's detour home.
       const inHand = NOT_BUSINESS.includes(a.category) && !detour.has(hit) ? hand[hit]!.map((id) => orderById.get(id)!) : [];
       const rev07 = contradiction(a, inHand.map((o) => `order:${o.id}`),
-        `You said ${a.category.replaceAll('_', ' ')}, but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} with you on this drive, which makes it business. Is your answer still right? Until you confirm it, this drive stays out of the IRS log.`,
+        `You said ${a.category.replaceAll('_', ' ')}, but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} with you on this drive, which makes it business. Is your answer still right?${a.category === 'personal' ? '' : ' Until you answer, this drive stays out of the IRS log.'}`,
         { about: { kind: 'categories', value: a }, computed: old.value });
       const facts = rev07 === null ? [] : [ev('REV-07', 'an order in hand makes a drive business (D-26)'),
         ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];

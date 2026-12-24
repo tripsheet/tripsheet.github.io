@@ -1162,7 +1162,7 @@ describe('rule details', () => {
     expect(built('own car cut off by a silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(20), null], ['drive', at(45), at(60), 22]]);
     // Each question names its own answer and the other one.
     expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.replace(/\d\d:\d\d - \d\d:\d\d/g, 'T'))).sort())
-      .toEqual([['a taxi', 'your own car'], ['your own car', 'a taxi']].map(([x, y]) => `You said the drive T was ${x}, and the drive T at the same time was ${y}. Both cannot be right, so neither counts yet. Which one is wrong? The other drive has its own question, at T.`));
+      .toEqual([['a taxi', 'your own car'], ['your own car', 'a taxi']].map(([x, y]) => `You said the drive T was ${x}, and the drive T at the same time was ${y}. Both cannot be right, so for the time they share neither counts yet. Which one is wrong? The other drive has its own question, at T.`));
     // Both items are on the halt that shows the shared time, not on the stop before the run.
     expect(asked('own car over standing, a longer taxi from a stop before its run').filter((x) => x[0] === 'SEG-12').map((x) => x.slice(1))).toEqual([['stop', at(25), 'taxi'], ['stop', at(25), 'own_car']]);
     // Time shared only in a silence the car moved across that cuts off neither drive: the move waits, with both items, which say
