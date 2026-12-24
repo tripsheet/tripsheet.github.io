@@ -120,10 +120,10 @@ export function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng,
   if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'fewer than 2 points were recorded on this trip', note: 'by time fraction between the end stops' };
   const i = lowerBound(wps, t);
   const next = wps[i], prev = next !== undefined && next.time === t ? next : wps[i - 1];
-  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'it is before the first recorded point of this trip', note: 'between the start stop and the first waypoint' };
-  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'it is after the last recorded point of this trip', note: 'between the last waypoint and the end stop' };
+  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'the time is before the first recorded point of this trip', note: 'between the start stop and the first waypoint' };
+  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'the time is after the last recorded point of this trip', note: 'between the last waypoint and the end stop' };
   if (prev === next) return { pos: { lat: prev.lat, lng: prev.lng }, why: null, note: 'at the waypoint with the event time' };
-  const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the recorded points around it are more than 5 minutes apart' : null;
+  const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the recorded points around that time are more than 5 minutes apart' : null;
   return { pos: lerp(prev, next, frac(prev.time, next.time)), why, note: 'by time between the bracketing waypoints' };
 }
 

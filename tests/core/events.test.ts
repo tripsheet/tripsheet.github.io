@@ -101,7 +101,7 @@ describe('EVT-02: an event splits a trip', () => {
       expect(s.confidence, name).toBe(0.5);
       expect(s.events[0]!.confidence, name).toBe(0.5);
     }
-    expect(stops(run('EVT-02-split', 'waypoints 6 min apart').items)[1]!.reviews[0]!.question).toMatch(/^The app had to guess where the (pickup|delivery) at \d\d:\d\d was: the recorded points around it are more than 5 minutes apart\.$/);
+    expect(stops(run('EVT-02-split', 'waypoints 6 min apart').items)[1]!.reviews[0]!.question).toMatch(/^The app had to guess where the (pickup|delivery) at \d\d:\d\d was: the recorded points around that time are more than 5 minutes apart\.$/);
     expect(near(stops(run('EVT-02-split', 'waypoints 6 min apart').items)[1]!.position.value, 3100, 0)).toBeLessThan(5);
     expect(near(stops(run('EVT-02-split', 'no waypoints').items)[1]!.position.value, 3000, 0)).toBeLessThan(5);
     expect(near(stops(run('EVT-02-split', 'the event before the first').items)[1]!.position.value, 3000 * (5 / 10.5), 0)).toBeLessThan(5);
@@ -126,7 +126,7 @@ describe('EVT-02: an event splits a trip', () => {
     const few = 'fewer than 2 points were recorded on this trip.';
     expect(asked([{ pickup: 20, delivery: 60, store: 'Taco' }, { pickup: 21, delivery: 61, store: 'Taco' }])[0]).toBe(`The app had to guess where the 2 pickups at 12:20 and 12:21 were: ${few}`);
     expect(asked([{ pickup: 20, delivery: 60, store: 'Taco' }, { pickup: 5, delivery: 20, store: 'Pizza' }])[0]).toBe(`The app had to guess where the pickup and delivery at 12:20 were: ${few}`);
-    expect(asked(fixture('EVT-02-split', 'the event before the first waypoint').orders, 'the event before the first waypoint')[0]).toContain(' was: it is before the first recorded point of this trip.');
+    expect(asked(fixture('EVT-02-split', 'the event before the first waypoint').orders, 'the event before the first waypoint')[0]).toContain(' was: the time is before the first recorded point of this trip.');
   });
 
   it('events at one instant stay together when a later pickup cannot join the stop before (issue #134)', () => {
