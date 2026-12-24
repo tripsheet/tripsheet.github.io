@@ -73,7 +73,7 @@ describe('LOC-07 through the app', () => {
     expect(notes).toContain('could be any of 2 payments');
     expect(notes).toContain('confidence 0.7)');
     const asked = q.find((i) => i.rule === 'LOC-07')!;
-    expect(asked).toMatchObject({ seq: 5, question: 'You paid for fuel here at 06:10. Add a gas station stop?', approve: null });
+    expect(asked).toMatchObject({ seq: 5, question: 'You paid for fuel at 06:10, during this drive. Did you stop for gas there?', approve: null });
     const index = readWorkDays(vault, work);
     const day = index.days[0]!;
     expect(readWorkDay(vault, work, { computedAt: index.computedAt, first: day.first, last: day.last })!.fuel.map((f) => [f.seq, f.atStop, f.row?.merchant ?? null]))
@@ -88,7 +88,7 @@ describe('LOC-07 through the app', () => {
   it('"Add a gas station stop" splits the drive on the next run and is exportable', async () => {
     await add([['t.json', TIMELINE], ['b.html', GPAY]]);
     const before = items();
-    await answer('Add a gas station stop');
+    await answer('Yes, add the stop (splits this drive in two)');
     expect(queue().items.find((i) => i.rule === 'LOC-07')!.answered).not.toBeNull();
     await recompute(vault, work, NOW);
     expect(items()).toHaveLength(before.length + 2);
@@ -109,7 +109,7 @@ describe('LOC-07 through the app', () => {
   it('"No" closes the question and changes nothing', async () => {
     await add([['t.json', TIMELINE], ['b.html', GPAY]]);
     const before = items();
-    await answer('No');
+    await answer('No, leave the drive as it is');
     await recompute(vault, work, NOW);
     expect(items()).toEqual(before);
     expect(queue().items.filter((i) => i.rule === 'LOC-07')).toEqual([]);

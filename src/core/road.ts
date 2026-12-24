@@ -283,7 +283,6 @@ export function roadAnswer(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>,
 // ---- Applying the answers (design 0004, 5.5 and 5.6) ----
 const ev = (note: string): Evidence => ({ rule: 'DIST-09', note });
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= MATCH_MS;
-export const STALE_QUESTION = 'The road distance you accepted earlier no longer fits this trip. Route it again, or keep the current distance?';
 const NOT_USED = 'an earlier accepted road distance is not used: the dashcam covers this trip';
 
 /** DIST-09: whether an answer fits a trip with these stops and gaps (each boundary within 2 min, each stop within 200 m). */
@@ -352,12 +351,13 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     for (const i of overlapping.filter(covered)) note(i, ev(NOT_USED));
     const open = overlapping.filter((i) => !covered(i));
     if (open.length === 0 && overlapping.length > 0) { obsolete.push(a); continue; }
-    const review: Review = { rule: 'DIST-09', question: STALE_QUESTION, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } };
-    if (open.length === 0) { reviews.push(review); continue; }
+    const old = `the road distance you accepted (${distanceText(a.meters)})`;
+    const stale = (question: string): Review => ({ rule: 'DIST-09', question, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } });
+    if (open.length === 0) { reviews.push(stale(`No drive of your car is at this time now, so ${old} is not used.`)); continue; }
     for (const i of open) {
       if (taken.has(i)) continue; // a later answer fits this trip; the older one is replaced on the next accept
       const t = out[i] as Trip;
-      out[i] = { ...t, reviews: [...t.reviews, review], confidence: Math.min(t.confidence, 0.5),
+      out[i] = { ...t, reviews: [...t.reviews, stale(`This drive changed, so ${old} no longer fits. ${t.distance === null ? 'The app has no distance for it now' : `The app uses ${distanceText(t.distance.value)} now`}.`)], confidence: Math.min(t.confidence, 0.5),
         evidence: [...t.evidence, ev(`a road distance you accepted earlier, ${distanceText(a.meters)}, no longer fits this trip`)] };
     }
   }

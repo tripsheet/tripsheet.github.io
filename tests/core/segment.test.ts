@@ -1061,6 +1061,22 @@ describe('rule details', () => {
     expect(built('a longer own car drive over a run and a silence the car stood in')).toEqual([['drive', at(0), at(10), [0]], ['drive', at(20), at(30), [0]]]);
   });
 
+  it('SEG-12, REV-09: the question about a drive with no answer names its times and what makes the app ask', () => {
+    const asked = (file: string, name: string) => [...new Set(run(file, name).flatMap((i) => i.reviews).filter((r) => r.rule === 'SEG-12' && r.about === undefined).map((r) => r.question))];
+    const T = '\\d\\d:\\d\\d - \\d\\d:\\d\\d';
+    for (const [file, name, why] of [
+      ['SEG-12-drive-into-silence', '3 km, no answer', 'the camera saw your car standing'],
+      ['SEG-12-drive-into-silence', '0 m, no answer, 4 min into the silence', 'the camera was off and your car did not move'],
+      ['SEG-05-short-movement', 'the same split loop, waiting for the SEG-12 answer (issue #321)', 'the camera has no record for part of it'],
+      ['SEG-12-standing-drive', 'a drive with no answer from the run covers a disputed one (issue #345)', `you said the drive ${T} at the same time was .+`],
+      ['SEG-12-standing-drive', 'drives with no answer from two runs, two disputed answers under them (issue #346)', `(you said the drive ${T} at the same time was .+|your answers about the drives next to it cannot all be right)`],
+    ] as const) {
+      const got = asked(file, name);
+      expect(got.length).toBeGreaterThan(0);
+      for (const q of got) expect(q).toMatch(new RegExp(`^Google shows a drive ${T}, but ${why}\\. How did you travel\\?$`));
+    }
+  });
+
   it('SEG-12: a question stays when one drive joins the runs on both sides of its halt (issue #346)', () => {
     const items = (name: string) => run('SEG-12-standing-drive', `${name} (issue #346)`);
     const built = (name: string) => trips(items(name)).map((t) => [t.mode, t.start, t.end]);
@@ -1145,8 +1161,8 @@ describe('rule details', () => {
     // Drives that share 2 min: both answers apply (Q3).
     expect(built('own car cut off by a silence under a longer taxi from a run')).toEqual([['taxi', at(0), at(20), null], ['drive', at(45), at(60), 22]]);
     // Each question names its own answer and the other one.
-    expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.split('.')[0])).sort())
-      .toEqual(['You said this was a taxi, but you said another Google drive at that time was your own car', 'You said this was your own car, but you said another Google drive at that time was a taxi']);
+    expect(items('own car over standing under a longer taxi from a run').flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.replace(/\d\d:\d\d - \d\d:\d\d/g, 'T'))).sort())
+      .toEqual([['a taxi', 'your own car'], ['your own car', 'a taxi']].map(([x, y]) => `You said the drive T was ${x}, and the drive T at the same time was ${y}. Both cannot be right, so for the time they share neither counts yet. Which one is wrong? The other drive has its own question, at T.`));
     // Both items are on the halt that shows the shared time, not on the stop before the run.
     expect(asked('own car over standing, a longer taxi from a stop before its run').filter((x) => x[0] === 'SEG-12').map((x) => x.slice(1))).toEqual([['stop', at(25), 'taxi'], ['stop', at(25), 'own_car']]);
     // Time shared only in a silence the car moved across that cuts off neither drive: the move waits, with both items, which say
@@ -1195,7 +1211,7 @@ describe('rule details', () => {
     const far = 'own car opens a silence where a disputed pair ends far away';
     expect(built(far)).toEqual([[at(60), at(70), null, 6000]]);
     // The third answer's question says what it waits for.
-    expect(items(far).flatMap((i) => i.reviews.filter((r) => r.question.includes('does not count until those answers agree')).map((r) => r.key.start))).toEqual([at(40)]);
+    expect(items(far).flatMap((i) => i.reviews.filter((r) => r.question.includes('answers about other drives around that time')).map((r) => r.key.start))).toEqual([at(40)]);
     // A drive with no answer there counts nothing and is asked about.
     const unanswered = 'own car opens a silence, a disputed pair cuts off a drive with no answer into the run';
     expect(built(unanswered)).toEqual([[at(60), at(70), null, 6000]]);
@@ -1301,8 +1317,8 @@ describe('rule details', () => {
     for (const [name, built, asked] of table) expect(shown(name), name).toEqual([built, asked]);
     // What the item says stands against the answer: a drive with no answer, or answers that differ.
     const says = (name: string) => run('SEG-17-places', `${name} (issue #409)`).flatMap((i) => i.reviews.map((r) => r.question));
-    expect(says('an own car drive under a drive with no answer, 2 min into a recorded drive')[1]).toContain('another drive at the same time still waits for your answer');
-    expect(says('answers differ on a recorded drive, an own car drive from its last 2 min')[2]).toContain('your answers about other Google drives around the same time differ');
+    expect(says('an own car drive under a drive with no answer, 2 min into a recorded drive')[1]).toMatch(/another drive at the same time still waits for your answer, so this one does not count yet\. First answer the question about \d\d:\d\d - \d\d:\d\d\.$/);
+    expect(says('answers differ on a recorded drive, an own car drive from its last 2 min')[2]).toMatch(/your answers about other drives around that time cannot all be right, so this one does not count yet\. First answer the questions about \d\d:\d\d - \d\d:\d\d and /);
     // (6): miles count once. The move waits with its 3 km, and the own-car drive that reaches it by 2 min has only its distance after it, before and after the user answers the move.
     const reach = (name: string) => trips(run('SEG-17-places', `move, an own car drive reaches it by 2 min, a taxi has the rest${name}`)).map((t) => [t.awaiting, t.start, Math.round(t.distance!.value)]);
     expect(reach('')).toEqual([['SEG-12', at(20), 3000], [null, at(35), 353]]);
@@ -1384,7 +1400,7 @@ describe('rule details', () => {
           expect(counted.filter((t) => shared(t, both) > 0), c.name).toEqual([]);
         }
         // Q5: an answer whose item says that it waits adds nothing in a silence the car did not move across.
-        if (items.some((i) => i.reviews.some((r) => r.about?.value === x.answer && r.question.includes('does not count until those answers agree')))) {
+        if (items.some((i) => i.reviews.some((r) => r.about?.value === x.answer && r.question.includes('answers about other drives around that time')))) {
           const still = silences.filter((s) => (s.meters ?? 0) <= 150).map((s) => ({ start: Math.max(s.start, x.a.start), end: Math.min(s.end, x.a.end) }));
           expect(still.filter((s) => s.end > s.start && counted.some((t) => shared(t, s) > 0)), c.name).toEqual([]);
         }

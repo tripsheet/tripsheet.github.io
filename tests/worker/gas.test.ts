@@ -75,7 +75,7 @@ describe('LOC-04 (c) tiles', () => {
   it('an OSM element near the stop gives the suggestion; an expired tile is not read and waits again (NET-04)', async () => {
     await lookUp(both);
     const [a] = gasItems();
-    expect(a).toMatchObject({ seq: 2, question: 'Gas station? You stopped here for 6 min.', key: { start: at(9), end: at(9, 6), position: A } });
+    expect(a).toMatchObject({ seq: 2, question: 'Did you refuel here? You stopped for 6 min near Imaginary Fuel.', key: { start: at(9), end: at(9, 6), position: A } });
     expect(a!.evidence[0]!.note).toMatch(/^OpenStreetMap has a gas station .* "Imaginary Fuel" \(node\/7, amenity=fuel; confidence 0.7\)$/);
     now += 181 * DAY_MS;
     expect(gasItems()).toEqual([]);
@@ -116,7 +116,7 @@ describe('LOC-04 (d), (e) answers', () => {
 
   it('"Gas station" is approvable in bulk, shows as answered until a run, then the item is gone; the day counts its open suggestion', async () => {
     const [a] = gasItems();
-    expect(a!.offers.map((o) => o.label)).toEqual(['Gas station', 'Not a gas station']);
+    expect(a!.offers.map((o) => o.label)).toEqual(['Yes, I refueled (a refuel between orders counts as business)', 'No']);
     expect(a!.approve).toBe(a!.offers[0]);
     expect(readWorkDays(vault, work, undefined, true, now).days.reduce((n, d) => n + d.reviews, 0)).toBe(2);
     await save([a!.approve!]);

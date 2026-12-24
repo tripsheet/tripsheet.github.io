@@ -94,7 +94,7 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     const sources = new Map([['b'.repeat(64), { fileName: 'cam.csv', importedAt: 1 }]]);
     const q = buildQueue(input([stopAt(0), trip(0, [r])], { sources, stored: [{ kind: 'tripVehicles', key: `${a.start}/${a.end}`, value: a }] }));
     const i = q.items[0]!;
-    expect(labels(i.offers)).toEqual(['Keep my answer', 'Car a', 'Car b', 'Another vehicle, or on foot']);
+    expect(labels(i.offers)).toEqual(['Yes, keep no car (no miles)', 'No, it was Car a', 'No, it was Car b', 'No, it was another vehicle, or on foot (no miles)']);
     expect(i.offers[0]!.value).toEqual({ ...a, keptFacts: [f1, f2] });
     expect(i.approve).toBeNull();
     expect(i.evidence.some((e) => e.note === 'camera file: cam.csv')).toBe(true);

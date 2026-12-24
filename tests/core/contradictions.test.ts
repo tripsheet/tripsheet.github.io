@@ -13,7 +13,7 @@ function run(sc: DayScenario): Item[] {
   const input = expandDay(sc);
   const tl = buildTimeline(input);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
-  const items = classify({ items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
+  const items = classify({ timeZone: 'UTC', items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
     blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
   expect(checkTimeline(items)).toEqual([]);
   return items;
@@ -27,7 +27,7 @@ describe('REV-07 (a): a category answer against an order in hand', () => {
     expect(t.category).toMatchObject({ value: 'personal', confidence: 1 });
     const [r] = rev07(t);
     expect(r).toMatchObject({ facts: ['order:o0'], computed: 'delivery', about: { kind: 'categories', value: { category: 'personal' } } });
-    expect(r!.question).toContain('D-26');
+    expect(r!.question).toBe('You said personal, but you had an order with you on this drive, which makes it business. Is your answer still right?');
     expect(t.category!.evidence.some((e) => e.rule === 'REV-07' && e.note.startsWith('order from Store 0'))).toBe(true);
   });
   it('the same order kept: no item, the answer still applies', () => {
@@ -65,16 +65,21 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     // It covers 6 of 20 min: the run stays the car's drive, with an item to keep or change the answer, unless an own-car answer covers more of it.
     const part = 'a taxi from the last part of a run, on past the end of the record';
     expect(built(cameraFile, part)).toEqual([['drive', at(20), at(40), true, ['REV-07 taxi']], past]);
+    expect(rev07(trips(run(pick(cameraFile, part)))[0]!)[0]).toMatchObject({ ask: 'part', question: expect.stringContaining('covers less than half of a drive the camera recorded') });
     expect(built(cameraFile, `${part}, kept`)).toEqual([['drive', at(20), at(40), true, []], past]);
     expect(built(cameraFile, `${part}, own car over the rest`)).toEqual([['drive', at(20), at(40), true, []], past]);
     expect(built(cameraFile, 'a taxi over most of a run, on past the end of the record, own car over all of it')).toEqual([['waits', at(20), at(40), true, ['SEG-12 own_car', 'SEG-12 taxi']], ['waits', at(40), at(75), true, []]]); // the drives share 13 min (Q1)
     // The taxi answers count together: 18 and 8 of 40 min.
+    // REV-09: the own car answer's item names both answers that together make the recorded drive a taxi.
+    expect(run(pick(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).flatMap((i) => i.reviews).find((r) => r.rule === 'SEG-12')!.question)
+      .toMatch(/counts as a taxi by your answers about the drives \d\d:\d\d - \d\d:\d\d and \d\d:\d\d - \d\d:\d\d, so this one does not count\.$/);
     expect(built(cameraFile, 'a run with a taxi from before the record, own car in the middle and a taxi past the record')).toEqual([['taxi', at(-30), at(0), false, []], ['taxi', at(0), at(40), false, ['REV-07 taxi']], past]);
     // Applied to one run, not to the next: the queue shows one item per answer, so both say the same.
     const both = trips(run(pick(cameraFile, 'a taxi from before the record over one run and the first part of the next'))).filter((t) => rev07(t).length > 0);
     expect(both.map((t) => t.mode)).toEqual(['taxi', 'drive']);
     expect(new Set(both.map((t) => rev07(t)[0]!.question)).size).toBe(1);
     expect(rev07(both[0]!)[0]!.question).toContain("stays your car's");
+    expect(rev07(both[0]!)[0]!.ask).toBeUndefined();
     // Q1: a run that both drives reach waits, however little of it each covers.
     expect(built(cameraFile, 'a taxi from before the record over one run and the first part of the next, an own car drive shares the silence between').map((t) => t.slice(0, 3)))
       .toEqual([['waits', at(-20), at(0)], ['waits', at(0), at(10)], ['waits', at(26), at(36)]]);
@@ -106,7 +111,7 @@ describe('REV-07 (b), (c): SEG-12 answers against the camera', () => {
     expect(built('own car over most of a run, a taxi from its last minutes over a short moved silence')).toEqual([car(10, 70, 36), wait(70, 74)]);
     const inside = 'a taxi inside a moved silence before an own car run';
     expect(built(inside)).toEqual([wait(20, 40), car(40, 100, 36)]);
-    expect(trips(run(pick(cameraFile, inside)))[0]!.reviews).toEqual([expect.objectContaining({ rule: 'SEG-12', key: { start: at(20), end: at(40) }, question: expect.stringContaining('moved 1.86 mi') })]);
+    expect(trips(run(pick(cameraFile, inside)))[0]!.reviews).toEqual([expect.objectContaining({ rule: 'SEG-12', key: { start: at(20), end: at(40) }, ask: 'move', question: expect.stringMatching(/^Your car moved 1\.86 mi between \d\d:\d\d and \d\d:\d\d while the camera was off, but you said the drive \d\d:\d\d - \d\d:\d\d was a taxi\. Who moved the car\?$/) })]);
     // Its own answer settles the move.
     expect(built(`${inside}, the move answered own car`)).toEqual([car(20, 100, 39)]);
     expect(trips(run(pick(cameraFile, `${inside}, the move answered own car`)))[0]!.reviews.map((r) => r.rule)).toEqual(['DIST-07']);

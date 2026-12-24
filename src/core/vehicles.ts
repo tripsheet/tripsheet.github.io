@@ -1,7 +1,7 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
 import { SEG12_ANSWERED, type Evidence, type Item, type Review, type Trip } from './segment';
-import { utcFromParts } from './time';
+import { listed, rangeIn, utcFromParts } from './time';
 
 /** A local calendar date `YYYY-MM-DD` (OUT-08's time zone). */
 export type DateText = string;
@@ -432,6 +432,11 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     f.forEach((x) => u.add(x));
     allFacts.set(g, u);
   }
+  /** REV-09 (e): the times of the recorded drives an answer covers, the same text on each of them. */
+  const recordedText = (a: TripVehicleAnswer): string => {
+    const at = [...gov].filter(([i, g]) => g === a && (factsOf.get(i)?.length ?? 0) > 0).map(([i]) => items[i]!);
+    return listed([...at.slice(0, 3).map((t) => rangeIn(t, ctx.timeZone, a.start)), ...(at.length > 3 ? [`${at.length - 3} more`] : [])]);
+  };
   const finish = out.map((it, i): Item => {
     if (it.kind !== 'trip' || items[i]!.kind !== 'trip' || (items[i] as Trip).mode !== 'drive') return it;
     const extra: Review[] = [];
@@ -446,7 +451,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     if (mine !== undefined && facts.length > 0) {
       const kept = new Set(mine.keptFacts ?? []);
       if (facts.some((f) => !kept.has(f))) { // REV-07 (c), D-19, D-47 (3)
-        extra.push({ rule: 'REV-07', question: `You said ${nameOf(mine.vehicle)}, but the camera recorded these drives. Keep your answer?`, key: { start: mine.start, end: mine.end }, answer: mine, facts: [...allFacts.get(mine)!].sort() });
+        extra.push({ rule: 'REV-07', question: `You said ${nameOf(mine.vehicle)}, but the camera recorded your car driving ${recordedText(mine)}. Is your answer still right?`, key: { start: mine.start, end: mine.end }, answer: mine, facts: [...allFacts.get(mine)!].sort() });
       }
     }
     return extra.length === 0 ? it : { ...it, reviews: [...it.reviews, ...extra], evidence: [...it.evidence, ...(extra.some((r) => r.rule === 'REV-07') ? [note('REV-07', 'the camera recorded this drive (D-19)')] : [])] };

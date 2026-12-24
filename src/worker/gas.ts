@@ -75,7 +75,7 @@ export const gasCarrier = (it: Item | undefined): 'CAN-01' | 'CAN-02' | 'CAN-07'
 };
 
 /**
- * LOC-07 step 10: the fuel payments inside a drive that still ask "Add a gas station stop?": no applied answer of either kind. A saved
+ * LOC-07 step 10: the fuel payments inside a drive that still ask whether to add a gas station stop: no applied answer of either kind. A saved
  * answer not applied yet keeps the question, which then shows it (STO-16 e).
  */
 export function fuelQuestions(vault: Database, work: Database, payments: readonly FuelPayment[]): FuelPayment[] {

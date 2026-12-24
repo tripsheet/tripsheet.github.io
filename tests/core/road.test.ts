@@ -192,7 +192,7 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
     const r = applyRoadAnswers([from, stale, { ...to, start: to.start + 3 * MIN }], [a], pts([]), []);
     const got = r.items[1] as Trip;
     expect(got.distance!.source).toBe('activity');
-    expect(got.reviews.map((x) => x.rule)).toContain('DIST-09');
+    expect(got.reviews.find((x) => x.rule === 'DIST-09')!.question).toMatch(/^This drive changed, so the road distance you accepted \(6\.84 mi\) no longer fits\. The app uses \d+\.\d+ mi now\.$/);
     expect(got.reviews.find((x) => x.rule === 'DIST-09')!.road).toEqual({ start: a.start, end: a.end, meters: 11_000 });
   });
   it('a trip the dashcam now covers: not applied, no review, and the answer is obsolete (D-19)', () => {
@@ -205,7 +205,7 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
   it('an answer over no drive trip is a day-level review', () => {
     const later = { ...a, start: a.start + 600 * MIN, end: a.end + 600 * MIN };
     const r = applyRoadAnswers(items, [later], pts([]), []);
-    expect(r.reviews.map((x) => x.rule)).toEqual(['DIST-09']);
+    expect(r.reviews.map((x) => [x.rule, x.question])).toEqual([['DIST-09', 'No drive of your car is at this time now, so the road distance you accepted (6.84 mi) is not used.']]);
   });
   it('the latest of two answers on one trip wins', () => {
     const newer = { ...a, meters: 12_000 };

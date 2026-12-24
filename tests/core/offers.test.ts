@@ -32,7 +32,7 @@ function run(c: Case, withTexts = true, roads: readonly RoadAnswer[] = []) {
   const answers: CategoryAnswer[] = input.categoryAnswers;
   const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives, roads } });
   const ci: ClassifyInput = {
-    items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
+    timeZone: 'UTC', items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
     gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [], breaks: [],
   };
   const items = classify(ci);

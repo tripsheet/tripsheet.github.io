@@ -41,6 +41,17 @@ export function utcFromLocal(date: string, time: string, timeZone: string): numb
   return found.length === 0 ? null : Math.min(...found);
 }
 
+/** REV-09 (e): a time inside a question, "14:02"; its date goes first ("Mar 4, 00:10") when it is not the local date of `near`, which the item shows. */
+export function timeIn(ms: number, timeZone: string, near: number): string {
+  const date = (t: number): string => new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(t);
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  return date(ms) === date(near) ? time : `${date(ms)}, ${time}`;
+}
+/** REV-09 (e): a time range inside a question, "14:02 - 14:20", with dates as `timeIn`. */
+export const rangeIn = (r: { start: number; end: number }, timeZone: string, near: number): string => `${timeIn(r.start, timeZone, near)} - ${timeIn(r.end, timeZone, r.start)}`;
+/** "a", "a and b", "a, b and c". */
+export const listed = (l: readonly string[]): string => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)!}`);
+
 /** OUT-08: the ISO week (Monday start) of a `YYYY-MM-DD` date. */
 export function isoWeek(date: string): { week: string; monday: string } {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];

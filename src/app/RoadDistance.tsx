@@ -11,7 +11,7 @@ import { roadLines } from './roadText';
 type Phase = { kind: 'idle' } | { kind: 'working'; text: string } | { kind: 'failed'; text: string } | { kind: 'shown'; plan: RoadPlan; result: Extract<RoadResult, { ok: true }> };
 
 export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, again = false }: {
-  /** Design 0004, 5.6: on a stale answer's item the button reads Route again. */
+  /** Design 0004, 5.6: on a stale answer's item the button reads "Check by road again". */
   again?: boolean;
   computedAt: number; seq: number; busy: boolean;
   /** The matched route for the map (lat, lng), or null to clear it. */
@@ -51,7 +51,7 @@ export function RoadDistance({ computedAt, seq, busy, onRoutes, onChanged, again
     <div className="road">
       {phase.kind !== 'shown' ? (
         <p>
-          <button type="button" disabled={busy || working} onClick={() => { void press(); }}>{again ? 'Route again' : 'Road distance'}</button>{' '}
+          <button type="button" disabled={busy || working} onClick={() => { void press(); }}>{again ? 'Check by road again' : 'Road distance'}</button>{' '}
           <small>Sends this trip's recorded points to the OSRM demo server.</small>
         </p>
       ) : null}

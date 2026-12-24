@@ -24,7 +24,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 50;
+export const PIPELINE_VERSION = 51;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -126,6 +126,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const spans = buildSessions(orders, [], places, []).map((s) => ({ start: s.start, end: s.end }));
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
   const { items: timelineItems, ...rest } = buildTimeline({
+    timeZone: given.timeZone,
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     // LOC-07 step 10: the gas station stops the user added at a fuel payment inside a drive.
     answers: { drives: answers.drives, halts: answers.halts, noStops, taps: answers.gas.flatMap((g) => (g.tap ? [{ time: g.start, position: g.position }] : [])) }, venues: answers.venues,
@@ -162,6 +163,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const roads = applyRoadAnswers(built, answers.roads, facts, dashcam.periods);
   // 9. Categories and review items (CLS, FLX, CAN, REV).
   const classified = classify({
+    timeZone: given.timeZone,
     items: roads.items, orders, sessions, places, registry: rest.registry, blocks: placed.blocks, gas: answers.gas,
     answers: answers.categories, points: { facts, periods: dashcam.periods }, info, offers, kept: stopAnswers, breaks,
   });

@@ -17,7 +17,7 @@ function run(c: DayScenario, edit: (items: Item[]) => Item[] = (x) => x) {
   const breaks = personalBreaks({ items: tl.items, orders: input.orders, places: input.places, blocks, gas: input.gas, categories: input.categoryAnswers, kept: input.keptAnswers,
     sessions: buildSessions(input.orders, tl.items, input.places, blocks) });
   const sessions = buildSessions(input.orders, tl.items, input.places, blocks, breaks);
-  const ci: ClassifyInput = { items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers,
+  const ci: ClassifyInput = { timeZone: 'UTC', items: tl.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks, gas: input.gas, answers: input.categoryAnswers,
     info: [], offers: [], kept: input.keptAnswers, breaks, points: { facts: input.facts, periods: input.periods } };
   const items = classify(ci);
   expect(checkTimeline(items)).toEqual([]); // SEG-01: no stop or trip added, removed or moved
@@ -225,6 +225,23 @@ describe('CAN-07 (f), Q3 (c): an order in hand at arrival', () => {
     expect(answered.breaks).toEqual([]);
     expect(drives(answered.items).map((t) => t.category!.value)).toEqual(['delivery', 'delivery']);
   });
+});
+
+describe('CAN-07, REV-09: what the button "Personal stop" promises is what the answer does', () => {
+  for (const [name, kept, drivesTurned] of [
+    ['short', SHORT, 0], ['long-time', LONG_TIME, 2], ['long-detour', LONG_DETOUR, 2],
+    ['in-hand', { start: 10, end: 50, at: [3000, 500] }, 0], ['in-hand-detour', { start: 12, end: 22, at: [3000, 3000] }, 0],
+  ] as [string, typeof SHORT, number][]) {
+    it(name, () => {
+      const said = unexplained(run(day(name)).items)[0]!.ifPersonal!;
+      const answered = drives(run(day(name, { kept: [kept] })).items);
+      const personal = answered.filter((t) => t.category!.value === 'personal');
+      expect(said.drives).toBe(drivesTurned);
+      expect(personal).toHaveLength(said.drives);
+      expect(said.meters).toBeCloseTo(personal.reduce((sum, t) => sum + t.distance!.value, 0), 6);
+      expect(said.business).toBe(true);
+    });
+  }
 });
 
 describe('CAN-07 (b), Q5 (b): a loop out and back', () => {
