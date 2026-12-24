@@ -3,7 +3,7 @@ name: Golden
 # Golden comparison (design 0016) against the private fixtures repository, as design 0002 section 5
 # ("CI access") describes. Needs the repository secret FIXTURES_TOKEN (design 0002, "Steps for
 # Kirill"); without it (forks, Dependabot) the job skips itself instead of failing.
-# The log holds counts per period id only: never a date, time, place, path or row. Nothing from the
+# The log holds counts only, per period id and for the full dataset (scripts/compare-real.mjs): never a date, time, place, path or row. Nothing from the
 # private repository is uploaded as an artifact. Details are read in a local session (--detail).
 # Exit code of the runner: 0 every gate passes, 1 a gate fails, 2 an error.
 
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v7
         if: env.HAS_TOKEN == 'true'
         with:
-          fetch-depth: 1
+          fetch-depth: 2 # the merge commit and main, for the full dataset comparison
           persist-credentials: false
 
       - uses: actions/setup-node@v7
@@ -80,3 +80,9 @@ jobs:
       - name: Compare with the golden periods
         if: env.HAS_TOKEN == 'true'
         run: node --disable-warning=ExperimentalWarning scripts/golden.mjs .fixtures
+
+      # What the PR does to the full real dataset (docs/WORKFLOW.md): counts only, never a failure for a difference.
+      # HEAD is the PR merged into main, so its first parent is exactly the main it is compared with.
+      - name: Compare the full dataset with main
+        if: env.HAS_TOKEN == 'true' && github.event_name == 'pull_request'
+        run: node --disable-warning=ExperimentalWarning scripts/compare-real.mjs .fixtures --base HEAD^1

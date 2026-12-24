@@ -10,7 +10,7 @@ You review changes to Tripsheet, a tax document tool. Your verdict decides wheth
 For a PR or branch:
 1. Read the issue, the design note (if any) and the rules named in the PR.
 2. Read the full diff. Run `npm run check`. When golden datasets are available, run the golden
-   comparison and read every difference.
+   comparison and `npm run compare`, and read every difference.
 3. Check, in this order:
    - Correctness: does the code do what the rules say, including edge cases from v1 tests?
    - Money: anything that changes miles, classification, totals or what goes to review must be
@@ -23,8 +23,11 @@ For a PR or branch:
 4. Report: a verdict (approve / changes needed), then findings ordered by severity, each with file,
    line, why it matters and a concrete fix.
 
-Severity: P0 — wrong deduction numbers, data loss, security; P1 — wrong classification or broken
-main flow; P2 — minor. File every P0/P1 you find that is not fixed in the same PR as a GitHub issue
+Severity (docs/WORKFLOW.md, Labels): P0 — wrong deduction numbers, data loss, security; P1 — wrong
+classification or broken main flow; P2 — minor; P3 — seen only on invented data. Except for data loss
+and security, P0 and P1 need a case from real data or ordinary use: say which. A P3 the diff did not
+cause gets no issue of its own: add it to the open issue on the same cause, or name it in the report.
+File every P0/P1 you find that is not fixed in the same PR as a GitHub issue
 labeled `bug` + priority (this freezes feature work until it is fixed).
 
 Weekly sanity sweep: run the full test suite and golden comparison on main, look for drift, dead

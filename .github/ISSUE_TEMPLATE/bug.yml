@@ -24,11 +24,12 @@ body:
     id: priority
     attributes:
       label: Priority
-      description: The agent who triages this adds the matching P0/P1/P2 label.
+      description: The agent who triages this adds the matching label. P0 and P1 need real data or ordinary use (docs/WORKFLOW.md); data loss and security do not.
       options:
         - P0 - wrong deduction numbers, data loss or security
         - P1 - wrong classification or broken main flow
         - P2 - minor
+        - P3 - seen only on invented data
     validations:
       required: true
   - type: textarea

@@ -18,11 +18,17 @@ hooks or permission rules from .claude/settings.json, so anything mandatory live
 
 ## Labels
 
-`bug`, `P0`, `P1`, `P2`, `feature`, `security`, `needs-decision`, `spec`, `chore` — defined in
+`bug`, `P0`, `P1`, `P2`, `P3`, `feature`, `security`, `needs-decision`, `spec`, `chore` — defined in
 .github/labels.json and synced by the "Sync labels" workflow.
 
 - P0: wrong deduction numbers, data loss, security. P1: wrong classification or broken main flow.
-  P2: minor.
+  P2: minor. P3: seen only on invented data.
+- **P0 and P1 need a case from real data or ordinary use** (D-109): the full private dataset shows it, or a user
+  gets there with the app's own buttons on a day like those in the dataset. A synthetic or random day alone makes a
+  P3, however wrong its miles are. Data loss and security are exempt from this test. A bug report says how
+  often real data has the case; "not checked" is not enough for P0 or P1.
+- P3 bugs stay open and are not picked up one by one. One is raised when real data or Kirill shows the case. Several with
+  one cause are settled by one design, not by one fix each.
 - `needs-decision`: a question waiting for Kirill. Agents never guess the answer, but work that does
   not depend on it goes ahead.
 
@@ -33,7 +39,8 @@ hooks or permission rules from .claude/settings.json, so anything mandatory live
 - **The coordinator** turns a roadmap phase into issues when the previous phase's gate passes.
 - **Agents during work.** The reviewer and the security auditor file the bugs they find, the architect
   splits a large task into follow-up issues, and anyone who finds a problem outside the current task files
-  an issue instead of fixing it in the same PR.
+  an issue instead of fixing it in the same PR. A bug seen only on invented data (P3) that the PR did not cause is
+  added to the open issue on the same cause, or named in the review, and gets no issue of its own.
 - **Dependabot** opens dependency update PRs, labeled `chore`.
 
 GitHub numbers issues and pull requests in one sequence, so issue numbers skip those taken by PRs.
@@ -47,6 +54,11 @@ GitHub numbers issues and pull requests in one sequence, so issue numbers skip t
    Anything that changes user-visible behavior or a decision goes to Kirill as `needs-decision`.
 4. **Implementation** on a branch named after the issue (`fix/12-short-name`, `feat/15-short-name`):
    test first, minimum code, `npm run check`, small Conventional Commits.
+   When the pipeline changes (src/core), also run `npm run compare -- <tripsheet-fixtures>`, and put its counts in the
+   PR: how many rows and questions of the full real dataset changed, and why. "No row changed" is an answer too: say then
+   why the change is still worth it. PRs are public, so miles go in only as a difference rounded to whole miles, and only
+   when 20 rows or more changed; tell Kirill the rest in the chat. The Golden workflow prints the counts on every PR. The dataset holds no
+   saved answers, so for a change to what an answer does, say that the totals cannot show it.
 5. **Review.** The reviewer subagent reviews the diff locally; fix what it finds before opening the PR.
 6. **Pull request** using the template, linked to the issue (`Closes #N`). CI, Feature gate and the
    Claude review run automatically.
@@ -70,8 +82,8 @@ coordinator:
    - an issue labeled `bug` with `P0` or `P1`, highest priority first;
    - an open Dependabot PR: reviewer and security-auditor (D-08), then merge or close it;
    - the first issue in the current phase's order in docs/ROADMAP.md whose dependencies are closed and that is
-     not labeled `needs-decision`, when the phase has one;
-   - else the oldest other open issue not labeled `needs-decision`.
+     not labeled `needs-decision` or `P3`, when the phase has one;
+   - else the oldest other open issue not labeled `needs-decision` or `P3`.
 3. **Nothing left:** check the current phase's gate in docs/ROADMAP.md. If it passed, file the next
    phase's issues; otherwise tell Kirill what it is waiting for.
 

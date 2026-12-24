@@ -35,6 +35,7 @@ npm run typecheck   # tsc, no emit
 npm test            # vitest, once
 npm run build       # production build into dist/
 npm run check       # typecheck + test + build; run before every push
+npm run compare -- <tripsheet-fixtures>   # what the change does to the full real dataset; miles stay out of GitHub
 ```
 
 In cloud sessions `gh issue` and `gh pr` fail (they use GraphQL); use REST through `gh api`.
@@ -75,7 +76,8 @@ In cloud sessions `gh issue` and `gh pr` fail (they use GraphQL); use REST throu
 
 ## Workflow in short
 
-- Work comes from GitHub issues. Bugs carry `bug` plus `P0`, `P1` or `P2`; features carry `feature`.
+- Work comes from GitHub issues. Bugs carry `bug` plus `P0` to `P3`; features carry `feature`. P0 and P1
+  need a case from real data or ordinary use (docs/WORKFLOW.md, Labels).
 - One issue per session: Kirill starts a fresh session for each task. Asked for "the next task", pick
   it as docs/WORKFLOW.md (Taking the next task) says.
 - **Bug gate**: while any open P0/P1 bug exists, do not start feature work. CI enforces it for PRs.

@@ -169,7 +169,8 @@ Size: a week holds a few hundred rows; pairing is a sorted sweep, linear.
 **CI access.** The comparison job in this public repository checks out the private one with a
 fine-grained token (D-11). The job prints only aggregates per period id: counts of matches,
 reviews, wrong categories, missed and extra trips, miles differences. Never a date, time, place,
-store name or row. Errors are caught and named only as `<period-id>/dN` (day number in the
+store name or row. A second step runs scripts/compare-real.mjs on the full dataset (issue #470) and prints
+counts only: no miles, since a PR that changes one drive would publish that drive's own distance. Errors are caught and named only as `<period-id>/dN` (day number in the
 period), never with a file path, which holds a date, or a test name built from a file. Details are read in a local session with both repositories, never uploaded as
 a workflow artifact (artifacts of a public repository are downloadable). The job skips itself when
 the secret is missing (forks, Dependabot), like the Claude review job. Both repositories use
