@@ -118,13 +118,14 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('SRC-07').approve).toBeNull();
     // Issue #435: the drives and miles each file has there stand on its button; the answer stored is the file alone.
     const src07 = items.find((i) => i.reviews.some((r) => r.rule === 'SRC-07'))!;
-    const label = (drives: { count: number; meters: number } | null) => {
+    const label = (drives: { count: number; meters: number; untyped: number } | null) => {
       src07.reviews[0]!.shows = [{ fileId: ID_A, drives }];
       writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
       return readQueue(vault, work).items.find((i) => i.rule === 'SRC-07')!.offers[0]!;
     };
-    expect(label({ count: 2, meters: 11_000 })).toEqual({ label: 'phone.json, imported 2026-01-02: 2 drives, 6.84 mi', kind: 'stretches', value: { start: at(5, 13), end: at(5, 14), fileId: ID_A } });
-    expect(label({ count: 0, meters: 0 }).label).toBe('phone.json, imported 2026-01-02: no drives');
+    expect(label({ count: 2, meters: 11_000, untyped: 0 })).toEqual({ label: 'phone.json, imported 2026-01-02: 2 drives, 6.84 mi', kind: 'stretches', value: { start: at(5, 13), end: at(5, 14), fileId: ID_A } });
+    expect(label({ count: 0, meters: 0, untyped: 0 }).label).toBe('phone.json, imported 2026-01-02: no drives');
+    expect(label({ count: 0, meters: 0, untyped: 2 }).label).toBe('phone.json, imported 2026-01-02: no drives, 2 movements of unknown type');
     expect(label(null).label).toBe('phone.json, imported 2026-01-02: nothing recorded then');
 
     const loc = by('LOC-01');

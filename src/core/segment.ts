@@ -1701,7 +1701,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     const on: WItem[] = drives.length > 0 ? drives : first ? [first] : [];
     for (const at of on) {
       at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
-      at.reviews.push({ rule: 'SRC-07', question: `${st.olderFiles.length === 1 ? 'Two' : 'Several'} Timeline files disagree about ${rangeIn(st, ctx.timeZone, st.start)}. No drive in it counts until you choose. The miles shown are each file's own, and the app may count them differently. Which file is right?`, key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles], shows: st.shows });
+      at.reviews.push({ rule: 'SRC-07', question: `${st.olderFiles.length === 1 ? 'Two' : 'Several'} Timeline files disagree about ${rangeIn(st, ctx.timeZone, st.start)}. No drive in it counts until you choose.${st.shows?.some((x) => (x.drives?.count ?? 0) > 0) ? " The miles shown are each file's own, and the app may count them differently." : ''} Which file is right?`, key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles], shows: st.shows });
     }
   }
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.

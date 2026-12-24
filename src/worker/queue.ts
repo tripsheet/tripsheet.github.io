@@ -156,8 +156,12 @@ function keptDrivesText(r: Review, valid: readonly TripVehicleAnswer[], trips: r
 }
 
 /** SRC-07 (issue #435): what a file shows in the disputed range, after its name on the button. Information only: the answer stores the file. */
-const showsText = (s: FileShows | undefined): string => (s === undefined ? '' : s.drives === null ? ': nothing recorded then'
-  : s.drives.count === 0 ? ': no drives' : `: ${s.drives.count} ${s.drives.count === 1 ? 'drive' : 'drives'}, ${distanceText(s.drives.meters)}`);
+function showsText(s: FileShows | undefined): string {
+  if (s === undefined) return '';
+  if (s.drives === null) return ': nothing recorded then';
+  const { count, meters, untyped } = s.drives;
+  return `: ${count === 0 ? 'no drives' : `${count} ${count === 1 ? 'drive' : 'drives'}, ${distanceText(meters)}`}${untyped === 0 ? '' : `, ${untyped} ${untyped === 1 ? 'movement' : 'movements'} of unknown type`}`;
+}
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: number | null): { offers: Offer[]; approve: Offer | null } {

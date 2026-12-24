@@ -78,7 +78,15 @@ describe('runPipeline (design 0016)', () => {
       for (const t of drives) if (t.kind === 'trip') expect(t).toMatchObject({ awaiting: 'SRC-07', confidence: 0.5 });
       const asked = r.items.flatMap((i) => i.reviews).filter((v) => v.rule === 'SRC-07');
       expect(asked).toEqual([expect.objectContaining({ key: { start: at('08:20'), end: at('09:00') }, files: ['b', 'a'],
-        shows: [{ fileId: 'b', drives: { count: 1, meters: 11_000 } }, { fileId: 'a', drives: { count: 0, meters: 0 } }] })]);
+        shows: [{ fileId: 'b', drives: { count: 1, meters: expect.closeTo(11_120, -1), untyped: 0 } }, { fileId: 'a', drives: { count: 0, meters: 0, untyped: 0 } }] })]);
+    });
+
+    it('issue #435: the question speaks of miles only when a file shows a drive', () => {
+      const question = (r: ReturnType<typeof runPipeline>) => r.items.flatMap((i) => i.reviews).find((v) => v.rule === 'SRC-07')!.question;
+      expect(question(runPipeline({ ...base, timeline: files() }))).toContain("The miles shown are each file's own");
+      const elsewhere = parseTimeline('c', cfA.replaceAll('10.0000', '11.0000'));
+      if (!elsewhere.ok) throw new Error('fixture does not parse');
+      expect(question(runPipeline({ ...base, timeline: [files()[0]!, elsewhere.file] }))).toMatch(/until you choose\. Which file is right\?$/);
     });
 
     it('two drives in the stretch: each waits and each carries the one question', () => {

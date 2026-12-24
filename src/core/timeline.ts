@@ -1,7 +1,7 @@
 // Google Timeline importer and merge of overlapping files (design 0008).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end).
 import { haversineMeters, parseTimelineLatLng, type LatLng } from './geo';
-import { dropOutliers, googleMeters, PATH_TIME_STEP_MS, timelineTrack, type TimedPoint } from './track';
+import { activityMeters, dropOutliers, googleMeters, PATH_TIME_STEP_MS, pathMeters, pointsIn, timelineTrack, type TimedPoint } from './track';
 import { utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0008, section 5) ----
@@ -68,8 +68,8 @@ export interface TimeRange { start: number; end: number }
 export interface CrossCheck { orderEventTimes: number[]; dashcamRuns: TimeRange[] }
 export interface StretchAnswer extends TimeRange { fileId: string }
 
-/** SRC-07 (issue #435): what one file shows in a stretch, for information only: its Google drives there and their meters; null when it records nothing there. */
-export interface FileShows { fileId: string; drives: { count: number; meters: number } | null }
+/** SRC-07 (issue #435): what one file shows in a stretch, for information only: its Google drives there and their meters, and the movements Google gave no type (SEG-09); null when it records nothing there. */
+export interface FileShows { fileId: string; drives: { count: number; meters: number; untyped: number } | null }
 
 export interface ConflictStretch extends TimeRange {
   newerFile: string; olderFiles: string[];
@@ -538,8 +538,8 @@ interface Piece {
 }
 
 /**
- * SRC-07 (issue #435): the drives a file has in a range, each measured as DIST-01 to DIST-03 measure a whole activity; one that crosses the
- * range's edge gives its share by time. As the labels do, a crossing drive counts only with half a minute or more inside.
+ * SRC-07 (issue #435): the drives a file has in a range, each measured whole: Google's distance, never under the straight line (DIST-01, DIST-03),
+ * or the path through its points where DIST-02 says so. One that crosses the range's edge gives its share by time. As the labels do, a crossing drive counts only with half a minute or more inside.
  */
 function showsOf(f: TimelineFile, r: Rng): FileShows {
   const inside = (s: Rng): boolean => (s.start >= r.start && s.end <= r.end) || Math.min(s.end, r.end) - Math.max(s.start, r.start) >= HALF_MINUTE_MS;
@@ -548,9 +548,10 @@ function showsOf(f: TimelineFile, r: Rng): FileShows {
   const drives = here.filter((a) => a.mode === DRIVE_MODE);
   const meters = drives.reduce((sum, a) => {
     const share = a.end > a.start ? (Math.min(a.end, r.end) - Math.max(a.start, r.start)) / (a.end - a.start) : 1;
-    return sum + googleMeters(a, f.points, a.from, a.to) * share;
+    const whole = activityMeters(a, f.points).dist02 ? pathMeters(pointsIn(f.points, a.start, a.end)) : Math.max(googleMeters(a, f.points, a.from, a.to), haversineMeters(a.from, a.to));
+    return sum + whole * share;
   }, 0);
-  return { fileId: f.fileId, drives: { count: drives.length, meters } };
+  return { fileId: f.fileId, drives: { count: drives.length, meters, untyped: here.filter((a) => a.mode === null).length } };
 }
 
 /**
