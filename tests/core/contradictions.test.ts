@@ -4,6 +4,7 @@ import { classify } from '../../src/core/classify';
 import { buildSessions } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Trip } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
+import { withSplits } from '../helpers/splits';
 import orderFile from '../fixtures/synthetic/REV-07-order-in-hand.json';
 import cameraFile from '../fixtures/synthetic/REV-07-camera.json';
 import edgeFile from '../fixtures/synthetic/SEG-12-edge-run.json';
@@ -13,8 +14,8 @@ function run(sc: DayScenario): Item[] {
   const input = expandDay(sc);
   const tl = buildTimeline(input);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
-  const items = classify({ timeZone: 'UTC', items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
-    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
+  const items = classify(withSplits({ timeZone: 'UTC', items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
+    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], points: { facts: input.facts, periods: input.periods } }));
   expect(checkTimeline(items)).toEqual([]);
   return items;
 }

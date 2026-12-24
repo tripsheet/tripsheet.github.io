@@ -101,8 +101,8 @@ export interface ClassifyInput {
   offers: readonly Offer[];
   /** CAN-07 (d): the `kept` answers with rule CAN-07; [] when there are none. */
   kept: readonly StopAnswer[];
-  /** CAN-07 (e), SES-02: the arrival times `personalBreaks` gave the sessions; [] when there are none. */
-  breaks: readonly number[];
+  /** CAN-07 (b), (e), SES-02: what `personalBreaks` decided; read here, never worked out again. */
+  splits: PersonalSplits;
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -264,30 +264,42 @@ function unexplainedShape(items: readonly Item[], flags: AnchorFlags, places: re
     && !places.some((p) => p.kind === 'place' && placeHolds(p, it.position.value, it.start, it.end));
 }
 
+/** CAN-07 (b), (e): decided once, on the final distances of the run without splits, so the question, the button "Personal stop" and the split agree (issue #455). */
+export interface PersonalSplits {
+  /** SES-02: the arrival times of the stops that break the orders. */
+  breaks: readonly number[];
+  /** The window of every stop with the shape of CAN-07 (a), by the stop's arrival. */
+  windows: ReadonlyMap<number, StopWindow>;
+}
+
 /**
- * CAN-07 (e), SES-02: the arrival times of the stops that break the orders, before the sessions are built. A stop the user answered
- * "Personal stop" whose window is long, with no order in hand on arrival (Q3 c: with one it is passed through), when the trip into it is
- * inside a session (the `between_orders` test of CLS-04) and no gas station or cancelled order answer explains it.
+ * CAN-07 (e), SES-02: the stops that break the orders: a stop the user answered "Personal stop" whose window is long, with no order in
+ * hand on arrival (Q3 c: with one it is passed through), when the trip into it is inside a session (the `between_orders` test of CLS-04)
+ * and no gas station or cancelled order answer explains it. `items` are those of the run without splits, after EVT-08 and the accepted
+ * road distances (DIST-09), `blocks` index them, and `sessions` are the sessions without splits.
  */
 export function personalBreaks(a: {
   items: readonly Item[]; orders: readonly Order[]; places: readonly KnownPlace[]; blocks: readonly FlexBlock[];
   gas: readonly GasYes[]; categories: readonly CategoryAnswer[]; kept: readonly StopAnswer[]; sessions: readonly Session[];
-}): number[] {
+}): PersonalSplits {
   const { items, orders, places, gas, categories, kept, sessions } = a;
-  if (kept.length === 0) return [];
   const flags = anchorFlags(items, orders, places, a.blocks);
   const evs = orderEvents(orders);
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
-  const out: number[] = [];
+  const breaks: number[] = [];
+  const windows = new Map<number, StopWindow>();
   items.forEach((it, i) => {
-    if (it.kind !== 'stop' || !unexplainedShape(items, flags, places, i) || answerOf(kept, it)?.waiting !== undefined || answerOf(kept, it) === undefined || gasAnswerAt(gas, it) !== null) return;
+    if (it.kind !== 'stop' || !unexplainedShape(items, flags, places, i)) return;
+    const w = windowAt(ctx, i);
+    if (w === null) return;
+    windows.set(it.start, w);
+    const answer = answerOf(kept, it);
+    if (answer === undefined || answer.waiting !== undefined || !w.long || w.inHand || gasAnswerAt(gas, it) !== null) return;
     const into = items[i - 1] as Trip;
     if (categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
-    const inSpan = sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2];
-    const w = inSpan ? windowAt(ctx, i) : null;
-    if (w !== null && w.long && !w.inHand) out.push(it.start);
+    if (sessions.some((s) => s.start <= into.start && into.end <= s.end) && !flags.home[i - 2]) breaks.push(it.start);
   });
-  return out;
+  return { breaks, windows };
 }
 
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
@@ -304,7 +316,7 @@ const asked = (value: Category, rule: string, note: string, t: TimeRange, questi
 
 /** CLS, FLX, CAN, REV-01 to REV-04: a new item list; drive trips get `category`, trips and stops get their review items. */
 export function classify(input: ClassifyInput): Item[] {
-  const { timeZone, items, orders, sessions, places, registry, blocks, gas, answers, points, info, offers, kept, breaks } = input;
+  const { timeZone, items, orders, sessions, places, registry, blocks, gas, answers, points, info, offers, kept, splits } = input;
   const n = items.length;
   if (n === 0) return [];
   const stopOf = (i: number): Stop => items[i] as Stop;
@@ -566,7 +578,7 @@ export function classify(input: ClassifyInput): Item[] {
   for (const k of drives) cat.set(k, base(k));
 
   // ---- CAN-07 (a), (b): the unexplained stops and their windows ----
-  const brokeAt = new Set(breaks);
+  const brokeAt = new Set(splits.breaks);
   const unexplained = new Map<number, StopWindow>();
   items.forEach((it, i) => {
     if (!unexplainedShape(items, { home, hasEv, blockOf }, places, i)) return;
@@ -574,8 +586,9 @@ export function classify(input: ClassifyInput): Item[] {
     // A long personal stop that broke the session moved the trip in out of the session: the break itself says it was one.
     const c = refuel.has(i - 1) ? base(i - 1, true) : cat.get(i - 1)!;
     if (!brokeAt.has(it.start) && c.value !== 'delivery' && c.value !== 'between_orders') return;
-    const w = windowAt(wctx, i);
-    if (w !== null) unexplained.set(i, w);
+    // (b): the window as it was decided; only the item indices are this run's (an offer point can split a drive once the session is split).
+    const w = splits.windows.get(it.start), here = windowAt(wctx, i);
+    if (w !== undefined && here !== null) unexplained.set(i, { ...w, stop: here.stop, a: here.a, b: here.b, trips: here.trips });
   });
 
   // ---- Pass 4: CLS-03 detour home with an order in hand ----
@@ -630,10 +643,10 @@ export function classify(input: ClassifyInput): Item[] {
     const pass = (why: string): void => { personal.set(i, 'short'); passedWhy.set(i, why); };
     if (ans?.waiting === true) pass('waiting for the next order, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
     else if (ans !== undefined) { // "Personal stop"
-      if (brokeAt.has(it.start)) personal.set(i, 'long'); // the break personalBreaks already applied wins over this recomputed window
+      if (brokeAt.has(it.start)) personal.set(i, 'long');
       else if (w.inHand) pass('personal stop by your answer, but an order was in hand on arrival (D-26): the trips stay delivery'); // Q3 (c)
       else if (!w.long) pass('personal stop by your answer');
-      else unanswered.add(i); // the sessions did not break here (the orders changed since): ask again rather than guess
+      else unanswered.add(i); // the sessions did not break here (the drive in is in no session): ask again rather than guess
     } else if (!w.long) pass('no answer needed: under 1 h and no detour'); // Q1 (b, Kirill 2026-12-18): only long windows are asked
     else if (w.inHand && !w.detour && w.path !== null) pass('no answer needed: an order in hand and no detour (time alone does not matter)'); // Q3 (c)
     else unanswered.add(i);

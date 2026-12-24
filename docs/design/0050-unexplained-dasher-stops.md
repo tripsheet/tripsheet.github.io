@@ -173,11 +173,13 @@ CAN-07 with a position. No migration.
 
 ### 5.1 Pipeline
 
-1. Before sessions (`personalBreaks`): build the sessions once without breaks. For each stop in
-   (a) answered "Personal stop" (not "Waiting"), with no gas station answer and no cancelled-order
-   answer on its trip in, whose trip in lies inside a session: compute the window. Long and no
-   order in hand: its arrival is a break. Build the sessions again with the breaks.
-2. Classify as before. Then find the stops in (a) and their windows.
+1. Build the sessions without breaks and finish the drives on them: offer points (EVT-08), then
+   the accepted road distances (DIST-09). On these drives `personalBreaks` computes the window of
+   every stop with the shape of (a). A stop answered "Personal stop" (not "Waiting"), with no gas
+   station answer and no cancelled-order answer on its trip in, whose trip in lies inside a
+   session, with a long window and no order in hand: its arrival is a break. With a break, build
+   the sessions again and finish the drives again on them.
+2. Classify as before. Then find the stops in (a); their windows are those of step 1.
 3. Per stop: a gas station or cancelled-order answer explains it (no item). "Waiting": passed.
    "Personal stop": order in hand, passed; short, passed; long and broken, `long`; long and not
    broken, asked again. No answer: short, passed; order in hand and no detour, passed; otherwise
@@ -186,6 +188,14 @@ CAN-07 with a position. No migration.
 5. Stop reviews: CAN-01, CAN-02 and CAN-05 skip stops in (a). Each asked stop gets the item on
    itself and on its window trips. Every stop in (a) gets its CAN-07 evidence.
 6. REV-08's last step leaves CAN-07 items alone.
+
+Which distances decide (issue #455): those after the road answers, because an accepted road distance
+is the trip's distance (DIST-09) and the path is the sum of the trips' distances (b). They are those
+of the run without splits, which is the run that shows the question. A split can add an offer
+point that cuts a drive; a road distance accepted on such a part does not take the split back,
+unless it also fits the whole drive by DIST-09's 2 min and 200 m: then it is that drive's distance
+and the window is decided on it. The evidence of a split shows the figures from before it. Before #455
+the split used the distances before the road answers, and the question and the button those after.
 
 Cost: one window per stop in (a); each window walks the items between two order events once.
 Over a year that is linear in the items.
@@ -236,6 +246,8 @@ Joining is done only in the log, on rows.
 - The window changes after an import (a new order event, better distances): short and long are
   recomputed; the evidence shows the numbers used. The answer itself never changes (D-47). A long
   "Personal stop" that no longer breaks the session is asked again.
+- A road distance accepted (or undone) after a "Personal stop" answer can make the window short or
+  long: the next run decides again, as for any better distance.
 - The stop moves more than 2 min or 200 m: the answer no longer matches, the item comes back, the
   old answer stays listed with Undo (REV-08).
 - Old CAN-01 or CAN-02 "Leave as computed" answers on such stops now resolve nothing. They stay
