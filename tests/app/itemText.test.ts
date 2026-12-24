@@ -37,6 +37,9 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
     expect(isSuggested({ approve: keep, answered: { kind: 'categories', key: 'k', value: keep.value, day: null, pending: true } }, keep)).toBe(false);
   });
   it('names the rule under "Why" and counts the answers on the button', () => {
+    expect(askedBy({ rule: 'SEG-05' })).toBe('SEG-05: says this'); // D-107 (4): a statement
+    expect(askedBy({ rule: 'SRC-06', clock: {} })).toBe('SRC-06: asks this question');
+    expect(askedOnRow({ rule: 'EVT-07', question: 'The app put it there.' })).toBe('EVT-07: says "The app put it there."');
     expect(askedBy({ rule: 'SEG-07' })).toBe('SEG-07: asks this question');
     expect(askedOnRow({ rule: 'SEG-07', question: 'Was there a stop?' })).toBe('SEG-07: asks "Was there a stop?"');
     expect([0, 1, 2].map(acceptText)).toEqual(['Accept 0 suggested answers', 'Accept 1 suggested answer', 'Accept 2 suggested answers']);
@@ -69,12 +72,14 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
   const range = { start: at('2026-03-03T19:02:00Z'), end: at('2026-03-03T19:20:00Z') };
   const text = (kind: StoredAnswer['kind'], value: object, more: Partial<StoredAnswer> = {}): string => answerText({ kind, key: 'k', value: { ...range, ...value }, day: null, ...more }, TZ, []);
   it('never shows a rule code', () => {
-    for (const rule of ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'LOC-04', 'LOC-07', 'CAN-07']) {
+    for (const rule of ['EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-05', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'LOC-04', 'LOC-07', 'CAN-07']) {
       expect(text('kept', { rule }), rule).not.toMatch(/[A-Z]{3}-\d\d|earlier question/);
     }
     expect(text('kept', { rule: 'SEG-07' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
     expect(text('kept', { rule: 'SEG-07', noStop: true })).toContain('No, it was one drive: ');
     expect(text('kept', { rule: 'SEG-08' })).toContain('Leave as computed (stop on a round trip): ');
+    expect(text('kept', { rule: 'SEG-05' })).toBe('OK (short movement not counted): 03/03/2026, 14:02 to 03/03/2026, 14:20');
+    expect(text('kept', { rule: 'EVT-02' })).toContain('OK (guessed place of an order): ');
     expect(text('categories', { category: 'between_gigs' })).toBe('Drive 03/03/2026, 14:02 to 03/03/2026, 14:20: Between two jobs (business)');
     expect(text('drives', { answer: 'taxi' })).toBe('Drive 03/03/2026, 14:02 to 03/03/2026, 14:20: Taxi or ride-share (no miles)');
   });

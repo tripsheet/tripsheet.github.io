@@ -35,6 +35,11 @@ export const HOME_NO = 'No, not my home';
 /** SEG-07. */
 export const KEEP_STOP = 'Yes, keep the stop';
 export const ONE_DRIVE = 'No, it was one drive';
+/** D-107 (4), REV-08: a statement's one answer, and the same next to a link that places the store (EVT-02). */
+export const OK = 'OK';
+export const KEEP_GUESS = 'OK, keep the guess';
+/** D-107 (4): the rules whose item is a statement with "OK"; stored as "Leave as computed" is. */
+export const STATEMENT_RULES: readonly string[] = ['EVT-02', 'EVT-06', 'EVT-07', 'SRC-06', 'SEG-05'];
 /** CAN-07 (d): the business answers of an unexplained stop. */
 export const CANCELLED_ORDER = 'Cancelled order (business)';
 export const REFUELING = 'Refueling (business)';
