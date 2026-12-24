@@ -9,7 +9,7 @@ import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
-import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, askBetweenDrives, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -1606,6 +1606,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       if (seen.left && isCam(out[seen.cam])) driveToCamera(ctx, out, seen.cam, 1, edges, seen.move);
       const cam = it.kind === 'stop' ? out.length - 1 : out.length - 2;
       if (seen.right && isCam(out[cam])) driveToCamera(ctx, out, cam, -1, edges, seen.move);
+      askBetweenDrives(ctx, out, seen.cam);
     });
     if (sides) kept = { ...sides, cam: before?.kind === 'stop' ? base - 1 : base, time: leftTime, trip: items[0] };
   });

@@ -1802,6 +1802,18 @@ describe('rule details', () => {
     expect(km('the car drives to a visit, then only a gap drive and a walk').slice(1)).toEqual([3000, 300]);
   });
 
+  it('SEG-13 d: a walk between two Google drives that hides a move of the car asks, without miles (issue #340)', () => {
+    const seen = (name: string) => trips(run('SEG-13-moved-walk', `${name} (issue #340)`)).map((t): [string | number, string[]] => [t.mode === 'drive' ? Math.round(t.distance!.value) : t.mode, t.reviews.map((r) => r.rule)]);
+    expect(seen('3 km, a walk of 500 m between two drives')).toEqual([[1500, []], ['walk', ['SEG-03']], [1000, []]]);
+    // Each walk asks about its own part of the way.
+    expect(seen('3 km, two walks between two drives')).toEqual([[1200, []], ['walk', ['SEG-03']], ['walk', ['SEG-03']], [800, []]]);
+    // A detour on foot: the longest walk asks.
+    expect(seen('3 km, a detour on foot between two drives')).toEqual([[1500, []], ['walk', ['SEG-03']], ['walk', []], [1100, []]]);
+    // The second drive began where the first one ended, or at most 150 m away.
+    expect(seen('3 km, a walk there and back between two drives').flatMap(([, r]) => r)).toEqual([]);
+    expect(seen('3 km, a walk of 140 m between two drives').flatMap(([, r]) => r)).toEqual([]);
+  });
+
   it("SEG-13 d: the new drive leaves the camera's stop its order events (issue #336)", () => {
     const first = run('SEG-13-moved-walk', 'a pickup after the camera went silent');
     expect(stops(first)[0]).toMatchObject({ end: at(33), events: [{ kind: 'pickup' }] });
