@@ -5,7 +5,7 @@ import { DRIVE_WORDS, KEEP_STOP, ONE_DRIVE, TRIPS_MISSING, USE_TIMES, WAITING } 
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
-import { isSuggested, itemWhen, undoText } from './itemText';
+import { drivesLink, isSuggested, itemWhen, otherUndo, undoText } from './itemText';
 import { pendingNote } from './pendingText';
 import { GAS_ANSWER, buttonWords } from './rowAnswers';
 import { StopQuestion } from './StopQuestion';
@@ -49,7 +49,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
     case 'gas': return (a.value as { tap?: true }).tap === true ? `Yes, add the gas station stop: ${when(v.start!, timeZone)}` : `${GAS_ANSWER}${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
       const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
-      return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : USE_TIMES}`;
+      return `Dashcam clock from camera time ${at} UTC: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : USE_TIMES}`;
     }
     case 'odometerIntervals': { // VEH-09: a vehicle's name is the user's text, shown as text
       const w = a.value as { vehicle?: string; from?: number; to?: number };
@@ -93,12 +93,12 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
       <div className="bar">
         {item.places !== undefined ? null : item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}{isSuggested(item, o) ? <> <span className="tag">suggested</span></> : null}</button>)}
         {/* REV-07, SEG-12, DIST-09 (design 0004, 5.6): the question names the answer, so the button only removes it. */}
-        {item.undo.filter((u) => u.kind !== item.answered?.kind || u.key !== item.answered.key).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
+        {otherUndo(item).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or its dates</a> : null}
-        {item.check !== undefined ? <><a href="#setup">Check the readings</a> <a href={item.check === null ? '#days' : `#days/${encodeURIComponent(item.check.day)}/${item.check.seq}`}>See the drives</a></> : null}
+        {item.check !== undefined ? <><a href="#setup">Check the readings</a> <a href={drivesLink(item.check)}>See the drives</a></> : null}
         {children}
       </div>
-      {item.clock !== undefined ? <ClockOffset clock={item.clock} zone={zone} busy={busy} onSave={onClock} /> : null}
+      {item.clock !== undefined ? <ClockOffset key={JSON.stringify(item.clock.key)} clock={item.clock} zone={zone} busy={busy} onSave={onClock} /> : null}
       {item.undo.filter((u) => u.kind === 'tripVehicles').map((u) => keptNote(u, vehicles)).map((t, k) => (t === null ? null : <p key={k}>{t}</p>))}
       {item.noAnswer !== null ? <p>{item.noAnswer}</p> : null}
     </>

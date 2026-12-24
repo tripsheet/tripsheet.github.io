@@ -676,6 +676,14 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     expect(rows()).toBe(before);
     expect(provisional()).toBe(true);
   });
+  it('the link skips a drive the interval does not count', () => {
+    vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });
+    putAnswer(vault, 'odometer', { ...r2, miles: 1050 });
+    const car = { value: 'car', confidence: 1, evidence: [] }, distance = { value: 100 * MI, confidence: 1, evidence: [], source: 'line' };
+    const items = [stop(at(5, 0), at(5, 9), true), { ...trip(at(5, 9), at(5, 10)), distance: null, vehicle: car } as unknown as Item, stop(at(5, 10), at(5, 11), true), { ...trip(at(5, 11), at(5, 12)), distance, vehicle: car } as unknown as Item, stop(at(5, 12), at(5, 13), true)];
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+    expect(item()!.check).toMatchObject({ seq: 3 });
+  });
   it('D-63: a stored computed answer on an interval that is no longer below 0.75 is stale and does not close the item', async () => {
     await put({ ...answer, answer: 'computed' });
     vault.exec({ sql: "DELETE FROM answer WHERE kind = 'odometer' AND key = 'r2'" });

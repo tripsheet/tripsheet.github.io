@@ -402,7 +402,7 @@ describe('clockReviews (SRC-06 e, design 0039)', () => {
       expect(items[i]).toMatchObject({ rule: 'SRC-06', key: { start: p.firstEpoch * 1000, end: p.lastEpoch * 1000 },
         clock: { key: p.key, reasons: ['no-winner'], proposalMs: null, fixes: p.fixes.length } });
       expect(items[i]!.key.position).toBeUndefined();
-      expect(items[i]!.question).toMatch(/^The app does not know the real time of a dashcam recording\. The camera's clock said \w+ \d+, \d{4}, \d\d:\d\d - .*\d\d:\d\d\. Its drives are not used until you say how far off the clock was\.$/);
+      expect(items[i]!.question).toMatch(/^The app does not know the real time of a dashcam recording\. Without a correction it ran \w+ \d+, \d{4}, \d\d:\d\d - .*\d\d:\d\d, your time\. Its drives are not used until you say how far off the clock was\.$/);
     });
   });
 
@@ -425,10 +425,16 @@ describe('clockReviews (SRC-06 e, design 0039)', () => {
     expect(r!.question).not.toContain(times);
   });
 
+  it('no winner: the uncorrected times are local, so the correction is the real time minus the time shown', () => {
+    const { facts } = run(fewVotesScenario, [], false);
+    const p = facts.periods[0]!;
+    expect(clockReviews(facts, 'America/Chicago')[0]!.question).toContain(`it ran ${datedRangeIn({ start: p.firstEpoch * 1000, end: p.lastEpoch * 1000 }, 'America/Chicago')}, your time.`);
+  });
+
   it('a camera clock no date can hold is shown as text and stops nothing', () => {
     const { facts } = run(fewVotesScenario, [], false);
     const p = { ...facts.periods[0]!, firstEpoch: 9e15, lastEpoch: 9e15 };
-    expect(clockReviews({ ...facts, periods: [p] }, 'UTC')[0]!.question).toContain("The camera's clock said an impossible date.");
+    expect(clockReviews({ ...facts, periods: [p] }, 'UTC')[0]!.question).toContain("Without a correction it ran an impossible date");
   });
 
   it('a settled period and a period with an answer get no item', () => {

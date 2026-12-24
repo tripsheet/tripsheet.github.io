@@ -102,7 +102,7 @@ function clockEvidence(c: ClockQuestion, input: QueueInput): Evidence[] {
   const e = (note: string): Evidence => ({ rule: 'SRC-06', note });
   const utc = (s: number): string => clockTime(s * 1000, 'UTC');
   const noWinner = c.reasons.includes('no-winner');
-  const out = [e(`camera clock from ${utc(c.firstEpoch)} to ${utc(c.lastEpoch)}, as the camera counted it (not corrected)`)];
+  const out = [e(`camera clock from ${utc(c.firstEpoch)} to ${utc(c.lastEpoch)} UTC, as the camera counted it (not corrected)`)];
   out.push(e(c.proposalMs === null ? 'placed in your days by the uncorrected camera clock'
     : `with the proposed offset: ${clockTime(c.firstEpoch * 1000 + c.proposalMs, input.timeZone)} to ${clockTime(c.lastEpoch * 1000 + c.proposalMs, input.timeZone)}`));
   out.push(e(`${c.fixes} fixes; ${c.dropped} dropped as outliers (DIST-10)`));
@@ -120,7 +120,7 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
   const name = input.vehicles.find((v) => v.id === r.answer.vehicle)?.name ?? 'a deleted vehicle';
   const f: IntervalFacts | null = r.interval;
   const at = (ms: number): string => localText(ms, input.timeZone);
-  if (f === null) return [e(`no two readings in a row of ${name} are at these times now; Undo removes the answer`)];
+  if (f === null) return [e(`no two readings in a row of ${name} are at these times now`)];
   const out = [
     e(`odometer: ${milesText(f.from.miles)} mi on ${at(f.from.at)} (${f.from.source}) to ${milesText(f.to.miles)} mi on ${at(f.to.at)} (${f.to.source}): ${milesText(f.odometer)} mi`),
     e(`measured: ${milesText(f.measured)} mi in ${f.trips} drives of ${name} starting in this interval`),
@@ -335,9 +335,12 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const vehicleAnswers = validAnswers(input.stored.filter((s) => s.kind === 'tripVehicles').map((s) => s.value as TripVehicleAnswer).reverse(), vehiclesOf(input.vehicles)); // save order; the assumed car counts, as in the run
   /** VEH-09: the first drive an interval counts, for the item's link to the days; null when none is on a day (history kept from before the cutoff). */
   const firstDrive = (f: IntervalFacts): { day: string; seq: number } | null => {
-    const seq = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.vehicle?.value === f.vehicle && it.start >= f.from.at && it.start < f.to.at);
-    const day = seq < 0 ? null : dayOfSeq(seq);
-    return day === null ? null : { day: day.key, seq };
+    for (const [seq, it] of items.entries()) {
+      if (it.kind !== 'trip' || it.mode !== 'drive' || it.vehicle?.value !== f.vehicle || it.awaiting !== null || it.distance === null || it.start < f.from.at || it.start >= f.to.at) continue;
+      const day = dayOfSeq(seq); // STO-13 (i): the day view hides a day that ends before the cutoff
+      if (day !== null && (input.historyFrom === undefined || items[day.last]!.end >= input.historyFrom)) return { day: day.key, seq };
+    }
+    return null;
   };
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
     const carrier = seq === null ? null : items[seq]!;

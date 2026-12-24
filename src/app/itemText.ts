@@ -30,6 +30,12 @@ export const askedOnRow = (r: { rule: string; question: string }): string => `${
 export const undoText = ({ rule, offers }: Pick<QueueItem, 'rule' | 'offers'>): string | null =>
   (rule === 'VEH-09' && offers.length === 0 ? 'Remove the old answer' : rule === 'REV-07' ? 'Remove my answer' : rule === 'SEG-12' ? 'Remove this answer' : rule === 'DIST-09' ? 'Remove the old road distance' : null);
 
+/** STO-16 (e): the item's Undo buttons without the answer that waits on it, which shows its own Undo. */
+export const otherUndo = ({ undo, answered }: Pick<QueueItem, 'undo' | 'answered'>): QueueItem['undo'] =>
+  undo.filter((u) => u.kind !== answered?.kind || u.key !== answered.key);
+/** VEH-09: the link to the first drive of an interval, in the day view's form (dayHash.ts); the work days when no day shows one. */
+export const drivesLink = (check: NonNullable<QueueItem['check']> | null): string => (check === null ? '#days' : `#days/${encodeURIComponent(check.day)}/${check.seq}`);
+
 /** REV-06: whether bulk approve would store this offer of the item now; an item with an answer waiting is left out (STO-16 e). */
 export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Offer): boolean =>
   item.approve !== null && item.answered === null && o.label === item.approve.label && o.kind === item.approve.kind;

@@ -16,7 +16,7 @@ import type { PreservedFacts } from './history';
 import { applyRoadAnswers, type RoadAnswer } from './road';
 import { keptKeyMatches, type NoStop } from './segment-google';
 import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
-import { assignParts, assignVehicles, partOnly, piecesOf, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
+import { assignParts, assignVehicles, partOnly, piecesOf, restateBulk, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
 
@@ -178,6 +178,6 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 11. LOC-07 and the answers' rows (REV-05): read from the final timeline; they change no item.
   const fuel = fuelPayments(items, mergeGpay(input.gpay ?? []), mergeCard(input.card ?? []), orders, given.timeZone);
   return { items, fuelPayments: fuel, answerRows: answerRows(items, facts.activities, answers.drives, facts.stretches), timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
-    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam, given.timeZone),
+    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews: restateBulk(vehicleReviews, items, given.vehicles, given.timeZone), clockReviews: clockReviews(dashcam, given.timeZone),
     roadReviews: roads.reviews, obsoleteRoads: roads.obsolete };
 }

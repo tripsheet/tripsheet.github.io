@@ -596,10 +596,10 @@ export function mergeDashcam(
 }
 
 // ---- SRC-06 e: the review item of a clock period (design 0039) ----
-/** REV-09: the camera's own clock is read in UTC, as it counted (the same as in the item's "Why"); the corrected times are the user's local ones. */
+/** REV-09: every time is in the user's time zone, the uncorrected ones too: the correction to type is then the real time minus the time shown. */
 function clockQuestion(p: ClockPeriod, timeZone: string): string {
   const start = p.firstEpoch * SECOND_MS, end = p.lastEpoch * SECOND_MS;
-  if (p.reasons.includes('no-winner')) return `The app does not know the real time of a dashcam recording. The camera's clock said ${datedRangeIn({ start, end }, 'UTC')}. Its drives are not used until you say how far off the clock was.`;
+  if (p.reasons.includes('no-winner')) return `The app does not know the real time of a dashcam recording. Without a correction it ran ${datedRangeIn({ start, end }, timeZone)}, your time. Its drives are not used until you say how far off the clock was.`;
   const offset = interpolator(p.dayOffsets);
   return `Many GPS points of a dashcam recording were unusable, so its drives are not used yet. By the app's clock correction it ran ${datedRangeIn({ start: start + offset(p.firstEpoch), end: end + offset(p.lastEpoch) }, timeZone)}. Is that right?`;
 }

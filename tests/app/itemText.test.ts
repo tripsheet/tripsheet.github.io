@@ -1,7 +1,8 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
+import { acceptText, drivesLink, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
+import { dayHash } from '../../src/app/dayHash';
 import type { Offer, StoredAnswer } from '../../src/worker/protocol';
 
 const TZ = 'America/New_York';
@@ -43,6 +44,14 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
 it('the button that removes an old answer says so in the words of its question (REV-09); elsewhere it names the answer', () => {
   expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13', 'VEH-09'].map((rule) => undoText({ rule, offers: [] }))).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, null, 'Remove the old answer']);
   expect(undoText({ rule: 'VEH-09', offers: [{ label: 'x', kind: 'odometerIntervals', value: {} }] })).toBeNull(); // an open question with an old answer next to it
+});
+
+it('the Undo of the waiting answer shows once, and the link to an interval\'s drives is one the day view reads', () => {
+  const [a, b] = ['a', 'b'].map((key): StoredAnswer => ({ kind: 'clock', key, value: {}, day: null }));
+  expect(otherUndo({ undo: [a!, b!], answered: a! })).toEqual([b]);
+  expect(otherUndo({ undo: [a!], answered: null })).toEqual([a]);
+  expect(dayHash(drivesLink({ day: '2026-01-05', seq: 7 }))).toEqual({ key: '2026-01-05', seq: 7, place: false });
+  expect(drivesLink(null)).toBe('#days');
 });
 
 describe('stored answers repeat their button (REV-05, REV-09)', () => {

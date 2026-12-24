@@ -455,9 +455,9 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
     const only = 'Your answer changes only the odometer-adjusted figure.';
     // No drive at all is a statement (REV-09 g): "my trips are missing" is no stored answer there (D-63), so the text says what to do.
     const question = iv.ratio === 0
-      ? `The odometer of ${who} went up ${o} mi ${span}, but the app found no drives in it. If you drove these miles, import the files for that time, or say which drives were in it. ${only}`
+      ? `The odometer of ${who} went up ${o} mi ${span}, but the app counts no drives in it yet. If you drove these miles, import the files for that time and answer the open questions about its drives. Your answer here only closes this question.`
       : iv.ratio !== null && iv.ratio < 0.75
-        ? `The odometer of ${who} went up ${o} mi ${span}, but the app found only ${m} mi of drives. Were the missing miles yours? ${only}`
+        ? `The odometer of ${who} went up ${o} mi ${span}, but the app counts only ${m} mi of drives. Were the missing miles yours? ${only}`
         : `The app counts ${m} mi in ${who} ${span}, but its odometer went up only ${o} mi. Check the readings, and whether some drives were in another vehicle. ${only}`;
     out.push({
       rule: 'VEH-09', question, key: { start: iv.from.at, end: iv.to.at },
@@ -471,7 +471,8 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
     if (iv !== undefined) continue;
     out.push({
       rule: 'VEH-09', key: { start: a.from, end: a.to }, odometer: { answer: a, interval: null },
-      question: `The readings of ${name(a.vehicle)} changed, so your answer about ${at(a.from)} to ${at(a.to)} no longer applies.`,
+      question: input.vehicles.some((v) => v.id === a.vehicle) ? `The readings of ${name(a.vehicle)} changed, so your answer about ${at(a.from)} to ${at(a.to)} no longer applies.`
+        : `You deleted the vehicle of your odometer answer about ${at(a.from)} to ${at(a.to)}, so the answer no longer applies.`,
     });
   }
   return out;
