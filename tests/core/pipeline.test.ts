@@ -77,7 +77,8 @@ describe('runPipeline (design 0016)', () => {
       expect(drives.length).toBeGreaterThan(0);
       for (const t of drives) if (t.kind === 'trip') expect(t).toMatchObject({ awaiting: 'SRC-07', confidence: 0.5 });
       const asked = r.items.flatMap((i) => i.reviews).filter((v) => v.rule === 'SRC-07');
-      expect(asked).toEqual([expect.objectContaining({ key: { start: at('08:20'), end: at('09:00') }, files: ['b', 'a'] })]);
+      expect(asked).toEqual([expect.objectContaining({ key: { start: at('08:20'), end: at('09:00') }, files: ['b', 'a'],
+        shows: [{ fileId: 'b', drives: { count: 1, meters: 11_000 } }, { fileId: 'a', drives: { count: 0, meters: 0 } }] })]);
     });
 
     it('two drives in the stretch: each waits and each carries the one question', () => {

@@ -141,6 +141,7 @@ describe('mergeTimelines (SRC-07)', () => {
       expect(m.stretches).toEqual([{
         start: stretchStart, end: stretchEnd, newerFile: 'b', olderFiles: ['a'],
         newerScore: null, olderScore: null, units: 0, resolution: 'pending', winner: 'newer', confidence: 0,
+        shows: [{ fileId: 'b', drives: { count: 1, meters: 11_000 } }, { fileId: 'a', drives: { count: 0, meters: 0 } }],
       }]);
       expect(m.visits.map((v) => v.start)).toEqual(b.visits.map((v) => v.start));
       expect(m.activities).toEqual(b.activities);
@@ -300,6 +301,22 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
       const four = [fileOf('a', vis('08:00', '08:50', 10)), fileOf('c', vis('08:50', '09:30', 10)), fileOf('b', vis('08:00', '09:30', 11)), fileOf('d', vis('08:40', '09:30', 12))];
       expect(mergeTimelines(four, NO_CHECK, []).stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:40'), newerFile: 'b', olderFiles: ['a'] });
     });
+  });
+
+  it('issue #435: what each file shows in a pending stretch: its own drives, a crossing drive by its share of time, nothing where it recorded nothing', () => {
+    // The older file: one long drive 08:10 to 09:10, half of it after 08:40. The newer: a stay to 08:40, then a drive of no distance (straight line) and a walk.
+    const a = fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '09:10', 10, 10.3, 36_000), vis('09:10', '10:00', 10.3));
+    const walk = { ...drive('09:20', '09:30', 10.1, 10.11, 1200), activity: { ...drive('09:20', '09:30', 10.1, 10.11, 1200).activity, topCandidate: { type: 'WALKING' } } };
+    const none = drive('08:40', '08:50', 10, 10.1, 0);
+    const b = fileOf('b', vis('08:00', '08:40', 10), { ...none, activity: { ...none.activity, distanceMeters: undefined } }, vis('08:50', '09:20', 10.1), walk);
+    const [s] = mergeTimelines([a, b], NO_CHECK, []).stretches;
+    expect(s).toMatchObject({ resolution: 'pending', start: at('08:10'), end: at('09:30') });
+    expect(s!.shows!.map((x) => [x.fileId, x.drives!.count, Math.round(x.drives!.meters / 100)])).toEqual([['b', 1, 111], ['a', 1, 360]]);
+    // The same older file cut at a stay both files agree on: only the drive's part inside counts.
+    const c = fileOf('c', vis('08:40', '09:40', 10));
+    const [cut] = mergeTimelines([fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '09:10', 10, 10.3, 36_000)), c], NO_CHECK, []).stretches;
+    expect(cut).toMatchObject({ start: at('08:40'), end: at('09:10') });
+    expect(cut!.shows).toEqual([{ fileId: 'c', drives: { count: 0, meters: 0 } }, { fileId: 'a', drives: { count: 1, meters: 18_000 } }]);
   });
 
   it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {

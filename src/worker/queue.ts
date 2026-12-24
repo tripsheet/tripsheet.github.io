@@ -13,10 +13,11 @@ import { KEPT_RULES, type KeptAnswer } from '../core/pipeline';
 import { ROAD_RESOLVES } from '../core/road';
 import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, holds, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
-import { haversineMeters, type LatLng } from '../core/geo';
+import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
 import type { Registry } from '../core/venues';
 import type { Evidence, Item, Review, Trip } from '../core/segment';
+import type { FileShows } from '../core/timeline';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
@@ -154,6 +155,10 @@ function keptDrivesText(r: Review, valid: readonly TripVehicleAnswer[], trips: r
   return n === 1 ? ' 1 drive already has your answer and stays as it is.' : ` ${n} drives already have your answer and stay as they are.`;
 }
 
+/** SRC-07 (issue #435): what a file shows in the disputed range, after its name on the button. Information only: the answer stores the file. */
+const showsText = (s: FileShows | undefined): string => (s === undefined ? '' : s.drives === null ? ': nothing recorded then'
+  : s.drives.count === 0 ? ': no drives' : `: ${s.drives.count} ${s.drives.count === 1 ? 'drive' : 'drives'}, ${distanceText(s.drives.meters)}`);
+
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
 function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: number | null): { offers: Offer[]; approve: Offer | null } {
   const none = { offers: [], approve: null };
@@ -240,7 +245,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       if (r.about?.kind === 'drives') return { offers: otherDriveOffers(range, r.about.value.answer, 'This one: it was'), approve: null };
       return { offers: DRIVE_WORDS.map((w): Offer => ({ label: r.ask === 'move' ? MOVE_WORDS[w.answer] : w.button, kind: 'drives', value: { ...range, answer: w.answer } })), approve: null };
     case 'SRC-07':
-      return { offers: (r.files ?? []).map((id): Offer => ({ label: fileText(id, input.sources, input.timeZone), kind: 'stretches', value: { ...range, fileId: id } })), approve: null };
+      return { offers: (r.files ?? []).map((id): Offer => ({ label: `${fileText(id, input.sources, input.timeZone)}${showsText(r.shows?.find((s) => s.fileId === id))}`, kind: 'stretches', value: { ...range, fileId: id } })), approve: null };
     case 'LOC-01':
       if (r.key.position === undefined) return none;
       return { offers: [ // the id is assigned by the worker when it stores the label
