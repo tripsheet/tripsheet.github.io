@@ -80,3 +80,12 @@ jobs:
       - name: Compare with the golden periods
         if: env.HAS_TOKEN == 'true'
         run: node --disable-warning=ExperimentalWarning scripts/golden.mjs .fixtures
+
+      # What the PR does to the full real dataset (docs/WORKFLOW.md): totals only, never a failure for a difference.
+      - name: Compare the full dataset with main
+        if: env.HAS_TOKEN == 'true' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE_SHA"
+          node --disable-warning=ExperimentalWarning scripts/compare-real.mjs .fixtures --base "$BASE_SHA"

@@ -1,8 +1,9 @@
 [
   { "name": "bug", "color": "d73a4a", "description": "Something produces a wrong result or breaks" },
-  { "name": "P0", "color": "b60205", "description": "Wrong deduction numbers, data loss, or security issue. Freezes feature work" },
-  { "name": "P1", "color": "d93f0b", "description": "Wrong classification or broken main flow. Freezes feature work" },
+  { "name": "P0", "color": "b60205", "description": "Wrong deduction numbers on real data or in ordinary use, data loss, security. Freezes feature work" },
+  { "name": "P1", "color": "d93f0b", "description": "Wrong classification or broken main flow, on real data or in ordinary use. Freezes feature work" },
   { "name": "P2", "color": "fbca04", "description": "Minor issue; does not block features" },
+  { "name": "P3", "color": "c2e0c6", "description": "Seen only on invented data; not worked on until real data or ordinary use shows it" },
   { "name": "feature", "color": "0e8a16", "description": "New capability; blocked while P0/P1 bugs are open" },
   { "name": "security", "color": "5319e7", "description": "Found by the security auditor or touches security" },
   { "name": "needs-decision", "color": "1d76db", "description": "Question waiting for Kirill; never guess the answer, work it does not affect goes ahead" },
