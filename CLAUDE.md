@@ -35,7 +35,7 @@ npm run typecheck   # tsc, no emit
 npm test            # vitest, once
 npm run build       # production build into dist/
 npm run check       # typecheck + test + build; run before every push
-npm run compare -- <tripsheet-fixtures>   # what the change does to the full real dataset, totals only
+npm run compare -- <tripsheet-fixtures>   # what the change does to the full real dataset; miles stay out of GitHub
 ```
 
 In cloud sessions `gh issue` and `gh pr` fail (they use GraphQL); use REST through `gh api`.
