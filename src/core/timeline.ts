@@ -435,14 +435,14 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
         stretches.push({ start: (kA + i) * MINUTE_MS, end: (kA + j + 1) * MINUTE_MS, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution: 'answer', winner, confidence: ANSWER_CONFIDENCE, answer: key });
         for (let k = i; k <= j; k++) own[k] = file;
       };
-      // It decides the minutes of its own range that its file covers, and up to 2 min around it that no other answer names (a boundary
+      // It decides the minutes of its own range that its file covers, and up to 2 min around it that no answer for another file names (a boundary
       // moved by a re-segmented file). Elsewhere the files still disagree, so each other part is settled on its own, without this
       // answer: by another answer, by evidence, or by a question (issues #448, #451).
       const lab = file === N.fileId ? nL.lab : labelsOf(older.get(file)!).lab;
       const holds = (r: TimeRange, mid: number, slack = 0): boolean => r.start - slack <= mid && mid < r.end + slack;
       const decided = (i: number): boolean => {
         const mid = (kA + i) * MINUTE_MS + HALF_MINUTE_MS;
-        return lab[i] !== NONE && (holds(key, mid) || (holds(key, mid, TOLERANCE_MIN * MINUTE_MS) && !answers.some((o) => holds(o, mid))));
+        return lab[i] !== NONE && (holds(key, mid) || (holds(key, mid, TOLERANCE_MIN * MINUTE_MS) && !answers.some((o) => o.fileId !== file && holds(o, mid))));
       };
       for (let i = a; i <= b;) {
         let j = i;
@@ -636,10 +636,11 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
   // A stretch is superseded only where a stretch of a later fold covers its time (a later conflict decided it
   // again); a later file that merely agrees with the provisional owner leaves it standing.
   const kept: ConflictStretch[] = [];
+  const covers = new Map(folds.some((fs) => fs.length > 0) ? list.map((f) => [f.fileId, coverage(f)] as const) : []);
   folds.forEach((fs, fi) => {
     const later: Rng[] = folds.slice(fi + 1).flat().map((x) => ({ start: x.start, end: x.end })).sort((x, y) => x.start - y.start);
     for (const s of subtract(fs, later)) { // a narrowed stretch offers only the older files with a record in it
-      kept.push({ ...s, olderFiles: s.olderFiles.filter((id) => coverage(list.find((f) => f.fileId === id)!).some((c) => c.start < s.end && c.end > s.start)) });
+      kept.push({ ...s, olderFiles: s.olderFiles.filter((id) => { const c = covers.get(id)!.find((r) => r.end > s.start); return c !== undefined && c.start < s.end; }) });
     }
   });
   // DIST-11: the track the DIST rules measure through.
