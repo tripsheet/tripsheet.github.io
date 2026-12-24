@@ -1381,6 +1381,1179 @@
    "reviews": [
     "SEG-03"
    ]
+  },
+  {
+   "name": "no Google drive, 5 km, a visit and two walks (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 33,
+     "east": 5000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      38.5,
+      42.3
+     ],
+     "at": [
+      200,
+      0
+     ]
+    },
+    {
+     "walk": [
+      49.6,
+      56.6
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      700,
+      0
+     ]
+    },
+    {
+     "walk": [
+      58.6,
+      63
+     ],
+     "from": [
+      700,
+      0
+     ],
+     "to": [
+      1200,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 3 km, a walk to the only stop (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      35,
+      42
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      2600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      42,
+      50
+     ],
+     "at": [
+      2600,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 1.5 km, stops far past the camera's place (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      35,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      45
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      55
+     ],
+     "at": [
+      3500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      55,
+      65
+     ],
+     "from": [
+      3500,
+      0
+     ],
+     "to": [
+      3600,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 4 km, walks back between the visits (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 50,
+     "east": 4000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      35,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      45
+     ],
+     "at": [
+      600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      55
+     ],
+     "at": [
+      -600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      60,
+      75
+     ],
+     "from": [
+      -600,
+      0
+     ],
+     "to": [
+      -500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 5 km, the walk to the camera is a taxi by the user's answer (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 33,
+     "east": 5000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      38.5,
+      42.3
+     ],
+     "at": [
+      200,
+      0
+     ]
+    },
+    {
+     "walk": [
+      49.6,
+      56.6
+     ],
+     "from": [
+      200,
+      0
+     ],
+     "to": [
+      700,
+      0
+     ]
+    },
+    {
+     "drive": [
+      58.6,
+      63
+     ],
+     "from": [
+      700,
+      0
+     ],
+     "to": [
+      1200,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 58.6,
+     "end": 63,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "only a gap drive, 2 km, a walk 300 m from the camera (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      51,
+      53.7
+     ],
+     "from": [
+      1300,
+      0
+     ],
+     "to": [
+      300,
+      0
+     ]
+    },
+    {
+     "walk": [
+      57.7,
+      67.8
+     ],
+     "from": [
+      2100,
+      0
+     ],
+     "to": [
+      900,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 5 km, all walks lead away from the camera's next place (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 33,
+     "east": 5000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      31,
+      38
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      -600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      38,
+      42
+     ],
+     "at": [
+      -600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      42,
+      48
+     ],
+     "from": [
+      -600,
+      0
+     ],
+     "to": [
+      -1200,
+      0
+     ]
+    },
+    {
+     "visit": [
+      48,
+      52
+     ],
+     "at": [
+      -1200,
+      0
+     ]
+    },
+    {
+     "walk": [
+      52,
+      62
+     ],
+     "from": [
+      -1200,
+      0
+     ],
+     "to": [
+      -1100,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "the made drive is a taxi, then a walk to the camera (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3700
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      34,
+      40
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "walk": [
+      42,
+      52
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1800,
+      0
+     ]
+    },
+    {
+     "visit": [
+      54,
+      58
+     ],
+     "at": [
+      1800,
+      0
+     ]
+    },
+    {
+     "walk": [
+      60,
+      68
+     ],
+     "from": [
+      1800,
+      0
+     ],
+     "to": [
+      3700,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 35,
+     "end": 48,
+     "answer": "taxi"
+    },
+    {
+     "start": 42,
+     "end": 52,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a walk, then the made drive is a taxi (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3700
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      42,
+      46
+     ],
+     "at": [
+      1900,
+      0
+     ]
+    },
+    {
+     "walk": [
+      48,
+      58
+     ],
+     "from": [
+      1900,
+      0
+     ],
+     "to": [
+      3700,
+      0
+     ]
+    },
+    {
+     "visit": [
+      60,
+      66
+     ],
+     "at": [
+      3700,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 48,
+     "end": 58,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "only a gap drive, then a walk to the camera (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3700
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      34,
+      40
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      42,
+      48
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      400,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      54
+     ],
+     "at": [
+      1800,
+      0
+     ]
+    },
+    {
+     "walk": [
+      56,
+      68
+     ],
+     "from": [
+      1800,
+      0
+     ],
+     "to": [
+      3700,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 42,
+     "end": 48,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 3.4 km, a walk, then drives past the camera's fix that cover the move (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3400
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1100,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      48
+     ],
+     "at": [
+      1100,
+      0
+     ]
+    },
+    {
+     "walk": [
+      50,
+      55
+     ],
+     "from": [
+      1100,
+      0
+     ],
+     "to": [
+      3900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      56,
+      62
+     ],
+     "at": [
+      3900,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "DIST-07"
+   ]
+  },
+  {
+   "name": "no Google drive, the made drive already covers the move, a walk away first (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 1500
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      -600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      46
+     ],
+     "at": [
+      -600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      48,
+      58
+     ],
+     "from": [
+      -600,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "visit": [
+      60,
+      66
+     ],
+     "at": [
+      1500,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": [
+    "DIST-06"
+   ]
+  },
+  {
+   "name": "no Google drive, a walk to a run answered other (issue #341)",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "off": 30,
+     "east": 4800
+    },
+    {
+     "drive": 5,
+     "east": 2000
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      13,
+      18
+     ],
+     "at": [
+      900,
+      0
+     ]
+    },
+    {
+     "walk": [
+      18,
+      31
+     ],
+     "from": [
+      900,
+      0
+     ],
+     "to": [
+      2200,
+      0
+     ]
+    },
+    {
+     "walk": [
+      34,
+      40
+     ],
+     "from": [
+      2200,
+      0
+     ],
+     "to": [
+      1300,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 31,
+     "end": 45.5,
+     "answer": "other"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07"
+   ]
+  },
+  {
+   "name": "no Google drive, a walk after a run answered other (issue #341)",
+   "car": [
+    {
+     "drive": 5,
+     "east": 2000
+    },
+    {
+     "off": 30,
+     "east": 4800
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      5,
+      11
+     ],
+     "from": [
+      5500,
+      0
+     ],
+     "to": [
+      4600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      14,
+      27
+     ],
+     "from": [
+      4600,
+      0
+     ],
+     "to": [
+      5900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      27,
+      32
+     ],
+     "at": [
+      5900,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": -0.5,
+     "end": 14,
+     "answer": "other"
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "REV-07",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "the car drives to a visit, then only a gap drive and a walk (issue #341)",
+   "car": [
+    {
+     "drive": 5,
+     "east": -2000
+    },
+    {
+     "off": 40,
+     "east": 3700
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      9,
+      14
+     ],
+     "at": [
+      2400,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      28
+     ],
+     "at": [
+      5400,
+      0
+     ]
+    },
+    {
+     "walk": [
+      35,
+      43
+     ],
+     "from": [
+      5400,
+      0
+     ],
+     "to": [
+      5450,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ],
+   "carAt": [
+    4000,
+    0
+   ]
+  },
+  {
+   "name": "no Google drive, 2.8 km, stops past the camera's next place, the way back answered own_car (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      44
+     ],
+     "at": [
+      2600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      46,
+      52
+     ],
+     "from": [
+      2600,
+      0
+     ],
+     "to": [
+      3900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      52,
+      58
+     ],
+     "at": [
+      3900,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 58,
+     "end": 70,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "DIST-06",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 2.8 km, stops past the camera's next place, the way back answered taxi (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      44
+     ],
+     "at": [
+      2600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      46,
+      52
+     ],
+     "from": [
+      2600,
+      0
+     ],
+     "to": [
+      3900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      52,
+      58
+     ],
+     "at": [
+      3900,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 58,
+     "end": 70,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "SEG-03"
+   ]
   }
  ]
 }

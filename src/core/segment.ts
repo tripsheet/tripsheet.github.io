@@ -9,7 +9,7 @@ import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
-import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -1481,11 +1481,13 @@ function withoutDrives(items: readonly WItem[], short: readonly WTrip[]): WItem[
 
 function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
   const out: WItem[] = [];
-  // SEG-13 d (issue #332): the block before is a silence the car moved across that keeps a Google drive.
-  let kept = false;
+  // SEG-13 d (issue #332): the block before is a silence the car moved across that holds a drive.
+  // SEG-13 d (issue #341): which of its ways next to the camera may be drives, the car's move, and where the camera last saw the car.
+  let kept: { left: boolean; right: boolean; move: CameraMove; cam: number; time: number; trip: WItem | undefined } | null = null;
   blocks.forEach((block, bi) => {
     const seen = kept;
-    kept = false;
+    kept = null;
+    let sides: { left: boolean; right: boolean; move: CameraMove } | null = null;
     let items = block.items;
     // SEG-13 d: a moved silence with no drive trip.
     if (block.kind === 'silence' && block.silence) {
@@ -1569,6 +1571,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
           items = [...items.slice(0, a + 1), drive, ...items.slice(b)];
         }
       }
+      const drew = bare && items.some(isDriveTrip); // also when an answer makes that drive a taxi below
       // SEG-17 (e): beside a Google drive of the car nothing waits; lost movement and gaps show the move, not whose it was.
       if (s.meters !== null && s.meters > MOVED_METERS && !items.some((i) => isDriveTrip(i) && i.activities.length > 0)) {
         // D-102: a way the answers decide and no trip takes, with no drive yet, at the camera side nearer to the stop, gets its own.
@@ -1587,7 +1590,8 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       }
       // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
-      kept = !made && s.meters !== null && s.meters > MOVED_METERS && items.some(isDriveTrip);
+      // Beside the drive made here, a way the answers decide (SEG-17 e) stays as it is.
+      if (s.meters !== null && s.meters > MOVED_METERS && pl && pr && (drew || items.some(isDriveTrip))) sides = { left: !drew || wayL.is === 'car', right: !drew || wayR.is === 'car', move: { from: pl, to: pr } };
     }
     // SEG-13 d (issues #332, #336): the car moved, so the way from where the camera last saw it to the silence's Google drive,
     // and from there to where the camera next saw it, is a drive. A side that is a run has its stop at the run's fix.
@@ -1597,11 +1601,13 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       const last = out[out.length - 1], time = it.start;
       append(out, it, block, ctx);
       if (!seen || i > 0) return;
+      const edges = { left: seen, right: { time, trip: last } };
+      // Both ways are read once the camera's next stop is joined, so each is measured to where the camera saw the car (issue #341).
+      if (seen.left && isCam(out[seen.cam])) driveToCamera(ctx, out, seen.cam, 1, edges, seen.move);
       const cam = it.kind === 'stop' ? out.length - 1 : out.length - 2;
-      if (isCam(out[cam])) driveToCamera(ctx, out, cam, -1, { time, trip: last });
+      if (seen.right && isCam(out[cam])) driveToCamera(ctx, out, cam, -1, edges, seen.move);
     });
-    const cam = before?.kind === 'stop' ? base - 1 : base;
-    if (kept && isCam(out[cam])) driveToCamera(ctx, out, cam, 1, { time: leftTime, trip: items[0] });
+    if (sides) kept = { ...sides, cam: before?.kind === 'stop' ? base - 1 : base, time: leftTime, trip: items[0] };
   });
   const last = out[out.length - 1];
   if (last?.kind === 'trip') out.push(zeroStop(last.end, last.to, last.src === 'dash' ? 'dashcam_arrival' : 'timeline_activity', 'the end of the data', last.src));
