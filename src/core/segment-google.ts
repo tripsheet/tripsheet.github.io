@@ -688,6 +688,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     let on: { t: WTrip; a: WStop; b: WStop; off: number } | null = null;
     for (let k = before + 2; k < i - 1; k += 2) {
       const t = items[k] as WTrip, a = items[k - 1] as WStop, b = items[k + 1] as WStop;
+      if (b !== q) known += b.carryMeters; // SEG-05: a drive absorbed on the way counts already, in the next drive
       const free = t.awaiting === null && t.activities.length > 0 && t.activities.every((x) => ctx.facts.activities[x]!.mode !== DRIVE_MODE)
         && !t.closed?.length && !t.reviews.some((r) => r.rule === 'SEG-03');
       if (!free) { known += haversineMeters(a.position.value, b.position.value); continue; }
@@ -696,11 +697,14 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     }
     if (!on || meters - known <= SAME_PLACE_METERS) return;
     const { t, a, b } = on;
-    // Beside a movement with its own question or answer "Yes" is about this movement alone, from stop to stop.
-    const way = known === 0 ? { from, to } : { from: a.position.value, to: b.position.value };
+    // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
+    const alone = { from: leftAt(a), to: b.arrive ?? b.position.value };
+    const way = known > 0 && haversineMeters(alone.from, alone.to) < meters ? alone : { from, to };
     const key = { start: t.start, end: t.end, position: { lat: t.from.lat, lng: t.from.lng } };
-    const r: Review = { rule: 'SEG-03', key, ...(ctx.movedAt?.(key) ? { moved: true as const } : {}),
-      question: `Your drive that ended ${nameOf(p)}at ${timeIn(items[before]!.end, zone, t.start)} left the car ${distanceText(meters)} from where your next drive starts ${nameOf(q)}at ${timeIn(next.start, zone, t.start)}, and the app knows no drive of your car in between. Did you drive it there? "Yes" adds ${distanceText(haversineMeters(way.from, way.to))}, the other answers add nothing.` };
+    const s = ctx.movedAt?.(key);
+    const seen = s ? ` Your car moved ${distanceText(s.meters ?? 0)} between ${timeIn(s.start, zone, t.start)} and ${timeIn(s.end, zone, t.start)} while the camera was off.` : '';
+    const r: Review = { rule: 'SEG-03', key, ...(s ? { moved: true as const } : {}),
+      question: `Your drive that ended ${nameOf(p)}at ${timeIn(items[before]!.end, zone, t.start)} left the car ${distanceText(meters)} from where your next drive starts ${nameOf(q)}at ${timeIn(next.start, zone, t.start)}, and the app knows no drive of your car in between.${seen} Did you drive it there? "Yes" adds ${distanceText(haversineMeters(way.from, way.to))}, the other answers add nothing.` };
     t.reviews = [...t.reviews.filter((x) => x.rule !== 'SEG-09'), r]; // one question about one movement
     t.evidence.push(ev('SEG-18', `the next drive starts ${distanceText(meters)} from where the last one ended`));
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);

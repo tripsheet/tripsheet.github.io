@@ -45,6 +45,7 @@ describe('SEG-18: follow the car', () => {
     const yes = trips(build(walked, [answer(r, 'car')]))[1]!;
     expect(yes).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(yes.reviews.map((x) => x.rule)).toEqual(['DIST-06']);
+    expect(yes.reviews[0]!.question).toContain('a straight line from where the car was left to where the next drive starts');
     expect([adds(walked, 'car'), adds(walked, 'other'), adds(walked, 'none')]).toEqual([1000, 0, 0]);
   });
 
@@ -84,6 +85,19 @@ describe('SEG-18: follow the car', () => {
     expect(adds(both, 'car')).toBe(600);
   });
 
+  it('"Yes" never adds more than the missing way, nor a short drive that SEG-05 counts already', () => {
+    // A detour of 2 km beside a gap that was answered: 600 m are missing.
+    const beside: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 25, 3000), move('walk', 25, 50, 3000, 5000), visit(50, 55, 5000), visit(60, 65, 5200),
+      move('walk', 65, 85, 5200, 3600), visit(85, 90, 3600), move('drive', 90, 100, 3600, 8000), visit(100, 120, 8000)] };
+    const gap = answer(open(build(beside)).find((r) => !r.question.startsWith('Your drive that ended'))!, 'other');
+    const was = build(beside, [gap]);
+    expect(Math.round(miles(build(beside, [gap, answer(asks(was)[0]!, 'car')])) - miles(was))).toBe(600);
+    // The absorbed 400 m between two walks are in the next drive.
+    const short: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 30, 3000), move('walk', 30, 40, 3000, 3600), visit(40, 45, 3600), move('drive', 45, 47, 3600, 4000),
+      visit(47, 55, 4000), move('walk', 55, 65, 4000, 4600), visit(65, 70, 4600), move('drive', 70, 80, 4600, 8000), visit(80, 90, 8000)] };
+    expect(adds(short, 'car')).toBeLessThanOrEqual(1200);
+  });
+
   it('silent when the car is where the drive starts, or 140 m from it, and with a gap that already asks', () => {
     expect(open(build(day(3000, [visit(20, 24, 3000), move('walk', 24, 32, 3000, 3900), visit(32, 40, 3900), move('walk', 40, 48, 3900, 3000), visit(48, 60, 3000)])))).toEqual([]);
     expect(open(build(day(3140, [visit(20, 30, 3000), move('walk', 30, 37, 3000, 3140), visit(37, 60, 3140)])))).toEqual([]);
@@ -108,6 +122,8 @@ describe('SEG-18: follow the car', () => {
     expect(adds(typed, 'car')).toBe(1000);
     const gap: DayScenario = { car: car(4767, 41, 10, 15), google: [move('drive', 15, 20, 0, 2516), visit(22, 39, 2516), move('walk', 39, 47, 2516, 3390), visit(47, 50, 3390)] };
     expect(adds(gap, 'car')).toBe(874);
+    // The camera saw the car move, so "I did not go anywhere" is refused, and the question says why.
+    expect(open(build(typed, [answer(asks(build(typed))[0]!, 'none')])).map((r) => r.question)).toEqual([expect.stringMatching(/Your car moved 1\.86 mi between .+ while the camera was off\. Did you drive it there\?.+You said that you did not go anywhere\.$/)]);
   });
 
   it('a stop beside the question keeps its own place', () => {

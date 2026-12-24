@@ -54,7 +54,8 @@ Later steps cannot make a new hole: VEN-03 moves only stops made inside a trip, 
    where an absorbed drive began (`arrive`). SEG-05 already counts absorbed drives, so they never ask.
 3. No movement between, or at most 150 m apart: nothing.
 4. **Free movements** are those Google shows as no drive (walk, cycle, bus, no type) with no open or answered SEG-03 question and no SEG-09 answer.
-   All others (gaps, taxis, drives that wait, denied movements) ask or were answered about their own part. Take their straight lines off the distance.
+   All others (gaps, taxis, drives that wait, denied movements) ask or were answered about their own part. Take their straight lines off the distance,
+   and the meters of short drives SEG-05 absorbed on the way: the next drive counts those.
    At most 150 m left, or no free movement: nothing.
 5. One question goes on the free movement that joins the two places best: the smallest sum of (first place to its start) and (its end to second place); the first on a tie.
    An open SEG-09 item on it is replaced.
@@ -65,7 +66,7 @@ Linear in the number of items.
 
 - **"Yes, in my car":** that movement becomes a drive, as `confirmGap` does today, with `way` = the two places. Its distance is their straight line (DIST-06), which asks for a road check.
   The walk's own length never counts, so a detour adds only what is missing, and nothing is left to ask about this pair.
-- **When something between was asked or answered on its own** (step 4), `way` is only the carrying movement, from stop to stop, so a taxi's way is not added too. The question names that smaller distance.
+- **When something between was asked or answered on its own** (step 4), `way` is only the carrying movement, from stop to stop, when that is shorter than the missing way, so "Yes" never adds more than is missing. The question names that distance.
 - **"Taxi, another vehicle or on foot" or "I did not go anywhere":** no miles; the pair is settled. The check runs once, so it does not try another movement.
 
 **How an answer keeps its item.** The key is the carrying movement's start, end and start position, read before "Yes" changes it: the same key D-108 used. The match is
@@ -85,7 +86,7 @@ Saved D-108 answers: on a single walk they apply as before; on one of several wa
 
 - At home or a labeled place: "ended at home at 12:20", "starts at Gym at 13:00". Times carry a date when it differs (`timeIn`).
 - The two distances differ only in the taxi case of 5.3.
-- Where the camera shows that the car moved (`movedAt`), "I did not go anywhere" is withheld, as today.
+- Where the camera shows that the car moved (`movedAt`), the question names that silence and "I did not go anywhere" is withheld, as today.
 
 ## 7. Edge cases
 
@@ -93,6 +94,8 @@ Saved D-108 answers: on a single walk they apply as before; on one of several wa
 | --- | --- |
 | Taxi between and no other movement | no question |
 | Walk 600 m, answered taxi 1.4 km, then a drive | asks; "Yes" adds 600 m |
+| Two walks beside a taxi | one question; "Yes" adds the walk that asks, and the other stays uncounted (too low, never too high) |
+| A detour on foot with a short drive absorbed in the middle | "Yes" adds the missing way; that drive's meters (under 500 m) are in it and in the next drive. Not seen in real data |
 | A gap between that asks about the whole way | no second question |
 | A walk that already asks (`driveToCamera`, home up to 800 m, D-89) | keeps its question, no second one |
 | Movement with no type | SEG-18's question instead of SEG-09's; "Yes" adds the straight line, not Google's distance |
