@@ -176,7 +176,8 @@ time ranges, each owned by one file.
    to the edge of shared time. Stretches that touch or overlap join.
 6. Owner of each stretch, first that applies:
    - an answer whose range overlaps the stretch by at least half of each range, naming the
-     newer file or one of the older files: that side, confidence 1;
+     newer file or one of the older files: that side, confidence 1 (replaced by RULES.md SRC-07,
+     issues #448, #451: an answer decides only its own time);
    - evidence: score both sides; if one is at least 0.3 higher, it wins, confidence 0.8;
    - otherwise pending: the newer file provisionally, confidence 0, one review item.
 

@@ -268,7 +268,7 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
       expect(mergeTimelines([x, y], NO_CHECK, answers).activities.map((d) => d.distanceMeters)).toEqual([12_000]);
       const m = mergeTimelines([x, y, z], NO_CHECK, answers);
       expect(m.activities.map((d) => d.distanceMeters)).toEqual([12_000]);
-      expect(shape(m)).toEqual([[at('08:00'), at('08:40'), 'answer'], [at('08:40'), at('09:10'), 'answer']]);
+      expect(shape(m)).toEqual([[at('08:00'), at('08:42'), 'answer'], [at('08:42'), at('08:48'), 'pending'], [at('08:48'), at('09:10'), 'answer']]);
       expectSeamless(m);
     });
 
@@ -279,6 +279,26 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
       const m = mergeTimelines(three, NO_CHECK, [{ start: at('08:00'), end: at('08:30'), fileId: 'a' }]);
       expect(shape(m)).toEqual([[at('08:00'), at('08:30'), 'answer'], [at('08:30'), at('10:00'), 'pending']]);
       expect(m.activities.map((d) => d.distanceMeters)).toEqual([12_000]);
+    });
+
+    it('an answer to one question neither overrides nor closes the question next to it (issue #451)', () => {
+      const three = [
+        fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 12_000), vis('08:20', '10:00', 10.1)),
+        fileOf('b', vis('08:00', '08:05', 11), drive('08:05', '08:15', 11, 11.05, 7000), vis('08:15', '10:00', 11.05)),
+        fileOf('c', vis('08:30', '10:00', 12)),
+      ];
+      const first = { start: at('08:00'), end: at('08:30'), fileId: 'a' }, second = { start: at('08:30'), end: at('10:00'), fileId: 'b' };
+      const both = mergeTimelines(three, NO_CHECK, [first, second]);
+      expect(both.stretches.every((s) => s.resolution === 'answer')).toBe(true);
+      expect(both.activities.map((d) => d.distanceMeters)).toEqual([12_000]);
+      const one = mergeTimelines(three, NO_CHECK, [second]).stretches.filter((s) => s.resolution === 'pending');
+      expect(one).toHaveLength(1);
+      expect(one[0]!.start).toBe(at('08:00'));
+    });
+
+    it('a narrowed question offers only the files with a record in what is left of it', () => {
+      const four = [fileOf('a', vis('08:00', '08:50', 10)), fileOf('c', vis('08:50', '09:30', 10)), fileOf('b', vis('08:00', '09:30', 11)), fileOf('d', vis('08:40', '09:30', 12))];
+      expect(mergeTimelines(four, NO_CHECK, []).stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:40'), newerFile: 'b', olderFiles: ['a'] });
     });
   });
 
