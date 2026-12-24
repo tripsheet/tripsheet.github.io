@@ -1,6 +1,7 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
-import { SEG12_ANSWERED, type Evidence, type Item, type Review, type Trip } from './segment';
+import { saidOwnCar } from './drove';
+import type { Evidence, Item, Review, Trip } from './segment';
 import { distanceText } from './geo';
 import { dateIn, listed, rangeIn, utcFromParts } from './time';
 
@@ -405,7 +406,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     } else if (lo !== null && d >= lo && (hi === null || d <= hi)) {
       const camera = it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((e) => e.rule === 'SEG-13');
       // SEG-12: the user said this was their own car with the camera off; that is never silently turned into a taxi.
-      const told = it.evidence.some((e) => e.rule === 'SEG-12' && e.note === SEG12_ANSWERED);
+      const told = saidOwnCar(it);
       const worked = orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
       if (camera || told || worked) {
         tag = 'exception'; // VEH-04: the review is added after the answers, one block per date, below.
@@ -429,7 +430,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
       const g = exceptions.get(d) ?? { at: [], why: { camera: false, told: false, worked: false } };
       g.at.push(idx);
       g.why.camera ||= it.parts.some((x) => x.source === 'dashcam') || it.evidence.some((x) => x.rule === 'SEG-13');
-      g.why.told ||= it.evidence.some((x) => x.rule === 'SEG-12' && x.note === SEG12_ANSWERED);
+      g.why.told ||= saidOwnCar(it);
       g.why.worked ||= orderDays.has(d) || blockDays.some((b) => b.first <= d && d <= b.last);
       exceptions.set(d, g);
     }

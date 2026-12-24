@@ -35,6 +35,10 @@ export const HOME_NO = 'No, not my home';
 /** SEG-07. */
 export const KEEP_STOP = 'Yes, keep the stop';
 export const ONE_DRIVE = 'No, it was one drive';
+/** SEG-03, SEG-06, SEG-09 (design 0071): did you drive? */
+export const YES_MY_CAR = 'Yes, in my car';
+export const NOT_MY_CAR = 'Taxi, another vehicle or on foot (no miles)';
+export const STAYED = 'No, I did not go anywhere (no miles)';
 /** D-107 (4), REV-08: a statement's one answer, and the same next to a link that places the store (EVT-02). */
 export const OK = 'OK';
 export const KEEP_GUESS = 'OK, keep the guess';

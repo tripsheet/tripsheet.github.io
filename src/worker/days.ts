@@ -3,6 +3,7 @@
 import type { AnswerRow } from '../core/answer-rows';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
+import { itemOf, type DroveAnswer } from '../core/drove';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
 import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
@@ -320,7 +321,7 @@ export const withFile = (a: StoredAnswer, sources: SourceNames, timeZone: string
 
 /**
  * REV-05 (designs 0048, 0052): the stored answers no other row control shows, each on the row it acts on, keyed by seq, in save order:
- * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed" on the first item
+ * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed", SEG-08's "No" and "did you drive?" (design 0071) on the first item
  * whose `closed` has an entry REV-08 matches; a gas station answer on the first stop LOC-04 d matches, unless `stopAnswerRows` shows it
  * (a CAN-07 stop); a SEG-12 or SRC-07 answer on the item the run placed it on (`placed`, design 0066). An answer that matches no row goes
  * to none (the Review page lists it).
@@ -331,7 +332,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
   for (const s of stored) {
     const v = s.value as { start: number; end: number; rule?: string; noStop?: boolean };
     let i = -1;
-    if (s.kind === 'kept' && v.noStop === true) {
+    if (s.kind === 'kept' && v.noStop === true && v.rule !== 'SEG-08') { // SEG-08's is in `closed` (design 0071)
       const mid = (v.start + v.end) / 2;
       i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= mid && mid <= it.end
         && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));
@@ -339,6 +340,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
       if (v.rule === 'CAN-07') continue; // stopAnswerRows shows it
       if (v.rule === 'LOC-07') i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= v.start && v.start <= it.end); // "No" to a gas station stop
       else if (v.rule === 'LOC-04') i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && keptKeyMatches(v as KeptAnswer, stopKey(it))); // "Not a gas station"
+      else if ((v as KeptAnswer).drove !== undefined) { const own = itemOf(v as unknown as DroveAnswer, items.flatMap((it) => it.closed ?? [])); i = own ? items.findIndex((it) => it.closed?.includes(own) === true) : -1; }
       else i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it

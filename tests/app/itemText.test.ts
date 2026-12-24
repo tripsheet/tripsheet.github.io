@@ -77,7 +77,11 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     }
     expect(text('kept', { rule: 'SEG-07' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
     expect(text('kept', { rule: 'SEG-07', noStop: true })).toContain('No, it was one drive: ');
-    expect(text('kept', { rule: 'SEG-08' })).toContain('Leave as computed (stop on a round trip): ');
+    expect(text('kept', { rule: 'SEG-08' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
+    expect(text('kept', { rule: 'SEG-08', noStop: true })).toContain('No, it was one drive: ');
+    expect(text('kept', { rule: 'SEG-03', drove: 'car' })).toBe('Yes, in my car: 03/03/2026, 14:02 to 03/03/2026, 14:20'); // design 0071
+    expect(text('kept', { rule: 'SEG-09', drove: 'other' })).toContain('Taxi, another vehicle or on foot (no miles): ');
+    expect(text('kept', { rule: 'SEG-06', drove: 'none' })).toContain('No, I did not go anywhere (no miles): ');
     expect(text('kept', { rule: 'SEG-05' })).toBe('OK (short movement not counted): 03/03/2026, 14:02 to 03/03/2026, 14:20');
     expect(text('kept', { rule: 'EVT-02' })).toContain('OK (guessed place of an order): ');
     expect(text('categories', { category: 'between_gigs' })).toBe('Drive 03/03/2026, 14:02 to 03/03/2026, 14:20: Between two jobs (business)');

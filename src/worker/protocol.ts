@@ -241,7 +241,7 @@ export const MSG_CHANGED = 'The results changed; the list was reloaded.';
 /** STO-16 (d): `applyError` after a page closed during a batched run (not STO-11's memory notice); the pages offer "Apply now" with it. */
 export const MSG_BATCH_CUT = 'Applying your answers did not finish last time.';
 /** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
-export interface Offer { label: string; kind: AnswerKind; value: unknown; /** D-107 (3): shown under "Something else". */ more?: true; /** FLX-02 (D-106): the stored answers this one deletes in the same request. */ remove?: { kind: AnswerKind; key: string }[] }
+export interface Offer { label: string; kind: AnswerKind; value: unknown; /** D-107 (3): shown under "Something else". */ more?: true; /** FLX-02 (D-106): the stored answers this one deletes in the same request. */ remove?: { kind: AnswerKind; key: string }[]; /** Design 0071: further answers stored in the same request. */ also?: { kind: AnswerKind; value: unknown }[] }
 export interface QueueItem {
   /** Work day key; null for an item outside every work day. */
   day: string | null;
@@ -272,7 +272,7 @@ export interface QueueItem {
   answered: StoredAnswer | null;
 }
 /** `pending`: STO-16 (e), not applied yet (present only when true). `file` (SRC-07): the chosen file in the words of its button, shown as text. */
-export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string }
+export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string; /** Design 0071: what Undo sends where removing this one answer is not enough. */ undo?: { put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] } }
 export interface QueueIndex {
   computedAt: number; timeZone: string; items: QueueItem[];
   /** The kinds this screen writes, newest first. */

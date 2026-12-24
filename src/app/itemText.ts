@@ -1,7 +1,8 @@
 // The texts every review item shares on the Review page and in the day view (design 0068, 5.1; REV-05, REV-06, REV-09). Pure, so Node tests run them.
 // Returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
 import { STATEMENT_RULES } from '../core/answer-words';
-import type { Offer, QueueItem } from '../worker/protocol';
+import { isDroveRule } from '../core/drove';
+import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 
 type Asked = Pick<QueueItem, 'key' | 'clock'>;
 
@@ -31,7 +32,7 @@ export const askedOnRow = (r: { rule: string; question: string; clock?: unknown 
 
 /** REV-05, REV-09: the button that removes the stored answer the question names; null where the button must name the answer itself. */
 export const undoText = ({ rule, offers }: Pick<QueueItem, 'rule' | 'offers'>): string | null =>
-  (rule === 'VEH-09' && offers.length === 0 ? 'Remove the old answer' : rule === 'CLS-13' ? (offers.length === 0 ? 'Forget the old answer' : 'No, forget the old answer (the app decides the category)') : rule === 'REV-07' ? 'Remove my answer' : rule === 'SEG-12' ? 'Remove this answer' : rule === 'DIST-09' ? 'Remove the old road distance' : null);
+  (rule === 'VEH-09' && offers.length === 0 ? 'Remove the old answer' : rule === 'CLS-13' ? (offers.length === 0 ? 'Forget the old answer' : 'No, forget the old answer (the app decides the category)') : rule === 'REV-07' ? 'Remove my answer' : rule === 'SEG-12' ? 'Remove this answer' : isDroveRule(rule) ? 'Remove my answer' : rule === 'DIST-09' ? 'Remove the old road distance' : null);
 
 /** STO-16 (e): the item's Undo buttons without the answer that waits on it, which shows its own Undo. */
 export const otherUndo = ({ undo, answered }: Pick<QueueItem, 'undo' | 'answered'>): QueueItem['undo'] =>
@@ -45,3 +46,7 @@ export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Of
 
 /** REV-06: the bulk approve button. */
 export const acceptText = (n: number): string => `Accept ${n} suggested ${n === 1 ? 'answer' : 'answers'}`;
+
+/** What Undo of a stored answer sends: `put` and `remove`. */
+export const undoRequest = (a: StoredAnswer): [{ kind: StoredAnswer['kind']; value: unknown }[], { kind: StoredAnswer['kind']; key: string }[]] =>
+  (a.undo ? [a.undo.put, a.undo.remove] : [[], [{ kind: a.kind, key: a.key }]]);

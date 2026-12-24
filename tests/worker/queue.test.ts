@@ -28,7 +28,7 @@ const trip = (start: number, end: number, o: { category?: string; rules?: string
   kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null, vehicle: null, chain: null,
   category: { value: o.category ?? 'delivery', confidence: 1, evidence: [{ rule: 'CLS-08', note: 'n' }] },
   distance: { value: 1000, confidence: 1, evidence: [], source: 'line' },
-  reviews: (o.rules ?? []).map((rule) => ({ rule, question: `q ${rule}`, key: { start, end }, ...(o.files ? { files: o.files } : {}), ...(o.likely?.[rule] ? { likely: o.likely[rule].map(([label, category]) => ({ label, category })) } : {}) })),
+  reviews: (o.rules ?? []).map((rule) => ({ rule, question: `q ${rule}`, key: { start, end, ...(['SEG-03', 'SEG-08', 'SEG-09'].includes(rule) ? { position: { lat: 40, lng: -90 } } : {}) }, ...(o.files ? { files: o.files } : {}), ...(o.likely?.[rule] ? { likely: o.likely[rule].map(([label, category]) => ({ label, category })) } : {}) })),
   confidence: 1, evidence: [],
 }) as unknown as Item;
 /** CLS-13: the lost answer the item is about. */
@@ -50,10 +50,10 @@ function synthetic(): Item[] {
     { category: 'personal', rules: ['CLS-06'], likely: { 'CLS-06': [['Yes, personal', 'personal'], ['No, working', 'between_orders']] } },        // approve: personal
     { category: 'unknown', rules: ['FLX-03'] },         // category buttons, no approve
     { category: 'cancelled_order', rules: ['REV-02'], likely: { 'REV-02': [['Yes, cancelled', 'cancelled_order']] } }, // approve defined by rule, but the computed category is not approvable
-    { rules: ['SEG-09'] },                              // D-52: no answer defined
+    { rules: ['SEG-09'] },                              // design 0071: no default
     { rules: ['SEG-12'] },
     { rules: ['SRC-07'], files: [ID_A, ID_B] },
-    { rules: ['SEG-08'] },                              // REV-08: leave as computed
+    { rules: ['SEG-08'] },                              // design 0071: keep the stop, or one drive
     { rules: ['FLX-02'] },
     { category: 'cancelled_order', rules: ['CLS-07'], likely: { 'CLS-07': [['Yes, cancelled', 'cancelled_order'], ['No, personal', 'personal']] } }, // D-52: one tap, not an approve
   ];
@@ -96,11 +96,11 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('CLS-07').offers[0]).toMatchObject({ label: 'Yes, cancelled', kind: 'categories', value: { category: 'cancelled_order' } });
     expect(by('CLS-07').offers).toHaveLength(13);
 
-    // REV-08: "Leave as computed" is the one offer and the approve.
+    // SEG-08 (design 0071): keeping the stop is the approve; "one drive" shares its key.
     const seg08 = by('SEG-08');
     expect(seg08.approve).toBe(seg08.offers[0]);
-    expect(seg08.approve).toMatchObject({ label: 'Leave as computed', kind: 'kept', value: { rule: 'SEG-08', start: at(5, 14), end: at(5, 15) } });
-    expect(seg08.offers).toHaveLength(1);
+    expect(seg08.approve).toMatchObject({ label: 'Yes, keep the stop', kind: 'kept', value: { rule: 'SEG-08', start: at(5, 14), end: at(5, 15) } });
+    expect(seg08.offers.slice(1)).toMatchObject([{ label: 'No, it was one drive', kind: 'kept', value: { rule: 'SEG-08', noStop: true } }]);
     // D-107 (4): a statement has "OK", stored the same way, and no line that says why nothing can be answered.
     expect(by('SEG-05')).toMatchObject({ noAnswer: null, offers: [{ label: 'OK', kind: 'kept', value: { rule: 'SEG-05' } }], approve: { label: 'OK' } });
     // FLX-02: the suggested mark is the approve; "No, not a Flex block" is kept and never approve.
@@ -108,8 +108,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(flx.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, mark this block (its drives count as business)', 'flexMarks'], ['No, not a Flex block', 'kept']]);
     expect(flx.approve).toBe(flx.offers[0]);
 
-    // D-52: no answer defined, so nothing to tap and nothing to approve.
-    expect(by('SEG-09')).toMatchObject({ offers: [], approve: null });
+    expect(by('SEG-09')).toMatchObject({ approve: null, noAnswer: null, offers: [{ label: 'Yes, in my car (miles can count)', kind: 'kept', value: { rule: 'SEG-09', drove: 'car' } }, { label: 'Taxi, another vehicle or on foot (no miles)', kind: 'kept', value: { rule: 'SEG-09', drove: 'other' } }] });
 
     expect(by('SEG-12').offers.map((o) => [o.kind, (o.value as { answer: string }).answer])).toEqual([['drives', 'own_car'], ['drives', 'taxi'], ['drives', 'other']]);
     expect(by('SRC-07').offers.map((o) => [o.kind, o.label, (o.value as { fileId: string }).fileId])).toEqual([
@@ -175,20 +174,16 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
     const q = readQueue(vault, work);
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
-    for (const rule of ['DIST-06', 'SEG-03']) {
-      expect(by(rule)).toMatchObject({ offers: [], undo: [] });
-      expect(by(rule).noAnswer).toMatch(/cannot check this trip's distance on roads.*stays out of the IRS log/);
-      expect(by(rule).road).toBeNull();
-    }
+    expect(by('DIST-06')).toMatchObject({ offers: [], undo: [], road: null });
+    expect(by('DIST-06').noAnswer).toMatch(/cannot check this trip's distance on roads.*stays out of the IRS log/);
     // DIST-09, D-32: with a stored plan the distance item carries the Road distance button and needs no explanation; SEG-03 does not.
     writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map(), new Map([[1, {} as RoadPlan], [9, {} as RoadPlan]]));
     const q2 = readQueue(vault, work);
     expect(q2.items.find((i) => i.rule === 'DIST-06')).toMatchObject({ road: 1, noAnswer: null });
     expect(q2.items.find((i) => i.rule === 'SEG-03')).toMatchObject({ road: null });
-    expect(by('SEG-09').noAnswer).toMatch(/cannot tell whether this was a drive/);
     expect(by('CLS-13')).toMatchObject({ offers: [], noAnswer: null }); // Undo only
     expect(by('CLS-13').undo).toHaveLength(1);
-    for (const rule of ['FLX-03', 'SEG-08', 'CLS-07']) expect(by(rule).noAnswer, rule).toBeNull();
+    for (const rule of ['FLX-03', 'SEG-08', 'CLS-07', 'SEG-03', 'SEG-09']) expect(by(rule).noAnswer, rule).toBeNull();
   });
 
   it('items know their work day; weekly open counts add up to the open items', async () => {

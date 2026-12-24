@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { CANCELLED_NAME, categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, WAITING_NAME } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
+import { DROVE_BUTTONS, type Drove } from '../core/drove';
 import type { Category } from '../core/golden';
 import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
@@ -19,14 +20,14 @@ const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(
 export const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
-export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
+export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; drove?: Drove; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
 /** CAN-07 (d), VEN-06 (design 0063): the place saved with an answer, as text. */
 export const venueText = (v: unknown): string => { const name = (v as Value).venue?.name; return name === undefined ? '' : ` (${name})`; };
 /** REV-08, REV-09 (f): what each question left as computed, or statement answered "OK", was about, in plain words. */
 const LEFT: Readonly<Record<string, string>> = {
   'EVT-02': 'guessed place of an order', 'EVT-06': 'two orders close in time', 'EVT-07': 'order marked while driving',
   'CAN-01': 'possible cancelled order', 'CAN-02': 'stop with no order', 'CAN-05': 'long stop with no order', 'VEN-04': 'place of a store',
-  'SEG-05': 'short movement not counted', 'SEG-08': 'stop on a round trip', 'SRC-06': 'overlapping dashcam recordings',
+  'SEG-05': 'short movement not counted', 'SRC-06': 'overlapping dashcam recordings',
 };
 /** REV-05, REV-09: a stored answer in the words of its button, with its time. */
 export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly { id: string; name: string }[]): string {
@@ -46,7 +47,8 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       if ((a.value as { rule?: string }).rule === 'LOC-04') return `Did you refuel? No: ${span}`; // LOC-04 (d)
       if ((a.value as { rule?: string }).rule === 'LOC-07') return `Did you stop for gas? No, leave the drive as it is: ${when(v.start!, timeZone)}`; // LOC-07
       if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers
-      if ((a.value as { rule?: string }).rule === 'SEG-07') return `${(a.value as { noStop?: boolean }).noStop === true ? ONE_DRIVE : KEEP_STOP}: ${span}`; // design 0048
+      if (['SEG-07', 'SEG-08'].includes((a.value as { rule?: string }).rule ?? '')) return `${(a.value as { noStop?: boolean }).noStop === true ? ONE_DRIVE : KEEP_STOP}: ${span}`; // designs 0048, 0071
+      if (v.drove !== undefined) return `${DROVE_BUTTONS[v.drove]}: ${span}`; // design 0071
       return `${STATEMENT_RULES.includes((a.value as { rule?: string }).rule ?? '') ? OK : 'Leave as computed'} (${LEFT[(a.value as { rule?: string }).rule ?? ''] ?? 'an earlier question'}): ${span}`;
     case 'gas': return (a.value as { tap?: true }).tap === true ? `Yes, add the gas station stop: ${when(v.start!, timeZone)}` : `${GAS_ANSWER}${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC

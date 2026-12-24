@@ -9,7 +9,7 @@ import { dayHash } from './dayHash';
 import { pendingNote } from './pendingText';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
-import { askedBy } from './itemText';
+import { askedBy, undoRequest } from './itemText';
 import { ItemAnswers, ItemQuestion } from './ItemAnswers';
 import { nextOpen } from './nextReview';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
@@ -185,7 +185,7 @@ export function WorkDays() {
     window.location.hash = hash;
     setHashKey(nextRow.day); setSelected(nextRow.seq); // the target may equal the current hash, which fires no hashchange
   };
-  const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }], o.remove ?? []);
+  const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }, ...(o.also ?? [])], o.remove ?? []);
   const sendClock = (q: QueueItem, offsetMs: number): void => send([{ kind: 'clock', value: { ...q.clock!.key, offsetMs } }], []);
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;
@@ -261,7 +261,7 @@ export function WorkDays() {
                   {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
                 </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null}
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null}
                   road={{ computedAt: detail.computedAt, onRoutes: (seq, routes) => setRoute(routes === null ? null : { seq, routes }), onChanged: (n) => { setNotice(n); reload(); } }} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>
@@ -271,7 +271,7 @@ export function WorkDays() {
                         <li key={i}>
                           <p><ItemQuestion item={q} zone={index.timeZone} computedAt={detail.computedAt} /></p>
                           <details className="why"><summary>Why</summary><ul><li>{askedBy(q)}</li>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul></details>
-                          <ItemAnswers item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} busy={busy} onOffer={sendOffer} onRemove={(a) => send([], [{ kind: a.kind, key: a.key }])} onClock={(ms) => sendClock(q, ms)} />
+                          <ItemAnswers item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} busy={busy} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} onClock={(ms) => sendClock(q, ms)} />
                         </li>
                       ))}
                     </ul>
