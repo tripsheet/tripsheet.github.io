@@ -53,9 +53,16 @@ describe('findHome (LOC-01)', () => {
       expect(r.homes).toHaveLength(1);
       expect(r.homes[0]).toMatchObject({ source: 'night_visits', confidence: 0.7 });
       near(r.homes[0]!.value, c.expectHome);
-      expect(r.reviews.map((x) => x.question)).toEqual([expect.stringContaining('Is this your home?')]);
+      expect(r.reviews.map((x) => x.question)).toEqual([expect.stringMatching(/^Do you live at this place\? You were there on at least \d+ nights?\. /)]);
     });
   }
+
+  it('LOC-01: counts nights, not dates: a visit before midnight and one after it are the same night', () => {
+    const visit = (from: string, to: string) => ({ start: Date.parse(from), end: Date.parse(to), position: plane(0, 0), semanticType: null }) as unknown as Parameters<typeof findHome>[0][number];
+    const one = [visit('2026-03-03T23:10:00Z', '2026-03-04T00:30:00Z'), visit('2026-03-04T02:00:00Z', '2026-03-04T06:00:00Z')];
+    expect(findHome(one, [], [], 'UTC').reviews[0]!.question).toContain('at least 1 night.');
+    expect(findHome([...one, visit('2026-03-04T23:30:00Z', '2026-03-05T06:00:00Z')], [], [], 'UTC').reviews[0]!.question).toContain('at least 2 nights.');
+  });
 
   const nightVisits = fixture('LOC-01-night-cluster').cases[3].visits.map(visitOf); // clusters at [0,0] and [4000,0]
   it('a "not my home" answer skips that cluster: the runner-up is the home, none left gives the warning', () => {

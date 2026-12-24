@@ -14,7 +14,7 @@ export interface Collection { type: 'FeatureCollection'; features: Feature[] }
 export interface MapData { lines: Collection; stops: Collection }
 /** VEN-07 (design 0055): pick mode. A draggable pin with no label at `at`; a tap on the map moves it instead of selecting a row. */
 export interface PinPick { at: { lat: number; lng: number }; onMove: (p: { lat: number; lng: number }) => void; onFailed: () => void; /** The pin is on the map (Save waits for it). */ onShown: () => void }
-interface Props { data: MapData; pick?: PinPick; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
+interface Props { data: MapData; /** Said when the map cannot load, where no list shows the same. */ failedText?: string; pick?: PinPick; /** A new scope (a new day) fits the whole data; the same scope fits the selection. */ scope: string; onSelect: (id: string) => void }
 
 const EMPTY: Collection = { type: 'FeatureCollection', features: [] };
 
@@ -28,7 +28,7 @@ function bounds(features: Feature[]): LngLatBoundsLike | null {
   return b ? [[b[0], b[1]], [b[2], b[3]]] : null;
 }
 
-export default function MapView({ data, scope, onSelect, pick }: Props) {
+export default function MapView({ data, scope, onSelect, pick, failedText = 'The map could not load. It needs a network connection; the list still works.' }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const ready = useRef(false);
@@ -121,5 +121,5 @@ export default function MapView({ data, scope, onSelect, pick }: Props) {
     if (b) m.fitBounds(b, { padding: 40, maxZoom: 16, duration: 300 });
   }, [data, scope, tick, picking]);
 
-  return failed ? <p className="warn">The map could not load. It needs a network connection; the list still works.</p> : <div ref={el} />;
+  return failed ? <p className="warn">{failedText}</p> : <div ref={el} />;
 }

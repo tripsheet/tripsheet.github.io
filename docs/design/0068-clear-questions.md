@@ -208,7 +208,7 @@ No new stored answer, and the results stay as they are. Most rows change only wo
 | Home office | text unchanged, plus "Yes: drives between this home and work can count as business." | "No", "Yes" |
 | Accepted orders | "After you accept an order, does the drive to its pickup count as business, even if it is the first of the day?" | "No, it is commuting", "Yes, count it" |
 | Delete a vehicle * | "Delete NAME? Its N periods and N readings are deleted, and so are the default choices for it. Its drives may stop counting, move to another of your vehicles, or be asked about again. This cannot be undone." | "Delete NAME", "Cancel" |
-| Delete a period or a default * | "Delete this period? Drives on these dates may stop counting, move to another of your vehicles, or be asked about again." For a default: "Delete this choice? The app then uses an older choice for these dates, if there is one, or asks about each drive." | "Delete", "Cancel" |
+| Delete a period or a default * | "Delete this period? Drives on these dates may stop counting, move to another of your vehicles, or be asked about again." For a default: "Delete this choice? Drives on these dates then follow your other choices for them, if there are any. Where two vehicles are in use and no choice is left, the app asks about each drive." Deleting a period or a vehicle also says that drives on other dates may be asked about (#428). | "Delete", "Cancel" |
 | Import over data * | text unchanged, without "Replace?" | "Replace my data with the file", "Download full backup", "Cancel" |
 
 ### 5.3 Category questions (Q3)

@@ -1,10 +1,11 @@
 // One review item's answers, shared by the Review page and the day view (design 0045; REV-05, D-67).
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
-import { DRIVE_WORDS, KEEP_STOP, ONE_DRIVE, TRIPS_MISSING, USE_TIMES, WAITING } from '../core/answer-words';
+import { DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, ONE_DRIVE, TRIPS_MISSING, USE_TIMES, WAITING } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
+import { HomeQuestionMap } from './HomeMap';
 import { drivesLink, isSuggested, itemWhen, otherUndo, undoText } from './itemText';
 import { pendingNote } from './pendingText';
 import { GAS_ANSWER, buttonWords } from './rowAnswers';
@@ -58,8 +59,8 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
     }
     case 'roads': return `Road distance you accepted, ${span}: ${(Number((a.value as { meters?: number }).meters ?? 0) / 1609.344).toFixed(1)} mi`; // DIST-09
     case 'venues': return `Store placed by hand: ${v.store ?? ''}`; // VEN-07 (design 0055): the store name is the file's text, shown as text
-    case 'labels': return v.kind === 'home' ? `Yes, this is my home: "${v.name ?? ''}"` : `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
-    default: return `No, this is not my home: ${v.lat ?? ''}, ${v.lng ?? ''}`;
+    case 'labels': return v.kind === 'home' ? `${HOME_YES}: "${v.name ?? ''}"` : `Place "${v.name ?? ''}" (${v.kind ?? ''})`;
+    default: return `${HOME_NO}: ${v.lat ?? ''}, ${v.lng ?? ''}`;
   }
 }
 
@@ -87,6 +88,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
 }) {
   return (
     <>
+      {item.rule === 'LOC-01' && item.key.position !== undefined ? <HomeQuestionMap lat={item.key.position.lat} lng={item.key.position.lng} /> : null}
       {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it. */}
       {item.answered !== null ? <p>Your answer: {waitingText(item, item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
       {item.places !== undefined && item.offers.length > 0 ? <StopQuestion key={JSON.stringify(item.key)} places={item.places} offers={item.offers} busy={busy} onOffer={onOffer} /> : null}

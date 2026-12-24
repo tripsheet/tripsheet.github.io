@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPersistence, type Persistence } from '../storage/persist';
 import { exportDue, type ImportConfirm } from '../storage/vaultFile';
+import { Confirm } from './Confirm';
 import { CleanupPanel } from './CleanupPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { ImportPanel } from './ImportPanel';
@@ -26,7 +27,7 @@ const IOS_INSTALLED = typeof navigator !== 'undefined' && (navigator as { standa
 const IOS_INSTALLED_TEXT =
   'This installed app keeps its own data, apart from Safari. To bring data over, make a full backup in Safari and restore it here.';
 
-/** STO-06, STO-07 (Q1): plain text for the confirmation; every number is ours, nothing comes from the file's text. */
+/** STO-06, STO-07 (Q1): plain text above the buttons that replace, back up or cancel; every number is ours, nothing comes from the file's text. */
 export function confirmText(c: ImportConfirm): string {
   const part = (h: { rawSources: number; answers: number; settings: number; facts: number; cutoff: string | null }): string =>
     `${h.answers} answers, ${h.settings} settings${c.sources ? `, ${h.rawSources} files` : ''}${h.facts > 0 ? `, ${h.facts} kept history facts${h.cutoff !== null ? `, history cutoff ${h.cutoff}` : ''}` : ''}`;
@@ -36,7 +37,7 @@ export function confirmText(c: ImportConfirm): string {
       : `This browser changed since its last export on ${when(c.here.exportedAt)}.`
     : 'This browser has no changes since its last export.';
   const gone = c.sources && c.missingFromBackup > 0 ? ` ${c.missingFromBackup} files here are not in the backup and will be removed.` : '';
-  return `This browser already holds Tripsheet data: ${part(c.here)}. Importing replaces them with the file's: ${part(c.file)}. ${changed}${gone} Replace?`;
+  return `This browser already holds Tripsheet data: ${part(c.here)}. Importing replaces them with the file's: ${part(c.file)}. ${changed}${gone}`;
 }
 
 /** The storage status (design 0020): text only; every value is rendered as text (D-21). */
@@ -45,6 +46,7 @@ export function StoragePanel() {
   const [persistence, setPersistence] = useState<Persistence | null>(null);
   const [running, setRunning] = useState<'recompute' | 'export' | 'backup' | 'import' | 'sources' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ file: File; confirm: ImportConfirm } | null>(null); // STO-06: an import over data, not written yet
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => watchStorage(setState), []);
@@ -66,17 +68,19 @@ export function StoragePanel() {
   const exportJson = (): void => run('export', downloadVault);
   const exportZip = (): void => run('backup', downloadBackup);
   // STO-06, STO-07: the file is untrusted; the worker checks it, the page never parses it. If the vault holds data
-  // the worker answers with what would be replaced; on OK the same bytes go again with `replace`.
+  // the worker answers with what would be replaced; only "Replace my data with the file" sends the same bytes again with `replace`.
   const pick = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     run('import', async () => {
       const first = await importBytes(file, false);
-      if ('confirm' in first && window.confirm(confirmText(first.confirm))) await importBytes(file, true);
+      if ('confirm' in first) setAsking({ file, confirm: first.confirm });
     });
   };
+  const replace = (file: File): void => run('import', () => importBytes(file, true).finally(() => setAsking(null))); // also after a failure: it can come after the data was replaced
   const button = { minHeight: 44, padding: '0 1rem' };
+  const off = running !== null || asking !== null; // the question names what is stored now, so nothing else may change it
 
   return (
     <section aria-label="Storage">
@@ -112,24 +116,31 @@ export function StoragePanel() {
             <p role="status">Your answers or settings changed since the last export. Export the vault to keep a copy.</p>
           )}
           <p>
-            <button type="button" onClick={recompute} disabled={running !== null} style={button}>
+            <button type="button" onClick={recompute} disabled={off} style={button}>
               {running === 'recompute' ? 'Recomputing…' : 'Recompute from scratch'}
             </button>{' '}
-            <button type="button" onClick={exportJson} disabled={running !== null} style={button}>
+            <button type="button" onClick={exportJson} disabled={off} style={button}>
               {running === 'export' ? 'Exporting…' : 'Export vault'}
             </button>{' '}
-            <button type="button" onClick={exportZip} disabled={running !== null} style={button}>
+            <button type="button" onClick={exportZip} disabled={off} style={button}>
               {running === 'backup' ? 'Exporting…' : 'Download full backup'}
             </button>{' '}
-            <button type="button" onClick={() => fileInput.current?.click()} disabled={running !== null} style={button}>
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={off} style={button}>
               {running === 'import' ? 'Importing…' : 'Import vault or backup'}
             </button>
             <input ref={fileInput} type="file" accept=".json,.zip" onChange={pick} hidden />
           </p>
+          {asking !== null && (
+            // The export state is read live: a backup made here changes it.
+            <Confirm text={confirmText({ ...asking.confirm, here: { ...asking.confirm.here, changedSinceExport: state.status.changedSinceExport, exportedAt: state.status.exportedAt } })}
+              action="Replace my data with the file" busy={running !== null} onConfirm={() => replace(asking.file)} onCancel={() => setAsking(null)}>
+              <button type="button" onClick={exportZip} disabled={running !== null} style={button}>Download full backup</button>
+            </Confirm>
+          )}
           {error !== null && <p role="alert">{error}</p>}
-          <ImportPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
-          <HistoryPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
-          <CleanupPanel disabled={running !== null} onRunning={(b) => setRunning(b ? 'sources' : null)} />
+          <ImportPanel disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
+          <HistoryPanel disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
+          <CleanupPanel disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
         </>
       )}
     </section>

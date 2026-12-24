@@ -12,6 +12,9 @@ export const DRIVE_WORDS: readonly { answer: DriveAnswer['answer']; button: stri
 export const MOVE_WORDS: Readonly<Record<DriveAnswer['answer'], string>> = {
   own_car: 'I drove it (miles can count)', taxi: 'I was in a taxi (no miles)', other: 'Another vehicle, or on foot (no miles)',
 };
+/** LOC-01. */
+export const HOME_YES = 'Yes, this is my home';
+export const HOME_NO = 'No, not my home';
 /** SEG-07. */
 export const KEEP_STOP = 'Yes, keep the stop';
 export const ONE_DRIVE = 'No, it was one drive';

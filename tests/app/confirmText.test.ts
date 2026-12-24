@@ -23,6 +23,9 @@ describe('confirmText (STO-06, STO-07)', () => {
     expect(confirmText(base({ sources: true }))).not.toContain('will be removed');
     expect(confirmText(base({ sources: true, missingFromBackup: 3 }))).toContain('3 files here are not in the backup and will be removed.');
   });
+  it('asks nothing itself: the buttons name what they do (REV-09)', () => {
+    expect(confirmText(base())).not.toContain('?');
+  });
   it('STO-13: names the kept history facts and the cutoff the import replaces', () => {
     const t = confirmText(base({ here: { facts: 40, cutoff: '2024-01-01' } }));
     expect(t).toContain('40 kept history facts, history cutoff 2024-01-01');

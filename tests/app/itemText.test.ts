@@ -70,7 +70,7 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text('stretches', { fileId: 'f' }, { file: 'Timeline.json, imported 2026-04-01' })).toContain('Timeline.json, imported 2026-04-01');
     expect(text('gas', { placeId: null })).toContain('Gas station (refueling)');
     expect(text('labels', { kind: 'home', name: 'Home' })).toContain('Yes, this is my home');
-    expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, this is not my home');
+    expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, not my home');
     expect(text('odometerIntervals', { answer: 'computed' })).toContain('Yes, my trips are missing here');
     expect(text('odometerIntervals', { answer: 'explained' })).toContain('the difference is explained (someone else drove, or both figures are right)'); // one value, a button for each question
     expect(text('clock', { epoch: 0, offsetMs: null })).toContain('Yes, use these times');
