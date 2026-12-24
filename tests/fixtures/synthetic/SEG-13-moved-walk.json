@@ -2399,6 +2399,161 @@
     4000,
     0
    ]
+  },
+  {
+   "name": "no Google drive, 2.8 km, stops past the camera's next place, the way back answered own_car (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      44
+     ],
+     "at": [
+      2600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      46,
+      52
+     ],
+     "from": [
+      2600,
+      0
+     ],
+     "to": [
+      3900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      52,
+      58
+     ],
+     "at": [
+      3900,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 58,
+     "end": 70,
+     "answer": "own_car"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "DIST-06",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "no Google drive, 2.8 km, stops past the camera's next place, the way back answered taxi (issue #341)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 2800
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "walk": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      2600,
+      0
+     ]
+    },
+    {
+     "visit": [
+      40,
+      44
+     ],
+     "at": [
+      2600,
+      0
+     ]
+    },
+    {
+     "walk": [
+      46,
+      52
+     ],
+     "from": [
+      2600,
+      0
+     ],
+     "to": [
+      3900,
+      0
+     ]
+    },
+    {
+     "visit": [
+      52,
+      58
+     ],
+     "at": [
+      3900,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 58,
+     "end": 70,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-06",
+    "SEG-03"
+   ]
   }
  ]
 }

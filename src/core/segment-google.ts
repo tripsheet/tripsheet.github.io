@@ -548,13 +548,13 @@ export interface SilenceEdge { time: number; trip: WItem | undefined }
 export interface CameraMove { from: LatLng; to: LatLng }
 
 /**
- * SEG-13 d (issue #341): `long` when the way from the one camera place through the ends of the made drive to the other is over
+ * SEG-13 d (issue #341): `long` when the way from the one camera place through the ends of every made drive to the other is over
  * 150 m longer than the car's move: Google's stops may be where the driver walked, so the ways next to the camera add no
  * miles. `short` when the drives there (a made one the user answered about explains its part) are over 150 m less than the move.
  */
 function moveOverrun(out: readonly WItem[], cam: number, dir: 1 | -1, move: CameraMove): { long: boolean; short: boolean } {
   const [near, far] = dir === 1 ? [move.from, move.to] : [move.to, move.from];
-  let at = near, first: LatLng | null = null, last = near, counted = 0;
+  let at = near, last = near, line = 0, counted = 0;
   for (let i = cam + dir; i >= 0 && i < out.length; i += dir) {
     const it = out[i]!;
     if (it.kind === 'stop') { at = it.position.value; if (it.src === 'dash') break; continue; }
@@ -563,10 +563,10 @@ function moveOverrun(out: readonly WItem[], cam: number, dir: 1 | -1, move: Came
     const next = out[i + dir];
     if ((it.mode !== 'drive' && !isMoveDrive(it)) || next?.kind !== 'stop') continue;
     counted += haversineMeters(at, next.position.value);
-    if (isMoveDrive(it)) { first ??= at; last = next.position.value; }
+    if (isMoveDrive(it)) { line += haversineMeters(last, at) + haversineMeters(at, next.position.value); last = next.position.value; }
   }
   const straight = haversineMeters(near, far);
-  const way = first ? haversineMeters(near, first) + haversineMeters(first, last) + haversineMeters(last, far) : straight;
+  const way = line + haversineMeters(last, far);
   return { long: way > straight + SAME_PLACE_METERS, short: counted < straight - SAME_PLACE_METERS };
 }
 
@@ -651,7 +651,8 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
     t.evidence = walk ? [] : t.evidence.filter((e) => e.rule !== 'SEG-03');
     t.evidence.push(ev('SEG-03', walk ? `Google shows only a movement without the car between two stops ${distanceText(line)} apart`
       : shown ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`));
-    t.evidence.push(ev('SEG-13', `the car moved while the dashcam was silent, and this is on the way ${(a.src === 'dash') === (b.src === 'dash') ? (dir === 1 ? 'from where the dashcam last saw it' : 'to where the dashcam next saw it') : a.src === 'dash' ? 'from where the dashcam last saw it' : 'to where the dashcam next saw it'}`));
+    const fromCam = (a.src === 'dash') === (b.src === 'dash') ? dir === 1 : a.src === 'dash';
+    t.evidence.push(ev('SEG-13', `the car moved while the dashcam was silent, and this is on the way ${fromCam ? 'from where the dashcam last saw it' : 'to where the dashcam next saw it'}`));
     if (walk) ask(t, line);
   }
 }

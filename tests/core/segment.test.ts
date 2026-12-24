@@ -1776,6 +1776,10 @@ describe('rule details', () => {
     // Stops off the way may be where the driver walked: no miles over the move, and the walks ask.
     const away = items("no Google drive, 5 km, all walks lead away from the camera's next place");
     expect(away.map((t) => [t.mode, t.reviews.map((r) => r.rule)])).toEqual([['walk', ['SEG-03']], ['drive', ['DIST-06']], ['walk', ['SEG-03']]]);
+    // An answer about one way does not add miles on the other.
+    const back = (answer: string) => km(`no Google drive, 2.8 km, stops past the camera's next place, the way back answered ${answer}`);
+    expect(back('own_car')).toEqual(['walk', 1300, 1100]);
+    expect(back('taxi')).toEqual(['walk', 1300, 'taxi']);
     // The user's own answer stays.
     expect(km("no Google drive, 5 km, the walk to the camera is a taxi by the user's answer")).toEqual([700, 'taxi']);
     // With only SEG-03 gap drives the way is measured from the one camera place to the other, on both sides, and one walk asks once.
