@@ -1766,6 +1766,38 @@ describe('rule details', () => {
     expect(trips(run('SEG-13-moved-walk', 'a walk past the car and back')).map((t) => t.reviews.length)).toEqual([0, 1, 0]);
   });
 
+  it('SEG-13 d: with no Google drive in the silence the drives still reach the camera\'s places (issue #341)', () => {
+    const items = (name: string) => trips(run('SEG-13-moved-walk', `${name} (issue #341)`));
+    const km = (name: string) => items(name).map((t) => (t.mode === 'drive' ? Math.round(t.distance!.value) : t.mode));
+    // The whole move, 5 km and 3 km.
+    expect(km('no Google drive, 5 km, a visit and two walks')).toEqual([700, 4300]);
+    expect(items('no Google drive, 5 km, a visit and two walks')[1]).toMatchObject({ route: 'DIST-06', confidence: 0.5, end: at(63) });
+    expect(km('no Google drive, 3 km, a walk to the only stop')).toEqual([2600, 400]);
+    // Stops off the way may be where the driver walked: no miles over the move, and the walks ask.
+    const away = items("no Google drive, 5 km, all walks lead away from the camera's next place");
+    expect(away.map((t) => [t.mode, t.reviews.map((r) => r.rule)])).toEqual([['walk', ['SEG-03']], ['drive', ['DIST-06']], ['walk', ['SEG-03']]]);
+    // The user's own answer stays.
+    expect(km("no Google drive, 5 km, the walk to the camera is a taxi by the user's answer")).toEqual([700, 'taxi']);
+    // With only SEG-03 gap drives the way is measured from the one camera place to the other, on both sides, and one walk asks once.
+    expect(km('only a gap drive, 2 km, a walk 300 m from the camera')).toEqual(['walk', 1800, 'walk']);
+    expect(km("no Google drive, 1.5 km, stops far past the camera's place")).toEqual(['walk', 1500, 'walk']);
+    expect(items('no Google drive, 4 km, walks back between the visits').map((t) => t.reviews.length)).toEqual([0, 1, 1]);
+    // Both walks reach the camera's own time, also when one gap drive is all there is between them.
+    expect(items('only a gap drive, then a walk to the camera').at(-1)).toMatchObject({ mode: 'drive', start: at(56), end: at(70) });
+    // An answer that made the drive for the move a taxi leaves the other way to the car.
+    expect(km('the made drive is a taxi, then a walk to the camera')).toEqual(['taxi', 1900]);
+    expect(km('a walk, then the made drive is a taxi')).toEqual([1900, 'taxi']);
+    // The drives already cover the move: the walk away from it asks nothing, next to a run too.
+    for (const name of ['no Google drive, the made drive already covers the move, a walk away first', "no Google drive, 3.4 km, a walk, then drives past the camera's fix that cover the move"]) {
+      expect(items(name)[0], name).toMatchObject({ mode: 'walk', reviews: [] });
+    }
+    // SEG-17 (e): a way next to a run the user answered "other" is not the car's.
+    expect(km('no Google drive, a walk to a run answered other')).toEqual([2200, 'walk', 'other']);
+    expect(km('no Google drive, a walk after a run answered other').slice(0, 2)).toEqual(['other', 'walk']);
+    // A run that took the way next to it ends the silence, wherever it came from.
+    expect(km('the car drives to a visit, then only a gap drive and a walk').slice(1)).toEqual([3000, 300]);
+  });
+
   it("SEG-13 d: the new drive leaves the camera's stop its order events (issue #336)", () => {
     const first = run('SEG-13-moved-walk', 'a pickup after the camera went silent');
     expect(stops(first)[0]).toMatchObject({ end: at(33), events: [{ kind: 'pickup' }] });
