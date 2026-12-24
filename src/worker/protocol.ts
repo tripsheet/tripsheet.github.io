@@ -262,7 +262,7 @@ export interface QueueItem {
   place: string | null;
   /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers Road distance; else null. */
   road: number | null;
-  /** VEN-06 (design 0063): only on a CAN-07 item. */
+  /** VEN-06 (design 0063): only on an item that asks "What was this stop?" (CAN-07, CAN-01, CAN-02, CAN-05). */
   places?: StopPlaces;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */
   clock?: ClockQuestion;

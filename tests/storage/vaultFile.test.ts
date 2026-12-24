@@ -85,6 +85,9 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(SHAPES.kept({ ...can, waiting: false })).toBe(false);
     expect(SHAPES.kept({ rule: 'CAN-07', start: 1, end: 2, waiting: true })).toBe(false);
     expect(SHAPES.kept({ ...ok, waiting: true })).toBe(false);
+    // Design 0070: `cancelled` likewise, never with `waiting`.
+    expect(SHAPES.kept({ ...can, cancelled: true })).toBe(true);
+    for (const bad of [{ ...can, cancelled: false }, { ...can, cancelled: true, waiting: true }, { ...ok, cancelled: true }]) expect(SHAPES.kept(bad)).toBe(false);
     // CAN-07 (d), VEN-06 (design 0063): a picked place only on a CAN-07 answer, with a bounded name and an OSM id or null.
     const venue = { name: 'Taco Town', id: null }, range = { start: 1, end: 2 };
     expect(SHAPES.kept({ ...can, venue })).toBe(true);

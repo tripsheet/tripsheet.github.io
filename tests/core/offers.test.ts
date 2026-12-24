@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, flexBlocks, type CategoryAnswer, type ClassifyInput } from '../../src/core/classify';
+import { NO_SPLITS, classify, flexBlocks, type CategoryAnswer, type ClassifyInput } from '../../src/core/classify';
 import { DEDUCTIBLE } from '../../src/core/golden';
 import { offerMarkers, pairOffers, placeOffers, type DoorDashText } from '../../src/core/sms';
 import { buildSessions } from '../../src/core/sessions';
@@ -33,7 +33,7 @@ function run(c: Case, withTexts = true, roads: readonly RoadAnswer[] = []) {
   const placed = placeOffers({ items: tl.items, orders: input.orders, sessions, places: input.places, blocks, offers, ctx: dist, answers: { categories: answers, drives: input.answers.drives, roads } });
   const ci: ClassifyInput = {
     timeZone: 'UTC', items: placed.items, orders: input.orders, sessions, places: input.places, registry: tl.registry, blocks: placed.blocks,
-    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [], breaks: [],
+    gas: input.gas, answers, points: { facts: input.facts, periods: input.periods }, info, offers, kept: [], splits: NO_SPLITS,
   };
   const items = classify(ci);
   return { items, offers, info, built: tl.items, placed: placed.items, blocks: placed.blocks, dist, markers: offerMarkers(items, offers, info, dist) };

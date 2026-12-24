@@ -1,6 +1,6 @@
 // REV-07 (D-47, design 0019): contradicted answers still apply and raise one item; kept facts never ask again.
 import { describe, expect, it } from 'vitest';
-import { classify } from '../../src/core/classify';
+import { NO_SPLITS, classify } from '../../src/core/classify';
 import { buildSessions } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Trip } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
@@ -14,7 +14,7 @@ function run(sc: DayScenario): Item[] {
   const tl = buildTimeline(input);
   expect(checkTimeline(tl.items)).toEqual([]); // SEG-01
   const items = classify({ timeZone: 'UTC', items: tl.items, orders: input.orders, sessions: buildSessions(input.orders, tl.items, input.places, []), places: input.places, registry: tl.registry,
-    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], breaks: [], points: { facts: input.facts, periods: input.periods } });
+    blocks: [], gas: input.gas, answers: input.categoryAnswers, info: [], offers: [], kept: [], splits: NO_SPLITS, points: { facts: input.facts, periods: input.periods } });
   expect(checkTimeline(items)).toEqual([]);
   return items;
 }

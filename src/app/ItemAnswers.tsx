@@ -1,7 +1,7 @@
 // One review item's answers, shared by the Review page and the day view (design 0045; REV-05, D-67).
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
-import { categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, OK, ONE_DRIVE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, WAITING } from '../core/answer-words';
+import { CANCELLED_NAME, categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, KEEP_STOP, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, WAITING_NAME } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import type { Category } from '../core/golden';
 import type { PickedVenue } from '../core/candidates';
@@ -41,8 +41,8 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       const who = v.vehicle === 'taxi' ? 'No car (taxi or ride-share)' : v.vehicle === 'other' ? 'Another vehicle, or on foot' : vehicles.find((x) => x.id === v.vehicle)?.name ?? 'a deleted vehicle';
       return `Drives ${span}: ${who}`;
     }
-    case 'kept': // REV-08; design 0050: CAN-07 is "Personal stop" or, marked, "Waiting for the next order"
-      if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? WAITING : 'Personal stop'}${venueText(v)}: ${span}`;
+    case 'kept': // REV-08; design 0050: CAN-07 is "Personal stop" or, marked, "Waiting for the next order" or "Cancelled order"; the effect is the stop's, so only its row names it (design 0070)
+      if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? WAITING_NAME : (a.value as { cancelled?: boolean }).cancelled === true ? CANCELLED_NAME : PERSONAL_NAME}${venueText(v)}: ${span}`;
       if ((a.value as { rule?: string }).rule === 'LOC-04') return `Did you refuel? No: ${span}`; // LOC-04 (d)
       if ((a.value as { rule?: string }).rule === 'LOC-07') return `Did you stop for gas? No, leave the drive as it is: ${when(v.start!, timeZone)}`; // LOC-07
       if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers

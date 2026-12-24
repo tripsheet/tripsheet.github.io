@@ -134,6 +134,8 @@ export type PositionSource = 'dashcam_arrival' | 'dashcam_fix' | 'timeline_visit
 /** EVT-01: which rule put an event on its stop (design 0013). */
 export type AttachRule = 'EVT-01' | 'EVT-02' | 'EVT-03' | 'EVT-07';
 export interface AttachedEvent extends OrderEvent { rule: AttachRule; confidence: number; evidence: Evidence[] }
+/** CAN-07 (g), design 0070: the rules that ask about a stop CAN-07 (a) does not cover. */
+export type AskRule = 'CAN-01' | 'CAN-02' | 'CAN-05';
 export interface Stop {
   kind: 'stop'; start: number; end: number;
   position: Inferred<LatLng> & { source: PositionSource };
@@ -151,6 +153,8 @@ export interface Stop {
   personal: 'short' | 'long' | null;
   /** CAN-07 (d), REV-09: on an unexplained stop, how many drives a "Personal stop" answer makes personal and their meters (null: a distance is unknown); `business`: every drive around it is business now. */
   ifPersonal?: { drives: number; meters: number | null; business: boolean };
+  /** CAN-07 (g): the rule that asks about this stop outside CAN-07 (a), its item open or closed; absent elsewhere. */
+  asks?: AskRule;
   /** VEN-06, LOC-06 (design 0063): the place the user picked with "Cancelled order" on the trip into this stop; absent when none. */
   picked?: PickedVenue;
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */

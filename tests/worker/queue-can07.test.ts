@@ -6,6 +6,7 @@ import type { Item, Review } from '../../src/core/segment';
 import { migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
+import { waitingText } from '../../src/app/ItemAnswers';
 import { memoryDb } from '../helpers/memoryDb';
 
 const at = (h: number, m = 0): number => Date.UTC(2026, 0, 5, h, m);
@@ -94,5 +95,42 @@ describe('CAN-07 in the queue', () => {
     expect(stored()).toEqual(['gas']);
     await save([{ kind: 'kept', value: { ...kept, venue } }]);
     expect(stored()).toEqual(['kept']);
+  });
+});
+
+describe('CAN-07 (g), design 0070: CAN-01, CAN-02 and CAN-05 offer the four answers', () => {
+  const writeOutside = (rule: string, mode: string, computed: number): void => {
+    const day = items(false);
+    day[1] = { ...day[1]!, mode } as Item;
+    day[2] = stop(at(10), at(11), { evidence: ev, asks: rule, ifPersonal: { drives: 0, meters: 0, business: false }, reviews: [{ ...review, rule }] });
+    writeWork(work, { items: day, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [], registry } } as unknown as PipelineResult, [], PIPELINE_VERSION, computed, [], new Map());
+  };
+  const itemOf = (rule: string) => readQueue(vault, work).items.find((i) => i.rule === rule)!;
+
+  for (const rule of ['CAN-01', 'CAN-02', 'CAN-05']) {
+    it(`${rule}: true buttons with and without a drive in, places, no bulk; the waiting answer in its button's words`, async () => {
+      writeOutside(rule, 'drive', 100);
+      expect(itemOf(rule).offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (a refuel between orders counts as business)', 'Waiting for the next order (no drive changes)', 'Personal stop (no drive changes)']);
+      writeOutside(rule, 'walk', 101);
+      const item = itemOf(rule);
+      expect(item.offers.map((o) => o.label)).toEqual(['Cancelled order (no drive changes)', 'Refueling (no drive changes)', 'Waiting for the next order (no drive changes)', 'Personal stop (no drive changes)']);
+      expect(item.offers[0]!.value).toEqual({ ...kept, cancelled: true });
+      expect([item.approve, item.noAnswer, item.places?.stores.length]).toEqual([null, null, 1]);
+      let computed = 101;
+      for (const o of item.offers) {
+        writeOutside(rule, 'walk', ++computed);
+        await applyAnswer(vault, work, computed, newId, { computedAt: computed, put: [{ kind: o.kind, value: o.value }], remove: [] });
+        expect(readAnswers(vault, ['kept', 'gas', 'categories'])).toHaveLength(1); // one answer per stop
+        expect(waitingText(itemOf(rule), itemOf(rule).answered!, 'UTC', [])).toBe(o.label);
+      }
+    });
+  }
+
+  it('an old "Leave as computed" goes with a new answer; one of another stop stays', async () => {
+    putAnswer(vault, 'kept', { rule: 'CAN-05', start: at(10), end: at(11), position: pos });
+    putAnswer(vault, 'kept', { rule: 'CAN-05', start: at(12), end: at(13), position: pos });
+    writeOutside('CAN-05', 'drive', 100);
+    await applyAnswer(vault, work, 101, newId, { computedAt: 100, put: [{ kind: 'kept', value: { ...kept, waiting: true } }], remove: [] });
+    expect(readAnswers(vault, ['kept']).map((r) => [(r.value as { rule: string }).rule, (r.value as { start: number }).start]).sort()).toEqual([['CAN-05', at(12)], ['CAN-07', at(10)]]);
   });
 });

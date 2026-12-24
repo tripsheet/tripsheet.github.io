@@ -68,10 +68,10 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
 }
 
 const rulesOf = (it: Item | undefined): string[] => (it === undefined ? [] : it.reviews.map((r) => r.rule));
-/** LOC-04 (e): the stop's own item that takes the suggestion in: CAN-01 or CAN-02 (combined), or an open CAN-07 (evidence only); null when the suggestion is its own item. */
-export const gasCarrier = (it: Item | undefined): 'CAN-01' | 'CAN-02' | 'CAN-07' | null => {
+/** LOC-04 (e): the stop's own item that takes the suggestion in: an open CAN-07, CAN-01, CAN-02 or CAN-05, which offers "Refueling" itself and only gains the evidence; null when the suggestion is its own item. */
+export const gasCarrier = (it: Item | undefined): 'CAN-01' | 'CAN-02' | 'CAN-05' | 'CAN-07' | null => {
   const rules = rulesOf(it);
-  return (['CAN-07', 'CAN-01', 'CAN-02'] as const).find((r) => rules.includes(r)) ?? null;
+  return (['CAN-07', 'CAN-01', 'CAN-02', 'CAN-05'] as const).find((r) => rules.includes(r)) ?? null;
 };
 
 /**

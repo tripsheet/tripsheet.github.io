@@ -5,7 +5,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
-import { CANCELLED_ORDER, categoryButton, REFUELING, WAITING } from '../core/answer-words';
+import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, WAITING, WAITING_NAME } from '../core/answer-words';
 import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { pointsIn } from '../core/track';
@@ -377,7 +377,7 @@ export function stopFinder(items: readonly Item[]): (kind: string, value: Record
 /** CAN-07 (d), REV-09: what "Personal stop" does to the drives around it, as the run worked it out. */
 function personalEffect({ ifPersonal: p }: Stop): string {
   if (p === undefined) return '';
-  if (p.drives === 0) return p.business ? ' (the drives stay business)' : ' (no drive changes)';
+  if (p.drives === 0) return p.business ? ' (the drives stay business)' : NO_CHANGE;
   return ` (${p.drives} ${p.drives === 1 ? 'drive' : 'drives'}${p.meters === null ? '' : `, ${distanceText(p.meters)}`}, ${p.drives === 1 ? 'becomes' : 'become'} personal)`;
 }
 
@@ -385,15 +385,18 @@ function personalEffect({ ifPersonal: p }: Stop): string {
  * CAN-07 (d), REV-05 (design 0050, Q2 b, Q4 a): the four one-tap answers of an unexplained stop, in this order: "Cancelled order" (CLS-13 on the
  * trip into the stop), "Refueling" (LOC-04 d; no Google place id is known here), "Waiting for the next order" and "Personal stop" (REV-08 `kept`
  * answers with rule CAN-07; `waiting` marks the first, as `noStop` marks design 0048's answer, so the two share a key and replace each other).
+ * On a stop outside CAN-07 (a) (`asks`, design 0070) the words say what each answer does there; with no drive in, "Cancelled order" is a `kept` answer.
  */
-export function stopOffers(stop: Stop, into: Trip): Offer[] {
+export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
   const key = { start: stop.start, end: stop.end };
   const position = stop.position.value;
+  const drive = into?.kind === 'trip' && into.mode === 'drive' ? into : null, outside = stop.asks !== undefined;
   return [
-    { label: CANCELLED_ORDER, kind: 'categories', value: { start: into.start, end: into.end, category: 'cancelled_order' } },
-    { label: REFUELING, kind: 'gas', value: { ...key, position, placeId: null } },
-    { label: WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
-    { label: `Personal stop${personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+    drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { start: drive.start, end: drive.end, category: 'cancelled_order' } }
+      : { label: `${CANCELLED_NAME}${NO_CHANGE}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
+    { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${NO_CHANGE}`, kind: 'gas', value: { ...key, position, placeId: null } },
+    { label: outside ? `${WAITING_NAME}${NO_CHANGE}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
+    { label: `${PERSONAL_NAME}${personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
   ];
 }
 
@@ -415,7 +418,7 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
   items.forEach((it, i) => {
     const into = items[i - 1];
     // LOC-07: a stop the user added is answered already, and another answer would take its `tap` answer away: it offers none.
-    if (it.kind === 'stop' && into?.kind === 'trip' && it.position.source !== 'fuel_tap' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
+    if (it.kind === 'stop' && (into?.kind === 'trip' || it.asks !== undefined) && it.position.source !== 'fuel_tap' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
   });
   for (const s of stored) {
     const v = s.value as Record<string, unknown>;

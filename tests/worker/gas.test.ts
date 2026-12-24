@@ -25,6 +25,7 @@ const trip = (start: number, end: number, category = 'between_orders'): Item => 
   kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null, vehicle: null, chain: null,
   category: { value: category, confidence: 1, evidence: [] }, distance: { value: 1000, confidence: 1, evidence: [], source: 'line' }, reviews: [], confidence: 1, evidence: [],
 }) as unknown as Item;
+const CAN = [{ rule: 'CAN-07', note: 'n' }];
 const reviewOf = (rule: string): Review => ({ rule, question: `q ${rule}`, key: { start: at(9), end: at(9, 6), position: A } });
 const osm = (p: { lat: number; lng: number }, id = 7) => JSON.stringify({ version: 0.6, elements: [{ type: 'node', id, lat: p.lat + 0.0003, lon: p.lng, tags: { amenity: 'fuel', name: 'Imaginary Fuel' } }] });
 
@@ -137,12 +138,12 @@ describe('LOC-04 (d), (e) answers', () => {
     await save([a!.offers[0]!]);
     expect(readAnswers(vault, ['gas', 'kept']).map((r) => r.kind)).toEqual(['gas']);
   });
-  it('(e) a CAN-01 or CAN-02 stop gets one item with both kinds of answer, never in bulk; left as computed, it is not asked again', async () => {
+  it('(e) a CAN-01 or CAN-02 stop gets one item that offers "Refueling" itself and gains the evidence, never in bulk; left as computed before, it is not asked again', async () => {
     for (const rule of ['CAN-01', 'CAN-02']) {
-      write({ reviews: [reviewOf(rule)] });
+      write({ asks: rule, evidence: CAN, reviews: [reviewOf(rule)] });
       const mine = queue().items.filter((i) => i.seq === 2);
       expect(mine.map((i) => i.rule)).toEqual([rule]);
-      expect(mine[0]!.offers.map((o) => o.label)).toEqual(['Gas station', 'Leave as computed']);
+      expect(mine[0]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (a refuel between orders counts as business)', 'Waiting for the next order (no drive changes)', 'Personal stop']);
       expect(mine[0]!.approve).toBeNull();
       expect(mine[0]!.evidence[0]!.note).toContain('OpenStreetMap');
       write({ closed: [{ rule, key: reviewOf(rule).key }] });
@@ -163,9 +164,9 @@ describe('LOC-04 (d), (e) answers', () => {
     write({}, 'commute_to_dash');
     expect(gasItems().map((i) => [i.seq, i.approve !== null, i.offers.length])).toEqual([[2, false, 2], [4, true, 2]]);
   });
-  it('a saved answer keeps its item when its source is gone, so "Leave as computed" cannot be approved over it', async () => {
-    write({ reviews: [reviewOf('CAN-01')] });
-    await save([queue().items.find((i) => i.seq === 2)!.offers[0]!]);
+  it('a saved answer keeps its item when its source is gone', async () => {
+    write({ asks: 'CAN-01', evidence: CAN, reviews: [reviewOf('CAN-01')] });
+    await save([queue().items.find((i) => i.seq === 2)!.offers[1]!]);
     vault.exec('DELETE FROM service_cache');
     expect(queue().items.find((i) => i.seq === 2)).toMatchObject({ rule: 'CAN-01', approve: null, answered: { kind: 'gas' } });
   });
