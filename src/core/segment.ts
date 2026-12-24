@@ -10,7 +10,7 @@ import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { absorbs, SEG12_ANSWERED, addVia, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
-import type { TimelineFacts, TimeRange } from './timeline';
+import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
@@ -67,6 +67,8 @@ export interface Review {
   rule: string; question: string; key: TimeRange & { position?: LatLng };
   /** SRC-07: the Timeline files (SRC-05 file ids) to choose from, the latest import first. */
   files?: string[];
+  /** SRC-07 (issue #435): what each of those files shows there, for information. */
+  shows?: FileShows[];
   /** VEH-03 (a), REV-07 (c): the stored vehicle answer this item is about (deleted vehicle, lost, camera). */
   answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
   /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
@@ -1699,7 +1701,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     const on: WItem[] = drives.length > 0 ? drives : first ? [first] : [];
     for (const at of on) {
       at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
-      at.reviews.push({ rule: 'SRC-07', question: `${st.olderFiles.length === 1 ? 'Two' : 'Several'} Timeline files disagree about ${rangeIn(st, ctx.timeZone, st.start)}. No drive in it counts until you choose. Which file is right?`, key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles] });
+      at.reviews.push({ rule: 'SRC-07', question: `${st.olderFiles.length === 1 ? 'Two' : 'Several'} Timeline files disagree about ${rangeIn(st, ctx.timeZone, st.start)}. No drive in it counts until you choose.${st.shows?.some((x) => (x.drives?.count ?? 0) > 0) ? " The miles shown are each file's own, and the app may count them differently." : ''} Which file is right?`, key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles], shows: st.shows });
     }
   }
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.

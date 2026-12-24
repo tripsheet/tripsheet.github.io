@@ -141,6 +141,7 @@ describe('mergeTimelines (SRC-07)', () => {
       expect(m.stretches).toEqual([{
         start: stretchStart, end: stretchEnd, newerFile: 'b', olderFiles: ['a'],
         newerScore: null, olderScore: null, units: 0, resolution: 'pending', winner: 'newer', confidence: 0,
+        shows: [{ fileId: 'b', drives: { count: 1, meters: expect.closeTo(11_120, -1), untyped: 0 } }, { fileId: 'a', drives: { count: 0, meters: 0, untyped: 0 } }],
       }]);
       expect(m.visits.map((v) => v.start)).toEqual(b.visits.map((v) => v.start));
       expect(m.activities).toEqual(b.activities);
@@ -300,6 +301,41 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
       const four = [fileOf('a', vis('08:00', '08:50', 10)), fileOf('c', vis('08:50', '09:30', 10)), fileOf('b', vis('08:00', '09:30', 11)), fileOf('d', vis('08:40', '09:30', 12))];
       expect(mergeTimelines(four, NO_CHECK, []).stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:40'), newerFile: 'b', olderFiles: ['a'] });
     });
+  });
+
+  it('issue #435: what each file shows in a pending stretch: its own drives, a crossing drive by its share of time', () => {
+    // The older file: one long drive 08:10 to 09:10, half of it after 08:40. The newer: a stay to 08:40, then a drive of no distance (straight line) and a walk.
+    const a = fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '09:10', 10, 10.3, 36_000), vis('09:10', '10:00', 10.3));
+    const walk = { ...drive('09:20', '09:30', 10.1, 10.11, 1200), activity: { ...drive('09:20', '09:30', 10.1, 10.11, 1200).activity, topCandidate: { type: 'WALKING' } } };
+    const none = drive('08:40', '08:50', 10, 10.1, 0);
+    const b = fileOf('b', vis('08:00', '08:40', 10), { ...none, activity: { ...none.activity, distanceMeters: undefined } }, vis('08:50', '09:20', 10.1), walk);
+    const [s] = mergeTimelines([a, b], NO_CHECK, []).stretches;
+    expect(s).toMatchObject({ resolution: 'pending', start: at('08:10'), end: at('09:30') });
+    expect(s!.shows!.map((x) => [x.fileId, x.drives!.count, Math.round(x.drives!.meters / 100)])).toEqual([['b', 1, 111], ['a', 1, 360]]);
+    // The same older file cut at a stay both files agree on: only the drive's part inside counts.
+    const c = fileOf('c', vis('08:40', '09:40', 10));
+    const [cut] = mergeTimelines([fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '09:10', 10, 10.3, 36_000)), c], NO_CHECK, []).stretches;
+    expect(cut).toMatchObject({ start: at('08:40'), end: at('09:10') });
+    expect(cut!.shows).toEqual([{ fileId: 'c', drives: { count: 0, meters: 0, untyped: 0 } }, { fileId: 'a', drives: { count: 1, meters: 18_000, untyped: 0 } }]);
+  });
+
+  it('issue #435: a drive never shows less than its straight line, a movement of no type is named, a file with no record there is not offered', () => {
+    const short = drive('08:10', '08:20', 10, 10.1, 500);
+    const untyped = { ...drive('08:30', '08:40', 10.1, 10.2, 11_000), activity: { ...drive('08:30', '08:40', 10.1, 10.2, 11_000).activity, topCandidate: {} } };
+    const [s] = mergeTimelines([fileOf('a', vis('08:00', '09:00', 11)), fileOf('b', vis('08:00', '08:10', 10), short, vis('08:20', '08:30', 10.1), untyped, vis('08:40', '09:00', 10.2))], NO_CHECK, []).stretches;
+    expect(s!.shows![0]!.drives).toMatchObject({ count: 1, untyped: 1 });
+    expect(s!.shows![0]!.drives!.meters).toBeGreaterThan(11_000);
+    // A later conflict takes 08:30-09:00, so the first stretch is narrowed to a half hour in which o2 has no record.
+    const m = mergeTimelines([fileOf('o1', vis('08:00', '08:30', 10)), fileOf('o2', vis('08:30', '09:00', 10)), fileOf('n1', vis('08:00', '09:00', 11)), fileOf('n2', vis('08:30', '09:00', 12))], NO_CHECK, []);
+    expect(m.stretches[0]).toMatchObject({ start: at('08:00'), end: at('08:30') });
+    expect(m.stretches[0]!.shows!.map((x) => x.fileId)).toEqual(['n1', 'o1']);
+  });
+
+  it('issue #435: a drive of a DIST-02 distance shows the path from the stay before to the stay after, not only between its points', () => {
+    const path = { startTime: iso('08:12'), endTime: iso('08:18'), timelinePath: [{ point: ll(10.05), time: iso('08:14') }, { point: ll(10.051), time: iso('08:15') }] };
+    const [s] = mergeTimelines([fileOf('a', vis('08:00', '09:00', 11)), fileOf('b', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 200), path, vis('08:20', '09:00', 10.1))], NO_CHECK, []).stretches;
+    expect(s!.shows![0]!.drives!.count).toBe(1);
+    expect(Math.round(s!.shows![0]!.drives!.meters / 100)).toBe(111);
   });
 
   it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {

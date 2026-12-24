@@ -1,7 +1,7 @@
 // Google Timeline importer and merge of overlapping files (design 0008).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end).
 import { haversineMeters, parseTimelineLatLng, type LatLng } from './geo';
-import { dropOutliers, PATH_TIME_STEP_MS, timelineTrack, type TimedPoint } from './track';
+import { activityMeters, dropOutliers, googleMeters, PATH_TIME_STEP_MS, pathMeters, pointsIn, timelineTrack, type TimedPoint } from './track';
 import { utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0008, section 5) ----
@@ -68,6 +68,9 @@ export interface TimeRange { start: number; end: number }
 export interface CrossCheck { orderEventTimes: number[]; dashcamRuns: TimeRange[] }
 export interface StretchAnswer extends TimeRange { fileId: string }
 
+/** SRC-07 (issue #435): what one file shows in a stretch, for information only: its Google drives there and their meters, and the movements Google gave no type (SEG-09); null when it records nothing there. */
+export interface FileShows { fileId: string; drives: { count: number; meters: number; untyped: number } | null }
+
 export interface ConflictStretch extends TimeRange {
   newerFile: string; olderFiles: string[];
   newerScore: number | null; olderScore: number | null;
@@ -77,6 +80,8 @@ export interface ConflictStretch extends TimeRange {
   answer?: TimeRange;
   winner: 'newer' | 'older';
   confidence: number;
+  /** What each file to choose from shows here, the newest first; only on a pending stretch. */
+  shows?: FileShows[];
 }
 export interface TimelineFacts {
   visits: Visit[]; activities: Activity[];
@@ -533,6 +538,25 @@ interface Piece {
 }
 
 /**
+ * SRC-07 (issue #435): the drives a file has in a range, each measured whole: Google's distance, never under the straight line (DIST-01, DIST-03),
+ * or the path through its points where DIST-02 says so. One that crosses the range's edge gives its share by time. As the labels do, a crossing drive counts only with half a minute or more inside.
+ */
+function showsOf(f: TimelineFile, r: Rng): FileShows {
+  const inside = (s: Rng): boolean => (s.start >= r.start && s.end <= r.end) || Math.min(s.end, r.end) - Math.max(s.start, r.start) >= HALF_MINUTE_MS;
+  const here = f.activities.filter(inside);
+  if (here.length === 0 && !f.visits.some(inside)) return { fileId: f.fileId, drives: null };
+  const drives = here.filter((a) => a.mode === DRIVE_MODE);
+  const meters = drives.reduce((sum, a) => {
+    const share = a.end > a.start ? (Math.min(a.end, r.end) - Math.max(a.start, r.start)) / (a.end - a.start) : 1;
+    // DIST-02 does not trust Google's ends: its path is joined to the stays right before and after the drive.
+    const stay = (t: number, edge: 'start' | 'end'): LatLng[] => f.visits.filter((v) => Math.abs(v[edge] - t) <= TOLERANCE_MIN * MINUTE_MS).slice(0, 1).map((v) => v.position);
+    const whole = activityMeters(a, f.points).dist02 ? pathMeters([...stay(a.start, 'end'), ...pointsIn(f.points, a.start, a.end), ...stay(a.end, 'start')]) : Math.max(googleMeters(a, f.points, a.from, a.to), haversineMeters(a.from, a.to));
+    return sum + whole * share;
+  }, 0);
+  return { fileId: f.fileId, drives: { count: drives.length, meters, untyped: here.filter((a) => a.mode === null).length } };
+}
+
+/**
  * SRC-07 (D-25): merges parsed Timeline files, given in import order (oldest first), into one fact set
  * without double counting. Conflict stretches carry their evidence; a pending one is built from the
  * newer file and counts in no total (OUT-01).
@@ -643,6 +667,7 @@ export function mergeTimelines(files: readonly TimelineFile[], check: CrossCheck
       kept.push({ ...s, olderFiles: s.olderFiles.filter((id) => { const c = covers.get(id)!.find((r) => r.end > s.start); return c !== undefined && c.start < s.end; }) });
     }
   });
+  for (const s of kept) if (s.resolution === 'pending') s.shows = [s.newerFile, ...s.olderFiles].map((id) => showsOf(byId.get(id)!, s));
   // DIST-11: the track the DIST rules measure through.
   return { visits, activities, points, droppedPoints, positions, droppedPositions, track: timelineTrack(points, positions), stretches: kept };
 }
