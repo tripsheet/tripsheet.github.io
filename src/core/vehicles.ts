@@ -1,7 +1,8 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
 import { SEG12_ANSWERED, type Evidence, type Item, type Review, type Trip } from './segment';
-import { listed, rangeIn, utcFromParts } from './time';
+import { distanceText } from './geo';
+import { dateIn, listed, rangeIn, utcFromParts } from './time';
 
 /** A local calendar date `YYYY-MM-DD` (OUT-08's time zone). */
 export type DateText = string;
@@ -201,7 +202,30 @@ export interface VehicleContext {
 const VEH_CONFIDENCE_ONE = 0.95; // VEH-03 b, and VEH-01's only car
 const VEH_CONFIDENCE_DEFAULT = 0.8; // VEH-03 c
 const TAXI_CONFIDENCE_CAP = 0.9; // VEH-04 a
-const BULK_QUESTION = 'No vehicle entered for these dates: add a vehicle, or mark as no car';
+/** VEH-04 b, REV-09: the bulk question about the drives before or after every in-use period, or with no period entered at all. */
+function bulkQuestion(drives: readonly Trip[], lo: DateText | null, timeZone: string): string {
+  const n = `${drives.length} ${drives.length === 1 ? 'drive' : 'drives'}`;
+  const known = drives.flatMap((t) => (t.distance === null ? [] : [t.distance.value]));
+  const miles = known.length === 0 ? '' : ` (${known.length < drives.length ? 'at least ' : ''}${distanceText(known.reduce((sum, m) => sum + m, 0))})`;
+  if (lo === null) return `You have several vehicles but entered no dates for them, so ${n}${miles} ${drives.length === 1 ? 'has' : 'have'} no vehicle.`;
+  const side = dateOf(timeZone)(drives[0]!.start) < lo ? 'before' : 'after';
+  const first = dateIn(drives[0]!.start, timeZone), last = dateIn(drives.at(-1)!.start, timeZone);
+  return `You have ${n} ${first === last ? `on ${first}` : `from ${first} to ${last}`}${miles}, ${side} the ${side === 'before' ? 'first' : 'last'} date any vehicle was in use. What did you drive?`;
+}
+
+const NO_PERIOD_NOTE = 'no vehicle entered for ';
+const firstDate = (periods: readonly VehiclePeriod[]): DateText | null => periods.reduce<DateText | null>((m, p) => (m === null || p.first < m ? p.first : m), null);
+/** VEH-04 b: the bulk items worded from the final drives, after EVT-08 split them and DIST-09 set the accepted road distances. Keys stay. */
+export function restateBulk(reviews: readonly Review[], items: readonly Item[], input: VehicleInput | undefined, timeZone: string): Review[] {
+  const ids = new Set(vehiclesOf(input?.vehicles ?? []).map((v) => v.id));
+  const lo = firstDate((input?.periods ?? []).filter((p) => ids.has(p.vehicle)));
+  return reviews.map((r) => {
+    if (r.rule !== 'VEH-04') return r;
+    const drives = items.filter((it): it is Trip => it.kind === 'trip' && it.mode === 'drive' && it.vehicle === null && holds(r.key, it)
+      && it.evidence.some((e) => e.rule === 'VEH-04' && e.note.startsWith(NO_PERIOD_NOTE)));
+    return drives.length === 0 ? r : { ...r, question: bulkQuestion(drives, lo, timeZone) };
+  });
+}
 
 export function dateOf(timeZone: string): (ms: number) => DateText {
   const f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -348,7 +372,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const defaults = input?.defaults ?? [];
   const orderDays = new Set(ctx.orderTimes.map(date));
   const blockDays = ctx.blocks.map((b) => ({ first: date(b.start), last: date(b.end) }));
-  const lo = periods.reduce<DateText | null>((m, p) => (m === null || p.first < m ? p.first : m), null);
+  const lo = firstDate(periods);
   const open = periods.some((p) => p.last === null);
   const hi = open ? null : periods.reduce<DateText | null>((m, p) => (m === null || p.last! > m ? p.last! : m), null);
   const bulk: { before: Trip[]; after: Trip[] } = { before: [], after: [] };
@@ -391,7 +415,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
       }
     } else {
       tag = lo === null || d < lo ? 'before' : 'after';
-      t = { ...it, evidence: [...it.evidence, note('VEH-04', `no vehicle entered for ${d}`)] };
+      t = { ...it, evidence: [...it.evidence, note('VEH-04', `${NO_PERIOD_NOTE}${d}`)] };
     }
     const a = gov.get(idx);
     if (a !== undefined) {
@@ -418,8 +442,8 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     for (const i of g.at) out[i] = { ...(pass[i] as Trip), reviews: [...(pass[i] as Trip).reviews, review] };
   }
   // VEH-04 b: the bulk items are built from the trips as they stand.
-  const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
-    .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: questionRange(l) }));
+  const reviews = (['before', 'after'] as const).filter((side) => bulk[side].length > 0)
+    .map((side): Review => ({ rule: 'VEH-04', question: bulkQuestion(bulk[side], lo, ctx.timeZone), key: questionRange(bulk[side]) }));
 
   // VEH-03 (a): deleted vehicle (an ignored answer the drive would follow if its vehicle still existed), then REV-07 (c).
   const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once

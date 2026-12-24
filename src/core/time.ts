@@ -49,6 +49,14 @@ export function timeIn(ms: number, timeZone: string, near: number): string {
 }
 /** REV-09 (e): a time range inside a question, "14:02 - 14:20", with dates as `timeIn`. */
 export const rangeIn = (r: { start: number; end: number }, timeZone: string, near: number): string => `${timeIn(r.start, timeZone, near)} - ${timeIn(r.end, timeZone, r.start)}`;
+/** REV-09 (e): a date with its year, "Mar 3, 2026"; a time no date can hold (a camera clock years off, SRC-06 a) shows as text. */
+export const dateIn = (ms: number, timeZone: string): string =>
+  (Number.isFinite(new Date(ms).getTime()) ? new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric' }).format(ms) : 'an impossible date');
+/** The same for a time range: "Mar 3, 2026, 14:02 - 15:10". */
+export const datedRangeIn = (r: { start: number; end: number }, timeZone: string): string => {
+  const from = dateIn(r.start, timeZone);
+  return [r.start, r.end].every((ms) => Number.isFinite(new Date(ms).getTime())) ? `${from}, ${rangeIn(r, timeZone, r.start)}` : 'an impossible date';
+};
 /** "a", "a and b", "a, b and c". */
 export const listed = (l: readonly string[]): string => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)!}`);
 

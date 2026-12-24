@@ -451,9 +451,14 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
   for (const iv of report.intervals) {
     if (!iv.inReview) continue;
     const who = name(iv.vehicle), o = milesText(iv.odometer), m = milesText(iv.drive.miles);
-    const question = iv.ratio !== null && iv.ratio < 0.75
-      ? `The odometer of ${who} went up ${o} mi from ${at(iv.from.at)} to ${at(iv.to.at)}, but your drives in it add up to ${m} mi. Did someone else drive it, or are these miles otherwise not your trips?`
-      : `Your drives in ${who} add up to ${m} mi from ${at(iv.from.at)} to ${at(iv.to.at)}, more than the ${o} mi its odometer went up. Were some of these drives in another vehicle, or is a reading wrong? Is the difference explained?`;
+    const span = `from ${at(iv.from.at)} to ${at(iv.to.at)}`;
+    const only = 'Your answer changes only the odometer-adjusted figure.';
+    // No drive at all is a statement (REV-09 g): "my trips are missing" is no stored answer there (D-63), so the text says what to do.
+    const question = iv.ratio === 0
+      ? `The odometer of ${who} went up ${o} mi ${span}, but the app counts no drives in it yet. If you drove these miles, import the files for that time and answer the open questions about its drives. Your answer here only closes this question.`
+      : iv.ratio !== null && iv.ratio < 0.75
+        ? `The odometer of ${who} went up ${o} mi ${span}, but the app counts only ${m} mi of drives. Were the missing miles yours? ${only}`
+        : `The app counts ${m} mi in ${who} ${span}, but its odometer went up only ${o} mi. Check the readings, and whether some drives were in another vehicle. ${only}`;
     out.push({
       rule: 'VEH-09', question, key: { start: iv.from.at, end: iv.to.at },
       odometer: { answer: { vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at, answer: 'explained' }, interval: factsOf(iv) },
@@ -466,7 +471,8 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
     if (iv !== undefined) continue;
     out.push({
       rule: 'VEH-09', key: { start: a.from, end: a.to }, odometer: { answer: a, interval: null },
-      question: `Your answer that the odometer of ${name(a.vehicle)} from ${at(a.from)} to ${at(a.to)} is ${a.answer === 'computed' ? 'not explained (computed factor kept)' : 'explained'} no longer matches two readings in a row.`,
+      question: input.vehicles.some((v) => v.id === a.vehicle) ? `The readings of ${name(a.vehicle)} changed, so your answer about ${at(a.from)} to ${at(a.to)} no longer applies.`
+        : `You deleted the vehicle of your odometer answer about ${at(a.from)} to ${at(a.to)}, so the answer no longer applies.`,
     });
   }
   return out;

@@ -22,3 +22,10 @@ export const ONE_DRIVE = 'No, it was one drive';
 export const CANCELLED_ORDER = 'Cancelled order (business)';
 export const REFUELING = 'Refueling (business)';
 export const WAITING = 'Waiting for the next order (business)';
+/** VEH-09 (D-63): the answers about an odometer interval; `explained` is one stored answer with a button for each question. */
+export const NOT_MY_MILES = 'No, someone else drove';
+export const SOMEONE_ELSE = 'Someone else drove these miles';
+export const BOTH_RIGHT = 'I checked, both are right';
+export const TRIPS_MISSING = 'Yes, my trips are missing here';
+/** SRC-06 (e): the app's own correction is right. */
+export const USE_TIMES = 'Yes, use these times';

@@ -349,7 +349,7 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
     const reviews = intervalReviews(r, input([]));
     expect(reviews).toHaveLength(1);
     expect(reviews[0]).toMatchObject({ rule: 'VEH-09', key: { start: answer.from, end: answer.to }, odometer: { answer, interval: { odometer: 200, trips: 2 } } });
-    expect(reviews[0]!.question).toMatch(/went up 200 mi .* add up to 100 mi/);
+    expect(reviews[0]!.question).toMatch(/went up 200 mi from .* to .*, but the app counts only 100 mi of drives\. Were the missing miles yours\? Your answer changes only the odometer-adjusted figure\.$/);
   });
   it('an answer one ms off matches nothing: the factor stays computed and one stale item with no interval appears', () => {
     const off = { ...answer, to: answer.to + 1 };
@@ -358,7 +358,9 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
     const reviews = intervalReviews(r, input([off]));
     expect(reviews.map((x) => x.odometer!.interval === null)).toEqual([false, true]);
     expect(reviews[1]).toMatchObject({ rule: 'VEH-09', key: { start: off.from, end: off.to }, odometer: { answer: off } });
-    expect(reviews[1]!.question).toMatch(/no longer matches two readings in a row/);
+    expect(reviews[1]!.question).toMatch(/^The readings of .* changed, so your answer about .* to .* no longer applies\.$/);
+    const gone = input([{ ...off, vehicle: 'gone' }]);
+    expect(intervalReviews(buildReport(gone), gone)[1]!.question).toMatch(/^You deleted the vehicle of your odometer answer about .*, so the answer no longer applies\.$/);
   });
   it('in band, under 100 mi and gap intervals give no item; high ratio asks the other question', () => {
     const run = (its: Item[], rs: OdometerReading[], more: Partial<ReportInput> = {}) => {
@@ -369,7 +371,8 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
     expect(run([tr({ day: '2026-01-10', mi: 10 })], [reading('car', '2026-01-01', 1000), reading('car', '2026-02-01', 1050)])).toEqual([]); // under 100 mi
     expect(run([tr({ day: '2026-01-07', mi: 10 })], [reading('car', '2026-01-05', 1000), reading('car', '2026-01-25', 1400)], { periods: [per('car', '2026-01-01', '2026-01-10'), per('car', '2026-01-20')] })).toEqual([]);
     const high = run([tr({ day: '2026-01-10', mi: 250 })], readings);
-    expect(high[0]!.question).toMatch(/more than the 200 mi its odometer went up/);
+    expect(high[0]!.question).toMatch(/^The app counts 250 mi in .* from .* to .*, but its odometer went up only 200 mi\. Check the readings, and whether some drives were in another vehicle\./);
+    expect(run([], readings)[0]!.question).toMatch(/went up 200 mi .*, but the app counts no drives in it yet\. If you drove these miles, .* only closes this question\.$/);
   });
   it('the dashcam share counts track and track_gaps trips only', () => {
     const withSource = (source: string, mi: number): Item => { const t = tr({ day: '2026-01-10', mi }) as Trip; return { ...t, distance: { ...t.distance!, source } } as Item; };
