@@ -1,7 +1,8 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
 import { SEG12_ANSWERED, type Evidence, type Item, type Review, type Trip } from './segment';
-import { listed, rangeIn, utcFromParts } from './time';
+import { distanceText } from './geo';
+import { dateIn, listed, rangeIn, utcFromParts } from './time';
 
 /** A local calendar date `YYYY-MM-DD` (OUT-08's time zone). */
 export type DateText = string;
@@ -201,7 +202,15 @@ export interface VehicleContext {
 const VEH_CONFIDENCE_ONE = 0.95; // VEH-03 b, and VEH-01's only car
 const VEH_CONFIDENCE_DEFAULT = 0.8; // VEH-03 c
 const TAXI_CONFIDENCE_CAP = 0.9; // VEH-04 a
-const BULK_QUESTION = 'No vehicle entered for these dates: add a vehicle, or mark as no car';
+/** VEH-04 b, REV-09: the bulk question about the drives before or after every in-use period, or with no period entered at all. */
+function bulkQuestion(drives: readonly Trip[], side: 'before' | 'after', noPeriods: boolean, timeZone: string): string {
+  const n = `${drives.length} ${drives.length === 1 ? 'drive' : 'drives'}`;
+  const known = drives.flatMap((t) => (t.distance === null ? [] : [t.distance.value]));
+  const miles = known.length === 0 ? '' : ` (${known.length < drives.length ? 'at least ' : ''}${distanceText(known.reduce((sum, m) => sum + m, 0))})`;
+  if (noPeriods) return `You have several vehicles but entered no dates for them, so ${n}${miles} ${drives.length === 1 ? 'has' : 'have'} no vehicle.`;
+  const first = dateIn(drives[0]!.start, timeZone), last = dateIn(drives.at(-1)!.start, timeZone);
+  return `You have ${n} ${first === last ? `on ${first}` : `from ${first} to ${last}`}${miles}, ${side} the ${side === 'before' ? 'first' : 'last'} date any vehicle was in use. What did you drive?`;
+}
 
 export function dateOf(timeZone: string): (ms: number) => DateText {
   const f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -418,8 +427,8 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     for (const i of g.at) out[i] = { ...(pass[i] as Trip), reviews: [...(pass[i] as Trip).reviews, review] };
   }
   // VEH-04 b: the bulk items are built from the trips as they stand.
-  const reviews = [bulk.before, bulk.after].filter((l) => l.length > 0)
-    .map((l): Review => ({ rule: 'VEH-04', question: BULK_QUESTION, key: questionRange(l) }));
+  const reviews = (['before', 'after'] as const).filter((side) => bulk[side].length > 0)
+    .map((side): Review => ({ rule: 'VEH-04', question: bulkQuestion(bulk[side], side, lo === null, ctx.timeZone), key: questionRange(bulk[side]) }));
 
   // VEH-03 (a): deleted vehicle (an ignored answer the drive would follow if its vehicle still existed), then REV-07 (c).
   const factsOf = new Map<number, string[]>(); // dashcam facts of each trip under a no car or other answer, read once

@@ -41,7 +41,8 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
 });
 
 it('the button that removes an old answer says so in the words of its question (REV-09); elsewhere it names the answer', () => {
-  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13'].map(undoText)).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, null]);
+  expect(['REV-07', 'SEG-12', 'DIST-09', 'VEH-03', 'CLS-13', 'VEH-09'].map((rule) => undoText({ rule, offers: [] }))).toEqual(['Remove my answer', 'Remove this answer', 'Remove the old road distance', null, null, 'Remove the old answer']);
+  expect(undoText({ rule: 'VEH-09', offers: [{ label: 'x', kind: 'odometerIntervals', value: {} }] })).toBeNull(); // an open question with an old answer next to it
 });
 
 describe('stored answers repeat their button (REV-05, REV-09)', () => {
@@ -61,7 +62,9 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text('gas', { placeId: null })).toContain('Gas station (refueling)');
     expect(text('labels', { kind: 'home', name: 'Home' })).toContain('Yes, this is my home');
     expect(text('notHome', { lat: 1, lng: 2 })).toContain('No, this is not my home');
-    expect(text('odometerIntervals', { answer: 'computed' })).toContain('Not explained: these are my own trips the app missed; keep the computed factor');
+    expect(text('odometerIntervals', { answer: 'computed' })).toContain('Yes, my trips are missing here');
+    expect(text('odometerIntervals', { answer: 'explained' })).toContain('the difference is explained (someone else drove, or both figures are right)'); // one value, a button for each question
+    expect(text('clock', { epoch: 0, offsetMs: null })).toContain('Yes, use these times');
   });
   it('a waiting answer shows its button and the place saved with it', () => {
     const offers: Offer[] = [{ label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...range } }];

@@ -1,7 +1,7 @@
 // One review item's answers, shared by the Review page and the day view (design 0045; REV-05, D-67).
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
-import { DRIVE_WORDS, KEEP_STOP, ONE_DRIVE, WAITING } from '../core/answer-words';
+import { DRIVE_WORDS, KEEP_STOP, ONE_DRIVE, TRIPS_MISSING, USE_TIMES, WAITING } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import type { PickedVenue } from '../core/candidates';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
@@ -49,12 +49,12 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
     case 'gas': return (a.value as { tap?: true }).tap === true ? `Yes, add the gas station stop: ${when(v.start!, timeZone)}` : `${GAS_ANSWER}${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
       const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
-      return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : 'keep the computed offsets'}`;
+      return `Dashcam clock from camera time ${at}: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : USE_TIMES}`;
     }
     case 'odometerIntervals': { // VEH-09: a vehicle's name is the user's text, shown as text
       const w = a.value as { vehicle?: string; from?: number; to?: number };
       const who = vehicles.find((x) => x.id === w.vehicle)?.name ?? 'a deleted vehicle';
-      return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? 'Not explained: these are my own trips the app missed; keep the computed factor' : 'Explained (for example, someone else drove)'}`;
+      return `Odometer of ${who}, ${typeof w.from === 'number' ? when(w.from, timeZone) : ''} to ${typeof w.to === 'number' ? when(w.to, timeZone) : ''}: ${v.answer === 'computed' ? TRIPS_MISSING : 'the difference is explained (someone else drove, or both figures are right)'}`;
     }
     case 'roads': return `Road distance you accepted, ${span}: ${(Number((a.value as { meters?: number }).meters ?? 0) / 1609.344).toFixed(1)} mi`; // DIST-09
     case 'venues': return `Store placed by hand: ${v.store ?? ''}`; // VEN-07 (design 0055): the store name is the file's text, shown as text
@@ -93,8 +93,9 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
       <div className="bar">
         {item.places !== undefined ? null : item.offers.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}{isSuggested(item, o) ? <> <span className="tag">suggested</span></> : null}</button>)}
         {/* REV-07, SEG-12, DIST-09 (design 0004, 5.6): the question names the answer, so the button only removes it. */}
-        {item.undo.map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item.rule) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
-        {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or an in-use period</a> : null}
+        {item.undo.filter((u) => u.kind !== item.answered?.kind || u.key !== item.answered.key).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
+        {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or its dates</a> : null}
+        {item.check !== undefined ? <><a href="#setup">Check the readings</a> <a href={item.check === null ? '#days' : `#days/${encodeURIComponent(item.check.day)}/${item.check.seq}`}>See the drives</a></> : null}
         {children}
       </div>
       {item.clock !== undefined ? <ClockOffset clock={item.clock} zone={zone} busy={busy} onSave={onClock} /> : null}
@@ -107,7 +108,9 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
 /** SRC-06 (e), design 0039, 5.4: type the offset to add to the camera clock; the preview shows where it puts the recording. */
 export function ClockOffset({ clock, zone, busy, onSave }: { clock: ClockQuestion; zone: string; busy: boolean; onSave: (offsetMs: number) => void }) {
   const [text, setText] = useState('');
+  const [typing, setTyping] = useState(clock.reasons.includes('no-winner')); // else the app's correction is the question, and "No" opens the field
   const ms = parseOffset(text);
+  if (!typing) return <div className="bar"><button type="button" disabled={busy} onClick={() => setTyping(true)}>No, I will type the correction</button></div>;
   return (
     <div>
       <label>Offset to add to the camera clock (for example +8:00 or -7:30){' '}

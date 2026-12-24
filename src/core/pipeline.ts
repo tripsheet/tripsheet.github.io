@@ -24,7 +24,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 51;
+export const PIPELINE_VERSION = 52;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -178,6 +178,6 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 11. LOC-07 and the answers' rows (REV-05): read from the final timeline; they change no item.
   const fuel = fuelPayments(items, mergeGpay(input.gpay ?? []), mergeCard(input.card ?? []), orders, given.timeZone);
   return { items, fuelPayments: fuel, answerRows: answerRows(items, facts.activities, answers.drives, facts.stretches), timeline: rest, home, sessions, blocks: placed.blocks, dashcam, facts,
-    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam),
+    positionDays: positionDays(facts.positions, given.timeZone), offers, info, markers: offerMarkers(items, offers, info, dist), vehicleReviews, clockReviews: clockReviews(dashcam, given.timeZone),
     roadReviews: roads.reviews, obsoleteRoads: roads.obsolete };
 }
