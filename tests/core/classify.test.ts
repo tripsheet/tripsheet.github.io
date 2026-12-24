@@ -165,6 +165,15 @@ describe('D-107 (3): category questions show the likely answers first', () => {
     expect(likely(block(undefined))).toEqual(['Yes, Amazon Flex (business)', 'No, personal (not business)']);
     expect(likely(block([{ pickup: 10, delivery: 130 }]))).toEqual(['Yes, Amazon Flex (business)']);
   });
+  it('with an order in hand no commute is offered first either: FLX-03 into and out of a block', () => {
+    const day = (flex: [number, number], pickup: number, delivery: number): string[] => drive(pipeline({
+      flex: [flex], orders: [{ pickup, delivery }],
+      google: [{ visit: [0, 20], at: [0, 0] }, { drive: [20, 40], from: [0, 0], to: [20_000, 0] }, { visit: [40, 80], at: [20_000, 0] }],
+    }).items, 0).reviews.find((r) => r.rule === 'FLX-03')!.likely!.map((l) => l.label);
+    const expected = ['Yes, between two jobs (business)', 'No, delivery (business)'];
+    expect(day([40, 80], 10, 60)).toEqual(expected);
+    expect(day([0, 20], 10, 60)).toEqual(expected);
+  });
 });
 
 describe('CLS-14: refuel evidence', () => {

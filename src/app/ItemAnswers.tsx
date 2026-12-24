@@ -82,6 +82,12 @@ export function waitingText(item: Pick<QueueItem, 'offers'>, a: StoredAnswer, zo
   return button === null ? describe(a, zone, vehicles) : `${button}${venueText(a.value)}`;
 }
 
+/** REV-09 (a): the list of the other categories is the "no" of a yes/no question whose first answers have none. */
+export const moreText = (offers: readonly Offer[]): string => {
+  const first = offers.filter((o) => !o.more);
+  return first.length > 0 && first.every((o) => o.label.startsWith('Yes, ')) ? 'No, something else' : 'Something else';
+};
+
 /** REV-05 (design 0045): the buttons of one item: its offers, Undo, the typed clock offset, the VEH-04 setup link, the kept note, and why there is no answer. */
 export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onClock, children }: {
   item: QueueItem; zone: string; vehicles: readonly { id: string; name: string }[]; busy: boolean;
@@ -105,7 +111,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
       {/* D-107 (3): the unlikely categories; open when the question has no likely one. */}
       {more.length > 0 ? (
         <details className="more" open={more.length === item.offers.length}>
-          <summary>Something else</summary>
+          <summary>{moreText(item.offers)}</summary>
           <div className="bar">{more.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}</div>
         </details>
       ) : null}

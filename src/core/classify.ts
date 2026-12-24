@@ -346,8 +346,10 @@ export function classify(input: ClassifyInput): Item[] {
     const hi = ds !== undefined ? ds - 1 : o.delivery <= items[0]!.start ? 0 : n - 2;
     for (let k = lo; k <= hi; k += 2) hand[k]!.push(o.id);
   }
-  /** D-107 (3): with an order in hand "personal" is not among the first answers, since REV-07 would question it at once (not CLS-03, whose drives it leaves alone). */
-  const likelyOf = (k: number, ...answers: LikelyAnswer[]): LikelyAnswer[] => answers.filter((a) => a.category !== 'personal' || hand[k]!.length === 0);
+  /** D-107 (3): with an order in hand no answer that is not business is among the first ones, since REV-07 (a) would question it at once (not CLS-03, whose drives it leaves alone). */
+  const likelyOf = (k: number, ...answers: LikelyAnswer[]): LikelyAnswer[] => answers.filter((a) => !NOT_BUSINESS.includes(a.category) || hand[k]!.length === 0);
+  /** FLX-03: as `likelyOf`, with "delivery" last when an order is in hand (D-26). */
+  const likelyFlex = (k: number, delivery: LikelyAnswer, ...answers: LikelyAnswer[]): LikelyAnswer[] => [...likelyOf(k, ...answers), ...(hand[k]!.length > 0 ? [delivery] : [])];
   /** CAN-04, REV-02: "The app treats it as X", with X kept first, `fact` following "This drive" or "It"; without a category the question is what the drive was. */
   const treated = (k: number, x: Category, fact: string): [string, LikelyAnswer[]] => (x === 'unknown'
     ? [`What was this drive? It ${fact}`, likelyOf(k, plain('personal'))]
@@ -473,7 +475,7 @@ export function classify(input: ClassifyInput): Item[] {
         }
         if (gigEnd !== null && items[F]!.start - gigEnd <= SESSION_GAP_MS) {
           if (isDrive(into)) setFlex(into, asked('unknown', 'FLX-03', `the previous gig ended at ${stamp(gigEnd)}, ${Math.round((items[F]!.start - gigEnd) / MINUTE_MS)} min before the block`, items[into]!,
-            `Did you drive to the Flex block straight from ${fromFlex ? 'your other Flex block' : 'DoorDash work'}?`, [yes('between_gigs'), no('commute_to_flex')]));
+            `Did you drive to the Flex block straight from ${fromFlex ? 'your other Flex block' : 'DoorDash work'}?`, likelyFlex(into, no('delivery'), yes('between_gigs'), no('commute_to_flex'))));
         } else {
           for (const k of c.trips) {
             if (isDrive(k) && (k === into || items[F]!.start - items[k]!.start <= SESSION_GAP_MS)) setFlex(k, sure('commute_to_flex', 'FLX-03', `the drive to the first stop of the Flex block at ${stamp(items[F]!.start)}`));
@@ -502,7 +504,7 @@ export function classify(input: ClassifyInput): Item[] {
           const between = begin !== null && begin - items[L]!.end <= SESSION_GAP_MS;
           setFlex(out, asked('unknown', 'FLX-03', between ? 'the next gig begins within 3 hours of the Flex block' : 'the drive out of the Flex block does not reach home or a gig', items[out]!,
             between ? `Did you drive from the Flex block straight to your next ${toFlex ? 'Flex block' : 'DoorDash work'}?` : 'What was this drive after the Flex block? It did not end at home or at a pickup.',
-            between ? likelyOf(out, yes('between_gigs'), no('commute_from_flex'), no('personal')) : likelyOf(out, plain('commute_from_flex'), plain('personal'), plain('between_gigs'))));
+            between ? likelyFlex(out, no('delivery'), yes('between_gigs'), no('commute_from_flex'), no('personal')) : likelyFlex(out, plain('delivery'), plain('commute_from_flex'), plain('personal'), plain('between_gigs'))));
         }
       }
     }
