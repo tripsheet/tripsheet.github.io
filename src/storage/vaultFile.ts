@@ -2,6 +2,7 @@
 import { MAX_VENUE_NAME } from '../core/candidates';
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
+import { DROVE_RULES } from '../core/drove';
 import { KEPT_RULES } from '../core/pipeline';
 import { MAX_OFFSET_MS } from '../core/dashcam';
 import { MAX_COORDINATES, MAX_ROAD_METERS } from '../core/road';
@@ -101,8 +102,9 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   labels: (a) => hasOnly(a, ['id', 'kind', 'name', 'center', 'radius'], ['until'])
     && str(a.id) && oneOf(a.kind, ['home', 'work', 'flex_station', 'other']) && str(a.name) && pos(a.center)
     && num(a.radius) && a.radius > 0 && (a.until === undefined || int(a.until)),
-  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'waiting', 'cancelled', 'venue']) && venueOk(a.venue, a.rule === 'CAN-07') && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
-    && (a.noStop === undefined || (a.noStop === true && a.rule === 'SEG-07' && a.position !== undefined)) // REV-08; design 0048: "No stop here" only on SEG-07 with a position
+  kept: (a) => hasOnly(a, ['rule', 'start', 'end'], ['position', 'noStop', 'drove', 'waiting', 'cancelled', 'venue']) && venueOk(a.venue, a.rule === 'CAN-07') && oneOf(a.rule, KEPT_RULES) && range(a) && (a.position === undefined || pos(a.position))
+    && (a.noStop === undefined || (a.noStop === true && (a.rule === 'SEG-07' || a.rule === 'SEG-08') && a.position !== undefined)) // REV-08; designs 0048, 0071: "No, it was one drive" only on SEG-07 and SEG-08 with a position
+    && (oneOf(a.rule, DROVE_RULES) ? a.position !== undefined && oneOf(a.drove, a.rule === 'SEG-09' ? ['car', 'other'] : ['car', 'other', 'none']) : a.drove === undefined) // design 0071: "did you drive?"
     && ((a.rule !== 'CAN-07' && a.rule !== 'LOC-04' && a.rule !== 'LOC-07') || a.position !== undefined) // designs 0050, 0062, 0065: such an answer is about a place, so it always has a position
     && (a.waiting === undefined || (a.waiting === true && a.rule === 'CAN-07' && a.position !== undefined)) // design 0050 Q2 (b): "Waiting for the next order" only on CAN-07 with a position
     && (a.cancelled === undefined || (a.cancelled === true && a.rule === 'CAN-07' && a.waiting === undefined)), // design 0070: "Cancelled order" with no drive in

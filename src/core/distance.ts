@@ -1,6 +1,7 @@
 // Trip distances (design 0014; rules DIST-01 to DIST-08 and DIST-10's trip evidence). Pure: no DOM, network,
 // storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is in core/road.ts.
 import type { ClockPeriod } from './dashcam';
+import { UNWORDED } from './drove';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Distance, Evidence, Review, Silence, Stop, WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
@@ -121,6 +122,9 @@ function pathFraction(t: WTrip, w: NonNullable<WTrip['whole']>, points: readonly
   return span > 0 ? (t.end - t.start) / span : 0;
 }
 
+const unknownRoute = (meters: number, key: Review['key']): Review =>
+  ({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${distanceText(meters)} (straight lines where there are no Timeline points). Is it right?`, key });
+
 /** DIST-10, then DIST-01 to DIST-08 written into the trip (a drive only); a review caps its confidence at 0.5. */
 export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void {
   const n = droppedIn(ctx, t.start, t.end);
@@ -128,6 +132,13 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   if (t.mode !== 'drive') return;
   const { distance, reviews } = measureTrip(t, from, to, ctx);
   t.distance = distance;
+  // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
+  const said = t.reviews.some((r) => r.question === UNWORDED);
+  if (said) {
+    t.reviews = t.reviews.filter((r) => r.question !== UNWORDED);
+    const asked = (r: Review): boolean => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-');
+    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push(unknownRoute(distance.value, { start: t.start, end: t.end }));
+  }
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
 }
 
@@ -182,8 +193,8 @@ export function absorbedGoogle(t: WTrip, ctx: DistCtx): number {
   }, 0);
 }
 
-/** DIST-06: the route is unknown. D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it. */
-export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06'));
+/** DIST-06: the route is unknown. D-37 Q1 keeps `route` only when the lost part comes first, so a SEG-06 item also marks it, or the DIST-06 item a "Yes" left in its place (design 0071). */
+export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && t.reviews.some((r) => r.rule === 'SEG-06' || (r.rule === 'DIST-06' && r.question === UNWORDED)));
 const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
 
 /** DIST-01 to DIST-08 for one finished drive trip between its two stops. */
@@ -254,7 +265,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
     // A drive waiting for its SEG-12 answer asks that first: it may be no drive of the car (issue #383).
     if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06' || (t.awaiting === 'SEG-12' && r.rule === 'SEG-12'))) {
-      reviews.push({ rule: 'DIST-06', question: `The route of this drive is unknown; its distance is estimated at ${distanceText(d.value)} (straight lines where there are no Timeline points). Is it right?`, key });
+      reviews.push(unknownRoute(d.value, key));
     }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.

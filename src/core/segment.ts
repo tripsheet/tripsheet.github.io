@@ -8,7 +8,8 @@ import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
-import { absorbs, SEG12_ANSWERED, addVia, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
+import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -73,8 +74,8 @@ export interface Review {
   answer?: { start: number; end: number; vehicle: string; keptFacts?: string[] };
   /** REV-07: the fact keys (`order:<SRC-04 id>`, `dashcam:<file id>`) that contradict the answer; Keep adds them to its kept facts. */
   facts?: string[];
-  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90). CLS-13: the answer that matches no drive. */
-  about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer };
+  /** REV-07 (a) to (c): the stored category or drive answer this item is about, and the computed value it replaced (null when none). SEG-12: the answer that an overlapping drive's answer disputes (D-90). CLS-13: the answer that matches no drive. SEG-03, SEG-06, SEG-09 (design 0071): the stored answer that does not apply. */
+  about?: { kind: 'categories'; value: TimeRange & { category: Category; keptFacts?: string[] } } | { kind: 'drives'; value: DriveAnswer } | { kind: 'kept'; value: DroveAnswer };
   computed?: string | null;
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
   clock?: ClockQuestion;
@@ -82,8 +83,10 @@ export interface Review {
   odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null };
   /** DIST-09: the stored road answer (its time range, the answer's key) this stale item is about, and its accepted meters. */
   road?: { start: number; end: number; meters: number };
-  /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. */
-  ask?: 'move' | 'part';
+  /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. `lost` (design 0071): a denied movement where the results now show a drive. */
+  ask?: 'move' | 'part' | 'lost';
+  /** SEG-03, SEG-06 (design 0071): the camera shows that the car moved then, so "I did not go anywhere" is no answer. */
+  moved?: true;
   /** D-107 (3): the category answers a category question shows first, in the question's words; the others wait under "Something else". */
   likely?: LikelyAnswer[];
 }
@@ -219,7 +222,7 @@ export interface BuildInput {
   orders: readonly Order[];
   sessions: readonly TimeRange[];
   places: readonly KnownPlace[];
-  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07: stays answered "No stop here" (design 0048) */ noStops: readonly NoStop[]; /** LOC-07: added gas station stops, in any order. */ taps?: readonly { time: number; position: LatLng }[] };
+  answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07, SEG-08: stops answered "No, it was one drive" (designs 0048, 0071) */ noStops: readonly NoStop[]; /** SEG-03, SEG-06, SEG-09 (design 0071) */ drove?: readonly DroveAnswer[]; /** LOC-07: added gas station stops, in any order. */ taps?: readonly { time: number; position: LatLng }[] };
   /** VEN-07: venues placed by hand (the vault); [] until phase 3. */
   venues: readonly ManualVenue[];
   /** SEG-12 (a): whether a Google drive at the edge of camera time starting at `t` may ask; absent means always. Not read by (b), (c), which keep asking on every date (D-60). */
@@ -246,6 +249,8 @@ export interface WTrip extends Trip {
   kept?: boolean;
   /** SEG-17 (6): an own-car drive that a move that waits cuts at its start or end: it is measured from or to its own point there, not the camera's place, so it holds none of the move. */
   cut?: { start?: true; end?: true };
+  /** SEG-06 (design 0071): lost movement the user denied. It stays a drive while the stitch looks for the car's move, joins no other trip, and `answerGaps` makes it `other`. */
+  denied?: true;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
   /**
@@ -750,7 +755,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const { periods, facts, orders, sessions, places, answers, venues, timeZone } = input;
   const events = orderEvents(orders);
   const eventTimes = events.map((e) => e.time);
-  const ctx: GoogleCtx = { timeZone, facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops };
+  const ctx: GoogleCtx = { timeZone, facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops, drove: answers.drove ?? [] };
   const runs = findRuns(periods, facts.visits, eventTimes);
   const { ranges, overlaps } = dashRanges(periods);
   const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));
@@ -799,6 +804,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   // SEG-17: what the answers do in each place.
   const { disputed, onRuns, where, moves, moveOf, held, waiting, behind, startsAt } = answersByPlace(rangeRuns, driveActs.flatMap(({ a }) => { const answer = answerFor(a); return answer ? [{ a, answer }] : []; }), driveActs.map(({ a }) => a), answers.drives, timeZone);
   ctx.moveOf = moveOf;
+  const movedSilences = rangeRuns.flatMap(({ sils }) => sils.map(({ s }) => s).filter(carMoved));
+  ctx.movedAt = (r) => touching(movedSilences, r);
   /** The user's answer about a drive, unless it is disputed or waits for others to agree (SEG-17, Q5). */
   const settledAnswer = (a: TimeRange): DriveAnswer | undefined => { const d = answerFor(a); return d && !disputed.has(d) && !waiting.has(d) ? d : undefined; };
   const isDisputed = (a: TimeRange): boolean => { const d = answerFor(a); return d !== undefined && disputed.has(d); };
@@ -1349,6 +1356,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     else if (waits.length > 0) oweAnswer(given, { why: 'others', first: waits.flatMap((i) => i.reviews.flatMap((r) => (r.about?.kind === 'drives' && r.about.value !== given ? [r.about.value] : []))) });
   }
   placeOwed(out, owed);
+  answerGaps(ctx, out);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, eventCtx);
   const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, input.preserved ?? null);
@@ -1511,7 +1519,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       // SEG-17 (e): the way between the camera and the nearest Google stop (the whole silence with no stop) belongs to that trip only where the answers let it: one that waits
       // for a taxi answer is a drive of its own next to the car's run, and one that waits for answers that differ also next to a taxi's.
       const wayL = ctx.moveOf!({ start: block.start, end: stops[0]?.start ?? block.end }), wayR = ctx.moveOf!({ start: stops.at(-1)?.end ?? block.start, end: block.end });
-      const takes = (t: WItem | undefined, way: MoveResult): boolean => t?.kind === 'trip' && (way.is === 'car'
+      const takes = (t: WItem | undefined, way: MoveResult): boolean => t?.kind === 'trip' && !t.denied && (way.is === 'car'
         || (way.is === 'settled' ? t.awaiting === null && t.mode === (way.answer.answer === 'own_car' ? 'drive' : way.answer.answer)
           : t.awaiting !== null ? way.taxi.length === 0 : t.mode !== 'drive' && way.disputed.length === 0));
       const openL = takes(prev, wayL), openR = takes(next, wayR);
@@ -1560,7 +1568,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
         // At most 150 m from the stop the car did not move on that way: it is the stop's, not the run's.
         if (!openL && wayL.is !== 'car' && prev?.kind === 'trip' && items[0] === firstStop && firstStop) firstStop.start = block.start;
         if (!openR && wayR.is !== 'car' && next?.kind === 'trip' && items.at(-1) === lastStop && lastStop) lastStop.end = block.end;
-        for (const it of items) if (isDriveTrip(it) && it.awaiting === null) decideMove(ctx, it, stops.length === 0 ? s.meters : haversineMeters(it.from, it.to));
+        for (const it of items) if (isDriveTrip(it) && it.awaiting === null && !it.denied) decideMove(ctx, it, stops.length === 0 ? s.meters : haversineMeters(it.from, it.to));
       }
       if (bare) {
         made = items.some(isDriveTrip);
@@ -1625,7 +1633,7 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   const l = last as WTrip;
   const googleSide = l.src === 'google' ? l : n.src === 'google' ? n : null;
   // REV-07 (c): a run a SEG-12 answer made taxi or other meets a trip of another mode the same way; only trips of one mode merge.
-  if ((googleSide && (googleSide.mode !== 'drive' || googleSide.awaiting !== null)) || l.mode !== n.mode || l.awaiting !== n.awaiting) {
+  if ((googleSide && (googleSide.mode !== 'drive' || googleSide.awaiting !== null)) || l.mode !== n.mode || l.awaiting !== n.awaiting || l.denied || n.denied) {
     // SEG-13 d (issue #383): two runs of different modes (REV-07 c) around a hole in the camera's record the car moved across are not one
     // trip, and the move is no stop: it is a drive between the two run fixes, with a zero-length stop at each.
     const moved = hole && !googleSide && !l.gEnd ? haversineMeters(l.to, n.from) : 0;
@@ -1656,6 +1664,7 @@ function append(out: WItem[], n: WItem, block: Block, ctx: GoogleCtx): void {
   l.evidence.push(...n.evidence);
   // REV-07 (c): one answer's item sits on each run it applies to; the merged trip keeps it once.
   l.reviews.push(...n.reviews.filter((r) => r.about?.kind !== 'drives' || !l.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end && x.about?.kind === r.about?.kind)));
+  if (n.closed) l.closed = [...(l.closed ?? []), ...n.closed];
   l.route = l.route ?? n.route;
   l.carryInMeters += n.carryInMeters;
   l.gEnd = n.src === 'google' || (n.src === 'dash' && n.gEnd === true);
@@ -1692,6 +1701,18 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
     at.reviews.push({ rule: 'SRC-06', question: `More than one dashcam recording covers ${rangeIn(o, ctx.timeZone, o.start)}. Where they overlap, the app uses the one that started first.`, key: { start: o.start, end: o.end } });
   }
+  // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks; an answer about it applies
+  // also when no event is near now. Before SRC-07, so a drive the user confirms waits for a file question like any other.
+  items.forEach((t, i) => {
+    const before = items[i - 1], stop = items[i + 1];
+    if (t.kind !== 'trip' || !t.noMode || t.mode !== 'other' || before?.kind !== 'stop' || stop?.kind !== 'stop') return;
+    const r = untypedReview({ start: t.start, end: t.end, position: t.from }, t.meters ?? haversineMeters(before.position.value, stop.position.value), ctx.timeZone);
+    const a = applies(ctx.drove, r);
+    if (a) { settle(t, r, a, false); if (a.drove === 'car') t.mode = 'drive'; return; }
+    if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
+    t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
+    t.reviews.push(r);
+  });
   // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
   for (const st of ctx.facts.stretches) {
     if (st.resolution !== 'pending') continue;
@@ -1710,14 +1731,6 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       at.reviews.push({ rule: 'SRC-07', question: `${st.olderFiles.length === 1 ? 'Two' : 'Several'} Timeline files disagree about ${rangeIn(st, ctx.timeZone, st.start)}. No drive in it counts until you choose.${st.shows?.some((x) => (x.drives?.count ?? 0) > 0) ? " The miles shown are each file's own, and the app may count them differently." : ''} Which file is right?`, key: { start: st.start, end: st.end }, files: [st.newerFile, ...st.olderFiles], shows: st.shows });
     }
   }
-  // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks.
-  items.forEach((t, i) => {
-    const stop = items[i + 1];
-    if (t.kind !== 'trip' || !t.noMode || !stop || stop.kind !== 'stop') return;
-    if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
-    t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
-    t.reviews.push({ rule: 'SEG-09', question: 'Google gave no movement type here. Was this a drive?', key: { start: t.start, end: t.end } });
-  });
   const stops = items.filter((i): i is WStop => i.kind === 'stop');
   // SEG-14: the stops of one halt share its position.
   const haltPos = new Map<number, WStop>();
@@ -1840,7 +1853,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
         carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
-      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.closed ? { closed: it.closed } : {}) };
   });
   return { items: plain, registry };
 }

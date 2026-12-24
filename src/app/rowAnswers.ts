@@ -16,7 +16,7 @@ export function controlHidden(
 export const GAS_ANSWER = 'Gas station (refueling)';
 
 /** The fields that tell the answers of one question apart; a picked place, kept facts and a stored id do not. */
-const CHOICE = ['vehicle', 'category', 'answer', 'fileId', 'offsetMs', 'noStop', 'waiting', 'cancelled'] as const;
+const CHOICE = ['vehicle', 'category', 'answer', 'fileId', 'offsetMs', 'noStop', 'drove', 'waiting', 'cancelled'] as const;
 
 /** REV-05, REV-09: a stored answer to the question that has these offers, in the words of its button; null when no button matches (a typed clock offset). */
 export function buttonWords(offers: readonly { label: string; kind: string; value: unknown }[], a: { kind: string; value: unknown }): string | null {

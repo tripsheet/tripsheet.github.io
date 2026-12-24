@@ -320,7 +320,7 @@ export const withFile = (a: StoredAnswer, sources: SourceNames, timeZone: string
 
 /**
  * REV-05 (designs 0048, 0052): the stored answers no other row control shows, each on the row it acts on, keyed by seq, in save order:
- * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed" on the first item
+ * "No stop here" on the drive trip with SEG-07's evidence line holding the middle of its stay; "Leave as computed", SEG-08's "No" and "did you drive?" (design 0071) on the first item
  * whose `closed` has an entry REV-08 matches; a gas station answer on the first stop LOC-04 d matches, unless `stopAnswerRows` shows it
  * (a CAN-07 stop); a SEG-12 or SRC-07 answer on the item the run placed it on (`placed`, design 0066). An answer that matches no row goes
  * to none (the Review page lists it).
@@ -331,7 +331,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
   for (const s of stored) {
     const v = s.value as { start: number; end: number; rule?: string; noStop?: boolean };
     let i = -1;
-    if (s.kind === 'kept' && v.noStop === true) {
+    if (s.kind === 'kept' && v.noStop === true && v.rule !== 'SEG-08') { // SEG-08's is in `closed` (design 0071)
       const mid = (v.start + v.end) / 2;
       i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= mid && mid <= it.end
         && it.evidence.some((e) => e.rule === 'SEG-07' && e.note.endsWith('(No stop here)')));

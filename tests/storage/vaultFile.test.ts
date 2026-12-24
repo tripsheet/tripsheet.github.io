@@ -65,11 +65,11 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     putAnswer(vault, 'kept', { rule: 'CAN-05', start: 1, end: 2 });
     expect(vault.selectObjects('SELECT key FROM answer ORDER BY seq').map((r) => r.key)).toEqual(['SEG-07/1/2/40.7/-74', 'CAN-05/1/2']);
   });
-  it('design 0048: noStop is accepted only as true on SEG-07 with a position, and its key equals "Leave as computed"', () => {
+  it('design 0048: noStop is accepted only as true on SEG-07 or SEG-08 with a position, and its key equals "Leave as computed"', () => {
     expect(SHAPES.kept({ ...ok, noStop: true })).toBe(true);
     expect(SHAPES.kept({ ...ok, noStop: false })).toBe(false);
     expect(SHAPES.kept({ rule: 'SEG-07', start: 1, end: 2, noStop: true })).toBe(false);
-    expect(SHAPES.kept({ rule: 'SEG-08', start: 1, end: 2, position: pt, noStop: true })).toBe(false);
+    expect(SHAPES.kept({ rule: 'SEG-08', start: 1, end: 2, position: pt, noStop: true })).toBe(true); // design 0071
     expect(SHAPES.kept({ rule: 'CAN-05', start: 1, end: 2, noStop: true })).toBe(false);
     putAnswer(vault, 'kept', { rule: 'SEG-07', start: 1, end: 2, position: pt });
     putAnswer(vault, 'kept', { rule: 'SEG-07', start: 1, end: 2, position: pt, noStop: true });
@@ -77,6 +77,15 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.key).toBe('SEG-07/1/2/40.7/-74');
     expect(String(rows[0]!.json)).toContain('noStop');
+  });
+  it('design 0071: "did you drive?" always has an answer and a position, only on its three rules; the answers share one key', () => {
+    const gap = { rule: 'SEG-03', start: 1, end: 2, position: pt };
+    for (const drove of ['car', 'other', 'none']) for (const rule of ['SEG-03', 'SEG-06']) expect(SHAPES.kept({ ...gap, rule, drove })).toBe(true);
+    expect(SHAPES.kept({ ...gap, rule: 'SEG-09', drove: 'other' })).toBe(true);
+    for (const bad of [gap, { ...gap, drove: 'yes' }, { ...gap, rule: 'SEG-09', drove: 'none' }, { rule: 'SEG-03', start: 1, end: 2, drove: 'car' }, { ...ok, drove: 'car' }, { ...gap, drove: 'car', noStop: true }]) expect(SHAPES.kept(bad), JSON.stringify(bad)).toBe(false);
+    putAnswer(vault, 'kept', { rule: 'SEG-03', start: 1, end: 2, position: pt, drove: 'car' });
+    putAnswer(vault, 'kept', { rule: 'SEG-03', start: 1, end: 2, position: pt, drove: 'none' });
+    expect(vault.selectObjects('SELECT key FROM answer')).toEqual([{ key: 'SEG-03/1/2/40.7/-74' }]);
   });
   it('design 0050: CAN-07 is accepted with a position; waiting only as true on CAN-07 with a position; both share one key', () => {
     const can = { rule: 'CAN-07', start: 1, end: 2, position: pt };
