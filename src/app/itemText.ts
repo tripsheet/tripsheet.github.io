@@ -2,7 +2,7 @@
 // Returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
 import { STATEMENT_RULES } from '../core/answer-words';
 import { isDroveRule } from '../core/drove';
-import type { Offer, QueueItem } from '../worker/protocol';
+import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 
 type Asked = Pick<QueueItem, 'key' | 'clock'>;
 
@@ -46,3 +46,7 @@ export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Of
 
 /** REV-06: the bulk approve button. */
 export const acceptText = (n: number): string => `Accept ${n} suggested ${n === 1 ? 'answer' : 'answers'}`;
+
+/** What Undo of a stored answer sends: `put` and `remove`. */
+export const undoRequest = (a: StoredAnswer): [{ kind: StoredAnswer['kind']; value: unknown }[], { kind: StoredAnswer['kind']; key: string }[]] =>
+  (a.undo ? [a.undo.put, a.undo.remove] : [[], [{ kind: a.kind, key: a.key }]]);

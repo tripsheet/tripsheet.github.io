@@ -9,7 +9,7 @@ import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
-import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, CAMERA_INIT_MS, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -244,9 +244,12 @@ export interface WStop extends Stop {
   /** SEG-04 a, SEG-05, DIST-05 (issues #318, #321): the absorbed pieces of split drives, with the meters each put in `carryMeters`; `finish` replaces those by the piece's share. */
   pieces?: { trip: WTrip; meters: number }[];
 }
+export interface Untyped { start: number; end: number; from: LatLng; to: LatLng; meters: number | null; activities: number[] }
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
   noMode: boolean; lost: boolean; meters: number | null;
+  /** SEG-09: the movements without a type inside a trip that also holds one whose type is known; absent when the whole trip has none (`noMode`). */
+  untyped?: Untyped[];
   /** SEG-05, SEG-12 c: a drive the user answered about; never absorbed into a stop. */
   kept?: boolean;
   /** SEG-17 (6): an own-car drive that a move that waits cuts at its start or end: it is measured from or to its own point there, not the camera's place, so it holds none of the move. */
@@ -1698,6 +1701,23 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx)
   stop.reviews.push({ rule: 'SEG-05', question: `A short movement of ${distanceText(stop.carryMeters)} at this stop is not in any drive, so its miles are not counted.`, key: { start: stop.start, end: stop.end, position: stop.position.value } });
 }
 
+/** SEG-09 (design 0071): "Yes" about the untyped part of a longer movement: that time becomes a drive of its own; what lies before and after it stays as it was. */
+function cutUntyped(items: WItem[], u: Untyped, r: Review, a: DroveAnswer): void {
+  const { start, end } = r.key;
+  const t = items.find((i): i is WTrip => i.kind === 'trip' && i.start <= start && i.end >= end)!;
+  const rest = t.activities.filter((i) => !u.activities.includes(i));
+  const known = (s: number, e: number, from: LatLng, to: LatLng): WTrip => ({ ...clipTrip(t, s, e), from, to, activities: rest.filter((i) => i < u.activities[0]! === (e <= start)) });
+  const drive: WTrip = { ...clipTrip(t, start, end), mode: 'drive', from: u.from, to: u.to, meters: u.meters, activities: [...u.activities], evidence: t.evidence.filter((e) => e.rule === 'SEG-02').slice(0, 1) };
+  delete drive.untyped; delete drive.whole;
+  // DIST-05: a part of the untyped movement gets its share of that movement's distance, never of the joined one's.
+  if (start > u.start || end < u.end) drive.whole = { start: u.start, end: u.end, from: u.from, to: u.to, standing: t.whole?.standing ?? [] };
+  settle(drive, r, a);
+  const out: WItem[] = [drive];
+  if (t.start < start) out.unshift(known(t.start, start, t.from, u.from), zeroStop(start, u.from, 'timeline_activity', 'the start of the activity', 'google'));
+  if (t.end > end) out.push(zeroStop(end, u.to, 'timeline_activity', 'the end of the activity', 'google'), known(end, t.end, u.to, t.to));
+  items.splice(items.indexOf(t), 1, ...out);
+}
+
 // ---- Final pass: carry, types, positions, plain output ----
 function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
   for (const o of overlaps) {
@@ -1711,15 +1731,21 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const untyped = items.flatMap((t, i) => {
     const before = items[i - 1], stop = items[i + 1];
     if (t.kind !== 'trip' || !t.noMode || t.mode !== 'other' || before?.kind !== 'stop' || stop?.kind !== 'stop') return [];
-    return [{ t, stop, r: untypedReview({ start: t.start, end: t.end, position: t.from }, t.meters ?? haversineMeters(before.position.value, stop.position.value), ctx.timeZone) }];
+    const whole = { start: t.start, end: t.end, from: t.from, to: t.to, meters: t.meters, activities: t.activities };
+    return (t.untyped ?? [whole]).filter((u) => u.start < t.end && u.end > t.start).map((u) => ({ t, stop, u,
+      r: untypedReview({ start: Math.max(u.start, t.start), end: Math.min(u.end, t.end), position: u.from }, u.meters ?? (t.untyped ? haversineMeters(u.from, u.to) : haversineMeters(before.position.value, stop.position.value)), ctx.timeZone) }));
   });
-  untyped.forEach(({ t, stop, r }) => {
+  const cuts: { u: Untyped; r: Review; a: DroveAnswer }[] = [];
+  untyped.forEach(({ t, stop, u, r }) => {
     const a = applies(ctx.drove, r, untyped.map((x) => x.r));
+    if (a?.drove === 'car' && t.untyped) { cuts.push({ u, r, a }); return; }
     if (a) { settle(t, r, a); if (a.drove === 'car') t.mode = 'drive'; return; }
     if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     t.reviews.push(r);
   });
+  // Last first, so each cut leaves the time before it as it was.
+  for (const c of cuts.reverse()) cutUntyped(items, c.u, c.r, c.a);
   // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
   for (const st of ctx.facts.stretches) {
     if (st.resolution !== 'pending') continue;

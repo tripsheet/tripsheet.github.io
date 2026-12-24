@@ -3,6 +3,7 @@
 import type { AnswerRow } from '../core/answer-rows';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
+import { itemOf, type DroveAnswer } from '../core/drove';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
 import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
@@ -339,6 +340,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
       if (v.rule === 'CAN-07') continue; // stopAnswerRows shows it
       if (v.rule === 'LOC-07') i = items.findIndex((it) => it.kind === 'trip' && it.mode === 'drive' && it.start <= v.start && v.start <= it.end); // "No" to a gas station stop
       else if (v.rule === 'LOC-04') i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && keptKeyMatches(v as KeptAnswer, stopKey(it))); // "Not a gas station"
+      else if ((v as KeptAnswer).drove !== undefined) { const own = itemOf(v as unknown as DroveAnswer, items.flatMap((it) => it.closed ?? [])); i = own ? items.findIndex((it) => it.closed?.includes(own) === true) : -1; }
       else i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
     } else if (s.kind === 'gas') {
       if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it

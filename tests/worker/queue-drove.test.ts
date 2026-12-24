@@ -2,12 +2,13 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { waitingText } from '../../src/app/ItemAnswers';
-import { undoText } from '../../src/app/itemText';
+import { undoRequest, undoText } from '../../src/app/itemText';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import type { Item, Review } from '../../src/core/segment';
 import { migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { undoRows } from '../../src/worker/days';
+import type { Offer } from '../../src/worker/protocol';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { memoryDb } from '../helpers/memoryDb';
 
@@ -67,14 +68,13 @@ describe('did you drive? (design 0071)', () => {
     expect(undoText(item)).toBe('Remove my answer');
   });
 
-  it('saving replaces the answers about the same time that apply to nothing now, and no other', async () => {
+  it('saving replaces only an older answer about the same item; every other one stays', async () => {
     const old = { rule: 'SEG-06', start: at(9, 5), end: at(9, 40), position: pos, drove: 'none' }, moved = { rule: 'SEG-03', ...key, end: at(10, 1), drove: 'other' };
-    const applied = { rule: 'SEG-06', start: at(9, 50), end: at(11, 30), position: pos, drove: 'other' }, away = { rule: 'SEG-03', start: at(12), end: at(13), position: pos, drove: 'none' };
-    for (const a of [old, moved, applied, away]) putAnswer(vault, 'kept', a as never);
-    write([{ rule: 'SEG-03', question: 'q', key }], {}, { closed: [{ rule: 'SEG-06', key: applied }] });
+    for (const a of [old, moved]) putAnswer(vault, 'kept', a as never); // `old` may be about a drive that waits for a file question
+    write([{ rule: 'SEG-03', question: 'q', key }]);
     await save([readQueue(vault, work).items[0]!.offers[0]!]);
-    expect(stored()).toHaveLength(3);
-    expect(stored()).toEqual(expect.arrayContaining([applied, away, { rule: 'SEG-03', ...key, drove: 'car' }]));
+    expect(stored()).toHaveLength(2);
+    expect(stored()).toEqual(expect.arrayContaining([old, { rule: 'SEG-03', ...key, drove: 'car' }]));
   });
 
   it('a denial where the app now shows drives: asked once; "Yes" replaces the denial, "No" is a vehicle answer for them', async () => {
@@ -119,9 +119,24 @@ describe('did you drive? (design 0071)', () => {
     const said = { rule: 'SEG-03' as const, start: at(9), end: at(14), position: pos, drove: 'none' as const };
     const named = [{ start: at(9), end: at(10) }, { start: at(11), end: at(12) }];
     write([{ rule: 'SEG-03', question: 'q', key: { start: at(9), end: at(12) }, named, ask: 'lost', about: { kind: 'kept', value: said } }]);
-    const no = readQueue(vault, work).items[0]!.offers[1]!;
-    await save([no, ...no.also!]);
-    expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual(expect.arrayContaining(named.map((n) => ({ ...n, vehicle: 'other' }))));
+    putAnswer(vault, 'kept', said);
+    const item = () => readQueue(vault, work).items[0]!;
+    const send = (put: { kind: string; value: unknown }[], remove: { kind: string; key: string }[]) => applyAnswer(vault, work, ++k, () => 'id', { computedAt: n, put, remove });
+    const tap = (o: Offer) => send([o, ...(o.also ?? [])], o.remove ?? []);
+    const cars = () => readAnswers(vault, ['tripVehicles']).map((r) => r.value);
+    let k = n + 1;
+    await tap(item().offers[1]!);
+    expect(cars()).toEqual(expect.arrayContaining(named.map((x) => ({ ...x, vehicle: 'other' }))));
+    await send(...undoRequest(item().answered!)); // Undo takes back both
+    expect([cars(), stored()]).toEqual([[], [said]]);
+    await tap(item().offers[1]!);
+    await tap(item().offers[0]!); // "Yes" after "No"
+    expect([cars(), stored()]).toEqual([[], [{ ...said, drove: 'car' }]]);
+    await tap(item().offers[1]!); // and "No" after "Yes"
+    expect([cars().length, stored()]).toEqual([2, [said]]);
+    await tap(item().offers[0]!);
+    await send(...undoRequest(item().answered!)); // Undo of "Yes" puts the old answer back
+    expect([cars(), stored()]).toEqual([[], [said]]);
   });
 
   it('an applied answer, and SEG-08\'s "No", are shown with Undo on their drive\'s row', () => {

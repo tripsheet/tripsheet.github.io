@@ -20,11 +20,13 @@ const LOST_SHARE_MS = 2 * 60_000;
 
 const offMs = (a: KeptKey, b: KeptKey): number => Math.abs(a.start - b.start) + Math.abs(a.end - b.end);
 const offMeters = (a: KeptKey, b: KeptKey): number => (a.position && b.position ? haversineMeters(a.position, b.position) : 0);
+/** Never a neighbor's: two times of some length must share a part, however close they are. */
+const sameTime = (a: KeptKey, b: KeptKey): boolean => a.start === a.end || b.start === b.end || (a.start < b.end && a.end > b.start);
 /** The item an answer is about: of those within REV-08's tolerance the closest in time, then in place. So one answer never settles two movements. */
 export function itemOf<T extends { rule: string; key: KeptKey }>(a: DroveAnswer, items: readonly T[]): T | undefined {
   let best: T | undefined;
   for (const r of items) {
-    if (r.rule !== a.rule || !keptKeyMatches(a, r.key)) continue;
+    if (r.rule !== a.rule || !keptKeyMatches(a, r.key) || !sameTime(a, r.key)) continue;
     const ms = best ? offMs(a, r.key) - offMs(a, best.key) : -1;
     if (ms < 0 || (ms === 0 && offMeters(a, r.key) < offMeters(a, best!.key))) best = r;
   }
@@ -88,8 +90,7 @@ export function lostDenials(items: readonly Item[], drove: readonly DroveAnswer[
   const out = [...items];
   for (const d of drove) {
     if (d.drove === 'car') continue;
-    const found = (r: { rule: string; key: KeptKey }): boolean => r.rule === d.rule && keptKeyMatches(d, r.key);
-    if (items.some((it) => it.closed?.some(found) === true || it.reviews.some(found))) continue;
+    if (itemOf(d, items.flatMap((it) => [...it.reviews, ...(it.closed ?? [])]))) continue;
     const says = (it: Item): boolean => {
       const shared = Math.min(it.end, d.end) - Math.max(it.start, d.start);
       return d.end === d.start ? it.start < d.start && it.end > d.end : shared > Math.min(LOST_SHARE_MS, Math.min(it.end - it.start, d.end - d.start) / 2);

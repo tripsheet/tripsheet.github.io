@@ -143,6 +143,35 @@ describe('miles of each answer (design 0071)', () => {
     }
   });
 
+  it('without an answer, an untyped movement joined to a known one changes no miles of the next drive', () => {
+    const o = (s: number, e: number, a: number, b: number) => ({ from: [a, 0] as [number, number], to: [b, 0] as [number, number], meters: b - a, points: false, s, e });
+    const x = o(10, 20, 0, 5000), y = o(20, 24, 5000, 5700), z = o(24, 44, 5700, 15700);
+    const sc: DayScenario = { google: [visit(0, 10, 0), { ...x, other: [10, 20] }, { ...y, nomode: [20, 24] }, { ...z, drive: [24, 44], meters: 10050 }, visit(44, 70, 15700)], orders: [{ pickup: 5, delivery: 46 }], sessions: [[0, 70]] };
+    expect(trips(build(sc)).filter((t) => t.mode === 'drive').map((t) => [Math.round(t.distance!.value), rules(t)])).toEqual([[10050, []]]);
+  });
+
+  it('two untyped movements around a known one: each is answered alone', () => {
+    const m = (a: number, b: number) => ({ from: [a, 0] as [number, number], to: [b, 0] as [number, number], meters: b - a, points: false });
+    const sc: DayScenario = { google: [visit(0, 10, 0), { nomode: [10, 20], ...m(0, 3000) }, { other: [20, 30], ...m(3000, 9000) }, { nomode: [30, 40], ...m(9000, 13000) }, visit(40, 60, 13000)], orders: [{ pickup: 5, delivery: 41 }] };
+    const l = droveItems(build(sc));
+    expect(l).toHaveLength(2);
+    expect(trips(build(sc)).map((t) => t.mode)).toEqual(['other']);
+    const both = build(sc, l.map((r) => answer(r, 'car')));
+    expect(trips(both).map((t) => [t.mode, Math.round(t.distance?.value ?? 0)])).toEqual([['drive', 3000], ['other', 0], ['drive', 4000]]);
+    expect(checkTimeline(both)).toEqual([]);
+    const one = build(sc, [answer(l[0]!, 'car'), answer(l[1]!, 'other')]);
+    expect(miles(one)).toBeCloseTo(3000, 0);
+    expect(droveItems(one)).toEqual([]);
+  });
+
+  it('a denied gap a recorded drive now covers: the denial never slides to the next gap', () => {
+    const sc = (extra: DayScenario['google'] = []): DayScenario => ({ google: [visit(0, 28.5, 0), ...extra, visit(30, 30.5, 195), visit(32, 60, 1000)], orders: [{ pickup: 28, delivery: 30.1 }] });
+    const a = answer(droveItems(build(sc()))[0]!, 'none');
+    const now = build(sc([{ drive: [28.5, 30], from: [0, 0], to: [195, 0], meters: 250 }]), [a]);
+    expect(droveItems(now).map((r) => r.key.start)).toEqual([at(30.5)]);
+    expect(lostDenials(now, [a], 'UTC').flatMap((i) => i.reviews).some((r) => r.ask === 'lost')).toBe(true);
+  });
+
   it('an order event splits a gap its raw points measured: each piece keeps the question, and after "Yes" the distance one', () => {
     const sc: DayScenario = { google: [visit(0, 30, 0), visit(50, 70, 5000)], points: [[31, 100, 0], [35, 1200, 0], [40, 2400, 0], [45, 3700, 0], [49, 4900, 0]], orders: [{ pickup: 40, delivery: 51 }] };
     const open = build(sc);

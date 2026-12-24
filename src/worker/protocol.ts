@@ -272,7 +272,7 @@ export interface QueueItem {
   answered: StoredAnswer | null;
 }
 /** `pending`: STO-16 (e), not applied yet (present only when true). `file` (SRC-07): the chosen file in the words of its button, shown as text. */
-export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string }
+export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; pending?: true; file?: string; /** Design 0071: what Undo sends where removing this one answer is not enough. */ undo?: { put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] } }
 export interface QueueIndex {
   computedAt: number; timeZone: string; items: QueueItem[];
   /** The kinds this screen writes, newest first. */

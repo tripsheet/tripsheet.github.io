@@ -170,9 +170,9 @@ function showsText(s: FileShows | undefined): string {
 /** SEG-03, SEG-06, SEG-09 (design 0071): did you drive? A lost denial asks about the drives the results show now: "Yes" replaces it, "No" is their vehicle answer. */
 function droveOffers(r: Review): Offer[] {
   if (r.about?.kind === 'kept' && r.ask === 'lost') {
-    const [first, ...rest] = (r.named ?? [r.key]).map(({ start, end }) => ({ kind: 'tripVehicles' as const, value: { start, end, vehicle: 'other' } }));
+    const [first, ...rest] = (r.named ?? [r.key]).map(({ start, end }) => ({ kind: 'tripVehicles' as const, value: { start, end, vehicle: 'other' as const } }));
     return [
-      { label: 'Yes, it was my car (replaces my old answer)', kind: 'kept', value: { ...r.about.value, drove: 'car' } },
+      { label: 'Yes, it was my car (replaces my old answer)', kind: 'kept', value: { ...r.about.value, drove: 'car' }, remove: [first!, ...rest].map((o) => ({ kind: o.kind, key: answerKey('tripVehicles', o.value) })) },
       { label: 'No, a taxi, another vehicle or on foot (no miles)', ...first!, ...(rest.length > 0 ? { also: rest } : {}) },
     ];
   }
@@ -186,22 +186,23 @@ function droveOffers(r: Review): Offer[] {
 
 /**
  * Design 0071: refuses an answer to "did you drive?" that no open item offers now (so never "I did not go anywhere" where the camera saw the
- * car move), and returns the stored ones a new one replaces: about the same item, or about its time and about no item of now.
- * A denial whose drives are asked about (`lost`) is still about them: only its own item replaces it.
+ * car move), and returns the stored ones a new one replaces: about the same item only. Any other stays: a denial
+ * about no item now may be about a drive that waits, and still has to ask.
  */
 function replacedDroves(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): StoredRow[] {
   const droves = put.filter((p) => p.kind === 'kept' && p.value.drove !== undefined).map((p) => p.value as unknown as DroveAnswer & KeptAnswer);
   if (droves.length === 0) return [];
   const asked = items.flatMap((it) => it.reviews).filter((r) => isDroveRule(r.rule));
-  const offered = new Set(asked.flatMap(droveOffers).filter((o) => o.kind === 'kept').map((o) => `${answerKey('kept', o.value as unknown as KeptAnswer)}/${(o.value as unknown as DroveAnswer).drove}`));
+  // The denial a lost item is about can be given again: Undo of a waiting "Yes" puts it back.
+  const offered = new Set([...asked.flatMap(droveOffers).filter((o) => o.kind === 'kept').map((o) => o.value as KeptAnswer), ...asked.flatMap((r) => (r.ask === 'lost' && r.about?.kind === 'kept' ? [r.about.value] : []))]
+    .map((v) => `${answerKey('kept', v)}/${v.drove}`));
   if (droves.some((d) => !offered.has(`${answerKey('kept', d)}/${d.drove}`))) throw new Error('This question changed. Reload the list.');
-  const known = [...asked.map((r) => ({ rule: r.rule, key: r.ask === 'lost' && r.about?.kind === 'kept' ? r.about.value : r.key })), ...items.flatMap((it) => it.closed ?? [])];
+  const known = [...asked.filter((r) => r.ask !== 'lost'), ...items.flatMap((it) => it.closed ?? [])];
   return stored.filter((s) => {
     const v = s.value as KeptAnswer;
     if (s.kind !== 'kept' || v.drove === undefined) return false;
     const own = itemOf(v as unknown as DroveAnswer, known);
-    return droves.some((d) => answerKey('kept', d) !== s.key && (keptMatches(v, { rule: d.rule, key: d }) || (v.start < d.end && v.end > d.start))
-      && (own === undefined || own === itemOf(d, known)));
+    return own !== undefined && droves.some((d) => answerKey('kept', d) !== s.key && own === itemOf(d, known));
   });
 }
 
@@ -412,9 +413,15 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
     const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
-    const answered = waiting.size === 0 ? null : covering ?? answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined)
+    const answered = waiting.size === 0 ? null : covering ?? answers.offers.map((o) => waiting.get(`${o.kind}/${keyOf(o)}`)).find((a) => a !== undefined && !(r.ask === 'lost' && a.kind === 'kept' && (a.value as KeptAnswer).drove !== 'car')) // the denial itself, put back by Undo, is no answer here
       // SRC-06 (e), issue #441: a typed offset is no offer, but it has the item's key.
       ?? (r.clock !== undefined ? waiting.get(`clock/${about!.key}`) : undefined) ?? null;
+    // Design 0071: until the next run a waiting answer to a lost denial can be changed or taken back whole: the denial and the drives' vehicle answers.
+    if (r.ask === 'lost' && r.about?.kind === 'kept' && answered !== null) {
+      const denial = { kind: 'kept' as const, value: r.about.value }, [yes, no] = answers.offers as [Offer, Offer];
+      answered.undo = answered.kind === 'kept' ? { put: [denial], remove: [] } : { put: [], remove: yes.remove! };
+      if (answered.kind === 'kept') no.also = [...(no.also ?? []), denial];
+    }
     const kept = answers.offers.some((o) => o.kind === 'tripVehicles') ? keptDrivesText(r, vehicleAnswers, trips) : '';
     const asked = kept === '' || /[.?!]$/.test(r.question) ? r.question : `${r.question}.`;
     const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;

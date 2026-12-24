@@ -9,7 +9,7 @@ import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worke
 import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
-import { acceptText, askedBy } from './itemText';
+import { acceptText, askedBy, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
@@ -107,7 +107,7 @@ export function ReviewQueue() {
                   <summary>Why</summary>
                   <ul><li>{askedBy(i)}</li>{i.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>
                 </details>
-                <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o, ...(o.also ?? [])], o.remove ?? [])} onRemove={(u) => run([], [{ kind: u.kind, key: u.key }])}
+                <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o, ...(o.also ?? [])], o.remove ?? [])} onRemove={(u) => run(...undoRequest(u))}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
                   {/* DIST-09, D-32: the Road distance button inside the trip's distance items (and "Check by road again" on a stale answer's). */}
                   {i.road !== null ? <RoadDistance computedAt={queue.computedAt} seq={i.road} again={i.rule === 'DIST-09'} busy={busy} onRoutes={() => {}} onChanged={(notice) => { if (notice !== null) setError(notice); reload(); }} /> : null}

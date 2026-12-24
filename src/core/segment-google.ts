@@ -4,7 +4,7 @@ import { ONE_DRIVE } from './answer-words';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import { rangeIn, timeIn } from './time';
 import { applies, gapReview, settle, type DroveAnswer } from './drove';
-import type { MoveResult, DriveAnswer, Silence, Evidence, Item, KnownPlace, Stop, Trip, WItem, WStop, WTrip } from './segment';
+import type { MoveResult, DriveAnswer, Silence, Evidence, Item, KnownPlace, Stop, Trip, Untyped, WItem, WStop, WTrip } from './segment';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
@@ -795,9 +795,10 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: driveQuestion(facts.activities[c.idx]!, spec.why?.(c.idx) ?? WHY_EDGE, ctx.timeZone), key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
-      // SEG-09: a movement without a type never joins one whose type is known, so "Yes, in my car" is about its own time alone.
-      if (last.mode === trip.mode && last.noMode === trip.noMode && p.start <= last.end && last.awaiting === trip.awaiting && !last.denied && !trip.denied) {
+      if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting && !last.denied && !trip.denied) {
         // Q1 (D-37): the same mode back to back with no visit between is one trip.
+        // SEG-09: joined to a movement whose type is known, only the untyped time asks "did you drive?".
+        if (last.noMode !== trip.noMode || last.untyped) last.untyped = [...untypedOf(last), ...untypedOf(trip)];
         last.parts = tileParts([...last.parts, ...trip.parts]);
         last.end = trip.end; last.to = trip.to;
         if (c.idx < 0 || !last.activities.includes(c.idx)) { // a second piece of one drive (around a disputed one) adds its distance once
@@ -805,7 +806,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
           last.meters = last.meters !== null && trip.meters !== null ? last.meters + trip.meters : null;
         }
         last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
-        last.lost = last.lost && trip.lost;
+        last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
         if (trip.kept) last.kept = true;
         if (trip.guessed) last.guessed = [...(last.guessed ?? []), ...trip.guessed];
         if (trip.closed) { last.closed = [...(last.closed ?? []), ...trip.closed]; last.evidence.push(...trip.evidence.filter((e) => e.rule === 'SEG-06')); }
@@ -852,6 +853,9 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
   }
   return items as WItem[];
 }
+
+/** SEG-09: the untyped movements of a Google trip, before the next one joins it. */
+const untypedOf = (t: WTrip): Untyped[] => t.untyped ?? (t.noMode ? [{ start: t.start, end: t.end, from: t.from, to: t.to, meters: t.meters, activities: [...t.activities] }] : []);
 
 /** Parts of a merged trip: contiguous, from `start` to `end`, no overlaps. */
 function tileParts(parts: WTrip['parts']): WTrip['parts'] {

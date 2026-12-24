@@ -85,7 +85,8 @@ row shows it with Undo (`undoRows`, src/worker/days.ts:342). `finish` must now c
    - `other`, `none`: mode `other` (a walk stays a walk), route null, no distance.
 3. **SEG-09: in `finish`, moved before the SRC-07 loop** (segment.ts:1695), so a file question still makes the drive wait. `car`: mode `drive`, measured as any
    Google drive (DIST-01 to DIST-08), whose own items ask when in doubt. The answer is read also when no order event is near any more.
-   It is not joined to a drive next to it: the stop at its end holds an order event.
+   It is not joined to a drive next to it: the stop at its end holds an order event. Joined to a known movement of mode `other` (D-37), the trip records the untyped
+   time (`WTrip.untyped`); the question is about it alone, and only "Yes" cuts it out (`cutUntyped`), so nothing changes without an answer.
 4. **SEG-08: in `splitLoop`**, after the nearest point is chosen: a matching `noStop` returns no split. The next nearest point is not tried, since the
    user said it was one drive. Another place chosen after an import is a new question.
 
@@ -118,8 +119,9 @@ the build does not apply a stored `none` (from an import, or from before the cam
   the denial stays, and no longer asks about them. For a recorded drive REV-07 (c) then asks once more, as today.
 - **A category, vehicle or road answer on a drive that is denied later** matches no drive: their own items say so (CLS-13, VEH-03, DIST-09).
 
-One answer per movement: the three share a key, so a new one replaces the old. Saving also deletes stored `drove` answers that share time with it and
-that is about no item of now. One is about an item when it is that item's closest match, open or `closed`, or when a lost denial's item names it. Undo deletes the row; the next run asks again.
+One answer per movement: the three share a key, so a new one replaces the old. Saving also deletes older stored answers about
+the same item (its closest match, open or `closed`), and no other: one about no item of now may be about a drive that waits. A waiting answer to a lost denial can be
+changed or undone whole (`Offer.also`, `StoredAnswer.undo`). Undo deletes the row; the next run asks again.
 
 ## 6. Texts
 
