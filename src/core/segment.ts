@@ -9,7 +9,7 @@ import type { Category } from './golden';
 import type { Offer } from './sms';
 import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
-import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, askBetweenDrives, driveToCamera, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -263,6 +263,8 @@ export interface WTrip extends Trip {
   estimated?: true;
   /** The trip's end came from a Google part joined to a run: a later hole goes to the stop. */
   gEnd?: boolean;
+  /** SEG-13 d (issue #340): a movement without a type between two drives of a silence hides a move of the car, so SEG-09 asks also with no order event near. */
+  hidesMove?: true;
   /**
    * DIST-05: the trip as built before its first split; set by splitTrip, shared by its pieces. `standing` lists the
    * time it gave to stops: SEG-15 edges, a SEG-07 dwell, EVT-03 clips (issues #124, #126). addStanding mutates this
@@ -1606,6 +1608,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       if (seen.left && isCam(out[seen.cam])) driveToCamera(ctx, out, seen.cam, 1, edges, seen.move);
       const cam = it.kind === 'stop' ? out.length - 1 : out.length - 2;
       if (seen.right && isCam(out[cam])) driveToCamera(ctx, out, cam, -1, edges, seen.move);
+      askBetweenDrives(ctx, out, seen.cam);
     });
     if (sides) kept = { ...sides, cam: before?.kind === 'stop' ? base - 1 : base, time: leftTime, trip: items[0] };
   });
@@ -1754,7 +1757,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     const a = applies(ctx.drove, r, untyped.map((x) => x.r));
     if (a?.drove === 'car' && t.untyped) { cuts.push({ u, r, a }); return; }
     if (a) { settle(t, r, a); if (a.drove === 'car') t.mode = 'drive'; return; }
-    if (eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
+    if (!t.hidesMove && eventsIn(ctx.events, stop.start - EVENT_NEAR_MS, stop.end + EVENT_NEAR_MS).length === 0) return;
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     t.reviews.push(r);
   });

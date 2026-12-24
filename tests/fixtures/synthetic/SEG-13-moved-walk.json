@@ -2554,6 +2554,756 @@
     "DIST-06",
     "SEG-03"
    ]
+  },
+  {
+   "name": "3 km, a walk of 500 m between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      42,
+      52
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      52,
+      60
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "3 km, two walks between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1200,
+      0
+     ]
+    },
+    {
+     "walk": [
+      40,
+      46
+     ],
+     "from": [
+      1200,
+      0
+     ],
+     "to": [
+      1700,
+      0
+     ]
+    },
+    {
+     "visit": [
+      46,
+      48
+     ],
+     "at": [
+      1700,
+      0
+     ]
+    },
+    {
+     "walk": [
+      48,
+      54
+     ],
+     "from": [
+      1700,
+      0
+     ],
+     "to": [
+      2200,
+      0
+     ]
+    },
+    {
+     "drive": [
+      54,
+      62
+     ],
+     "from": [
+      2200,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "3 km, a walk there and back between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      40,
+      46
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      46,
+      48
+     ],
+     "at": [
+      2000,
+      0
+     ]
+    },
+    {
+     "walk": [
+      48,
+      54
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      54,
+      62
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "3 km, a detour on foot between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      40,
+      47
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2300,
+      0
+     ]
+    },
+    {
+     "visit": [
+      47,
+      49
+     ],
+     "at": [
+      2300,
+      0
+     ]
+    },
+    {
+     "walk": [
+      49,
+      54
+     ],
+     "from": [
+      2300,
+      0
+     ],
+     "to": [
+      1900,
+      0
+     ]
+    },
+    {
+     "drive": [
+      54,
+      62
+     ],
+     "from": [
+      1900,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "3 km, a walk of 140 m between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      42,
+      52
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      1640,
+      0
+     ]
+    },
+    {
+     "drive": [
+      52,
+      60
+     ],
+     "from": [
+      1640,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "3 km, a movement without a type between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "nomode": [
+      42,
+      52
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      52,
+      60
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "SEG-09"
+   ]
+  },
+  {
+   "name": "a drive that joined the run before, then a walk and a drive (issue #340)",
+   "car": [
+    {
+     "stand": 10
+    },
+    {
+     "drive": 10,
+     "east": 4000
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      20,
+      30
+     ],
+     "from": [
+      4000,
+      0
+     ],
+     "to": [
+      5500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      30,
+      42
+     ],
+     "from": [
+      5500,
+      0
+     ],
+     "to": [
+      6000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      42,
+      59
+     ],
+     "from": [
+      6000,
+      0
+     ],
+     "to": [
+      7000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "a drive, a walk, then a drive that joins the run after (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 3000
+    },
+    {
+     "drive": 10,
+     "east": 4000
+    },
+    {
+     "stand": 10
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      42
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      42,
+      60
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2500,
+      0
+     ]
+    },
+    {
+     "drive": [
+      60,
+      70
+     ],
+     "from": [
+      2500,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": [
+    "DIST-07",
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "4 km, a walk of 140 m and a gap drive of 1 km between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 4000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      40,
+      47
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      1640,
+      0
+     ]
+    },
+    {
+     "visit": [
+      47,
+      49
+     ],
+     "at": [
+      1640,
+      0
+     ]
+    },
+    {
+     "visit": [
+      54,
+      56
+     ],
+     "at": [
+      2700,
+      0
+     ]
+    },
+    {
+     "drive": [
+      56,
+      64
+     ],
+     "from": [
+      2700,
+      0
+     ],
+     "to": [
+      4000,
+      0
+     ]
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
+  },
+  {
+   "name": "4 km, a walk and a taxi between two drives (issue #340)",
+   "car": [
+    {
+     "stand": 30
+    },
+    {
+     "off": 40,
+     "east": 4000
+    },
+    {
+     "stand": 20
+    }
+   ],
+   "google": [
+    {
+     "drive": [
+      32,
+      40
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      1500,
+      0
+     ]
+    },
+    {
+     "walk": [
+      40,
+      47
+     ],
+     "from": [
+      1500,
+      0
+     ],
+     "to": [
+      2000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      47,
+      54
+     ],
+     "from": [
+      2000,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      54,
+      64
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      4000,
+      0
+     ]
+    }
+   ],
+   "drives": [
+    {
+     "start": 47,
+     "end": 54,
+     "answer": "taxi"
+    }
+   ],
+   "expect": "S T S T S T S T S",
+   "reviews": [
+    "SEG-03"
+   ]
   }
  ]
 }

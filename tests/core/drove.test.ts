@@ -66,6 +66,16 @@ const visit = (s: number, e: number, x: number): NonNullable<DayScenario['google
 describe('miles of each answer (design 0071)', () => {
   const only = (sc: DayScenario): Review => { const l = droveItems(build(sc)); expect(l).toHaveLength(1); return l[0]!; };
 
+  it('a walk between two drives of a silence: "Yes" adds its way, "not my car" adds nothing (SEG-13 d, issue #340)', () => {
+    const sc = CASES.find(({ c }) => c.name === '3 km, a walk of 500 m between two drives (issue #340)')!.c;
+    const r = only(sc);
+    expect(Math.round(miles(build(sc)))).toBe(2500);
+    const yes = build(sc, [answer(r, 'car')]);
+    expect(Math.round(miles(yes))).toBe(3000);
+    expect(rules(trips(yes)[1]!)).toEqual(['DIST-06']);
+    expect(Math.round(miles(build(sc, [answer(r, 'other')])))).toBe(2500);
+  });
+
   it('a gap of 600 m, and one next to home: "Yes" counts the straight line, in a drive with time', () => {
     const near: DayScenario = { google: [visit(0, 30, 0), visit(45, 60, 600)] };
     const home: DayScenario = { google: [visit(0, 30, 0), visit(30, 60, 2000)], places: [{ kind: 'home', id: 'home', at: [0, 0] }] };
