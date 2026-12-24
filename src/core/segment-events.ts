@@ -6,6 +6,7 @@ import type { OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
 import { addStanding, addVia, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
+import { listed, timeIn } from './time';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
@@ -60,6 +61,16 @@ function lowerBound(xs: readonly { time: number }[], t: number): number {
   return lo;
 }
 
+/** REV-09 (e): the events a statement is about with their times and the verb after them: "pickup at 08:20" was, "2 pickups at 08:20 and 08:21" were. */
+function eventsText(evs: readonly OrderEvent[], timeZone: string, near: number): { text: string; was: string } {
+  const kinds = ([['pickup', 'pickups'], ['delivery', 'deliveries']] as const).flatMap(([kind, many]) => {
+    const n = evs.filter((e) => e.kind === kind).length;
+    return n === 0 ? [] : [n === 1 ? kind : `${n} ${many}`];
+  });
+  const times = [...new Set(evs.map((e) => timeIn(e.time, timeZone, near)))];
+  return { text: `${listed(kinds)} at ${listed(times)}`, was: evs.length === 1 ? 'was' : 'were' };
+}
+
 /** Events at the same instant, in time order. */
 function groupByTime(evs: readonly OrderEvent[]): { time: number; events: OrderEvent[] }[] {
   const groups: { time: number; events: OrderEvent[] }[] = [];
@@ -106,13 +117,13 @@ function splitStop(src: Src, t: number, pos: LatLng, source: PositionSource, pos
  */
 export function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng, to: LatLng, t0: number, t1: number): { pos: LatLng; why: string | null; note: string } {
   const frac = (a: number, b: number): number => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : 0);
-  if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'the trip has fewer than 2 waypoints, so the position is by time fraction', note: 'by time fraction between the end stops' };
+  if (wps.length < 2) return { pos: lerp(from, to, frac(t0, t1)), why: 'fewer than 2 points were recorded on this trip', note: 'by time fraction between the end stops' };
   const i = lowerBound(wps, t);
   const next = wps[i], prev = next !== undefined && next.time === t ? next : wps[i - 1];
-  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'the event is before the first waypoint', note: 'between the start stop and the first waypoint' };
-  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'the event is after the last waypoint', note: 'between the last waypoint and the end stop' };
+  if (!prev) return { pos: lerp(from, next!, frac(t0, next!.time)), why: 'the time is before the first recorded point of this trip', note: 'between the start stop and the first waypoint' };
+  if (!next) return { pos: lerp(prev, to, frac(prev.time, t1)), why: 'the time is after the last recorded point of this trip', note: 'between the last waypoint and the end stop' };
   if (prev === next) return { pos: { lat: prev.lat, lng: prev.lng }, why: null, note: 'at the waypoint with the event time' };
-  const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the waypoints around the event are more than 5 minutes apart' : null;
+  const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the recorded points around that time are more than 5 minutes apart' : null;
   return { pos: lerp(prev, next, frac(prev.time, next.time)), why, note: 'by time between the bracketing waypoints' };
 }
 
@@ -173,7 +184,8 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     if (plausible) continue;
     b.e.confidence = Math.min(b.e.confidence, REVIEW_CONFIDENCE);
     b.stop.confidence = Math.min(b.stop.confidence, REVIEW_CONFIDENCE);
-    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${noun[b.e.kind]} ${Math.round((b.e.time - a.e.time) / 1000)} s apart at stops ${distanceText(line)} apart in a straight line, too far to drive in that time. Is one of them a data error?`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
+    const [from, to] = [a, b].map((x) => timeIn(x.e.time, ctx.timeZone, b.stop.start)) as [string, string];
+    if (!b.stop.reviews.some((r) => r.rule === 'EVT-06')) b.stop.reviews.push({ rule: 'EVT-06', question: `Two ${noun[b.e.kind]}, ${from === to ? `both at ${from}` : `at ${from} and ${to}`}, are ${distanceText(line)} apart, too far to drive in that time. One of the times may be wrong. The app keeps both stops.`, key: { start: b.stop.start, end: b.stop.end, position: b.stop.position.value } });
   }
   for (const it of out) if (it.kind === 'stop') it.events.sort((a, b) => a.time - b.time);
   return { items: out, unattached };
@@ -221,7 +233,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       }
       if (rest.length === 0) continue;
       split = true;
-      const { stop, rule } = runSplit(trip, g.time, before, after);
+      const { stop, rule } = runSplit(trip, g.time, rest, before, after);
       for (const e of rest) attach(stop, e, rule, stop.confidence, stop.evidence[0]!.note);
       stops.push(stop);
     }
@@ -231,7 +243,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   }
 
   /** EVT-07 split at the car's fix nearest the event; with no fix within 60 s, EVT-02 over the fixes and Timeline points. */
-  function runSplit(trip: WTrip, t: number, before: WStop, after: WStop): SplitResult {
+  function runSplit(trip: WTrip, t: number, evs: readonly OrderEvent[], before: WStop, after: WStop): SplitResult {
     const best = nearestFix(trip, t);
     const waypoints: TimedPoint[] = [];
     for (const part of trip.parts) {
@@ -243,11 +255,11 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
       const note = `the car's fix nearest the event, ${Math.round(best.diff / 1000)} s away`;
       const stop = splitStop(trip.src, t, pos, 'event_fix', FIX_CONFIDENCE, note, 'EVT-07', best.moving ? REVIEW_CONFIDENCE : FIX_CONFIDENCE,
         best.moving ? 'an order event while the car was moving: split at the nearest fix' : 'an order event while the car stood: split at the nearest fix',
-        best.moving ? { rule: 'EVT-07', question: 'An order event was tapped while the car was moving. Where did it happen?' } : null);
+        best.moving ? { rule: 'EVT-07', question: `You marked the ${eventsText(evs, ctx.timeZone, t).text} while the car was moving. The app put it where the car was then.` } : null);
       return { stop, rule: 'EVT-07' };
     }
     waypoints.sort((a, b) => a.time - b.time);
-    return { stop: evt02Stop(trip, t, waypoints, before, after), rule: 'EVT-02' };
+    return { stop: evt02Stop(trip, t, evs, waypoints, before, after), rule: 'EVT-02' };
   }
 
   /** SEG-14 a: the run's fix nearest `t`, and whether the car was moving there (its step over 2 m/s). */
@@ -269,11 +281,12 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   }
 
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
-  function evt02Stop(trip: WTrip, t: number, waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
+  function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
     const p = interpolate(waypoints, t, before.leave ?? before.position.value, after.arrive ?? after.position.value, trip.start, trip.end);
+    const about = eventsText(evs, ctx.timeZone, t);
     return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
-      p.why ? { rule: 'EVT-02', question: `An order happened inside a trip and its place is a guess: ${p.why}. Where did it happen?` } : null);
+      p.why ? { rule: 'EVT-02', question: `The app had to guess where the ${about.text} ${about.was}: ${p.why}.` } : null);
   }
 
   // ---- EVT-03 and EVT-02: any other trip. Returns true when it joined the stop after it. ----
@@ -310,7 +323,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     // EVT-02: a zero-length stop at each remaining instant; close pickups of one store share it (issue #134).
     const wps = pointsIn(ctx.facts.points, trip.start, trip.end);
     const stops = groupClose(rest, ctx.storeOf).map((g) => {
-      const stop = evt02Stop(trip, g.time, wps, before, after);
+      const stop = evt02Stop(trip, g.time, g.events, wps, before, after);
       for (const e of g.events) {
         const a = attach(stop, e, 'EVT-02', stop.confidence, stop.evidence[0]!.note);
         if (e.time !== g.time) a.evidence.push(ev('EVT-02', `a pickup of the same store ${Math.round((e.time - g.time) / 1000)} s after the stop's first event: one stop`));

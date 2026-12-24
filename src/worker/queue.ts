@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, ONE_DRIVE, SOMEONE_ELSE, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
+import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
 import { answerMatches, answerTargets } from '../core/classify';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { datedRangeIn } from '../core/time';
@@ -200,13 +200,14 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     return { offers: [...first, ...rest], approve: approvable ? first[likely.findIndex((a) => a.category === computed)] ?? null : null };
   }
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
-    // REV-08: "Leave as computed" closes the item and changes nothing else.
+    // REV-08: "Leave as computed", on a statement "OK" (D-107 (4)), closes the item and changes nothing else.
     const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
     if (r.rule === 'FLX-02') { // REV-06: the suggested mark, unless it would replace a block the user marked (D-106)
       const marked = marksInside(r, input), offers = flexOffers(r, marked);
       return { offers, approve: marked.length > 0 ? null : offers[0]! };
     }
-    const kept: Offer = { label: r.rule === 'SEG-07' ? KEEP_STOP : 'Leave as computed', kind: 'kept', value };
+    const keepLabel = r.rule === 'SEG-07' ? KEEP_STOP : !STATEMENT_RULES.includes(r.rule) ? 'Leave as computed' : r.rule === 'EVT-02' && carrier !== null && placeStore(carrier) !== null ? KEEP_GUESS : OK;
+    const kept: Offer = { label: keepLabel, kind: 'kept', value };
     // REV-05, REV-06 (design 0048): a SEG-07 item also offers "one drive"; approve stays the stop as computed.
     if (r.rule === 'SEG-07' && r.key.position) return { offers: [kept, { label: ONE_DRIVE, kind: 'kept', value: { ...value, noStop: true } }], approve: kept };
     if (isGas !== null && (r.rule === 'CAN-01' || r.rule === 'CAN-02')) return { offers: [isGas, kept], approve: null }; // LOC-04 (e): both kinds of answer, never in bulk
@@ -259,7 +260,6 @@ const DISTANCE_TEXT = "Nothing to answer yet. The app cannot check this trip's d
 /** DIST-09: the rules whose item the Road distance button answers (ROAD_RESOLVES). */
 const ROAD_RULES: ReadonlySet<string> = new Set(ROAD_RESOLVES);
 const noAnswerText = (rule: string): string => {
-  if (rule === 'SEG-05') return 'Nothing to answer yet. These absorbed miles are not counted: no answer is defined for them yet.';
   if (rule === 'SEG-09') return 'Nothing to answer yet. The app cannot tell whether this was a drive, so it is not counted as one; no answer is defined for this yet.';
   return rule === 'SEG-03' || rule === 'SEG-06' || rule === 'SEG-13' || rule.startsWith('DIST-') ? DISTANCE_TEXT : 'No answer is defined for this question yet.';
 };

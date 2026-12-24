@@ -1672,7 +1672,8 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx)
   const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting === null);
   if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
   stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
-  stop.reviews.push({ rule: 'SEG-05', question: `An absorbed drive of ${distanceText(stop.carryMeters)} has no later drive trip to carry into.`, key: { start: stop.start, end: stop.end } });
+  // The position tells this item from the other SEG-05 item of a stop, which has none, so one "OK" never closes both (REV-08).
+  stop.reviews.push({ rule: 'SEG-05', question: `A short movement of ${distanceText(stop.carryMeters)} at this stop is not in any drive, so its miles are not counted.`, key: { start: stop.start, end: stop.end, position: stop.position.value } });
 }
 
 // ---- Final pass: carry, types, positions, plain output ----
@@ -1681,7 +1682,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     const at = items.find((i) => i.kind === 'stop' && i.start <= o.end && i.end >= o.end) ?? items.find((i) => i.start <= o.end && i.end >= o.end);
     if (!at) continue;
     at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
-    at.reviews.push({ rule: 'SRC-06', question: 'Two settled dashcam clock periods overlap in time here. Which clock is right?', key: { start: o.start, end: o.end } });
+    at.reviews.push({ rule: 'SRC-06', question: `More than one dashcam recording covers ${rangeIn(o, ctx.timeZone, o.start)}. Where they overlap, the app uses the one that started first.`, key: { start: o.start, end: o.end } });
   }
   // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
   for (const st of ctx.facts.stretches) {
@@ -1799,25 +1800,25 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
     t.whole.to = t.whole.tail && (t.whole.tail.time > t.end || t.end > t.whole.end) ? t.whole.tail.p : e.arrive ?? e.position.value;
   });
   // DIST-05, SEG-04 a, SEG-05 (issues #318, #321): an absorbed piece of a split drive carries its share of the parent's distance, so the parts add up to it.
-  const uncounted = new Map<object, { stop: WStop; meters: number; start: number; end: number }>();
+  const uncounted = new Map<object, { stop: WStop; several: boolean; meters: number; start: number; end: number }>();
   for (const s of stops) for (const { trip, meters } of s.pieces ?? []) {
     const w = trip.whole!;
     // Every piece was absorbed: the parent runs from where its first piece began to where its last one ended (issue #316).
     if (!anchored.has(w)) { anchored.add(w); w.from = w.head!.p; w.to = w.tail!.p; }
     const share = absorbedShare(trip, dist);
     if (share === null) {
-      const u = uncounted.get(w) ?? { stop: s, meters: 0, start: trip.start, end: trip.end };
-      uncounted.set(w, { ...u, meters: u.meters + Math.max(0, absorbedGoogle(trip, dist) - meters), start: Math.min(u.start, trip.start), end: Math.max(u.end, trip.end) });
+      const u = uncounted.get(w) ?? { stop: s, several: false, meters: 0, start: trip.start, end: trip.end };
+      uncounted.set(w, { ...u, several: u.several || u.stop !== s, meters: u.meters + Math.max(0, absorbedGoogle(trip, dist) - meters), start: Math.min(u.start, trip.start), end: Math.max(u.end, trip.end) });
       continue;
     }
     s.carryMeters += share - meters;
     if (Math.abs(share - meters) >= 1) s.evidence.push(evidence('DIST-05', `an absorbed piece of a split drive carries its share of that drive's distance, ${distanceText(share)}`));
   }
-  // SEG-05 (issue #324): Google's distance for absorbed pieces with no share is counted nowhere; one question per drive names it when it is not short.
-  for (const { stop, meters, start, end } of uncounted.values()) {
+  // SEG-05 (issue #324): Google's distance for absorbed pieces with no share is counted nowhere; one item per drive names it when it is not short.
+  for (const { stop, several, meters, start, end } of uncounted.values()) {
     if (meters < SHORT_METERS) continue;
     stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
-    stop.reviews.push({ rule: 'SEG-05', question: `${distanceText(meters)} of Google's distance for a drive absorbed into the stops here is not counted: the app cannot tell whether the car drove it. Did it?`, key: { start, end } });
+    stop.reviews.push({ rule: 'SEG-05', question: `${distanceText(meters)} of Google's distance around ${several ? `the stops of ${rangeIn({ start, end }, ctx.timeZone, start)}` : 'this stop'} is not counted, because the app cannot tell whether your car drove it.`, key: { start, end } });
   }
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
