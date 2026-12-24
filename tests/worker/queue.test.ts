@@ -72,7 +72,7 @@ function writeSynthetic(others: unknown[] = []): Item[] {
 describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
   it('offers exactly the answers each rule defines; approve only where it is defined and the computed category counts', async () => {
     addRawSource(vault, { kind: 'timeline', fileName: 'phone.json', sha256: ID_A, importedAt: Date.UTC(2026, 0, 2), bytes: new Uint8Array([1]) });
-    writeSynthetic([{ rule: 'LOC-01', question: 'home?', key: { start: at(5, 20), end: at(5, 21), position: { lat: 41, lng: -91 } } }, { rule: 'SEG-05', question: 'not counted', key: { start: at(5, 20), end: at(5, 21) } }]);
+    writeSynthetic([{ rule: 'LOC-01', question: 'home?', key: { start: at(5, 20), end: at(5, 21), position: { lat: 41, lng: -91 } } }]);
     const q = readQueue(vault, work);
     const by = (rule: string) => q.items.find((i) => i.rule === rule)!;
 
@@ -101,8 +101,6 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(can05.approve).toBe(can05.offers[0]);
     expect(can05.approve).toMatchObject({ label: 'Leave as computed', kind: 'kept', value: { rule: 'CAN-05', start: at(5, 14), end: at(5, 15) } });
     expect(can05.offers).toHaveLength(1);
-    // D-107 (4): a statement has "OK", stored the same way, and no line that says why nothing can be answered.
-    expect(by('SEG-05')).toMatchObject({ noAnswer: null, offers: [{ label: 'OK', kind: 'kept', value: { rule: 'SEG-05' } }], approve: { label: 'OK' } });
     // FLX-02: the suggested mark is the approve; "No, not a Flex block" is kept and never approve.
     const flx = by('FLX-02');
     expect(flx.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, mark this block (its drives count as business)', 'flexMarks'], ['No, not a Flex block', 'kept']]);
@@ -579,13 +577,13 @@ describe('SRC-06 (e), REV-05, REV-06: the clock item in the queue (design 0039)'
     expect(c!.offers.map((o) => (o.value as { offsetMs: unknown }).offsetMs)).toEqual([8 * 3_600_000]);
   });
 
-  it('a period outside every work day is listed with no day and counted in unplaced; the SRC-06 overlap item still offers OK', () => {
+  it('a period outside every work day is listed with no day and counted in unplaced; the SRC-06 overlap item still offers Leave as computed', () => {
     writeWithClock([clockItem(Date.UTC(2026, 2, 1)), { rule: 'SRC-06', question: 'overlap', key: { start: at(5, 10), end: at(5, 11) } }]);
     const q = readQueue(vault, work);
     expect(q.items.find((i) => i.clock !== undefined)!.day).toBeNull();
     expect(q.unplaced).toBe(1);
     const overlap = q.items.find((i) => i.rule === 'SRC-06' && i.clock === undefined)!;
-    expect(overlap.offers.map((o) => o.label)).toEqual(['OK']);
+    expect(overlap.offers.map((o) => o.label)).toEqual(['Leave as computed']);
   });
 
   it('putting the proposal stores a clock row; a wrong shape or an offset over 999 h writes nothing', async () => {

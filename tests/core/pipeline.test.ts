@@ -302,47 +302,6 @@ describe('CAN-07 and REV-08 (design 0050): the "Personal stop" answer', () => {
   });
 });
 
-describe('SEG-05 "OK" through runPipeline (REV-08, D-107 (4), design 0069)', () => {
-  // An invented plane, minutes from 08:00 UTC. A 3 min drive of 400 m that no drive follows; and a 12 km Google drive of a 4 km path
-  // with a pickup 1.1 min in and lost movement after it: Google's distance for the first piece is not counted.
-  const ll = (x: number): string => `10.000000°, ${(20 + x / (111_195 * Math.cos((10 * Math.PI) / 180))).toFixed(6)}°`;
-  const time = (m: number): string => new Date(Date.UTC(2026, 2, 2, 8) + m * 60_000).toISOString();
-  const visit = (a: number, b: number, x: number) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(x) } } } });
-  const drive = (a: number, b: number, from: number, to: number, meters: number) =>
-    [{ startTime: time(a), endTime: time(b), activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: meters, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } },
-      { startTime: time(a), endTime: time(b), timelinePath: Array.from({ length: (b - a) * 2 + 1 }, (_, k) => ({ point: ll(from + (to - from) * k / ((b - a) * 2)), time: time(a + k / 2) })) }];
-  const timeline = parseTimeline('in1', JSON.stringify({ semanticSegments: [
-    visit(0, 10, 0), ...drive(10, 20, 0, 4000, 12_000), visit(30, 40, 9000), ...drive(40, 50, 9000, 13_000, 5000), visit(50, 60, 13_000), ...drive(60, 63, 13_000, 13_400, 420), visit(63, 80, 13_400),
-  ] }));
-  const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
-    + '2026-03-02 08:01:00,2026-03-02 08:11:06,2026-03-02 08:55:00,Test Burger,1,900,Order Delivered\n';
-  const d = parseDoorDash('in2', csv);
-  if (!timeline.ok || !d.ok) throw new Error('fixture does not parse');
-  const go = (kept: PipelineInput['answers']['kept']) => runPipeline({ ...base, timeline: [timeline.file], doordash: [d.file], answers: { ...NO_ANSWERS, kept } });
-  const asked = (r: ReturnType<typeof go>) => r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'SEG-05');
-  const plain = go([]);
-
-  it('closes the one item it answers and changes nothing else: every distance, category and carried meter stays', () => {
-    const open = asked(plain);
-    expect(open.map((x) => x.question.replace(/^.*?[\d.]+ mi /, ''))).toEqual([
-      "of Google's distance around this stop is not counted, because the app cannot tell whether your car drove it.",
-      'at this stop is not in any drive, so its miles are not counted.',
-    ]);
-    const bare = (r: typeof plain) => JSON.stringify({ ...r, items: r.items.map((i) => ({ ...i, reviews: [], evidence: [], closed: undefined })) });
-    open.forEach((item, k) => {
-      const r = go([{ rule: 'SEG-05', start: item.key.start, end: item.key.end, ...(item.key.position ? { position: item.key.position } : {}) }]);
-      expect(asked(r)).toEqual([open[1 - k]]);
-      expect(r.items.flatMap((i) => i.closed ?? [])).toEqual([{ rule: 'SEG-05', key: item.key }]);
-      expect(bare(r)).toBe(bare(plain));
-    });
-  });
-
-  it('failure path: an answer without the position never closes the item that has one', () => {
-    const last = asked(plain)[1]!;
-    expect(asked(go([{ rule: 'SEG-05', start: last.key.start, end: last.key.end }]))).toEqual(asked(plain));
-  });
-});
-
 describe('CAN-07 through runPipeline: personalBreaks, SES-02, EVT-08, classify and REV-08 together (design 0050)', () => {
   // The CAN-07 "long-time" day on an invented plane (minutes from 08:00 UTC): a delivery at 08:12, a 42 min stop, the next pickup at 09:15.
   const ll = (x: number, y: number): string => `${(10 + y / 111_195).toFixed(6)}°, ${(20 + x / (111_195 * Math.cos((10 * Math.PI) / 180))).toFixed(6)}°`;

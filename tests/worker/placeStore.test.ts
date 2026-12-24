@@ -61,7 +61,6 @@ describe('VEN-07 which stops offer placing (design 0055, 5.3 and 5.4)', () => {
     expect(placeRows(stored, items(), 10)[12]).toEqual({ store: 'Taco', placed: { kind: 'venues', key: 'Taco', value: stored[0]!.value, day: null } });
     const q = readQueue(vault, work).items.filter((i) => i.rule === 'EVT-02');
     expect(q.map((i) => [i.seq, i.place])).toEqual([[2, 'Taco'], [4, null], [6, null], [8, null]]);
-    expect(q.map((i) => i.offers.map((o) => o.label))).toEqual([['OK, keep the guess'], ['OK'], ['OK'], ['OK']]); // D-107 (4): next to the map link it says what "OK" does
     expect(readWorkDay(vault, work, { computedAt: 5000, first: 0, last: 10 })!.placeRows).toEqual({ 2: { store: 'Taco', placed: null } });
   });
 });

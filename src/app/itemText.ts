@@ -1,6 +1,5 @@
 // The texts every review item shares on the Review page and in the day view (design 0068, 5.1; REV-05, REV-06, REV-09). Pure, so Node tests run them.
 // Returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
-import { STATEMENT_RULES } from '../core/answer-words';
 import type { Offer, QueueItem } from '../worker/protocol';
 
 type Asked = Pick<QueueItem, 'key' | 'clock'>;
@@ -22,12 +21,10 @@ export function itemWhen({ key, clock }: Asked, timeZone: string, computedAt: nu
   return `${from} - ${date(key.end) === date(key.start) ? '' : `${date(key.end)}, `}${time(key.end)}${note}`;
 }
 
-/** REV-09 (g): an item where nothing can be chosen is a statement; the SRC-06 clock item is a question. */
-const isStatement = (r: { rule: string; clock?: unknown }): boolean => STATEMENT_RULES.includes(r.rule) && r.clock === undefined;
-/** REV-05: the "Why" line that names the rule behind the question or statement above it. */
-export const askedBy = (r: { rule: string; clock?: unknown }): string => `${r.rule}: ${isStatement(r) ? 'says this' : 'asks this question'}`;
+/** REV-05: the "Why" line that names the rule behind the question above it. */
+export const askedBy = (r: { rule: string }): string => `${r.rule}: asks this question`;
 /** The same on a day-view row, whose one "Why" covers every question of the row. */
-export const askedOnRow = (r: { rule: string; question: string; clock?: unknown }): string => `${r.rule}: ${isStatement(r) ? 'says' : 'asks'} "${r.question}"`;
+export const askedOnRow = (r: { rule: string; question: string }): string => `${r.rule}: asks "${r.question}"`;
 
 /** REV-05, REV-09: the button that removes the stored answer the question names; null where the button must name the answer itself. */
 export const undoText = ({ rule, offers }: Pick<QueueItem, 'rule' | 'offers'>): string | null =>
