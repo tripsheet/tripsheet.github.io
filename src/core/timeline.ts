@@ -412,7 +412,7 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
     }
     return { score: units === 0 ? null : sum / units, units };
   };
-  const decide = (a: number, b: number) => {
+  const decide = (a: number, b: number): void => {
     const s = (kA + a) * MINUTE_MS, e = (kA + b + 1) * MINUTE_MS;
     const olderFiles = [...new Set(oOwn.slice(a, b + 1).filter((o): o is string => o !== null))];
     const ns = score(nL.lab, s, e), os = score(oLab, s, e);
@@ -421,22 +421,38 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
     let confidence = PENDING_CONFIDENCE;
     // 6a: an answer overlapping at least half of each range.
     let best = 0;
-    let answer: TimeRange | undefined;
+    let answer: TimeRange | undefined, chosen = '';
     for (const ans of answers) {
       const ov = Math.min(ans.end, e) - Math.max(ans.start, s);
       if (ans.end <= ans.start || ov <= 0 || ov < ANSWER_MIN_OVERLAP * (e - s) || ov < ANSWER_MIN_OVERLAP * (ans.end - ans.start)) continue;
       if (ans.fileId !== N.fileId && !olderFiles.includes(ans.fileId)) continue;
-      if (ov > best) { best = ov; resolution = 'answer'; winner = ans.fileId === N.fileId ? 'newer' : 'older'; confidence = ANSWER_CONFIDENCE; answer = { start: ans.start, end: ans.end }; }
+      if (ov > best) { best = ov; resolution = 'answer'; winner = ans.fileId === N.fileId ? 'newer' : 'older'; confidence = ANSWER_CONFIDENCE; answer = { start: ans.start, end: ans.end }; chosen = ans.fileId; }
     }
     // 6b: evidence, when one side scores at least the margin higher.
     if (resolution === 'pending' && ns.score !== null && os.score !== null) {
       if (ns.score - os.score >= EVIDENCE_MARGIN - EPSILON) { resolution = 'evidence'; winner = 'newer'; confidence = EVIDENCE_CONFIDENCE; }
       else if (os.score - ns.score >= EVIDENCE_MARGIN - EPSILON) { resolution = 'evidence'; winner = 'older'; confidence = EVIDENCE_CONFIDENCE; }
     }
+    // 6c (issue #448): the user chose one of several older files. It decides the minutes it covers; where it records nothing, the
+    // others still disagree, so that part is settled on its own (its own answer, evidence, or a question).
+    const lab = resolution === 'answer' && winner === 'older' && olderFiles.length > 1 ? labelsOf(older.get(chosen)!).lab : null;
+    if (lab !== null) {
+      for (let i = a; i <= b;) {
+        const covered = lab[i] !== NONE;
+        let j = i;
+        while (j < b && (lab[j + 1] !== NONE) === covered) j++;
+        if (covered) {
+          stretches.push({ start: (kA + i) * MINUTE_MS, end: (kA + j + 1) * MINUTE_MS, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution, winner, confidence, ...(answer ? { answer } : {}) });
+          for (let k = i; k <= j; k++) own[k] = chosen;
+        } else settle(i, j);
+        i = j + 1;
+      }
+      return;
+    }
     stretches.push({ start: s, end: e, newerFile: N.fileId, olderFiles, newerScore: ns.score, olderScore: os.score, units: ns.units, resolution, winner, confidence, ...(answer ? { answer } : {}) });
     for (let i = a; i <= b; i++) own[i] = winner === 'newer' ? N.fileId : oOwn[i]!;
   };
-  for (const [a, b] of runs) {
+  function settle(a: number, b: number): void {
     for (let i = a; i <= b; i++) own[i] = N.fileId; // step 7: agreeing minutes go to the newer file
     let segStart = a, bad = false;
     for (let i = a; i <= b + 1; i++) {
@@ -446,6 +462,7 @@ function fold(owners: Owned[], older: ReadonlyMap<string, TimelineFile>, N: Time
       } else if (!agree[i]) bad = true;
     }
   }
+  for (const [a, b] of runs) settle(a, b);
 
   // Step 8: seams.
   const outside = (t: number): string | null => findRange(cov, t) ? N.fileId : (findRange(owners, t)?.owner ?? null);

@@ -232,6 +232,36 @@ describe('mergeTimelines at off-minute edges and with several files (SRC-07)', (
     expect(m.activities).toHaveLength(1);
   });
 
+  describe('an answer that names one of several older files (issue #448)', () => {
+    // a: a 12 km drive 08:10-08:20; c, imported next: a drive 08:50-09:00 and nothing before 08:25; b, the newest: one stay elsewhere.
+    const files = [
+      fileOf('a', vis('08:00', '08:10', 10), drive('08:10', '08:20', 10, 10.1, 12_000), vis('08:20', '08:50', 10.1)),
+      fileOf('c', vis('08:25', '08:50', 10.1), drive('08:50', '09:00', 10.1, 10.2, 13_000), vis('09:00', '09:30', 10.2)),
+      fileOf('b', vis('08:00', '09:30', 11)),
+    ];
+    const whole = { start: at('08:00'), end: at('09:30') };
+    const go = (...answers: { start: number; end: number; fileId: string }[]) => mergeTimelines(files, NO_CHECK, answers);
+    const shape = (m: TimelineFacts) => m.stretches.map((s) => [s.start, s.end, s.resolution]);
+
+    it('decides only the time that file covers; the rest, where the other files disagree, still asks', () => {
+      expect(shape(go())).toEqual([[whole.start, whole.end, 'pending']]);
+      const m = go({ ...whole, fileId: 'c' });
+      expect(shape(m)).toEqual([[at('08:00'), at('08:25'), 'pending'], [at('08:25'), at('09:30'), 'answer']]);
+      expect(m.stretches[0]).toMatchObject({ newerFile: 'b', olderFiles: ['a'] });
+      expect(m.activities.map((x) => x.distanceMeters)).toEqual([13_000]); // never a's drive, which the user did not choose
+      const n = go({ ...whole, fileId: 'a' });
+      expect(n.activities.map((x) => x.distanceMeters)).toEqual([12_000]);
+      expect(shape(n)).toEqual([[at('08:00'), at('08:50'), 'answer'], [at('08:50'), at('09:30'), 'pending']]);
+    });
+
+    it('a second answer settles the rest; choosing the newest file settles all at once', () => {
+      const m = go({ ...whole, fileId: 'c' }, { start: at('08:00'), end: at('08:25'), fileId: 'a' });
+      expect(m.stretches.map((s) => s.resolution)).toEqual(['answer', 'answer']);
+      expect(m.activities.map((x) => x.distanceMeters)).toEqual([12_000, 13_000]);
+      expect(shape(go({ ...whole, fileId: 'b' }))).toEqual([[whole.start, whole.end, 'answer']]);
+    });
+  });
+
   it('narrows a stretch to where no later conflict decided it again, and keeps the later one', () => {
     const a = fileOf('a', vis('08:00', '09:00', 10));
     const b = fileOf('b', vis('08:00', '08:20', 10), drive('08:20', '08:40', 10, 10.1, 11000), vis('08:40', '09:00', 10.1));
