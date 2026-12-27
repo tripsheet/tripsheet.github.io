@@ -90,6 +90,14 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     expect(y.inReview.trips).toHaveLength(3); // shown next to the log, not in it
   });
 
+  it('OUT-05 (issue #290): a destination holds no invisible or control characters; a name with nothing else names nothing', () => {
+    at('2026-05-04');
+    const named = (store: string) => logOf([stop(), trip({ cat: 'to_pickup' }), stop({ event: 'pickup', store })]).log.rows;
+    expect(named('Taco\u202e \u200bTown\u0007\n2')[0]).toMatchObject({ destination: 'Taco Town 2', named: 'store' });
+    expect(logCsv(named('\u200b=1+1'))).toContain(",'=1+1,");
+    expect(named('\u200b\u202e')[0]!.destination).toBe('DoorDash store');
+  });
+
   it('LOC-06: an offer point is skipped for the chain\'s store; a cancelled order names the store CLS-07 matched; home', () => {
     at('2026-05-04');
     const items = [
