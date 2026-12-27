@@ -77,26 +77,29 @@ Started 2026-12-19 (Kirill).
 - [x] Shared external-service client with rate limits and cache (#261)
 - [x] Road distance on request (#19; design 0004, D-32)
 - [x] Placing a store on the map by hand from review and the day view (#231, VEN-07, D-77)
-- [ ] City and neighborhood names in the IRS log from Nominatim (#276, LOC-06)
+- [x] City and neighborhood names in the IRS log from Nominatim (#276, LOC-06)
 - [x] Gas station suggestions from OpenStreetMap fuel features (#277, LOC-04 c)
 - [x] Candidate venues for unexplained stops; venue lookup (#278, VEN-06, D-85)
-- [ ] In-app assistant (#279, D-06, D-86): designed (design 0064); chat bubble with copy and paste built (#292, #293, #294, #295),
-      the route with the user's own API key later
-- [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33);
-      waits for Kirill's check of his bank export
+- [x] In-app assistant (#279, D-06, D-86): chat bubble with copy and paste (design 0064; #292, #293, #294, #295). The route
+      with the user's own API key is not part of this phase: it comes after copy and paste has been used for a while (D-86 (5))
+- [x] Card fuel payments as evidence for gas station stops (#25, LOC-07, D-87)
 - [x] Missed refuels from the miles between known ones (#303, LOC-08, D-112; design 0075)
 - [x] Gap trips are routed only on request, never automatically (#280, DIST-06, D-81; Kirill 2026-12-21)
 
-Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first; then #270 (answered by Kirill, it
-changes classification), #267 (an answer blocks the day view for a minute), #276, #277, #278, #279. #257 is done
-(design 0066).
-
-**Gate:** external requests are cached and stay within the services' policies.
+**Gate:** external requests are cached and stay within the services' policies. Passed 2026-12-27, checked in the code
+against the limits in docs/ARCHITECTURE.md (External services): Nominatim, Overpass and OSRM are called only through the
+shared client, one request at a time and at least 1 s apart, in one tab; their answers are cached in the vault; Overpass
+has its daily budget; road distance is asked only by a button; OpenStreetMap is credited on every screen where its data
+shows and in the printed log (the CSV carries no credit). Map tiles stay the agreed exception (D-14). The services'
+policy pages were not read again for this check.
 
 ## Phase 5 — Polish
 
-- [ ] Maximum automation; Kirill labels the remainder
-- [ ] Final mileage log for the tax year
-- [ ] From here on, user data is preserved with migrations
+Started 2026-12-27 (Kirill). In this order:
+
+- [ ] Maximum automation; Kirill labels the remainder (#488)
+- [ ] From here on, user data is preserved with migrations (#489)
+- [ ] Security audit of the whole app after the assistant (#490)
+- [ ] Final mileage log for the tax year (#491); needs exports that hold all of December, so not before 2027-01-01
 
 **Finish:** the mileage log for the year is ready.
