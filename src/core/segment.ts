@@ -7,7 +7,7 @@ import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Offer } from './sms';
-import { attachEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
+import { attachEvents, checkCloseEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
 import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
@@ -1851,6 +1851,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       if (s.reviews.length === 0) s.confidence = Math.max(s.confidence, INTERPOLATED_CONFIDENCE);
     }
   }
+  checkCloseEvents(items, ctx.timeZone); // EVT-06: every stop position is final here
   for (const s of stops) {
     const v = visitOf(s);
     s.visit = v;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
 import { buildTimeline, checkTimeline, type Stop, type Trip } from '../../src/core/segment';
-import { expandDay, plane, type DayScenario } from '../helpers/dayScenario';
+import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 import fixture from '../fixtures/synthetic/VEN-07-placed-store.json';
 
 const scenario = fixture.case as unknown as DayScenario;
@@ -82,5 +82,33 @@ describe('VEN-07, EVT-02: placing answers the EVT-02 question of every stop it m
     const items = buildTimeline({ ...expandDay(learned), venues: [{ store: 'Taco', position: pin }] }).items;
     expect(haversineMeters(splitOf(items).position.value, pin)).toBeLessThan(1);
     expect(evt02(items)).toEqual([]);
+  });
+});
+
+describe('EVT-06 with VEN-07 (issue #450): close pickups are compared at the final positions', () => {
+  // A pickup at 12:14 inside a drive of 4 km (a guessed place), and one at 12:16 at the visit where the drive ends.
+  const day: DayScenario = {
+    google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 15.5], from: [0, 0], to: [6000, 0], points: false }, { visit: [15.5, 60], at: [6000, 0] }],
+    orders: [{ pickup: 14, delivery: 40, store: 'Taco' }, { pickup: 16, delivery: 45, store: 'Pho' }],
+  };
+  const read = (x?: number) => {
+    const { items } = buildTimeline({ ...expandDay(day), venues: x === undefined ? [] : [{ store: 'Taco', position: plane(x, 0) }] });
+    const later = (items as Stop[]).find((s) => s.kind === 'stop' && s.start === at(15.5))!;
+    return { questions: later.reviews.filter((r) => r.rule === 'EVT-06').map((r) => r.question), notes: later.events.flatMap((e) => e.evidence).filter((e) => e.rule === 'EVT-06').map((e) => e.note), confidence: later.confidence };
+  };
+
+  it('a pin 200 m from the second stop: the move is plausible, so nothing is asked', () => {
+    expect(read().questions).toHaveLength(1);
+    const near = read(5800);
+    expect(near.questions).toEqual([]);
+    expect(near.notes).toEqual([expect.stringContaining('0.12 mi away')]);
+    expect(near.confidence).toBeGreaterThan(0.5);
+  });
+
+  it('a pin farther away: still asked, with the new distance', () => {
+    const far = read(1172);
+    expect(far.questions).toEqual([expect.stringContaining('are 3.00 mi apart')]);
+    expect(far.notes).toHaveLength(1);
+    expect(far.confidence).toBe(0.5);
   });
 });
