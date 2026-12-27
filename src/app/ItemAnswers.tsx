@@ -115,7 +115,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
         {otherUndo(item).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or its dates</a> : null}
         {item.check !== undefined ? <><a href="#setup">Check the readings</a> <a href={drivesLink(item.check)}>See the drives</a></> : null}
-        {(item.stops ?? []).map((s) => <a key={s.seq} href={drivesLink(s)}>See {when(s.at, zone)}</a>)}
+        {(item.stops ?? []).map((s) => <a key={s.at} href={drivesLink(s)}>See {when(s.at, zone)}</a>)}
         {children}
       </div>
       {/* D-107 (3): the unlikely categories; open when the question has no likely one. */}

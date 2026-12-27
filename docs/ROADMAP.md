@@ -84,6 +84,7 @@ Started 2026-12-19 (Kirill).
       the route with the user's own API key later
 - [ ] Card fuel payments as evidence for gas station stops (#25), deferred here by Kirill (outside #23 and D-33);
       waits for Kirill's check of his bank export
+- [x] Missed refuels from the miles between known ones (#303, LOC-08, D-112; design 0075)
 - [x] Gap trips are routed only on request, never automatically (#280, DIST-06, D-81; Kirill 2026-12-21)
 
 Order of the remaining work (proposed 2026-12-20): open P0/P1 bugs first; then #270 (answered by Kirill, it

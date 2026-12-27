@@ -58,7 +58,7 @@ a refuel is split by time. Refuels before the history cutoff are ignored (STO-13
 
 ### 5.3 Limit
 
-`refuelMiles` when entered. Else 1.5 times the median of the vehicle's stretches of at least 60 mi, once there are 5 of them. Else none, and nothing is called long.
+`refuelMiles` when entered. Else 1.5 times the median of the vehicle's stretches of at least 60 mi whose miles are all known, once there are 5 of them. Else none, and nothing is called long.
 
 ### 5.4 Long stretch (miles over the limit)
 
@@ -66,7 +66,7 @@ Candidates are the open LOC-04 suggestions strictly inside the stretch, on that 
 
 - **The map is not read yet** for some stop inside: no question yet, only the note, which says that the map is still being checked. Otherwise "None of these"
   could close the stretch before the right stop is listed. An item whose answer is saved but not applied stays.
-- **Candidates:** "You drove N miles in NAME between these two refuels, more than usual (up to L). Did you refuel at one of these stops?"
+- **Candidates:** "You drove N miles in NAME between these two refuels, more than usual (up to L). Did you refuel at one of these stops? A refuel between orders counts as business."
   - One button per stop, with date, time, minutes and station: LOC-04's `gas` answer.
   - "None of these": the plain LOC-08 answer, plus LOC-04's "No" for each listed stop.
   - "I don't know": LOC-08 with `unsure`. The stops keep their own LOC-04 questions.
@@ -87,7 +87,8 @@ An entered limit reads "more than the L you entered". After a pick is applied th
 ### 5.6 Answers
 
 A LOC-08 answer matches a stretch by both ends within 2 min (REV-08's matcher) and closes its question and its note. An answer not applied yet keeps the item
-and shows on it (STO-16 e). Until then, Undo takes back all that the button stored, and another button replaces all of it.
+and shows on it (STO-16 e). Until then, Undo takes back all that the button stored, and another button replaces all of it,
+except a picked stop: a stretch can miss two refuels, so a second pick adds to the first, and "I don't know" never withdraws a "gas station" answer. The newest answer shows.
 
 Both questions are held by the queue only, with no work day, as VEH-09's. They change no miles, are never approved in bulk, and are not in the report's count of
 open items. The assistant is not told about them: the text would hold several dates and station names.

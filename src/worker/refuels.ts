@@ -15,6 +15,7 @@ export interface RefuelQuestions { items: QueueItem[]; notes: QueueIndex['refuel
 
 const evidence = (note: string): Evidence => ({ rule: 'LOC-08', note });
 const miles = (m: number): string => Math.round(m).toLocaleString('en-US');
+const NONE = 'None of these';
 type Row = { kind: Offer['kind']; value: unknown };
 const rowsOf = (o: Offer): Row[] => [{ kind: o.kind, value: o.value }, ...(o.also ?? [])];
 const idOf = (r: Row): string => `${r.kind}/${answerKey(r.kind, r.value as AnswerTypes[typeof r.kind])}`;
@@ -44,7 +45,7 @@ export function refuelQuestions(input: {
     const name = input.vehicles.find((v) => v.id === s.vehicle)!.name;
     const plain: KeptAnswer = { rule: 'LOC-08', ...key };
     const unsure: Offer = { label: "I don't know", kind: 'kept', value: { ...plain, unsure: true } };
-    const why = [visitLine('first', s.a, when), visitLine('second', s.b, when), evidence(`${miles(s.miles)} mi between them in ${s.drives} drives of ${name}`)];
+    const why = [visitLine('first', s.a, when), visitLine('second', s.b, when), evidence(`${miles(s.miles)} mi between them in ${s.drives} ${s.drives === 1 ? 'drive' : 'drives'} of ${name}`)];
     if (s.kind === 'short') {
       const not = (v: Visit, label: string): Offer[] => {
         if (v.confirmed || v.denials === null) return [];
@@ -62,31 +63,38 @@ export function refuelQuestions(input: {
     const candidates = [...gas.found.values()].filter((g) => inside(g.stop.seq)).sort((a, b) => a.stop.start - b.stop.start);
     const unread = gas.waitingStops.some(inside);
     const limit = s.limit!;
-    if ((candidates.length === 0 || unread) && !pending.has(idOf({ kind: 'kept', value: plain }))) {
+    const pick = (g: GasFound): Offer => ({ label: `${when(g.stop.start)}, ${Math.round((g.stop.end - g.stop.start) / 60_000)} min${g.station === undefined ? '' : `, near ${g.station ?? 'a gas station'}`}`,
+      kind: 'gas', value: { start: g.stop.start, end: g.stop.end, position: g.stop.position, placeId: g.stop.placeId } });
+    if ((candidates.length === 0 || unread) && !pending.has(idOf({ kind: 'kept', value: plain })) && !candidates.some((g) => pending.has(idOf(pick(g))))) {
       out.notes.push({ seq: s.b.seqs[0]!, text: `${miles(s.miles)} mi in ${name} since the refuel before, on ${date.format(s.a.time)}: a refuel may be missing here. ${
         unread ? 'The map is still being checked for gas stations at the stops in between; this goes on while the Review page is open.' : 'No stop in between looks like a gas station.'}` });
       continue;
     }
-    const pick = (g: GasFound): Offer => ({ label: `${when(g.stop.start)}, ${Math.round((g.stop.end - g.stop.start) / 60_000)} min${g.station === undefined ? '' : `, near ${g.station ?? 'a gas station'}`}`,
-      kind: 'gas', value: { start: g.stop.start, end: g.stop.end, position: g.stop.position, placeId: g.stop.placeId } });
     const no = candidates.map((g) => ({ kind: 'kept' as const, value: { rule: 'LOC-04', start: g.stop.start, end: g.stop.end, position: g.stop.position } }));
     why.push(evidence(limit.entered ? `your number for ${name}: at most ${miles(limit.miles)} mi between two refuels` : `usual limit ${miles(limit.miles)} mi: 1.5 times the median of ${limit.from} stretches of ${name}`));
-    push(s, `You drove ${miles(s.miles)} mi in ${name} between these two refuels, more than ${limit.entered ? `the ${miles(limit.miles)} mi you entered` : `usual (up to ${miles(limit.miles)} mi)`}. Did you refuel at one of these stops?`,
-      [...candidates.map(pick), { label: 'None of these', kind: 'kept', value: plain, ...(no.length > 0 ? { also: no } : {}) }, unsure],
-      [...why, ...candidates.flatMap((g) => g.evidence.map((e) => ({ ...e, note: `${when(g.stop.start)}: ${e.note}` })))], candidates.map((g) => ({ seq: g.stop.seq, at: g.stop.start })));
+    push(s, `You drove ${miles(s.miles)} mi in ${name} between these two refuels, more than ${limit.entered ? `the ${miles(limit.miles)} mi you entered` : `usual (up to ${miles(limit.miles)} mi)`}. Did you refuel at one of these stops? A refuel between orders counts as business.`,
+      [...candidates.map(pick), { label: NONE, kind: 'kept', value: plain, ...(no.length > 0 ? { also: no } : {}) }, unsure],
+      [...why, ...candidates.flatMap((g) => g.evidence.map((e) => ({ ...e, note: `${e.note} (the stop on ${when(g.stop.start)})` })))], candidates.map((g) => ({ seq: g.stop.seq, at: g.stop.start })));
   }
   return out;
 
   function push(s: Stretch, question: string, offers: Offer[], why: Evidence[], stops: { seq: number; at: number }[]): void {
-    // STO-16 (e): the button whose answers wait: all of them, else at least the stretch's own.
+    // STO-16 (e): the button whose answer waits, the newest one when several do (`pending` runs newest first).
+    const order = [...pending.keys()];
     const own = (o: Offer): boolean => { const p = pending.get(idOf(o)); return p !== undefined && (p.value as KeptAnswer).unsure === (o.value as KeptAnswer).unsure; };
-    const given = offers.find((o) => own(o) && (o.also ?? []).every((r) => pending.has(idOf(r)))) ?? offers.find((o) => own(o) && (o.value as KeptAnswer).rule === 'LOC-08');
+    const given = offers.filter(own).sort((x, y) => order.indexOf(idOf(x)) - order.indexOf(idOf(y)))[0];
     let answered: StoredAnswer | null = null;
     if (given !== undefined) {
       const rows = rowsOf(given).flatMap((r) => { const p = pending.get(idOf(r)); return p === undefined ? [] : [{ kind: p.kind, key: p.key }]; });
+      // "None of these" on a stop that is no candidate any more: its "No" goes too.
+      if (given.label === NONE) for (const p of pending.values()) {
+        const v = p.value as KeptAnswer;
+        if (p.kind === 'kept' && v.rule === 'LOC-04' && v.start > s.a.last && v.end < s.b.time && !rows.some((r) => r.key === p.key)) rows.push({ kind: p.kind, key: p.key });
+      }
       const p = pending.get(idOf(given))!;
       answered = { kind: p.kind, key: p.key, value: p.value, day: null, pending: true, undo: { put: [], remove: rows } };
-      for (const o of offers) if (o !== given) o.remove = rows; // another button replaces all of it
+      // Another button replaces it. A picked stop stays: a stretch can miss two refuels, and the stop's own question may have given the answer.
+      if (given.kind !== 'gas') for (const o of offers) if (o !== given) o.remove = rows;
     }
     out.items.push({
       day: null, seq: null, rule: 'LOC-08', question, key: { start: s.a.time, end: s.b.time }, evidence: why, offers, approve: null, undo: [], noAnswer: null, place: null, road: null, low: null, answered,

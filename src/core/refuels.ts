@@ -74,9 +74,10 @@ export function refuelStretches({ items, payments, vehicles, yes, kept, from }: 
   const noStop = kept.filter((k) => k.rule === 'LOC-04'), noTap = kept.filter((k) => k.rule === 'LOC-07');
   const known = new Set(vehicles.map((v) => v.id));
   const all: One[] = [];
-  const add = (seq: number, time: number, key: { start: number; end: number; position: LatLng } | null, rule: 'LOC-04' | 'LOC-07', confirmed: boolean, paid: boolean): void => {
+  type Key = { start: number; end: number; position: LatLng };
+  const add = (seq: number, time: number, key: Key | null, rule: 'LOC-04' | 'LOC-07', confirmed: boolean, paid: boolean): void => {
     if (from !== null && time < from) return;
-    if (key !== null && (rule === 'LOC-04' ? noStop : noTap).some((k) => keptKeyMatches(k, key))) return;
+    if (key !== null && rule === 'LOC-04' && noStop.some((k) => keptKeyMatches(k, key))) return;
     const vehicle = vehicleAt(items, seq);
     if (vehicle !== null && known.has(vehicle)) all.push({ vehicle, time, seq, confirmed, paid, denial: key === null ? null : { rule, ...key } });
   };
@@ -84,10 +85,12 @@ export function refuelStretches({ items, payments, vehicles, yes, kept, from }: 
   for (const p of payments) {
     const it = p.seq === null ? undefined : items[p.seq];
     if (it === undefined) continue;
+    const tap: Key | null = p.position === null ? null : { start: p.time, end: p.time, position: p.position };
+    if (tap !== null && noTap.some((k) => keptKeyMatches(k, tap))) continue; // also where newer files put a stop at the tap
     if (p.atStop && it.kind === 'stop') {
       paidStops.add(p.seq!);
       add(p.seq!, p.time, { start: it.start, end: it.end, position: it.position.value }, 'LOC-04', gasAnswerAt(yes, it) !== null, true);
-    } else add(p.seq!, p.time, p.position === null ? null : { start: p.time, end: p.time, position: p.position }, 'LOC-07', false, true);
+    } else add(p.seq!, p.time, tap, 'LOC-07', tap !== null && yes.some((y) => keptKeyMatches(y, tap)), true);
   }
   if (yes.length > 0) {
     items.forEach((it, seq) => {
@@ -135,7 +138,7 @@ export function refuelStretches({ items, payments, vehicles, yes, kept, from }: 
       if (before !== undefined) stretches.push({ vehicle: v.id, a: before, b: visit, ...way!, limit: null, kind: null });
     }
     // (c): the user's number, else what the vehicle's own stretches show.
-    const usual = stretches.filter((s) => s.miles >= SHORT_MILES).map((s) => s.miles);
+    const usual = stretches.filter((s) => s.miles >= SHORT_MILES && !s.unknown).map((s) => s.miles);
     const limit: Limit | null = v.refuelMiles !== undefined ? { miles: v.refuelMiles, entered: true, from: 0 }
       : usual.length >= LEARN_STRETCHES ? { miles: LEARN_FACTOR * median(usual), entered: false, from: usual.length } : null;
     for (const s of stretches) {

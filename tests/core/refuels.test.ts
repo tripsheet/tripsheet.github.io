@@ -57,6 +57,16 @@ describe('LOC-08 refuels', () => {
   it('a tap with neither a stop nor a place cannot be denied', () => {
     expect(run(line(20), [pay(0), pay(1, { position: null })])[0]!.b.denials).toBeNull();
   });
+  it('a "No" at a tap holds when newer files put a stop there; "Yes, add the stop" confirms a tap still inside a drive', () => {
+    const key = (seq: number) => ({ start: (seq + 0.5) * HOUR, end: (seq + 0.5) * HOUR, position: P });
+    expect(run(line(20), [pay(0), pay(2)], { kept: [{ rule: 'LOC-07', ...key(2) }] })).toEqual([]);
+    expect(run(line(20), [pay(0), pay(1)], { yes: [{ ...key(1), placeId: null }] })[0]!.b.confirmed).toBe(true);
+  });
+  it('a stretch with unknown miles teaches nothing', () => {
+    const items = line(300, 300, 300, 300, 300);
+    items[1] = drive(1, 300, 'a', 'SEG-12');
+    expect(run([stop(0), ...items.slice(1)], [0, 2, 4, 6, 8, 10].map((x) => pay(x)))[0]!.limit).toBeNull();
+  });
   it('a short stretch is not called short while a drive in it waits or has no distance or vehicle', () => {
     for (const d of [drive(3, 10, 'a', 'SEG-12'), drive(3, null), drive(3, 10, null)]) {
       expect(run([stop(0), drive(1, 5), stop(2), d, stop(4), drive(5, 5), stop(6)], [pay(0), pay(6)])).toMatchObject([{ unknown: true, kind: null }]);

@@ -2,6 +2,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
+import { fromOsm } from '../../src/app/OsmCredit';
 import { undoRequest } from '../../src/app/itemText';
 import type { FuelPayment } from '../../src/core/fuel';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
@@ -71,7 +72,10 @@ describe('LOC-08 long stretch', () => {
     tile([A, B]);
     const [q, ...rest] = asked();
     expect(rest).toEqual([]);
-    expect(q).toMatchObject({ day: null, seq: null, approve: null, answered: null, question: 'You drove 600 mi in Blue car between these two refuels, more than the 500 mi you entered. Did you refuel at one of these stops?' });
+    expect(q).toMatchObject({ day: null, seq: null, approve: null, answered: null, question: 'You drove 600 mi in Blue car between these two refuels, more than the 500 mi you entered. Did you refuel at one of these stops? A refuel between orders counts as business.' });
+    expect(fromOsm([q!])).toBe(true);
+    const own = queue().items.find((i) => i.rule === 'LOC-04' && i.seq === 2)!;
+    expect(q!.offers[0]!.value).toEqual(own.offers[0]!.value); // the same answer, so CLS-14 treats it the same
     expect(q!.offers.map((o) => o.label)).toEqual(['Mon, Jan 5, 03:00, 6 min, near Imaginary Fuel 1', 'Mon, Jan 5, 05:00, 8 min, near Imaginary Fuel 2', 'None of these', "I don't know"]);
     expect(q!.stops!.map((s) => s.seq)).toEqual([2, 4]);
     expect(queue().refuelNotes).toEqual([]);
@@ -93,7 +97,8 @@ describe('LOC-08 long stretch', () => {
     expect(waitingText(asked()[0]!, asked()[0]!.answered!, 'UTC', [])).toBe('None of these');
     await press(/03:00/);
     expect(stored()).toEqual(['gas']);
-    await press('None of these');
+    await press('None of these'); // "No" on the stop replaces its "gas station" (LOC-04 d)
+    expect(stored()).toEqual(['kept LOC-04', 'kept LOC-04', 'kept LOC-08']);
     await press("I don't know");
     expect(stored()).toEqual(['kept LOC-08']);
     expect(waitingText(asked()[0]!, asked()[0]!.answered!, 'UTC', [])).toBe("I don't know");
@@ -101,6 +106,26 @@ describe('LOC-08 long stretch', () => {
     await save(...undoRequest(asked()[0]!.answered!));
     expect(stored()).toEqual([]);
     expect(asked()[0]!.answered).toBeNull();
+  });
+  it('a "Yes" given to the stop\'s own question survives "I don\'t know" and a second pick; the newest answer shows and Undo takes only it', async () => {
+    tile([A, B]);
+    const own = queue().items.find((i) => i.rule === 'LOC-04' && i.seq === 2)!.offers[0]!;
+    await save([{ kind: own.kind, value: own.value }]);
+    await press("I don't know");
+    expect(stored()).toEqual(['gas', 'kept LOC-08']);
+    await press(/05:00/);
+    expect(stored()).toEqual(['gas', 'gas']);
+    const q = asked()[0]!;
+    expect(waitingText(q, q.answered!, 'UTC', [])).toMatch(/05:00/);
+    await save(...undoRequest(q.answered!));
+    expect(waitingText(asked()[0]!, asked()[0]!.answered!, 'UTC', [])).toMatch(/03:00/);
+  });
+  it('a waiting pick keeps its item when the map answer is gone', async () => {
+    tile([A, B]);
+    await press(/05:00/);
+    vault.exec('DELETE FROM service_cache');
+    expect(asked()[0]!.answered).not.toBeNull();
+    expect(queue().refuelNotes).toEqual([]);
   });
   it('"None of these", applied, closes the question, the note and the stops\' own questions', async () => {
     tile([A, B]);
