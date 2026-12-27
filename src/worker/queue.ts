@@ -247,7 +247,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   }
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
-    // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer.
+    // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer, once no other drive asks about it.
     // D-107 (3): the likely answers first, in the question's words; every other category waits under "Something else".
     const likely = r.likely ?? [];
     const first = likely.map((a): Offer => ({ label: a.label, kind: 'categories', value: { ...range, category: a.category } }));
@@ -332,8 +332,8 @@ function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): Stor
 
 /**
  * CLS-13 (D-52, issue #447): the stored category answers the new ones replace: that of the new one's own trip, and each lost one it
- * overlaps, but not while the lost one still overlaps a drive no answer applies to: that drive's question is about it. An answer that
- * still matches another trip stays.
+ * overlaps, but not while the lost one still overlaps a drive to which no later answer applies: that drive's question is about it. An
+ * answer that still matches another trip stays.
  */
 function replacedCategories(stored: readonly StoredRow[], items: readonly Item[], puts: readonly { start: number; end: number }[]): StoredRow[] {
   type Range = { start: number; end: number };
@@ -342,10 +342,10 @@ function replacedCategories(stored: readonly StoredRow[], items: readonly Item[]
   const range = (s: StoredRow): Range => s.value as Range;
   const over = (a: Range, b: Range): boolean => a.start < b.end && a.end > b.start;
   const own = stored.filter((s) => puts.some((p) => over(range(s), p) && answerMatches(p, range(s))));
-  const left = [...stored.filter((s) => s.kind === 'categories' && !own.includes(s)).map(range), ...puts];
-  const answered = new Set(answerTargets(left, drives));
-  const open = drives.filter((_, i) => !answered.has(i));
-  return [...own, ...stored.filter((s) => lost.has(s.key) && !own.includes(s) && puts.some((p) => over(range(s), p)) && !open.some((d) => over(range(s), d)))];
+  const left = stored.filter((s) => !own.includes(s)).reverse(); // save order; the new ones come after them
+  const latest = new Map<number, number>(); // by drive: the place of the latest answer that applies to it, as in the run
+  answerTargets([...left.map(range), ...puts], drives).forEach((d, k) => { if (d >= 0) latest.set(d, k); });
+  return [...own, ...left.filter((s, k) => lost.has(s.key) && puts.some((p) => over(range(s), p)) && !drives.some((d, i) => over(range(s), d) && (latest.get(i) ?? -1) < k))];
 }
 
 /** LOC-01 (issue #291): the stored home labels within 150 m of a home label, newest first: the same home, which an answer replaces. Homes farther away are other homes (D-38). */
@@ -557,7 +557,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /**
  * REV-05, REV-06, STO-02, STO-16: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
- * each `remove` and the category answers a new one overlaps, store each `put` in one vault transaction and run nothing. `newId` makes a label's id.
+ * each `remove` and the answers a new one replaces (CLS-13, VEH-03 a), store each `put` in one vault transaction and run nothing. `newId` makes a label's id.
  */
 export async function applyAnswer(
   vault: Database, work: Database, now: number, newId: () => string,

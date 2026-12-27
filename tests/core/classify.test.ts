@@ -130,7 +130,12 @@ describe('CLS-13: an answer must win', () => {
   });
   it('an orphaned answer over two drives asks on each, and says that forgetting it closes both (issue #447)', () => {
     const items = run('CLS-13-answer', 'an answer over two drives');
-    for (const i of [0, 1]) expect(drive(items, i).reviews.find((x) => x.rule === 'CLS-13')!.question).toMatch(/too\? Another drive asks about the same old answer; forgetting it closes the question there too\.$/);
+    for (const i of [0, 1]) expect(drive(items, i).reviews.find((x) => x.rule === 'CLS-13')!.question).toMatch(/too\? This old answer also covers another drive; forgetting it removes it there too\.$/);
+  });
+  it('a newer orphaned answer asks also on a drive an older answer applies to again; an older one does not (issue #447)', () => {
+    const asks = (name: string): number => drive(run('CLS-13-answer', name), 0).reviews.filter((r) => r.rule === 'CLS-13').length;
+    expect(asks('an older answer applies again')).toBe(1);
+    expect(asks('a newer answer applies')).toBe(0);
   });
 });
 

@@ -361,6 +361,12 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     expect(stored()).toEqual([key(a), key(lost)].sort());
     await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(b)], remove: [] });
     expect(stored()).toEqual([key(a), key(b)].sort());
+    // Both drives follow older answers and ask about a newer lost one: the first reply keeps it for the second.
+    putAnswer(vault, 'categories', lost);
+    await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(a)], remove: [] });
+    expect(stored()).toEqual([key(a), key(b), key(lost)].sort());
+    await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(b)], remove: [] });
+    expect(stored()).toEqual([key(a), key(b)].sort());
   });
 
   it('CLS-13 (D-52): a stored answer that still matches a drive survives a put over another range that overlaps it', async () => {
