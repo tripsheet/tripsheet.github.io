@@ -2,9 +2,9 @@ import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ImportError } from '../../src/storage/importError';
 import {
-  VAULT_MIGRATIONS, addRawSource, migrateVault, putAnswer, readAnswers, readExportState, readVaultInputs,
+  VAULT_MIGRATIONS, addRawSource, answerKey, migrateVault, putAnswer, readAnswers, readExportState, readVaultInputs,
 } from '../../src/storage/vault';
-import { EXPORTED_TABLES, SHAPES, WEEK_MS, exportDue, exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
+import { EXPORTED_TABLES, SHAPES, SUGGESTED_KINDS, WEEK_MS, exportDue, exportVault, importVaultFile, loadVaultFile } from '../../src/storage/vaultFile';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 
 const NOW = 1_765_400_000_000;
@@ -125,6 +125,46 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     expect(SHAPES.kept({ ...ok, start: 3 })).toBe(false);
     expect(SHAPES.kept({ ...ok, position: { lat: 91, lng: 0 } })).toBe(false);
     expect(SHAPES.kept({ start: 1, end: 2 })).toBe(false);
+  });
+});
+
+describe('STO-02 the mark `suggested` (D-86 (4), design 0064)', () => {
+  /** One valid answer of every kind. */
+  const samples = (): [string, Record<string, unknown>][] => {
+    fill(vault);
+    const day = { id: 'p1', vehicle: 'v1', first: '2026-01-01', last: null };
+    return [...readAnswers(vault, Object.keys(SHAPES) as (keyof typeof SHAPES)[]).map((r): [string, Record<string, unknown>] => [r.kind, r.value as Record<string, unknown>]),
+      ['tripVehicles', { start: 1, end: 2, vehicle: 'taxi' }], ['odometerIntervals', { vehicle: 'v1', from: 0, to: 60_000, answer: 'explained' }],
+      ['vehicles', { id: 'v1', name: 'Car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null }], ['vehiclePeriods', day], ['overlapDefaults', day],
+      ['odometer', { id: 'r1', vehicle: 'v1', at: 60_000, miles: 1, source: 'manual', note: '' }],
+      ['roads', { start: 1, end: 2, from: pt, to: pt, gaps: [], meters: 5000, replaced: { meters: 4000, rules: ['DIST-04'] }, cacheKey: HEX, fetchedAt: 0, confidence: 0.8, sent: 4, ignored: 1 }]];
+  };
+  it('only `true` is accepted, only on the 11 kinds an offer stores, and the kind\'s own check still runs', () => {
+    const all = samples();
+    expect(new Set(all.map(([k]) => k))).toEqual(new Set(Object.keys(SHAPES)));
+    expect(SUGGESTED_KINDS).toHaveLength(11);
+    for (const [kind, value] of all) {
+      const check = SHAPES[kind as keyof typeof SHAPES], can = (SUGGESTED_KINDS as readonly string[]).includes(kind);
+      expect(check(value), kind).toBe(true);
+      expect(check({ ...value, suggested: true }), kind).toBe(can);
+      for (const bad of [false, null, 1, 'true', undefined, {}]) expect(check({ ...value, suggested: bad }), kind).toBe(false);
+      expect(check({ ...value, suggested: true, extra: 1 }), kind).toBe(false);
+    }
+  });
+  it('changes no key, and an export and import keep it', async () => {
+    for (const [kind, value] of samples().filter(([k]) => (SUGGESTED_KINDS as readonly string[]).includes(k))) {
+      expect(answerKey(kind as 'kept', { ...value, suggested: true } as never)).toBe(answerKey(kind as 'kept', value as never));
+      putAnswer(vault, kind as 'kept', { ...value, suggested: true } as never);
+    }
+    const text = exportVault(vault, NOW), target = await fresh();
+    doImport(target, text);
+    expect(exportVault(target, NOW)).toBe(text);
+    expect(readAnswers(target, SUGGESTED_KINDS).every((r) => (r.value as { suggested?: true }).suggested === true)).toBe(true);
+  });
+  it('a file with a wrong mark is refused as damaged, not as a newer version', () => {
+    putAnswer(vault, 'venues', { store: 'x', position: pt, suggested: true } as never); // as an older app sees a mark it does not know
+    const text = exportVault(vault, NOW);
+    expect(() => doImport(vault, text)).toThrow(/answer 1: its shape is wrong/);
   });
 });
 

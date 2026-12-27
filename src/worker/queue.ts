@@ -94,6 +94,19 @@ function contradictionOffers(about: NonNullable<Review['about']>, facts: readonl
   ];
 }
 
+/**
+ * STO-02, REV-07 (design 0064, 4.3): Keep, the only offer with kept facts, keeps the mark `suggested` of the answer stored now, not of the
+ * one the run read: an answer changed or undone since then lost its mark.
+ */
+function keepsMark(o: Offer, stored: readonly StoredRow[]): Offer {
+  const { suggested: _mark, ...value } = o.value as Record<string, unknown>;
+  if (value.keptFacts === undefined) return o;
+  const key = answerKey(o.kind, value as unknown as AnswerTypes[typeof o.kind]);
+  const now = stored.find((s) => s.kind === o.kind && s.key === key)?.value as Record<string, unknown> | undefined;
+  const same = now !== undefined && ['category', 'answer', 'vehicle'].every((k) => now[k] === value[k]);
+  return { ...o, value: same && now.suggested === true ? { ...value, suggested: true } : value };
+}
+
 /** SRC-06 (e), REV-05 (design 0039, 5.3): the offers of a clock item; the typed offset is the page's. */
 function clockOffers(c: ClockQuestion, timeZone: string): Offer[] {
   const put = (offsetMs: number | null, text: string): Offer => ({ label: text, kind: 'clock', value: { ...c.key, offsetMs } });
@@ -170,9 +183,10 @@ function showsText(s: FileShows | undefined): string {
 /** SEG-03, SEG-06, SEG-09 (design 0071): did you drive? A lost denial asks about the drives the results show now: "Yes" replaces it, "No" is their vehicle answer. */
 function droveOffers(r: Review): Offer[] {
   if (r.about?.kind === 'kept' && r.ask === 'lost') {
+    const { suggested: _mark, ...denial } = r.about.value as KeptAnswer & { suggested?: true }; // STO-02: "Yes" is a new answer, so it has no mark
     const [first, ...rest] = (r.named ?? [r.key]).map(({ start, end }) => ({ kind: 'tripVehicles' as const, value: { start, end, vehicle: 'other' as const } }));
     return [
-      { label: 'Yes, it was my car (replaces my old answer)', kind: 'kept', value: { ...r.about.value, drove: 'car' }, remove: [first!, ...rest].map((o) => ({ kind: o.kind, key: answerKey('tripVehicles', o.value) })) },
+      { label: 'Yes, it was my car (replaces my old answer)', kind: 'kept', value: { ...denial, drove: 'car' }, remove: [first!, ...rest].map((o) => ({ kind: o.kind, key: answerKey('tripVehicles', o.value) })) },
       { label: 'No, a taxi, another vehicle or on foot (no miles)', ...first!, ...(rest.length > 0 ? { also: rest } : {}) },
     ];
   }
@@ -440,6 +454,9 @@ export function buildQueue(input: QueueInput): QueueIndex {
     if (ONE_PER_KEY.has(r.rule) || r.ask === 'lost') { if (seen.has(once)) return; seen.add(once); }
     const covering = coveringYes(r);
     const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
+    if (r.rule === 'REV-07') answers.offers = answers.offers.map((o) => keepsMark(o, input.stored));
+    // A saved "Yes" has the denial's key; it is the item's `answered`, not the denial.
+    const lost = r.ask === 'lost' && about !== null ? input.stored.find((s) => s.kind === about.kind && s.key === about.key && (s.value as KeptAnswer).drove !== 'car') : undefined;
     const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input) : [];
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers the road check, and a stale answer's item, carry the button.
@@ -464,7 +481,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const asked = kept === '' || /[.?!]$/.test(r.question) ? r.question : `${r.question}.`;
     const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
-      ...answers, undo, answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
+      ...answers, undo, ...(lost === undefined ? {} : { lost: { kind: lost.kind, key: lost.key, value: lost.value, day: day?.key ?? null } }), answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
       place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, low, ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
       ...(r.odometer?.interval && !lowRatio(r.odometer.interval) && r.odometer.interval.ratio !== 0 ? { check: firstDrive(r.odometer.interval) } : {}) });
   };

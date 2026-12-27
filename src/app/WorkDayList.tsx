@@ -13,6 +13,7 @@ import { askedOnRow } from './itemText';
 import { pendingNote } from './pendingText';
 import { fuelLine } from './dayTexts';
 import { StopQuestion } from './StopQuestion';
+import { itemStored, suggestedWhy } from './suggestedText';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)',
@@ -139,6 +140,9 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
         const extra = [...new Set(rowItems.flatMap((q) => q.evidence.map((e) => `${e.rule}: ${e.note}`)).filter((t) => !known.has(t)))];
         // REV-05: the rule behind each question shown on the row, those answered on another row included.
         const asks = [...rowItems, ...it.reviews.filter((r) => !rowItems.some((q) => same(q, r)))].map(askedOnRow);
+        // D-86 (4): the saved answers the row shows, by its items or its own controls.
+        const followed = suggestedWhy([...rowItems.flatMap(itemStored), ...[detail.vehicleRows[seq]?.answer?.stored, detail.categoryRows[seq]?.answer?.stored].filter((a) => a !== undefined),
+          ...(detail.stopAnswerRows[seq]?.answers ?? []), ...(detail.undoRows[seq] ?? [])], timeZone, vehicles);
         return (
           <li key={seq} className={`row${color ? ` c-${color}` : ''}${isSel ? ' selected' : ''}${picked ? ' picked' : ''}`}>
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
@@ -230,7 +234,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             <details className="why">
               <summary>Why</summary>
               {fromOsm(rowItems) ? <OsmCredit /> : null}
-              <ul>{[...asks, ...why.map((e) => `${e.rule}: ${e.note}`), ...extra].map((t, k) => <li key={k}>{t}</li>)}</ul>
+              <ul>{[...asks, ...why.map((e) => `${e.rule}: ${e.note}`), ...extra, ...followed].map((t, k) => <li key={k}>{t}</li>)}</ul>
             </details>
           </li>
         );
