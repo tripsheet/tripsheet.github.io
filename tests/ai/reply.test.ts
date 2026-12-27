@@ -59,10 +59,12 @@ describe('AI-03 matching suggestions (design 0064, 5.2)', () => {
 
   it('unsure, an unknown offer, an unknown id and an answered question can not be accepted', () => {
     expect(matchReply([one(can07.id, 'unsure')], current)).toEqual([{ kind: 'unsure', id: can07.id, item: can07.item, reason: 'because' }]);
-    for (const a of ['a5', 'A1', '', '__proto__', 'constructor', 'Cancelled order (business)']) expect(matchReply([one(can07.id, a)], current)).toEqual([{ kind: 'refused', message: MSG_NO_OFFER }]);
+    for (const a of ['a5', 'A1', '', '__proto__', 'constructor', 'Cancelled order (business)']) expect(matchReply([one(can07.id, a)], current)).toMatchObject([{ kind: 'refused', message: MSG_NO_OFFER, id: can07.id }]);
     for (const id of ['__proto__', 'constructor', '', '2026-01-05.0000000000']) expect(matchReply([one(id)], current)).toEqual([{ kind: 'refused', message: MSG_GONE }]);
     const answered = current.map((q) => (q === can07 ? { ...q, item: { ...q.item, answered: { kind: 'gas' as const, key: 'k', value: {}, day: null } } } : q));
-    for (const a of ['a1', 'unsure']) expect(matchReply([one(can07.id, a)], answered)).toEqual([{ kind: 'refused', message: MSG_ANSWERED }]);
+    for (const a of ['a1', 'unsure']) expect(matchReply([one(can07.id, a)], answered)).toMatchObject([{ kind: 'refused', message: MSG_ANSWERED, id: can07.id, item: { rule: 'CAN-07' } }]);
+    // Accepted in the panel and applied since: the question is gone because it was answered.
+    expect(matchReply([one('2026-01-05.0000000000')], current, new Set(['2026-01-05.0000000000']))).toEqual([{ kind: 'refused', message: MSG_ANSWERED }]);
   });
 
   it('two answers for one question drop both, also for __proto__', () => {

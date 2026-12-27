@@ -5,14 +5,17 @@ import { categoryButton } from '../core/answer-words';
 import { CATEGORIES } from '../core/golden';
 import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueIndex, StoredAnswer } from '../worker/protocol';
-import { getQueue, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { getQueue, sendAnswers, watchSaves, watchStorage, type StorageState } from '../worker/client';
 import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { Confirm } from './Confirm';
-import { acceptText, askedBy, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, undoRequest } from './itemText';
+import { acceptText, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
-import { itemStored, suggestedCount, suggestedNote, suggestedWhy } from './suggestedText';
+import { ItemLinks, ItemWhy } from './ItemWhy';
+import { questionsSubject, useShowsSubject } from './subject';
+import { suggestedCount, suggestedNote } from './suggestedText';
+import { offerRequest, useWaiting, withoutHeld } from './suggestions';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
 import { DRIVE_CHOICES, ItemAnswers, ItemQuestion, describe, keptNote, words, type Value } from './ItemAnswers';
@@ -46,6 +49,8 @@ export function ReviewQueue() {
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 
+  useEffect(() => watchSaves(reload), [reload]); // a save here, or in the assistant's panel
+
   /** One request: the changes, saved at once and applied by a later run (STO-16). The list is read again whether it worked or not. */
   const run = (put: Offer[] | { kind: AnswerKind; value: unknown }[], remove: { kind: AnswerKind; key: string }[]): void => {
     if (!queue || busy) return;
@@ -54,17 +59,20 @@ export function ReviewQueue() {
     setApplied(false);
     sendAnswers(queue.computedAt, put.map((o) => ({ kind: o.kind, value: o.value })), remove)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => { setBusy(false); reload(); });
+      .finally(() => setBusy(false));
   };
 
-  const items = queue?.items ?? [];
+  // REV-06: where a suggestion of the assistant waits, nothing is approved in bulk.
+  const waiting = useWaiting();
+  const items = useMemo(() => withoutHeld(queue?.items ?? [], waiting), [queue, waiting]);
+  useShowsSubject(questionsSubject(dayFilter, ruleFilter)); // the assistant asks about the questions shown (design 0064)
   const shown = useMemo(() => items.filter((i) => (dayFilter === ALL || i.day === dayFilter) && (ruleFilter === ALL || i.rule === ruleFilter)), [items, dayFilter, ruleFilter]);
   // By content, not by place in the list: a place marked on a row (VEN-06) must outlive items leaving or joining above it. Equal items are numbered.
   const rowKeys = useMemo(() => {
     const seen = new Map<string, number>();
     return shown.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
   }, [shown]);
-  const approvable = shown.filter((i) => i.approve !== null && i.answered === null); // STO-16 (e): an item with an answer waiting is left out
+  const approvable = shown.flatMap((i) => (i.approve !== null && i.answered === null ? [i.approve] : [])); // STO-16 (e): an item with an answer waiting is left out
   // DIST-04 (D-110, design 0073): the drives shown that ask only because of too few points; the confirmation and the save use this same list.
   const low = shown.flatMap((i) => (i.low !== null && i.answered === null ? [i.low] : []));
   const lowValues = low.map((o) => o.value as Value);
@@ -101,7 +109,7 @@ export function ReviewQueue() {
               <option value={ALL}>All rules</option>
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable.map((i) => i.approve!), [])}>
+            <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable, [])}>
               {acceptText(approvable.length)}
             </button>
             {low.length > 0 && !keeping ? <button type="button" disabled={busy} onClick={() => setKeeping(true)}>{keepLowText(lowValues)}</button> : null}
@@ -112,16 +120,12 @@ export function ReviewQueue() {
             {shown.map((i, n) => (
               <li key={rowKeys[n]} className="row">
                 <p><ItemQuestion item={i} zone={zone} computedAt={queue.computedAt} /></p>
-                <details className="why" open>
-                  <summary>Why</summary>
-                  <ul><li>{askedBy(i)}</li>{i.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}{suggestedWhy(itemStored(i), zone, queue.vehicles).map((t) => <li key={t}>{t}</li>)}</ul>
-                </details>
-                <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o, ...(o.also ?? [])], o.remove ?? [])} onRemove={(u) => run(...undoRequest(u))}
+                <ItemWhy item={i} zone={zone} vehicles={queue.vehicles} open />
+                <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run(...offerRequest(o, queue.computedAt))} onRemove={(u) => run(...undoRequest(u))}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
                   {/* DIST-09, D-32: the "Check by road" button inside the trip's distance items (and "Check by road again" on a stale answer's). */}
                   {i.road !== null ? <RoadDistance computedAt={queue.computedAt} seq={i.road} asked waiting={i.answered !== null} again={i.rule === 'DIST-09'} busy={busy} onRoutes={() => {}} onChanged={(notice) => { if (notice !== null) setError(notice); reload(); }} /> : null}
-                  {i.place !== null && i.day !== null && i.seq !== null ? <a href={`#days/${encodeURIComponent(i.day)}/${i.seq}/place`}>Place {i.place} on the map</a> : null}
-                  {i.day !== null ? <a href={`#days/${encodeURIComponent(i.day)}${i.seq === null ? '' : `/${i.seq}`}`}>Open day</a> : null}
+                  <ItemLinks item={i} />
                 </ItemAnswers>
               </li>
             ))}

@@ -2,7 +2,7 @@
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
-import { answerMatches, answerTargets } from '../core/classify';
+import { replacedCategories, supersededVehicles } from '../core/replaced';
 import { DROVE_BUTTONS, DROVE_RULES, isDroveRule, itemOf, type DroveAnswer } from '../core/drove';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { datedRangeIn } from '../core/time';
@@ -12,7 +12,7 @@ import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, keptMatches, type KeptAnswer } from '../core/pipeline';
 import { asksDistance, lowDistance } from '../core/road';
-import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, holds, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
@@ -336,38 +336,6 @@ const noAnswerText = (rule: string): string => {
   return rule === 'SEG-13' || rule.startsWith('DIST-') ? DISTANCE_TEXT : 'No answer is defined for this question yet.';
 };
 
-/** CLS-13: the stored category answers that match no drive trip (the "lost" set). */
-function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): StoredRow[] {
-  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
-  const cats = stored.filter((s) => s.kind === 'categories');
-  const targets = answerTargets(cats.map((s) => s.value as { start: number; end: number }), drives);
-  return cats.filter((_, k) => targets[k]! < 0);
-}
-
-/**
- * CLS-13 (D-52, issue #447): the stored category answers the new ones replace: that of the new one's own trip, and each lost one it
- * overlaps, but not while the lost one still overlaps a drive to which no later answer applies: that drive's question is about it. An
- * answer that still matches another trip stays. An answer about a whole drive that is in parts now (`Stop.cancels`, issue #458) replaces
- * those of its parts, so none comes back with the split.
- */
-function replacedCategories(stored: readonly StoredRow[], items: readonly Item[], puts: readonly { start: number; end: number }[]): StoredRow[] {
-  type Range = { start: number; end: number };
-  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
-  const lost = new Set(lostAnswers(stored, items).map((s) => s.key));
-  const range = (s: StoredRow): Range => s.value as Range;
-  const over = (a: Range, b: Range): boolean => a.start < b.end && a.end > b.start;
-  const wholes = puts.filter((p) => items.some((it) => it.kind === 'stop' && it.cancels?.start === p.start && it.cancels.end === p.end));
-  const ofPart = (s: StoredRow): boolean => {
-    const d = wholes.length === 0 ? undefined : drives[answerTargets([range(s)], drives)[0]!];
-    return d !== undefined && wholes.some((p) => p.start <= d.start && d.end <= p.end);
-  };
-  const own = stored.filter((s) => puts.some((p) => over(range(s), p) && answerMatches(p, range(s))) || ofPart(s));
-  const left = stored.filter((s) => !own.includes(s)).reverse(); // save order; the new ones come after them
-  const latest = new Map<number, number>(); // by drive: the place of the latest answer that applies to it, as in the run
-  answerTargets([...left.map(range), ...puts], drives).forEach((d, k) => { if (d >= 0) latest.set(d, k); });
-  return [...own, ...left.filter((s, k) => lost.has(s.key) && puts.some((p) => over(range(s), p)) && !drives.some((d, i) => over(range(s), d) && (latest.get(i) ?? -1) < k))];
-}
-
 /** LOC-01 (issue #291): the stored home labels within 150 m of a home label, newest first: the same home, which an answer replaces. Homes farther away are other homes (D-38). */
 function sameHome(stored: readonly StoredRow[], home: PlaceLabel): StoredRow[] {
   return stored.filter((s) => {
@@ -648,17 +616,10 @@ export async function applyAnswer(
     const stored = new Set(rows.map((s) => s.key));
     const added = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)).filter((k) => !stored.has(k)));
     if (stored.size + added.size > MAX_TRIP_VEHICLE_ANSWERS) throw new Error('Too many vehicle answers are stored. Undo some first.');
-    // A new answer for one drive replaces the stored ones on it that hold no other trip (VEH-03 a), so an older one cannot come back when a
-    // later run moves or splits the drive (issue #434). One that also covers another trip stays for it, even while that trip is no drive.
     const moves = readItems(work).filter((it): it is Trip => it.kind === 'trip' && it.mode !== 'walk');
     for (const a of tripPuts) {
       if (keepsPlace(a, moves)) inPlace.add(a);
-      if (!moves.some((t) => t.start === a.start && t.end === a.end)) continue;
-      const own = answerKey('tripVehicles', a);
-      for (const s of rows) {
-        const v = s.value as TripVehicleAnswer;
-        if (s.key !== own && v.start < a.end && v.end > a.start && !moves.some((t) => (t.start !== a.start || t.end !== a.end) && holds(v, t))) superseded.push(s.key);
-      }
+      superseded.push(...supersededVehicles(rows, moves, a).map((r) => r.key));
     }
   }
   const gone = new Set([...remove.filter((r) => r.kind === 'tripVehicles').map((r) => r.key), ...superseded]);

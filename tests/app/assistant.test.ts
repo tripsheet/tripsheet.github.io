@@ -4,21 +4,30 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { packDay, packYear } from '../../src/ai/pack';
 import { copyText, QuestionText, ReplyText } from '../../src/app/Assistant';
-import { chooseSubject, type Choices } from '../../src/app/subject';
+import { ALL_QUESTIONS, chooseSubject, isAbout, questionsSubject, type Choices } from '../../src/app/subject';
 import { daysOf, MARK, queueOf, reportOf, VEHICLES } from '../helpers/assistantDay';
 
 const unescape = (s: string): string => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&amp;', '&');
 const reply = (text: string, suggestions: object[] = []): string => JSON.stringify({ format: 'tripsheet-answers', version: 1, text, suggestions });
 
 describe('chooseSubject: what the panel asks about at first', () => {
-  const choices: Choices = { days: ['day/2026-03-11', 'day/2026-03-10'], years: ['year/2026', 'year/2025'] };
+  const choices: Choices = { questions: [], days: ['day/2026-03-11', 'day/2026-03-10'], years: ['year/2026', 'year/2025'] };
   it('is what the page shows, else the newest day, or the newest year on the Report and the IRS log', () => {
     expect(chooseSubject('days', 'day/2026-03-10', null, choices)).toBe('day/2026-03-10');
     expect(chooseSubject('log', 'year/2025', null, choices)).toBe('year/2025');
     expect(chooseSubject('log', 'year/2019', null, choices)).toBe('year/2026');
     expect(chooseSubject('report', null, null, choices)).toBe('year/2026');
     for (const page of ['home', 'review', 'setup'] as const) expect(chooseSubject(page, null, null, choices)).toBe('day/2026-03-11');
-    expect(chooseSubject('home', null, null, { days: [], years: [] })).toBeNull();
+    expect(chooseSubject('home', null, null, { questions: [], days: [], years: [] })).toBeNull();
+  });
+  it('is the open questions on Review, Home and Vehicles and settings, the ones shown first', () => {
+    const shown = questionsSubject('2026-03-10', 'CLS-09'), open = { ...choices, questions: [shown, ALL_QUESTIONS] };
+    expect(chooseSubject('review', shown, null, open)).toBe(shown);
+    expect(chooseSubject('review', shown, null, { ...open, questions: [ALL_QUESTIONS] })).toBe(ALL_QUESTIONS); // none left with these filters
+    for (const page of ['home', 'setup'] as const) expect(chooseSubject(page, null, null, open)).toBe(ALL_QUESTIONS);
+    expect(chooseSubject('days', null, null, open)).toBe('day/2026-03-11');
+    expect(chooseSubject('report', null, null, open)).toBe('year/2026');
+    expect([isAbout(shown, { day: '2026-03-10', rule: 'CLS-09' }), isAbout(shown, { day: null, rule: 'CLS-09' }), isAbout(shown, { day: '2026-03-10', rule: 'SEG-12' }), isAbout(ALL_QUESTIONS, { day: null, rule: 'x' })]).toEqual([true, false, false, true]);
   });
   it('is the pick of the user, unless that day is gone', () => {
     expect(chooseSubject('days', 'day/2026-03-10', 'year/2025', choices)).toBe('year/2025');
@@ -78,7 +87,7 @@ describe('AI-05 the reply on screen', () => {
     expect(unescape(html)).toContain(words);
     expect(html).toContain('Written by the assistant, not by Tripsheet');
   });
-  it('shows no suggestion of a reply', () => {
+  it('leaves the suggestions of a reply to the checked list (AI-04)', () => {
     const html = show(reply('Fine.', [{ question: '2026-01-05.0123456789', answer: 'a1', reason: 'Because of the orders.' }]));
     expect(html).toContain('Fine.');
     expect(html).not.toContain('Because');

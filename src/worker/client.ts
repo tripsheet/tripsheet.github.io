@@ -153,9 +153,15 @@ export const getQueue = (): Promise<QueueIndex> => request({ type: 'queue' }).th
   if (!r.queue) throw new Error('No answer from storage.');
   return r.queue;
 });
+const savers = new Set<() => void>();
+/** AI-04: called after each `sendAnswers`, refused ones too, so every list on screen (a page and the assistant's panel) is read again. Returns the unsubscribe function. */
+export function watchSaves(l: () => void): () => void {
+  savers.add(l);
+  return () => { savers.delete(l); };
+}
 /** REV-05, REV-06, STO-16: store and remove answers in one transaction; nothing runs (the answers are pending). Refused when `computedAt` is old. */
 export const sendAnswers = (computedAt: number, put: { kind: AnswerKind; value: unknown }[], remove: { kind: AnswerKind; key: string }[]): Promise<StorageStatus> =>
-  request({ type: 'answer', computedAt, put, remove }).then((r) => r.status);
+  request({ type: 'answer', computedAt, put, remove }).then((r) => r.status).finally(() => savers.forEach((l) => l()));
 /** Design 0032: the vehicles and settings. */
 export const getSetup = (): Promise<SetupIndex> => request({ type: 'setup' }).then((r) => {
   if (!r.setup) throw new Error('No answer from storage.');

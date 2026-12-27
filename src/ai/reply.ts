@@ -60,14 +60,16 @@ export function readReply(paste: string): ReadReply {
 export type Matched =
   | { kind: 'suggestion'; id: string; item: QueueItem; offer: Offer; reason: string }
   | { kind: 'unsure'; id: string; item: QueueItem; reason: string }
-  | { kind: 'refused'; message: string };
+  /** `item`: the question, when it is open or answered now. */
+  | { kind: 'refused'; message: string; id?: string; item?: QueueItem };
 export const MSG_ANSWERED = 'You already answered this.';
 export const MSG_GONE = 'This question changed or is gone. Make a new question text.';
 export const MSG_NO_OFFER = 'The assistant named an answer the app does not offer.';
 export const MSG_TWICE = 'The assistant gave more than one answer to the same question.';
 
-/** AI-03: each suggestion against the questions as they are now (`askedQuestions` of the lists just read); run again each time they reload. */
-export function matchReply(suggestions: readonly ReplySuggestion[], current: readonly AskedQuestion[]): Matched[] {
+/** AI-03: each suggestion against the questions as they are now (`askedQuestions` of the lists just read); run again each time they reload.
+ * `answered`: the questions seen answered before; one that is gone since then was answered, not changed. */
+export function matchReply(suggestions: readonly ReplySuggestion[], current: readonly AskedQuestion[], answered: ReadonlySet<string> = new Set()): Matched[] {
   const out: Matched[] = [];
   suggestions.forEach((s, i) => {
     if (suggestions.some((x, k) => k !== i && x.question === s.question)) {
@@ -76,10 +78,10 @@ export function matchReply(suggestions: readonly ReplySuggestion[], current: rea
     }
     const q = current.find((x) => x.id === s.question);
     const offer = q?.answers.find((a) => a.key === s.answer)?.offer;
-    out.push(q === undefined ? { kind: 'refused', message: MSG_GONE }
-      : q.item.answered !== null ? { kind: 'refused', message: MSG_ANSWERED }
+    out.push(q === undefined ? { kind: 'refused', message: answered.has(s.question) ? MSG_ANSWERED : MSG_GONE }
+      : q.item.answered !== null ? { kind: 'refused', message: MSG_ANSWERED, id: q.id, item: q.item }
         : s.answer === 'unsure' ? { kind: 'unsure', id: q.id, item: q.item, reason: s.reason }
-          : offer === undefined ? { kind: 'refused', message: MSG_NO_OFFER }
+          : offer === undefined ? { kind: 'refused', message: MSG_NO_OFFER, id: q.id, item: q.item }
             : { kind: 'suggestion', id: q.id, item: q.item, offer, reason: s.reason });
   });
   return out;

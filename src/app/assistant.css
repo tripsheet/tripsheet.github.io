@@ -1,6 +1,7 @@
 /* The assistant's bubble and panel (design 0064, 5.3, "On a phone"). */
 .bubble { position: fixed; z-index: 2; right: calc(1rem + env(safe-area-inset-right, 0px)); bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; background: #1565c0; color: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 40%); cursor: pointer; }
+.bubble .count { position: absolute; top: -4px; right: -4px; min-width: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 10px; background: #6a1b9a; color: #fff; font: 700 12px/20px system-ui, sans-serif; }
 /* Room at the end of every page, so any button can scroll clear of the bubble. */
 .withbubble { padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
 /* Out of the way of the keyboard, and of Save while a store is placed on the map (VEN-07). */
@@ -17,7 +18,7 @@ body:has(textarea:focus, input:not([type='checkbox'], [type='radio'], [type='but
 .assistant select, .assistant textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 0.25rem; font: inherit; font-size: 16px; }
 .assistant select { min-height: 44px; }
 .assistant textarea { padding: 0.5rem; }
-.assistant .pair { display: flex; gap: 0.5rem; }
+.assistant .pair { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .assistant .open { display: inline-block; min-height: 44px; line-height: 44px; }
 .assistant .note { font-size: 0.875rem; color: #444; overflow-wrap: anywhere; }
 .assistant ul { padding-left: 1.25rem; }
@@ -26,6 +27,13 @@ body:has(textarea:focus, input:not([type='checkbox'], [type='radio'], [type='but
 .assistant .answer { border-left: 3px solid #6a1b9a; background: #f7f1fb; padding: 0.5rem 0.75rem; }
 .assistant .answer h3 { margin: 0; }
 .assistant .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant .suggestions { list-style: none; padding: 0; }
+.assistant .suggestions > li { border-top: 1px solid #ccc; padding: 0.5rem 0; overflow-wrap: anywhere; }
+.assistant .suggestions a { display: inline-block; min-height: 44px; line-height: 44px; }
+.assistant .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.assistant .places { list-style: none; padding: 0; margin: 0 0 0.5rem; }
+.assistant .places button { width: 100%; text-align: left; margin: 0 0 0.25rem; padding: 0.4rem 0.75rem; overflow-wrap: anywhere; }
+.assistant details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 @media (min-width: 768px) {
   .assistant { left: auto; width: 28rem; border-left: 1px solid #ccc; }
 }

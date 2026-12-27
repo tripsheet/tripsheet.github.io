@@ -2,16 +2,18 @@
 // "Which car was this?" on drive trips (design 0038); every review item's answers and the category answer on its row (design 0045; REV-05, CLS-13).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MSG_CHANGED, type Offer, type Opened, type QueueIndex, type QueueItem, type StoredAnswer, type Totals, type WorkDayDetail, type WorkDayIndex } from '../worker/protocol';
-import { applyNow, getQueue, getWorkDay, getWorkDays, sendAnswers, watchStorage, type StorageState } from '../worker/client';
+import { applyNow, getQueue, getWorkDay, getWorkDays, sendAnswers, watchSaves, watchStorage, type StorageState } from '../worker/client';
 import { ApplyBar } from './ApplyBar';
 import { dayAfterChange, CHANGED_NOTICE, refreshDay } from './dayChange';
 import { dayHash } from './dayHash';
 import { pendingNote } from './pendingText';
-import { itemStored, suggestedNote, suggestedWhy } from './suggestedText';
+import { suggestedNote } from './suggestedText';
+import { offerRequest, useWaiting, withoutHeld } from './suggestions';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
-import { askedBy, undoRequest } from './itemText';
+import { undoRequest } from './itemText';
 import { ItemAnswers, ItemQuestion } from './ItemAnswers';
+import { ItemWhy } from './ItemWhy';
 import { nextOpen } from './nextReview';
 import { useShowsSubject } from './subject';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
@@ -108,6 +110,8 @@ export function WorkDays() {
   }, []);
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 
+  useEffect(() => watchSaves(reload), [reload]); // a save here, or in the assistant's panel
+
   const days = index?.days ?? [];
   const at = Math.max(0, days.findIndex((d) => d.key === hashKey));
   const day = days[at];
@@ -169,11 +173,12 @@ export function WorkDays() {
         const msg = e instanceof Error ? e.message : String(e);
         setNotice(msg === MSG_CHANGED ? 'The data changed; try again' : msg);
       })
-      .finally(() => { setBusy(false); reload(); });
+      .finally(() => setBusy(false));
   };
   /** REV-05 (design 0045): answers show only while the queue and the day come from one computation. */
   const live = detail !== null && queue !== null && queue.computedAt === detail.computedAt;
-  const dayItems: QueueItem[] | null = live ? queue.items.filter((i) => i.day === detail.key) : null;
+  const waiting = useWaiting();
+  const dayItems: QueueItem[] | null = live ? [...withoutHeld(queue.items.filter((i) => i.day === detail.key), waiting)] : null;
   const dayKeys = days.map((d) => d.key);
   // STO-16 (e): an item with an answer waiting for a run is not open.
   const open = queue === null ? [] : queue.items.filter((i) => i.answered === null && i.day !== null && dayKeys.includes(i.day));
@@ -188,7 +193,7 @@ export function WorkDays() {
     window.location.hash = hash;
     setHashKey(nextRow.day); setSelected(nextRow.seq); // the target may equal the current hash, which fires no hashchange
   };
-  const sendOffer = (o: Offer): void => send([{ kind: o.kind, value: o.value }, ...(o.also ?? [])], o.remove ?? []);
+  const sendOffer = (o: Offer): void => { if (detail) send(...offerRequest(o, detail.computedAt)); };
   const sendClock = (q: QueueItem, offsetMs: number): void => send([{ kind: 'clock', value: { ...q.clock!.key, offsetMs } }], []);
   const go = (key: string): void => { window.location.hash = `#days/${encodeURIComponent(key)}`; };
   const week = index && day ? index.weeks.find((w) => w.keys.includes(day.key)) : undefined;
@@ -273,7 +278,7 @@ export function WorkDays() {
                       {dayItems.filter((q) => q.seq === null).map((q, i) => (
                         <li key={i}>
                           <p><ItemQuestion item={q} zone={index.timeZone} computedAt={detail.computedAt} /></p>
-                          <details className="why"><summary>Why</summary><ul><li>{askedBy(q)}</li>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}{suggestedWhy(itemStored(q), index.timeZone, queue?.vehicles ?? []).map((t) => <li key={t}>{t}</li>)}</ul></details>
+                          <ItemWhy item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} />
                           <ItemAnswers item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} busy={busy} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} onClock={(ms) => sendClock(q, ms)} />
                         </li>
                       ))}
