@@ -319,7 +319,7 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     expect(asked(items)).toEqual(['CAN-02']);
     expect(drives(items).flatMap((t) => t.reviews)).toEqual([]);
     expect(s.reviews[0]!.question).toBe('What was this stop? You stopped for 42 min during a dash, and your DoorDash data has no order here. The app knows no store near it. Until you answer, the drives around it stay as they are.');
-    expect(run(foot({ venues: [{ store: 'Taco', at: [3000, 500] }] })).items.flatMap((i) => i.reviews)[0]!.question).toContain('during a dash near Taco, and');
+    expect(run(foot({ venues: [{ store: 'Taco', at: [3000, 500] }] })).items.flatMap((i) => (i.kind === 'stop' ? i.reviews : []))[0]!.question).toContain('during a dash near Taco, and');
   });
 
   it('"Waiting", "Cancelled order" and "Refueling" close the item and change no category or distance', () => {
@@ -402,7 +402,7 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     expect(outside(open)[0]!.ifPersonal!.drives).toBe(2);
     for (const kept of [[PARK], [WALKED], [PARK, WALKED], [{ ...PARK, waiting: true as const }, WALKED]]) {
       const { items } = run(parked({ kept }));
-      expect(items.flatMap((i) => i.reviews)).toEqual([]);
+      expect(asked(items)).toEqual([]);
       expect(cats(items)).toEqual(['delivery', 'personal', 'personal', 'delivery']);
       if (kept.length === 2) expect(outside(items)[0]!.undoes).toBe('waiting' in kept[0]! ? 'split' : undefined); // P's own split would hold the drives
       expect(meters(items)).toBe(meters(open));

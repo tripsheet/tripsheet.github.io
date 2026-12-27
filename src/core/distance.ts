@@ -127,7 +127,7 @@ export const unsure = (reason: string, meters: number | null): string =>
 /** SEG-13 d, DIST-06: why the length of the car's own move across a silence is doubted. */
 export const SILENCE_REASON = 'the dashcam recorded nothing while the car moved, so the route is unknown';
 /** DIST-06: why the length of a route-unknown drive is doubted. */
-const unknownReason = (d: Distance): string => (d.source === 'line' ? 'its route is unknown, so the distance is a straight line between the stops'
+const unknownReason = (d: Distance, way = false): string => (d.source === 'line' ? `its route is unknown, so the distance is a straight line ${way ? 'from where the car was left to where the next drive starts' : 'between the stops'}`
   : d.source === 'activity' ? "the app does not know exactly when or where it began or ended, so the distance is a share of Google's distance for a longer movement"
   : 'part of its route is unknown, and that part is measured through Timeline points or along straight lines');
 
@@ -143,7 +143,7 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
   if (t.guessed?.length || t.estimated) {
     const asked = (r: Review): boolean => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-');
-    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push({ rule: 'DIST-06', question: unsure(unknownReason(distance), distance.value), key: { start: t.start, end: t.end } });
+    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push({ rule: 'DIST-06', question: unsure(unknownReason(distance, t.way !== undefined), distance.value), key: { start: t.start, end: t.end } });
   }
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
 }
@@ -209,7 +209,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   // where that one ended, so its carried meters are not part of this path too.
   // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
   const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
-  const A = t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value, B = t.cut?.end ? own.at(-1) ?? t.to : to.position.value;
+  // SEG-18: the missing way of the car runs between its own places, not the stops of the walk that carried the question.
+  const A = t.way?.from ?? (t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value), B = t.way?.to ?? (t.cut?.end ? own.at(-1) ?? t.to : to.position.value);
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = []; // `question` holds the reason alone until the distance is final (`unsure`, at the end)
@@ -263,7 +264,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // activities (D-37 Q1 joined a drive to lost movement or a SEG-13 d piece) is measured piece by piece.
     routeUnknown = true;
     const note = t.activities.length === 0
-      ? `route unknown; the straight line between the stops, ${distanceText(line)}`
+      ? `route unknown; the straight line ${t.way ? 'of the missing way of the car (SEG-18)' : 'between the stops'}, ${distanceText(line)}`
       : '';
     d = t.activities.length === 0
       ? { value: line, source: 'line', confidence: REVIEW_CONFIDENCE, evidence: [ev('DIST-06', note)] }
@@ -271,7 +272,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
     // A drive waiting for its SEG-12 answer asks that first: it may be no drive of the car (issue #383).
     if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06' || (t.awaiting === 'SEG-12' && r.rule === 'SEG-12'))) {
-      reviews.push({ rule: 'DIST-06', question: unknownReason(d), key });
+      reviews.push({ rule: 'DIST-06', question: unknownReason(d, t.way !== undefined), key });
     }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
@@ -292,7 +293,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   // SEG-05: absorbed drives carry their meters into this one.
   if (t.carryInMeters > 0) { d.value += t.carryInMeters; d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added`)); }
   const stopLine = haversineMeters(from.position.value, B);
-  if (from.leave && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
+  if (from.leave && !t.way && d.value < stopLine) { d.value = stopLine; d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`)); }
   // DIST-08: under 2 mph the distance is probably understated, unless a dense track measured the slow
   // movement (D-40), and never as a second item on a route-unknown trip (DIST-06).
   if (durMs > 0 && d.value / (durMs / SECOND_MS) < SLOW_MPS && !routeUnknown) {

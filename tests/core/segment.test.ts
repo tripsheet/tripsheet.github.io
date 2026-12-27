@@ -1802,18 +1802,18 @@ describe('rule details', () => {
     expect(km('the car drives to a visit, then only a gap drive and a walk').slice(1)).toEqual([3000, 300]);
   });
 
-  it('SEG-13 d: a walk between two Google drives that hides a move of the car asks, without miles (issue #340)', () => {
+  it('SEG-18: a walk between two Google drives of a silence that hides a move of the car asks, without miles (issue #340)', () => {
     const seen = (name: string) => trips(run('SEG-13-moved-walk', `${name} (issue #340)`)).map((t): [string | number, string[]] => [t.mode === 'drive' ? Math.round(t.distance!.value) : t.mode, t.reviews.map((r) => r.rule)]);
     expect(seen('3 km, a walk of 500 m between two drives')).toEqual([[1500, []], ['walk', ['SEG-03']], [1000, []]]);
-    // Each walk asks about its own part of the way.
-    expect(seen('3 km, two walks between two drives')).toEqual([[1200, []], ['walk', ['SEG-03']], ['walk', ['SEG-03']], [800, []]]);
-    // A detour on foot: the longest walk asks.
+    // One question about the whole way.
+    expect(seen('3 km, two walks between two drives')).toEqual([[1200, []], ['walk', ['SEG-03']], ['walk', []], [800, []]]);
+    // A detour on foot: one walk asks.
     expect(seen('3 km, a detour on foot between two drives')).toEqual([[1500, []], ['walk', ['SEG-03']], ['walk', []], [1100, []]]);
     // The second drive began where the first one ended, or at most 150 m away.
     expect(seen('3 km, a walk there and back between two drives').flatMap(([, r]) => r)).toEqual([]);
     expect(seen('3 km, a walk of 140 m between two drives').flatMap(([, r]) => r)).toEqual([]);
-    // SEG-09 asks about a movement without a type, also with no order event near.
-    expect(seen('3 km, a movement without a type between two drives')).toEqual([[1500, []], ['other', ['SEG-09']], [1000, []]]);
+    // A movement without a type asks the same.
+    expect(seen('3 km, a movement without a type between two drives')).toEqual([[1500, []], ['other', ['SEG-03']], [1000, []]]);
     // A drive that joined a dashcam run is the car's too, on either side.
     expect(seen('a drive that joined the run before, then a walk and a drive')[1]).toEqual(['walk', ['SEG-03']]);
     expect(seen('a drive, a walk, then a drive that joins the run after')[1]).toEqual(['walk', ['SEG-03']]);

@@ -1,0 +1,133 @@
+// SEG-18 (design 0074): the next drive starts where the last one ended. Synthetic days only; times in minutes, places in meters east.
+import { describe, expect, it } from 'vitest';
+import type { DroveAnswer } from '../../src/core/drove';
+import { applyRoadAnswers, roadAnswer, roadPlan } from '../../src/core/road';
+import { buildTimeline, checkTimeline, type Item, type Review, type Stop, type Trip } from '../../src/core/segment';
+import type { PipelineResult } from '../../src/core/pipeline';
+import { buildTracks } from '../../src/worker/days';
+import { expandDay, type DayScenario } from '../helpers/dayScenario';
+
+type Google = NonNullable<DayScenario['google']>[number];
+const visit = (s: number, e: number, x: number): Google => ({ visit: [s, e], at: [x, 0] });
+const move = (kind: 'drive' | 'walk' | 'other' | 'nomode', s: number, e: number, a: number, b: number): Google => ({ [kind]: [s, e], from: [a, 0], to: [b, 0] });
+const build = (sc: DayScenario, drove: DroveAnswer[] = []): Item[] => {
+  const input = expandDay(sc), { items } = buildTimeline({ ...input, answers: { ...input.answers, drove } });
+  expect(checkTimeline(items)).toEqual([]);
+  return items;
+};
+const trips = (items: readonly Item[]): Trip[] => items.filter((i): i is Trip => i.kind === 'trip');
+const open = (items: readonly Item[]): Review[] => trips(items).flatMap((t) => t.reviews).filter((r) => ['SEG-03', 'SEG-06', 'SEG-09'].includes(r.rule));
+const asks = (items: readonly Item[]): Review[] => open(items).filter((r) => r.question.startsWith('Your drive that ended'));
+const answer = (r: Review, drove: DroveAnswer['drove']): DroveAnswer => ({ rule: 'SEG-03', start: r.key.start, end: r.key.end, position: r.key.position!, drove });
+const miles = (items: readonly Item[]): number => trips(items).reduce((n, t) => n + (t.mode === 'drive' ? t.distance!.value : 0), 0);
+/** What each answer to the one question adds, in meters. */
+const adds = (sc: DayScenario, drove: DroveAnswer['drove']): number => {
+  const items = build(sc), r = asks(items);
+  expect(r).toHaveLength(1);
+  const now = build(sc, [answer(r[0]!, drove)]);
+  expect(asks(now)).toEqual([]);
+  return Math.round(miles(now) - miles(items));
+};
+
+/** A drive to 3000, `between` from minute 20 to 60, then a drive from `x` to 8000. */
+const day = (x: number, between: Google[], more: Partial<DayScenario> = {}): DayScenario =>
+  ({ google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), ...between, move('drive', 60, 70, x, 8000), visit(70, 90, 8000)], ...more });
+const walked = day(4000, [visit(20, 30, 3000), move('walk', 30, 45, 3000, 4000), visit(45, 60, 4000)]);
+const detour = day(3200, [visit(20, 25, 3000), move('walk', 25, 40, 3000, 5000), visit(40, 42, 5000), move('walk', 42, 56, 5000, 3200), visit(56, 60, 3200)]);
+
+describe('SEG-18: follow the car', () => {
+  it('a walk of 1 km between two drives asks once, without miles; "Yes" adds the way and asks about its distance', () => {
+    const items = build(walked), r = asks(items)[0]!;
+    expect(trips(items).map((t) => [t.mode, t.reviews.map((x) => x.rule)])).toEqual([['drive', []], ['walk', ['SEG-03']], ['drive', []]]);
+    expect(trips(items)[1]).toMatchObject({ confidence: 0.5, distance: null });
+    expect(trips(items)[1]!.evidence.map((e) => e.rule)).toContain('SEG-18');
+    expect(r.question).toMatch(/^Your drive that ended at \d\d:\d\d left the car 0\.62 mi from where your next drive starts at \d\d:\d\d, and the app knows no drive of your car in between\. Did you drive it there\? "Yes" adds 0\.62 mi, the other answers add nothing\.$/);
+    const yes = trips(build(walked, [answer(r, 'car')]))[1]!;
+    expect(yes).toMatchObject({ mode: 'drive', route: 'DIST-06' });
+    expect(yes.reviews.map((x) => x.rule)).toEqual(['DIST-06']);
+    expect(yes.reviews[0]!.question).toContain('a straight line from where the car was left to where the next drive starts');
+    expect([adds(walked, 'car'), adds(walked, 'other'), adds(walked, 'none')]).toEqual([1000, 0, 0]);
+  });
+
+  it('a detour of 2 km with 200 m missing: "Yes" adds 200 m, and the road check routes those 200 m, not the walk', () => {
+    expect(adds(detour, 'car')).toBe(200);
+    // Points along the walk are not the car's.
+    const sc: DayScenario = { ...detour, points: [[28, 3500, 0], [34, 4300, 0], [47, 4400, 0]] };
+    const items = build(sc, [answer(asks(build(sc))[0]!, 'car')]);
+    const i = items.findIndex((t) => t.kind === 'trip' && t.way !== undefined);
+    const { facts, periods } = expandDay(sc);
+    const plan = roadPlan(items[i]!, items[i - 1], items[i + 1], facts, periods)!;
+    expect(plan.pieces.map((p) => p.points)).toEqual([0]);
+    expect(Math.round(plan.line)).toBe(200);
+    // The map draws the missing way, not the walk.
+    const [piece] = buildTracks({ items, facts, dashcam: { periods } } as unknown as PipelineResult).get(i)!;
+    expect(piece).toMatchObject({ source: 'line' });
+    expect(piece!.points).toHaveLength(2);
+    const accepted = roadAnswer(plan, { ok: true, meters: 260, confidence: 1, sent: 2, ignored: 0, empty: 1, routes: [] }, 'k', 0);
+    const after = applyRoadAnswers(items, [accepted], facts, periods);
+    expect(after.reviews).toEqual([]);
+    expect(after.items[i]).toMatchObject({ distance: { value: 260, source: 'road' }, reviews: [] });
+  });
+
+  it('several walks: one question, and "Yes" adds the whole way once', () => {
+    const back = day(3900, [visit(20, 24, 3000), move('walk', 24, 32, 3000, 3900), visit(32, 36, 3900), move('walk', 36, 44, 3900, 3000), visit(44, 48, 3000), move('walk', 48, 56, 3000, 3900), visit(56, 60, 3900)]);
+    expect(trips(build(back)).map((t) => t.reviews.length)).toEqual([0, 1, 0, 0, 0]);
+    expect(adds(back, 'car')).toBe(900);
+    const row = day(4400, [visit(20, 30, 3000), move('walk', 30, 38, 3000, 3600), visit(38, 45, 3600), move('walk', 45, 55, 3600, 4400), visit(55, 60, 4400)]);
+    expect(adds(row, 'car')).toBe(1400);
+  });
+
+  it('a taxi between: silent alone; beside a walk "Yes" adds only the walk\'s part', () => {
+    const drives = [{ start: 45, end: 55, answer: 'taxi' as const }];
+    expect(asks(build(day(5000, [visit(20, 45, 3000), move('drive', 45, 55, 3000, 5000), visit(55, 60, 5000)], { drives })))).toEqual([]);
+    const both = day(5000, [visit(20, 30, 3000), move('walk', 30, 38, 3000, 3600), visit(38, 45, 3600), move('drive', 45, 55, 3600, 5000), visit(55, 60, 5000)], { drives });
+    expect(asks(build(both))[0]!.question).toMatch(/1\.24 mi from .*"Yes" adds 0\.37 mi/);
+    expect(adds(both, 'car')).toBe(600);
+  });
+
+  it('"Yes" never adds more than the missing way, nor a short drive that SEG-05 counts already', () => {
+    // A detour of 2 km beside a gap that was answered: 600 m are missing.
+    const beside: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 25, 3000), move('walk', 25, 50, 3000, 5000), visit(50, 55, 5000), visit(60, 65, 5200),
+      move('walk', 65, 85, 5200, 3600), visit(85, 90, 3600), move('drive', 90, 100, 3600, 8000), visit(100, 120, 8000)] };
+    const gap = answer(open(build(beside)).find((r) => !r.question.startsWith('Your drive that ended'))!, 'other');
+    const was = build(beside, [gap]);
+    expect(Math.round(miles(build(beside, [gap, answer(asks(was)[0]!, 'car')])) - miles(was))).toBe(600);
+    // The absorbed 400 m between two walks are in the next drive.
+    const short: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 30, 3000), move('walk', 30, 40, 3000, 3600), visit(40, 45, 3600), move('drive', 45, 47, 3600, 4000),
+      visit(47, 55, 4000), move('walk', 55, 65, 4000, 4600), visit(65, 70, 4600), move('drive', 70, 80, 4600, 8000), visit(80, 90, 8000)] };
+    expect(adds(short, 'car')).toBeLessThanOrEqual(1200);
+  });
+
+  it('silent when the car is where the drive starts, or 140 m from it, and with a gap that already asks', () => {
+    expect(open(build(day(3000, [visit(20, 24, 3000), move('walk', 24, 32, 3000, 3900), visit(32, 40, 3900), move('walk', 40, 48, 3900, 3000), visit(48, 60, 3000)])))).toEqual([]);
+    expect(open(build(day(3140, [visit(20, 30, 3000), move('walk', 30, 37, 3000, 3140), visit(37, 60, 3140)])))).toEqual([]);
+    expect(asks(build(day(4000, [visit(20, 30, 3000), visit(45, 60, 4000)])))).toEqual([]);
+  });
+
+  it('an order event inside the walk: one question about the whole way', () => {
+    const sc = day(5000, [visit(20, 30, 3000), move('walk', 30, 50, 3000, 5000), visit(50, 60, 5000)], { orders: [{ pickup: 5, delivery: 40 }] });
+    expect(trips(build(sc)).filter((t) => t.mode === 'walk')).toHaveLength(2);
+    expect(adds(sc, 'car')).toBe(2000);
+  });
+
+  it('names home when the car was left there', () => {
+    const items = build({ ...walked, places: [{ kind: 'home', id: 'home', at: [3000, 0] }] });
+    expect(asks(items)[0]!.question).toMatch(/^Your drive that ended at home at \d\d:\d\d left/);
+  });
+
+  it('issues #466 and #467: one question names the way that was silent', () => {
+    const car = (meters: number, silent: number, before: number, after: number): DayScenario['car'] => [{ stand: before }, { off: silent, east: meters }, { stand: after }];
+    const typed: DayScenario = { car: car(3000, 40, 30, 20), google: [move('drive', 32, 38, 0, 1000), move('other', 38, 46, 1000, 1900), move('nomode', 46, 50, 1900, 2000), move('drive', 50, 60, 2000, 3000)] };
+    expect(open(build(typed))).toHaveLength(1);
+    expect(adds(typed, 'car')).toBe(1000);
+    const gap: DayScenario = { car: car(4767, 41, 10, 15), google: [move('drive', 15, 20, 0, 2516), visit(22, 39, 2516), move('walk', 39, 47, 2516, 3390), visit(47, 50, 3390)] };
+    expect(adds(gap, 'car')).toBe(874);
+    // The camera saw the car move, so "I did not go anywhere" is refused, and the question says why.
+    expect(open(build(typed, [answer(asks(build(typed))[0]!, 'none')])).map((r) => r.question)).toEqual([expect.stringMatching(/Your car moved 1\.86 mi between .+ while the camera was off\. Did you drive it there\?.+You said that you did not go anywhere\.$/)]);
+  });
+
+  it('a stop beside the question keeps its own place', () => {
+    const at = (items: readonly Item[]): number[] => items.filter((i): i is Stop => i.kind === 'stop').map((s) => s.position.value.lng);
+    expect(at(build(detour, [answer(asks(build(detour))[0]!, 'car')]))).toEqual(at(build(detour)));
+  });
+});
