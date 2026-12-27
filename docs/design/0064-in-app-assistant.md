@@ -72,6 +72,8 @@ A **row** is one stop or trip:
   their time. A pickup has its store name.
 - Trip: date, start and end, mode, miles to 0.1, category, in review or not, and with two or more vehicles its vehicle
   as "Vehicle A".
+- An offer point (EVT-08 c) is no row: the user made no stop there. The drives it split keep their own times, so the
+  time of the offer can still be read from them.
 
 **Never sent as a field:** coordinates, not even rounded; raw track points; addresses, cities and neighborhoods;
 position of home; order ids; file names; vehicle names; names of homes and of the user's own places; odometer readings
@@ -89,13 +91,19 @@ Store names are sent as DoorDash wrote them, and they often hold a city, street 
 
 **Neutral names, by construction.** Nothing is searched and replaced inside a string:
 
+- Distances in the app's own words are rounded to 0.1 mile. The straight line between a drive's ends (CLS-03, CAN-04 with no
+  store near) is left out: from home to a few named stores it would place home far better than "roughly" (Q3).
 - An answer that names a vehicle or file (`tripVehicles`, `stretches`) is written from the id in its value, never from
   its label: "Vehicle A", "File 1", "No car", "Another vehicle". A clock answer is "Use the proposed offset" or "Keep
   the computed offsets". All other labels are the app's fixed words and go as they are.
-- For VEH-03, VEH-04, VEH-09, REV-07, SRC-06, SRC-07 and LOC-01 the question is one of the assistant's own fixed texts,
+- For SEG-03, SEG-08, LOC-04, LOC-07, VEH-03, VEH-04, VEH-09, REV-07, SRC-06, SRC-07 and LOC-01 the question is one of the assistant's own fixed texts,
   one for each case the rule can ask, so a later wording in src/core cannot leak a name. The cases: VEH-03 several in
-  use, or a deleted vehicle; VEH-04 one date, or before or after all periods; VEH-09 too few or too many miles; REV-07
-  category, gap or vehicle; SRC-06 no winner, dropped fixes or overlap. The other rules send the app's question.
+  use, or a deleted vehicle; VEH-04 one date, or before or after all periods; VEH-09 too few, no or too many miles; REV-07
+  category, taxi, own car, an answer that covers less than half of a recorded drive, or vehicle; SRC-06 no winner,
+  dropped fixes or overlap; SEG-03 a movement to explain (also after
+  "I did not go anywhere" where the car moved), a "yes" that leaves no time for a drive, or an old "no" that newer data
+  contradicts. The other rules
+  send the app's question.
 - An id with no neutral name (a deleted vehicle, a missing file) is written "a deleted vehicle" or "a missing file",
   never as the id.
 - Letters and numbers follow the sorted internal ids: a content hash for a file, and for a vehicle random when the app
@@ -111,29 +119,34 @@ Store names are sent as DoorDash wrote them, and they often hold a city, street 
 
 | Rules | Answers | Sent beyond dates, times and rows | Note |
 | --- | --- | --- | --- |
-| CLS-03, 06, 07, 09, 12, CAN-04, REV-02, FLX-03 | all categories | store names in the question | Best fit |
+| CLS-03, 06, 07, 09, 12, CAN-04, REV-02, FLX-03 | all categories, the likely ones first | store names in the question | Best fit |
 | CLS-13 on a drive | all categories | the user's old category | Replaces the lost answer (5.3) |
-| CAN-07 | four | stores near, with distance | Best fit |
-| LOC-04; CAN-01, CAN-02 at a possible station | station or not; station or leave | store names in the question | The station's name and distance are evidence, so not sent |
-| CAN-01, CAN-02, CAN-05, EVT-02, 06, 07, SEG-08, SRC-06 overlap | one: Leave as computed | store names in the question | |
-| SEG-07 | leave, or no stop here | - | |
-| FLX-02 | yes or no | - | |
-| SEG-12 | own car, taxi, other | - | Often "unsure": only the user knows |
-| REV-07 on a category, gap or vehicle answer | keep, or the others | the user's answer | |
+| CAN-01, CAN-02, CAN-05, CAN-07 | four | stores near, with distance; store names in the question | Best fit |
+| LOC-04 | refueled or not | - | The station's name and distance are not sent |
+| LOC-07 | add the stop or not | - | The payment is not sent, only its time as the question's time |
+| EVT-02, 06, 07, SEG-05, SRC-06 overlap | one: OK | - | Statements (D-107 (4)) |
+| SEG-03 (SEG-18 too), SEG-06, SEG-09 | my car, not my car, went nowhere | the user's old answer where newer data contradicts it | SEG-03's own question can name the user's places |
+| SEG-07, SEG-08 | keep the stop, or one drive | - | SEG-08's own question can name the user's places |
+| FLX-02 | yes or no; three with a block marked there | the marked block's times | |
+| SEG-12 | own car, taxi, other | the user's answers about drives at the same time | Often "unsure": only the user knows |
+| REV-07 on a category, drive or vehicle answer | keep, or the others | the user's answer | |
 | VEH-03 | each vehicle in use (all of them when the answer named a deleted one), no car, other | Vehicle A, B | Neighbors' vehicles may help |
 | VEH-04, one date | each vehicle, no car, other | Vehicle A, B | |
-| VEH-04, before or after all periods | one: Mark all as no car | first and last date, no rows | |
+| VEH-04, before or after all periods | one: no car | first and last date, no rows | |
 | VEH-09 | explained; below 0.75 also not explained | Vehicle A, the two reading dates, no rows | Readings and their difference are outside Q3, so nearly always "unsure" |
-| SRC-06 clock | the proposal or keep; none without a proposal | - | A typed offset stays with the user |
+| SRC-06 clock | the proposal, or the computed times | - | A typed offset stays with the user |
 | SRC-07 | File 1, File 2 ... | - | The files' contents are not sent: nearly always "unsure" |
 | LOC-01 | home or not | first night visit's date and times | Often "unsure" |
+
+This table was brought up to date with D-107, D-108, D-110, D-111 and design 0065 when it was built (issue #292). No new
+kind of data was added: LOC-07's payment is outside Q3, so its question says only the time.
 
 Two answers with the same value ("Keep: X" and "X") are sent once. SRC-07 and VEH-09 come last in the list, so they do
 not use up the first ten.
 
-**No suggestion possible** (no offers): SEG-03, SEG-05, SEG-06, SEG-09, SEG-13, all DIST rules (their buttons are road
-distance and Undo), CLS-13 on anything but a drive, a vehicle answer that matches no drive, a VEH-09 answer that
-matches no readings, and a clock question without a proposal. VEN-04 is no longer raised.
+**No suggestion possible** (no offers): SEG-13, all DIST rules (their answers are a road check, or DIST-04's one answer for
+many drives), CLS-13 on anything but a drive, a vehicle answer that matches no drive, a VEH-09 answer that matches no
+readings, and a clock question without a proposal. VEN-04 is no longer raised.
 
 **The two routes differ.** The bridge puts the text in the user's own Claude account, under that account's history and
 training settings, and uses his subscription. The own-key route falls under Anthropic's API terms and is paid
@@ -189,10 +202,11 @@ One mechanism covers every stale case, with nothing stored:
   refused. Changes elsewhere in the same text are not detected. That is acceptable: Accept stores the current offer,
   shown beside the current evidence.
 - If "Vehicle A" or "File 1" now means another one, the id differs too. That is why those ids are in the hash.
-- A clock offset is not in the hash, because it could be guessed from the id. So a changed proposal is not detected; the
-  panel shows the current offset on the button and says that the assistant did not see it.
+- A clock offset itself is not in the hash, because it could be guessed from the id. The question's times are the proposed
+  ones, so a proposal that moves them to another minute changes the id. The panel shows the current offset on the button
+  and says that the assistant did not see it.
 - The id reveals nothing more: the rest is sent anyway, and the vehicle and file ids are only hashed, never
-  sent. A hash of the exact position could be guessed by trying positions, so the answer's key is not used.
+  sent. The app's own ids cannot be guessed; a short readable vehicle id from a hand-made vault file could be. A hash of the exact position could be guessed by trying positions, so the answer's key is not used.
 - Two questions with the same id are both left out of the text.
 
 ### 5.2 Reading a reply
@@ -213,6 +227,7 @@ One mechanism covers every stale case, with nothing stored:
 | Id not found on that day | "This question changed or is gone. Make a new question text." |
 | Unknown offer | "The assistant named an answer the app does not offer." |
 | `unsure` | The reason, no Accept |
+| Two suggestions for one question | "The assistant gave more than one answer to the same question." |
 
 The match runs again each time the list reloads, so an old suggestion cannot stay on screen as current.
 
@@ -295,7 +310,8 @@ the dates a vehicle answer adds to that vehicle's in-use periods
 | Typed question | 1,000 characters |
 | Whole text | 24,000 characters, about 8,000 tokens at 3 characters per token |
 
-A text over the limit drops whole questions from the end and says so. It never cuts one in half.
+A text over the limit drops whole questions from the end, then a day's rows, and says so. It never cuts one in half. In a
+day of more than 80 rows the rows its questions need (5.1, step 3) come first, then the earliest.
 
 ### 5.5 The question text
 
@@ -360,6 +376,8 @@ suggestion, and the miles line of 5.3 appears whatever the reason says.
 
 ## 6. Edge cases
 
+- Claude repeats, after its answer, a store name that is itself a tiny valid reply: that one is read, so the real answer is
+  lost. It cannot name a question, because its author cannot know an id. Accepted; the user sees the wrong text.
 - Reply for an older text: ids that still match work, the rest say why not.
 - Accepted answers get applied while the user reads: suggestions near them may expire. He makes a new text.
 - Reply cut off in the chat: no balanced JSON, so "No Tripsheet answer found in this text."
