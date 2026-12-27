@@ -26,6 +26,7 @@ import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInput
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import { fuelQuestions, gasCarrier, readGas } from './gas';
 import type { FuelPayment } from '../core/fuel';
+import { isStopAnswer, stopFinder } from './replaced';
 import { isUnapplied, markDay, readAppliedSet, type AppliedSet } from './pending';
 import type { DayText, Offer, StopAnswers, StopPlaces, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
@@ -359,29 +360,6 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
   return out;
 }
 
-/** CAN-07 (design 0050): the stop of a stored answer: a `kept` CAN-07 or gas answer on the stop, or a cancelled-order answer on the trip into it. */
-export const isStopAnswer = (kind: string, value: Record<string, unknown>): boolean =>
-  (kind === 'kept' && value.rule === 'CAN-07') || kind === 'gas' || (kind === 'categories' && value.category === 'cancelled_order');
-
-/**
- * CAN-07 (d), STO-02 (design 0050): a finder of the unexplained stop (one holding CAN-07 evidence) an answer is about (index, or -1). A `kept` CAN-07
- * answer and a gas station answer match the stop as REV-08 and LOC-04 d do; a cancelled-order answer matches the drive into the stop as CLS-13 does,
- * or the whole drive it is about there (`Stop.cancels`), so an answer that waits for the next run is found too.
- */
-export function stopFinder(items: readonly Item[]): (kind: string, value: Record<string, unknown>) => number {
-  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ start: it.start, end: it.end, stop: i + 1 }] // built once per call
-    : it.kind === 'stop' && it.cancels !== undefined ? [{ ...it.cancels, stop: i }] : [])).sort((a, b) => a.start - b.start);
-  const candidate = (i: number): boolean => items[i]?.kind === 'stop' && items[i]!.evidence.some((e) => e.rule === 'CAN-07');
-  return (kind, value) => {
-    const range = value as unknown as { start: number; end: number; position?: { lat: number; lng: number } };
-    if (kind === 'categories') {
-      const hit = answerTargets([range], drives)[0]!;
-      return hit >= 0 && candidate(drives[hit]!.stop) ? drives[hit]!.stop : -1;
-    }
-    return items.findIndex((it, i) => candidate(i) && (kind === 'gas' ? gasAnswerAt([value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it as Stop) !== null : keptKeyMatches(range, stopKey(it as Stop))));
-  };
-}
-
 /** CAN-07 (d), REV-09: what "Personal stop" does to the drives around it, as the run worked it out. */
 function personalEffect({ ifPersonal: p }: Stop): string {
   if (p === undefined) return '';
@@ -542,6 +520,12 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   const led = work.selectValue('SELECT json FROM item WHERE seq = ?', [req.first - 1]);
   const before = led === undefined ? null : JSON.parse(led as string) as Item;
   const next: Stop | null = after?.kind === 'stop' ? after : null;
+  const earlier: Item[] = before === null ? [] : [before], whole = items[0]!.kind === 'stop' ? items[0]!.cancels : undefined;
+  while (whole !== undefined && earlier.length > 0 && earlier[0]!.start > whole.start) {
+    const json = work.selectValue('SELECT json FROM item WHERE seq = ?', [req.first - 1 - earlier.length]);
+    if (json === undefined) break;
+    earlier.unshift(JSON.parse(json as string) as Item);
+  }
   const tracks: Record<number, TrackPiece[]> = {};
   for (const r of work.selectObjects('SELECT seq, json FROM track WHERE seq BETWEEN ? AND ?', [req.first, req.last])) {
     tracks[r.seq as number] = JSON.parse(r.json as string) as TrackPiece[];
@@ -572,7 +556,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     .map(({ s, v }): StoredAnswer => ({ kind: s.kind, key: s.key, value: s.value, day: localDate(v.start, timeZone) }));
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   // STO-16 (e): the answers the working DB's run did not read are marked.
-  return markDay({ items, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
+  return markDay({ items, earlier, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
     vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas', 'drives', 'stretches']).reverse(), items, req.first, timeZone, outputOf<AnswerRow[]>(work, 'answerRows') ?? [], readSourceNames(vault)), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     // With the drive that leads into the day's first stop: "Cancelled order" is an answer about it.

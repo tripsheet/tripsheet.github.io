@@ -115,6 +115,10 @@ export function openQuestions(queue: Pick<QueueIndex, 'items'>, day?: string): Q
   return [...open.filter((q) => !last(q)), ...open.filter(last)];
 }
 
+/** What tells one answer from another: its kind, value and what it removes; not the kept facts (REV-07), a picked place (VEN-06) or the mark (STO-02). */
+export const offerId = (o: Pick<Offer, 'kind' | 'value' | 'remove'>): string =>
+  JSON.stringify([o.kind, { ...(o.value as object), keptFacts: undefined, venue: undefined, suggested: undefined }, o.remove]);
+
 /** The answers in the words that are sent, each once; those with neutral names in the order of the names, so the order tells nothing. */
 function answersOf(item: QueueItem, vehicles: Vehicles): { offer: Offer; words: string; name: Neutral | null }[] {
   const files = fileNames(item.offers);
@@ -130,8 +134,7 @@ function answersOf(item: QueueItem, vehicles: Vehicles): { offer: Offer; words: 
     return named(vehicles.of(String(v.vehicle)), 0);
   });
   const seen = new Set<string>();
-  const valueOf = (o: Offer): string => JSON.stringify([o.kind, { ...(o.value as object), keptFacts: undefined }, o.remove]);
-  return out.filter(({ offer }) => { const v = valueOf(offer); if (seen.has(v)) return false; seen.add(v); return true; })
+  return out.filter(({ offer }) => { const v = offerId(offer); if (seen.has(v)) return false; seen.add(v); return true; })
     .sort((a, b) => a.rank - b.rank || (a.name && b.name ? a.name.name.length - b.name.name.length || (a.name.name < b.name.name ? -1 : a.name.name > b.name.name ? 1 : byId(a.name, b.name)) : 0));
 }
 

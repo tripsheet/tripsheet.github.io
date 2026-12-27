@@ -2,7 +2,7 @@
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
-import { answerMatches, answerTargets } from '../core/classify';
+import { replacedCategories, supersededVehicles } from '../core/replaced';
 import { DROVE_BUTTONS, DROVE_RULES, isDroveRule, itemOf, type DroveAnswer } from '../core/drove';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { datedRangeIn } from '../core/time';
@@ -12,9 +12,9 @@ import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, keptMatches, type KeptAnswer } from '../core/pipeline';
 import { asksDistance, lowDistance } from '../core/road';
-import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, holds, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
-import { distanceText, haversineMeters, type LatLng } from '../core/geo';
+import { distanceText } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
 import type { Registry } from '../core/venues';
 import type { Evidence, Item, Review, Trip } from '../core/segment';
@@ -22,10 +22,11 @@ import type { FileShows } from '../core/timeline';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
+import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, localDate, NOT_OFFERED, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
-import { fuelQuestions, gasCarrier, gasExclusions, readGas, type GasIndex } from './gas';
+import { fuelQuestions, gasCarrier, readGas, type GasIndex } from './gas';
+import { STOP_RULES, gasExclusions, isStopAnswer, opposites, replacedLows, sameHome, stopExclusions, widenCancelled } from './replaced';
 import { isUnapplied, marked, readAppliedSet, type AppliedSet } from './pending';
 
 /** The kinds this screen writes (design 0027, section 5). */
@@ -36,8 +37,6 @@ const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07', 'SEG-12', ...DROVE_RULES]);
-/** CAN-07 (d), (g): the rules that ask "What was this stop?". */
-const STOP_RULES: ReadonlySet<string> = new Set(['CAN-07', 'CAN-01', 'CAN-02', 'CAN-05']);
 const clockTime = (ms: number, timeZone: string): string => new Date(ms).toLocaleString('en-GB', { timeZone, hour12: false });
 
 export interface QueueInput {
@@ -336,67 +335,6 @@ const noAnswerText = (rule: string): string => {
   return rule === 'SEG-13' || rule.startsWith('DIST-') ? DISTANCE_TEXT : 'No answer is defined for this question yet.';
 };
 
-/** CLS-13: the stored category answers that match no drive trip (the "lost" set). */
-function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): StoredRow[] {
-  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
-  const cats = stored.filter((s) => s.kind === 'categories');
-  const targets = answerTargets(cats.map((s) => s.value as { start: number; end: number }), drives);
-  return cats.filter((_, k) => targets[k]! < 0);
-}
-
-/**
- * CLS-13 (D-52, issue #447): the stored category answers the new ones replace: that of the new one's own trip, and each lost one it
- * overlaps, but not while the lost one still overlaps a drive to which no later answer applies: that drive's question is about it. An
- * answer that still matches another trip stays. An answer about a whole drive that is in parts now (`Stop.cancels`, issue #458) replaces
- * those of its parts, so none comes back with the split.
- */
-function replacedCategories(stored: readonly StoredRow[], items: readonly Item[], puts: readonly { start: number; end: number }[]): StoredRow[] {
-  type Range = { start: number; end: number };
-  const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
-  const lost = new Set(lostAnswers(stored, items).map((s) => s.key));
-  const range = (s: StoredRow): Range => s.value as Range;
-  const over = (a: Range, b: Range): boolean => a.start < b.end && a.end > b.start;
-  const wholes = puts.filter((p) => items.some((it) => it.kind === 'stop' && it.cancels?.start === p.start && it.cancels.end === p.end));
-  const ofPart = (s: StoredRow): boolean => {
-    const d = wholes.length === 0 ? undefined : drives[answerTargets([range(s)], drives)[0]!];
-    return d !== undefined && wholes.some((p) => p.start <= d.start && d.end <= p.end);
-  };
-  const own = stored.filter((s) => puts.some((p) => over(range(s), p) && answerMatches(p, range(s))) || ofPart(s));
-  const left = stored.filter((s) => !own.includes(s)).reverse(); // save order; the new ones come after them
-  const latest = new Map<number, number>(); // by drive: the place of the latest answer that applies to it, as in the run
-  answerTargets([...left.map(range), ...puts], drives).forEach((d, k) => { if (d >= 0) latest.set(d, k); });
-  return [...own, ...left.filter((s, k) => lost.has(s.key) && puts.some((p) => over(range(s), p)) && !drives.some((d, i) => over(range(s), d) && (latest.get(i) ?? -1) < k))];
-}
-
-/** LOC-01 (issue #291): the stored home labels within 150 m of a home label, newest first: the same home, which an answer replaces. Homes farther away are other homes (D-38). */
-function sameHome(stored: readonly StoredRow[], home: PlaceLabel): StoredRow[] {
-  return stored.filter((s) => {
-    const l = s.value as PlaceLabel;
-    return s.kind === 'labels' && l.kind === 'home' && haversineMeters(l.center, home.center) <= HOME_RADIUS_METERS;
-  });
-}
-
-/**
- * STO-02 (issue #297): the two answers of a LOC-01 or FLX-02 question are of different kinds, so saving one does not replace the
- * other by its key; the stored answers to delete, so the latest one wins. LOC-01: a home label and "not my home" within 150 m.
- * FLX-02: a mark and "No, not a Flex block" of the same range.
- */
-function opposites(stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): StoredRow[] {
-  const homes = put.filter((p) => p.kind === 'labels' && p.value.kind === 'home').map((p) => (p.value as unknown as PlaceLabel).center);
-  const notHomes = put.filter((p) => p.kind === 'notHome').map((p) => p.value as unknown as LatLng);
-  const near = (places: readonly LatLng[], at: LatLng): boolean => places.some((p) => haversineMeters(p, at) <= HOME_RADIUS_METERS);
-  const isNoFlex = (kind: AnswerKind, v: unknown): boolean => kind === 'kept' && (v as KeptAnswer).rule === 'FLX-02';
-  const range = (v: unknown): string => answerKey('flexMarks', v as AnswerTypes['flexMarks']);
-  const marks = new Set(put.filter((p) => p.kind === 'flexMarks').map((p) => range(p.value)));
-  const noFlex = new Set(put.filter((p) => isNoFlex(p.kind, p.value)).map((p) => range(p.value)));
-  return stored.filter((s) => {
-    if (s.kind === 'notHome') return near(homes, s.value as LatLng);
-    if (s.kind === 'labels') return (s.value as PlaceLabel).kind === 'home' && near(notHomes, (s.value as PlaceLabel).center);
-    if (s.kind === 'flexMarks') return noFlex.has(range(s.value));
-    return isNoFlex(s.kind, s.value) && marks.has(range(s.value));
-  });
-}
-
 /** Design 0027, section 5: every open review item with its day, offers and approve, the stored answers and the weekly counts. */
 export function buildQueue(input: QueueInput): QueueIndex {
   const { items, days } = input;
@@ -551,28 +489,6 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
   });
 }
 
-/**
- * CAN-07 (d), STO-02: saving one of a stop's four answers deletes the others, so the stop has one. Returns the stored answers to delete:
- * those of the other kinds (and of its own kind under another key, a stop that moved a little) that belong to the same stop as a saved answer. "Personal stop" and "Waiting for the next order" share one key and replace each other.
- * An old "Leave as computed" of CAN-01, CAN-02 or CAN-05 at the stop goes too (CAN-07 g).
- */
-export function stopExclusions(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
-  const stopOf = stopFinder(items);
-  const out = new Map<string, { kind: AnswerKind; key: string }>();
-  // Each stored answer's stop is found once: a bulk approve can hold hundreds of answers (LOC-04).
-  const own = put.some((p) => isStopAnswer(p.kind, p.value)) ? stored.filter((s) => isStopAnswer(s.kind, s.value as Record<string, unknown>) || (s.kind === 'kept' && STOP_RULES.has((s.value as KeptAnswer).rule))).map((s) => ({ s, stop: stopOf(s.kind, s.value as Record<string, unknown>) })) : [];
-  for (const p of put) {
-    if (!isStopAnswer(p.kind, p.value)) continue;
-    const at = stopOf(p.kind, p.value);
-    if (at < 0) continue;
-    for (const { s, stop } of own) {
-      if ((s.kind === p.kind && s.key === answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) || stop !== at) continue; // the same key is replaced by the save itself
-      out.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key });
-    }
-  }
-  return [...out.values()];
-}
-
 const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
@@ -597,15 +513,7 @@ export async function applyAnswer(
     if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
     return { kind: p.kind, value };
   });
-  // CAN-07 (d), issue #458: "Cancelled order" on the last part of a drive only "Personal stop" cut is about the whole drive, whichever button gave it.
-  if (put.some((p) => p.kind === 'categories' && p.value.category === 'cancelled_order')) {
-    const now = readItems(work), stopOf = stopFinder(now);
-    for (const p of put) {
-      if (p.kind !== 'categories' || p.value.category !== 'cancelled_order') continue;
-      const s = now[stopOf(p.kind, p.value)];
-      if (s?.kind === 'stop' && s.cancels !== undefined) p.value = { ...p.value, ...s.cancels };
-    }
-  }
+  if (put.some((p) => p.kind === 'categories' && p.value.category === 'cancelled_order')) widenCancelled(readItems(work), put);
   // STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is non-empty and bounded. Checked before any write.
   const placed = put.filter((p) => p.kind === 'venues').map((p) => (p.value as { store: string }).store);
   if (placed.length > 0) {
@@ -623,15 +531,13 @@ export async function applyAnswer(
   const replacedOpposites = opposites(readAnswers(vault, ['labels', 'notHome', 'flexMarks', 'kept']), put);
   const droves = replacedDroves(put.some((p) => p.value.drove !== undefined) ? readItems(work) : [], readAnswers(vault, ['kept']), put);
   // DIST-04 (D-110, design 0073): only a drive that asks just because of too few points can keep its distance unchecked, and only the one it has now.
-  // As with a road answer, a new one replaces the older ones over the same time.
   const lows = put.filter((p) => p.kind === 'kept' && p.value.rule === 'DIST-04').map((p) => p.value as unknown as KeptAnswer);
-  const replacedLows: StoredRow[] = [];
   if (lows.length > 0) {
     const idOf = (v: KeptAnswer): string => `${answerKey('kept', v)}/${v.meters}`;
     const offered = new Set(readItems(work).map(lowOffer).flatMap((o) => (o === null ? [] : [idOf(o.value as KeptAnswer)])));
     if (lows.some((v) => !offered.has(idOf(v)))) throw new Error('A distance question changed. Reload the list.');
-    replacedLows.push(...readAnswers(vault, ['kept']).filter((s) => { const v = s.value as KeptAnswer; return v.rule === 'DIST-04' && lows.some((l) => l.start < v.end && l.end > v.start); }));
   }
+  const lowRows = lows.length > 0 ? replacedLows(readAnswers(vault, ['kept']), put) : [];
   const remove = req.remove.map((r: unknown): { kind: AnswerKind; key: string } => {
     // DIST-09: a road answer is removed here (Undo) and only stored by acceptRoad (src/worker/road.ts).
     if (!isObject(r) || !(written(r.kind) || r.kind === 'roads') || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
@@ -648,17 +554,10 @@ export async function applyAnswer(
     const stored = new Set(rows.map((s) => s.key));
     const added = new Set(tripPuts.map((a) => answerKey('tripVehicles', a)).filter((k) => !stored.has(k)));
     if (stored.size + added.size > MAX_TRIP_VEHICLE_ANSWERS) throw new Error('Too many vehicle answers are stored. Undo some first.');
-    // A new answer for one drive replaces the stored ones on it that hold no other trip (VEH-03 a), so an older one cannot come back when a
-    // later run moves or splits the drive (issue #434). One that also covers another trip stays for it, even while that trip is no drive.
     const moves = readItems(work).filter((it): it is Trip => it.kind === 'trip' && it.mode !== 'walk');
     for (const a of tripPuts) {
       if (keepsPlace(a, moves)) inPlace.add(a);
-      if (!moves.some((t) => t.start === a.start && t.end === a.end)) continue;
-      const own = answerKey('tripVehicles', a);
-      for (const s of rows) {
-        const v = s.value as TripVehicleAnswer;
-        if (s.key !== own && v.start < a.end && v.end > a.start && !moves.some((t) => (t.start !== a.start || t.end !== a.end) && holds(v, t))) superseded.push(s.key);
-      }
+      superseded.push(...supersededVehicles(rows, moves, a).map((r) => r.key));
     }
   }
   const gone = new Set([...remove.filter((r) => r.kind === 'tripVehicles').map((r) => r.key), ...superseded]);
@@ -725,7 +624,7 @@ export async function applyAnswer(
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
     for (const key of superseded) deleteAnswer(vault, 'tripVehicles', key); // VEH-03 (a)
-    for (const r of [...remove, ...exclusive, ...replacedHomes, ...replacedOpposites, ...droves, ...replacedLows]) deleteAnswer(vault, r.kind, r.key);
+    for (const r of [...remove, ...exclusive, ...replacedHomes, ...replacedOpposites, ...droves, ...lowRows]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13: all deletes run before any put.
     const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });
     if (cats.length > 0) for (const s of replacedCategories(readAnswers(vault, ['categories']), readItems(work), cats)) deleteAnswer(vault, 'categories', s.key);

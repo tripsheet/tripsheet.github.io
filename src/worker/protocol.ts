@@ -184,6 +184,8 @@ export interface WeekSummary { week: string; monday: string; keys: string[]; /**
 export interface WorkDayIndex { computedAt: number; timeZone: string; days: WorkDaySummary[]; weeks: WeekSummary[] }
 export interface WorkDayDetail {
   items: Item[];
+  /** AI-04: the items just before the day that an answer on its opening stop can be about: the drive into it, or every part of the whole drive (`Stop.cancels`). */
+  earlier: Item[];
   /** The next day's opening stop, shown greyed. */
   next: Stop | null;
   tracks: Record<number, TrackPiece[]>;

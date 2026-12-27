@@ -108,7 +108,7 @@ export const queueOf = (input: QueueInput = dayInput()): QueueIndex => buildQueu
 export function daysOf(input: QueueInput = dayInput()): Map<string, WorkDayDetail> {
   const answer = { kind: 'kept', key: MARK, value: { position }, day: null };
   return new Map(input.days.map((d) => [d.key, {
-    items: input.items.slice(d.first, d.last + 1), next: null, tracks: { 1: [{ source: 'line', points: [[12.3456, 65.4321]] }] }, names: { [`${MARK}-home`]: `${MARK} home` }, stores: { [order(0)]: MARK },
+    items: input.items.slice(d.first, d.last + 1), earlier: [], next: null, tracks: { 1: [{ source: 'line', points: [[12.3456, 65.4321]] }] }, names: { [`${MARK}-home`]: `${MARK} home` }, stores: { [order(0)]: MARK },
     unattached: [{ time: at(1), kind: 'pickup', order: MARK }], marks: [answer], texts: [{ time: at(1), kind: 'offer', store: `${MARK} text`, others: 0, position, seq: 0 }], vehicleRows: { 1: { offers: [{ label: MARK }], answer: null } },
     categoryRows: {}, undoRows: { 1: [answer] }, stopAnswerRows: {}, placeRows: { 2: { store: MARK, placed: null } }, fuel: [], roadRows: {}, roadRoutes: {},
   } as unknown as WorkDayDetail]));
