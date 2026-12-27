@@ -41,7 +41,7 @@ it('the "Why" of the row that shows the answer says it, in the day view, and no 
     const { days, computedAt } = readWorkDays(vault, work), { first, last } = days[0]!;
     const none = (): void => {};
     const html = renderToStaticMarkup(createElement(WorkDayList, { detail: readWorkDay(vault, work, { computedAt, first, last })!, first, timeZone: 'UTC', selected: null, onSelect: none, onOpenNext: none,
-      marking: null, onPick: none, onOffer: none, busy: false, onRemove: none, queueItems: readQueue(vault, work).items, vehicles: [], onClock: none, onPlace: none, placing: null,
+      marking: null, onPick: none, onOffer: none, busy: false, onRemove: none, refuelNotes: [], queueItems: readQueue(vault, work).items, vehicles: [], onClock: none, onPlace: none, placing: null,
       road: { computedAt, onRoutes: none, onChanged: none } }));
     return html.split('<details class="why">').slice(1).map((h) => h.slice(0, h.indexOf('</details>'))).filter((h) => h.includes('the assistant suggested it'));
   };

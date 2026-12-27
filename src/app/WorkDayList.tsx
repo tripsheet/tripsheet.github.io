@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
 import type { Evidence, Item, Stop, Trip } from '../core/segment';
-import type { Offer, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
+import type { Offer, QueueIndex, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { describe, ItemAnswers, ItemQuestion, venueText } from './ItemAnswers';
 import { buttonWords, controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
 import { rowColor } from './rowColor';
@@ -50,6 +50,8 @@ interface Props {
    * (then the questions show without buttons).
    */
   queueItems: QueueItem[] | null;
+  /** LOC-08 (d): the rows where a refuel may be missing before them. */
+  refuelNotes: QueueIndex['refuelNotes'];
   vehicles: readonly { id: string; name: string }[];
   /** SRC-06 (e): a typed clock offset. */
   onClock: (item: QueueItem, offsetMs: number) => void;
@@ -116,7 +118,7 @@ function TripRow({ it }: { it: Trip }) {
 /** The queue item is the review: the same rule and key range. */
 const same = (q: QueueItem, r: { rule: string; key: { start: number; end: number } }): boolean => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end;
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, vehicles, onClock, onPlace, placing, road }: Props) {
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, refuelNotes, vehicles, onClock, onPlace, placing, road }: Props) {
   const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
   const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
@@ -161,6 +163,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
                 {fuel.map(({ p, n }) => <li key={n}>{fuelLine(p, n, timeText(p.time, timeZone))}</li>)}
               </ul>
             ) : null}
+            {refuelNotes.filter((r) => r.seq === seq).map((r, k) => <p key={k} className="note">{r.text}</p>)}
             {queueItems === null ? it.reviews.map((r, k) => (
               <p key={k} className="reviewitem">
                 <ItemQuestion item={r} zone={timeZone} computedAt={road.computedAt} />

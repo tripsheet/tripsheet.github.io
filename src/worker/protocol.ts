@@ -130,7 +130,7 @@ export type { OverlapRange };
 /** What the page may send; the worker checks every field again. A missing `id` makes a new record. */
 export type SetupOp =
   /** `firstPeriod`: the only vehicle's in-use period, answering the FirstCarQuestion when a second vehicle is added (VEH-01, D-59). */
-  | { op: 'vehicle'; vehicle: { id?: string; name: string; ownership: 'owned' | 'rented'; inService: string | null; line34: 'yes' | 'no' | null; line35: 'yes' | 'no' | null; line36: 'yes' | 'no' | null }; firstPeriod?: { first: string; last: string | null } | null }
+  | { op: 'vehicle'; vehicle: { id?: string; name: string; ownership: 'owned' | 'rented'; inService: string | null; line34: 'yes' | 'no' | null; line35: 'yes' | 'no' | null; line36: 'yes' | 'no' | null; refuelMiles?: number }; firstPeriod?: { first: string; last: string | null } | null }
   | { op: 'deleteVehicle'; id: string }
   /** `defaults`: null asks the worker to check for overlaps first; a list (possibly empty, "Not now") stores them with the period. */
   | { op: 'period'; period: { id?: string; vehicle: string; first: string; last: string | null }; defaults: { first: string; last: string | null; vehicle: string }[] | null }
@@ -274,6 +274,8 @@ export interface QueueItem {
   clock?: ClockQuestion;
   /** VEH-09: only on an interval with more drive miles than odometer miles, which the user checks: its first drive, or null when no day shows one. */
   check?: { day: string; seq: number } | null;
+  /** LOC-08 (design 0075): the stops the question is about, for their links. */
+  stops?: { day: string; seq: number; at: number }[];
   /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */
   answered: StoredAnswer | null;
 }
@@ -290,6 +292,8 @@ export interface QueueIndex {
   unplaced: number;
   /** LOC-04 (c), design 0062: the Overpass request paths of the map tiles still to look up for gas stations, newest stop first. */
   gasTiles: string[];
+  /** LOC-08 (d): the rows of the day view that say a refuel may be missing before them. */
+  refuelNotes: { seq: number; text: string }[];
 }
 
 // ---- STO-13: removing old history (design 0041) ----

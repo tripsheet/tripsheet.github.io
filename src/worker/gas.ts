@@ -20,12 +20,14 @@ export interface GasIndex {
   found: Map<number, GasFound>;
   /** LOC-04 (c): the request paths of the tiles that hold a candidate stop and have no fresh answer, newest stop first. */
   waiting: string[];
+  /** LOC-08: the seqs of the stops in those tiles. */
+  waitingStops: number[];
 }
 
 /** LOC-04 (b): `stops` is the run's `gasStops` output. */
 export function readGas(vault: Database, work: Database, items: readonly Item[], stops: readonly GasStop[], now: number): GasIndex {
   const found = new Map<number, GasFound>();
-  if (stops.length === 0) return { found, waiting: [] };
+  if (stops.length === 0) return { found, waiting: [], waitingStops: [] };
   const applied = readAppliedSet(work);
   const stored = readAnswers(vault, ['gas', 'kept', 'categories']);
   // STO-16 (e): an answer not applied yet keeps its item, which then shows the answer.
@@ -41,6 +43,7 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
   const answers = freshServiceAnswers(vault, 'overpass', now - POLICIES['overpass']!.cacheMs!); // NET-04: an expired tile is not read
   const tiles = new Map<string, Fuel[]>();
   const waiting = new Set<string>();
+  const waitingStops: number[] = [];
   for (const stop of [...stops].sort((a, b) => b.start - a.start)) {
     const it = items[stop.seq] as Stop, into = items[stop.seq - 1];
     if (from !== null && stop.end < from) continue;
@@ -58,13 +61,14 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
       fuel = read ?? [];
       tiles.set(path, fuel);
     }
+    if (!stop.long && waiting.has(path)) waitingStops.push(stop.seq);
     // STO-16 (e), REV-06: a saved answer keeps its item until a run applies it, even when its source is gone (a cleared or expired tile), so nothing
     // else can be approved over it. A CAN-07 stop's own row shows its answer.
     const waits = !it.evidence.some((e) => e.rule === 'CAN-07') && (gasAnswerAt(pendingYes, it) !== null || pendingNo.some((k) => keptKeyMatches(k, stopKey(it))));
     const s = suggestGas(stop, stations, fuel) ?? (waits ? { confidence: 1, evidence: [{ rule: 'LOC-04', note: 'you answered this; the answer is not applied yet' }] } : null);
     if (s !== null) found.set(stop.seq, { ...s, stop });
   }
-  return { found, waiting: [...waiting] };
+  return { found, waiting: [...waiting], waitingStops };
 }
 
 const rulesOf = (it: Item | undefined): string[] => (it === undefined ? [] : it.reviews.map((r) => r.rule));

@@ -118,7 +118,7 @@ function VehicleCard({ v, setup, busy, save }: { v: Vehicle; setup: SetupIndex; 
       <h3>{v.name}</h3>
       {editing ? <VehicleForm v={v} onDone={() => setEditing(false)} save={save} busy={busy} /> : (
         <>
-          <p>{v.ownership === 'owned' ? 'Owned' : 'Rented'}{v.inService !== null ? `, placed in service ${v.inService}` : ''}</p>
+          <p>{v.ownership === 'owned' ? 'Owned' : 'Rented'}{v.inService !== null ? `, placed in service ${v.inService}` : ''}{v.refuelMiles !== undefined ? `, at most ${v.refuelMiles} mi between refuels` : ''}</p>
           <ul>{PART_V.map(([k, q]) => <li key={k}>{q} {yesNoText(v[k])}</li>)}</ul>
           {deleting ? <Confirm text={deleteVehicleText(v.id, readings.length, setup)} action={`Delete ${v.name}`} busy={busy} onConfirm={remove} onCancel={() => setDeleting(false)} /> : (
             <div className="bar">
@@ -142,10 +142,11 @@ function VehicleForm({ v, onDone, save, busy }: { v?: Vehicle; onDone: () => voi
   const [ownership, setOwnership] = useState<Vehicle['ownership']>(v?.ownership ?? 'owned');
   const [inService, setInService] = useState(v?.inService ?? '');
   const [lines, setLines] = useState<Record<'line34' | 'line35' | 'line36', YesNo>>({ line34: v?.line34 ?? null, line35: v?.line35 ?? null, line36: v?.line36 ?? null });
+  const [refuel, setRefuel] = useState(v?.refuelMiles === undefined ? '' : String(v.refuelMiles));
   const [error, setError] = useState<string | null>(null);
   const [firstCar, setFirstCar] = useState<FirstCarQuestion | null>(null);
   const send = (firstPeriod: { first: string; last: string | null } | null): void => {
-    void save({ op: 'vehicle', vehicle: { ...(v ? { id: v.id } : {}), name, ownership, inService: inService === '' ? null : inService, ...lines }, firstPeriod }).then((r) => {
+    void save({ op: 'vehicle', vehicle: { ...(v ? { id: v.id } : {}), name, ownership, inService: inService === '' ? null : inService, ...lines, ...(refuel === '' ? {} : { refuelMiles: Number(refuel) }) }, firstPeriod }).then((r) => {
       if (typeof r === 'string') setError(r);
       else if (r !== null && !Array.isArray(r)) { setFirstCar(r); setError(null); } // VEH-01: nothing was written; ask for the first car's dates
       else onDone();
@@ -161,6 +162,8 @@ function VehicleForm({ v, onDone, save, busy }: { v?: Vehicle; onDone: () => voi
         </select>
       </label>
       <label>Date placed in service (optional) <input type="date" value={inService} onChange={(e) => setInService(e.target.value)} /></label>
+      <label>Most miles between two refuels (optional) <input type="number" min={100} max={2000} step={1} value={refuel} onChange={(e) => setRefuel(e.target.value)} /></label>
+      <p className="note">Leave it empty and the app learns it from your fuel payments. A longer drive between two refuels asks about a missed one.</p>
       {PART_V.map(([k, q]) => (
         <label key={k}>{q}
           <select value={lines[k] ?? ''} onChange={(e) => setLines({ ...lines, [k]: e.target.value === '' ? null : (e.target.value as 'yes' | 'no') })}>
