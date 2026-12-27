@@ -10,13 +10,13 @@ import { gasExclusions, opposites, replacedLows, sameHome, stopExclusions, widen
 import { keptNote } from './ItemAnswers';
 
 /** The question's work day: its detail and the seq of its first item; null for a question outside every work day. */
-export interface NoteDay { detail: Pick<WorkDayDetail, 'items'>; first: number }
+export interface NoteDay { detail: Pick<WorkDayDetail, 'items' | 'earlier' | 'next'>; first: number }
 type Range = { start: number; end: number };
 const rangeOf = (v: unknown): Range => v as Range;
 
 /** The stored answers that saving this offer deletes or overwrites, by the same code as the save (`applyAnswer`, src/worker/queue.ts); `lost`: one of them is a category answer that matches no drive now. */
 export function replacedBy(offer: Offer, item: QueueItem, day: NoteDay | null, answers: readonly StoredAnswer[]): { answers: StoredAnswer[]; lost: boolean } {
-  const items = day?.detail.items ?? [];
+  const items = day === null ? [] : [...day.detail.earlier, ...day.detail.items, ...(day.detail.next === null ? [] : [day.detail.next])]; // the stop at either edge has its drive
   const of = (kind: string): StoredAnswer[] => answers.filter((a) => a.kind === kind);
   const put: Put[] = [{ kind: offer.kind, value: offer.value as Record<string, unknown> }];
   widenCancelled(items, put);

@@ -105,18 +105,22 @@ describe('AI-04: accepting a suggestion', () => {
   /** The scenario's drive asks CLS-07, and the stop it leads into is unexplained; `cancels`: the drive is the last part of a longer one (issue #458). */
   async function cancelledCase(cancels?: { start: number; end: number }): Promise<Dbs> {
     const dbs = await open('categories');
-    const items = readItems(dbs.work).map((it) => ({ ...it, reviews: isTrip(it) ? [review('CLS-07')] : [], ...(isStop(it) ? { evidence: [{ rule: 'CAN-07', note: '' }], ...(cancels ? { cancels } : {}) } : {}) }));
+    const items = readItems(dbs.work).map((it) => ({ ...it, reviews: isTrip(it) ? [review('CLS-07')] : isStop(it) ? [review('CAN-07')] : [], ...(isStop(it) ? { evidence: [{ rule: 'CAN-07', note: '' }], ...(cancels ? { cancels } : {}) } : {}) }));
     writeWork(dbs.work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 4000, [], new Map());
     return dbs;
   }
-  it.each([['personal', false], ['waiting', false], ['gas', false], ['personal', true]] as const)('names exactly the answers that "Cancelled order" on the drive into a stop deletes: %s, whole drive %s', async (before, whole) => {
+  // Etc/GMT+9: midnight falls into the drive, so the stop opens the next work day.
+  it.each([['personal', false, 'UTC', 'CLS-07'], ['waiting', false, 'UTC', 'CLS-07'], ['gas', false, 'UTC', 'CLS-07'], ['personal', true, 'UTC', 'CLS-07'], ['personal', false, 'Etc/GMT+9', 'CLS-07'], ['gas', true, 'Etc/GMT+9', 'CLS-07'],
+    ['personal', true, 'Etc/GMT+9', 'CAN-07']] as const)('names exactly the answers that "Cancelled order" on a drive or the stop after it deletes: %s, whole drive %s, %s, %s', async (before, whole, zone, rule) => {
     const dbs = await cancelledCase(whole ? { start: TRIP.start - 3_600_000, end: TRIP.end } : undefined);
+    dbs.vault.exec({ sql: "UPDATE setting SET json = ? WHERE key = 'timeZone'", bind: [JSON.stringify(zone)] });
     const s = readItems(dbs.work).find(isStop) as Extract<Item, { kind: 'stop' }>, position = s.position.value, range = { start: s.start, end: s.end, position };
     putAnswer(dbs.vault, before === 'gas' ? 'gas' : 'kept', (before === 'gas' ? { ...range, placeId: null } : { ...range, rule: 'CAN-07', ...(before === 'waiting' ? { waiting: true } : {}) }) as never);
     putAnswer(dbs.vault, 'categories', { start: TRIP.start, end: TRIP.end, category: 'delivery' } as never);
     if (whole) putAnswer(dbs.vault, 'categories', { start: TRIP.start - 3_600_000, end: TRIP.end, category: 'personal' } as never);
-    const queue = readQueue(dbs.vault, dbs.work), item = queue.items.find((i) => i.rule === 'CLS-07')!, offer = item.offers.find((o) => (o.value as { category?: string }).category === 'cancelled_order')!;
+    const queue = readQueue(dbs.vault, dbs.work), item = queue.items.find((i) => i.rule === rule)!, offer = item.offers.find((o) => (o.value as { category?: string }).category === 'cancelled_order')!;
     const index = readWorkDays(dbs.vault, dbs.work), d = index.days.find((x) => x.key === item.day)!;
+    if (zone !== 'UTC') expect(index.days.some((x) => readItems(dbs.work)[x.first] !== undefined && isStop(readItems(dbs.work)[x.first]!))).toBe(true);
     const named = replacedBy(offer, item, { first: d.first, detail: readWorkDay(dbs.vault, dbs.work, { computedAt: index.computedAt, first: d.first, last: d.last })! }, queue.answers).answers.map((a) => `${a.kind}/${a.key}`);
     const old = stored(dbs);
     await save(dbs, ...offerRequest(offer, computedAt(dbs.work)!));
