@@ -11,7 +11,7 @@ import { keptKeyMatches } from '../core/segment-google';
 import type { TimeRange } from '../core/timeline';
 import { POLICIES } from '../services/policies';
 import { fuelPath, readFuel } from '../services/overpass';
-import { answerKey, cutoffMs, freshServiceAnswers, readAnswers, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
+import { cutoffMs, freshServiceAnswers, readAnswers, readVaultInputs, type StoredRow } from '../storage/vault';
 import { isUnapplied, readAppliedSet } from './pending';
 
 export interface GasFound extends GasSuggestion { stop: GasStop }
@@ -86,12 +86,3 @@ export function fuelQuestions(vault: Database, work: Database, payments: readonl
   return asked.filter((p) => !answered.some((s) => keptKeyMatches(s.value as KeptAnswer, { start: p.time, end: p.time, position: p.position! })));
 }
 
-/** LOC-04 (d), (e): "gas station" and "not a gas station" (or a CAN-01 or CAN-02 item left as computed) of one stop replace each other; the stored answers to delete. */
-export function gasExclusions(stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): { kind: AnswerKind; key: string }[] {
-  const against = (k: AnswerKind, v: unknown): boolean => k === 'kept' && ['LOC-04', 'LOC-07', 'CAN-01', 'CAN-02'].includes((v as KeptAnswer).rule);
-  const sided = (p: { kind: AnswerKind; value: unknown }): boolean => p.kind === 'gas' || against(p.kind, p.value);
-  const puts = put.filter(sided);
-  if (puts.length === 0) return [];
-  return stored.filter((s) => sided(s) && puts.some((p) => (p.kind === 'gas') !== (s.kind === 'gas') && keptKeyMatches(p.value as unknown as KeptAnswer, s.value as KeptAnswer)))
-    .map((s) => ({ kind: s.kind, key: answerKey(s.kind, s.value as AnswerTypes[typeof s.kind]) }));
-}

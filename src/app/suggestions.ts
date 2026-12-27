@@ -6,16 +6,22 @@ import type { AnswerKind } from '../storage/vault';
 import type { Offer, QueueItem } from '../worker/protocol';
 
 export interface Waiting { item: QueueItem; offer: Offer }
-/** `computedAt`: the results the suggestions were checked against. */
-export interface WaitingList { computedAt: number; list: readonly Waiting[] }
+/** `computedAt`: the results the suggestions were checked against. `checking`: a reply is being checked against new lists, so which questions it answers is not known yet. */
+export interface WaitingList { computedAt: number; list: readonly Waiting[]; checking?: true }
 
 const NONE: WaitingList = { computedAt: 0, list: [] };
 let now = NONE;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void): (() => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export function setWaiting(w: WaitingList): void {
-  if (w.list.length === 0 && now.list.length === 0) return;
+  if (w.list.length === 0 && now === NONE) return;
   now = w.list.length === 0 ? NONE : w;
+  for (const l of listeners) l();
+}
+/** Until the next `setWaiting` nothing is approved in bulk. */
+export function holdAll(): void {
+  if (now.checking) return;
+  now = { ...now, checking: true };
   for (const l of listeners) l();
 }
 export const useWaiting = (): WaitingList => useSyncExternalStore(subscribe, () => now);
@@ -35,7 +41,8 @@ export function offerRequest(o: Offer, computedAt: number, waiting: WaitingList 
  * REV-06: the items with nothing to approve in bulk where a suggestion waits: on the item itself, on a question the same answer would settle
  * (two questions on one drive), and on one of the same rule over the same time (FLX-02: a wider block answers both).
  */
-export function withoutHeld(items: readonly QueueItem[], { list }: WaitingList): readonly QueueItem[] {
+export function withoutHeld(items: readonly QueueItem[], { list, checking }: WaitingList): readonly QueueItem[] {
+  if (checking) return items.map((i) => (i.approve === null ? i : { ...i, approve: null }));
   if (list.length === 0) return items;
   const over = (a: QueueItem, b: QueueItem): boolean => a.rule === b.rule && a.key.start <= b.key.end && a.key.end >= b.key.start;
   return items.map((i) => {

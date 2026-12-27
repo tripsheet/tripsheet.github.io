@@ -1,36 +1,38 @@
 // AI-04 (design 0064, 5.3): what the panel says before a suggested answer is accepted: whether it can add miles, and what Undo does not bring back.
 // Pure; the texts are rendered as React text only (CLAUDE.md rule 7).
 import { lostAnswers, replacedCategories, supersededVehicles } from '../core/replaced';
+import type { PlaceLabel } from '../core/places';
 import type { Item } from '../core/segment';
 import { offerId } from '../ai/pack';
 import { answerKey, type AnswerTypes } from '../storage/vault';
 import type { Offer, QueueItem, StoredAnswer, WorkDayDetail } from '../worker/protocol';
+import { gasExclusions, opposites, replacedLows, sameHome, stopExclusions, widenCancelled, type Put } from '../worker/replaced';
 import { keptNote } from './ItemAnswers';
 
 /** The question's work day: its detail and the seq of its first item; null for a question outside every work day. */
-export interface NoteDay { detail: Pick<WorkDayDetail, 'items' | 'stopAnswerRows' | 'undoRows'>; first: number }
+export interface NoteDay { detail: Pick<WorkDayDetail, 'items'>; first: number }
 type Range = { start: number; end: number };
 const rangeOf = (v: unknown): Range => v as Range;
-const ruleOf = (a: { value: unknown }): string => (a.value as { rule?: string }).rule ?? '';
 
-/** The stored answers that saving this offer deletes or overwrites, as `applyAnswer` (src/worker/queue.ts) does; `lost`: one of them is a category answer that matches no drive now. */
+/** The stored answers that saving this offer deletes or overwrites, by the same code as the save (`applyAnswer`, src/worker/queue.ts); `lost`: one of them is a category answer that matches no drive now. */
 export function replacedBy(offer: Offer, item: QueueItem, day: NoteDay | null, answers: readonly StoredAnswer[]): { answers: StoredAnswer[]; lost: boolean } {
   const items = day?.detail.items ?? [];
   const of = (kind: string): StoredAnswer[] => answers.filter((a) => a.kind === kind);
-  const key = offer.kind === 'labels' ? null : answerKey(offer.kind, offer.value as AnswerTypes[typeof offer.kind]); // a home label has no id yet
-  const categories = offer.kind === 'categories' ? replacedCategories(of('categories'), items, [rangeOf(offer.value)]) : [];
-  // CAN-07 (d): a stop has one of its four answers, and an old "Leave as computed" there goes too.
-  const row = item.places === undefined || item.seq === null ? undefined : day?.detail;
-  const atStop = row === undefined ? [] : [...(row.stopAnswerRows[item.seq!]?.answers ?? []),
-    ...(row.undoRows[item.seq!] ?? []).filter((a) => a.kind === 'kept' && ['CAN-01', 'CAN-02', 'CAN-05', ...(offer.kind === 'gas' ? ['LOC-04'] : [])].includes(ruleOf(a)))];
+  const put: Put[] = [{ kind: offer.kind, value: offer.value as Record<string, unknown> }];
+  widenCancelled(items, put);
+  const { kind, value } = put[0]!;
+  const key = kind === 'labels' ? null : answerKey(kind, value as unknown as AnswerTypes[typeof kind]); // a home label has no id yet
+  const byKey = [{ kind, key }, ...stopExclusions(items, answers, put), ...gasExclusions(answers, put), ...(offer.remove ?? [])];
   const all = [
-    ...of(offer.kind).filter((a) => a.key === key), ...categories, ...atStop,
-    ...(offer.kind === 'tripVehicles' ? supersededVehicles(of('tripVehicles'), items.filter((it) => it.kind === 'trip' && it.mode !== 'walk'), rangeOf(offer.value)) : []),
-    ...(offer.kind === 'kept' && (offer.value as { drove?: string }).drove !== undefined ? item.undo.filter((a) => a.kind === 'kept') : []), // design 0071: one answer about one movement
-    ...(offer.remove ?? []).flatMap((r) => answers.filter((a) => a.kind === r.kind && a.key === r.key)),
+    ...answers.filter((a) => byKey.some((r) => r.kind === a.kind && r.key === a.key)),
+    ...(kind === 'categories' ? replacedCategories(of('categories'), items, [rangeOf(value)]) : []),
+    ...(kind === 'tripVehicles' ? supersededVehicles(of('tripVehicles'), items.filter((it) => it.kind === 'trip' && it.mode !== 'walk'), rangeOf(value)) : []),
+    ...(kind === 'labels' && value.kind === 'home' ? sameHome(answers, value as unknown as PlaceLabel) : []),
+    ...opposites(answers, put), ...replacedLows(answers, put),
+    ...(kind === 'kept' && value.drove !== undefined ? item.undo.filter((a) => a.kind === 'kept') : []), // design 0071: one answer about one movement
   ];
-  const kept = offerId(offer); // "Yes, keep" and the same answer again replace nothing
-  const out = [...new Map(all.filter((a) => offerId({ ...a, ...(offer.remove ? { remove: offer.remove } : {}) }) !== kept).map((a) => [`${a.kind}/${a.key}`, a])).values()];
+  const same = offerId({ ...offer, value }); // "Yes, keep" and the same answer again replace nothing
+  const out = [...new Map(all.filter((a) => offerId({ ...a, ...(offer.remove ? { remove: offer.remove } : {}) }) !== same).map((a) => [`${a.kind}/${a.key}`, a])).values()];
   return { answers: out, lost: lostAnswers(out.filter((a) => a.kind === 'categories'), items).length > 0 };
 }
 

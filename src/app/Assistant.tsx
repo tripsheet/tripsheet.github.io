@@ -12,7 +12,7 @@ import { useDetails, useLists, type Lists } from './assistantData';
 import { SuggestionList } from './SuggestionList';
 import { ALL_QUESTIONS, chooseSubject, idOf, isAbout, kindOf, useOnScreen, type Choices, type Page, type Subject, type SubjectKind } from './subject';
 import type { NoteDay } from './suggestionNotes';
-import { setWaiting, useWaiting } from './suggestions';
+import { holdAll, setWaiting, useWaiting } from './suggestions';
 import { dayText } from './WorkDayList';
 import './assistant.css';
 
@@ -75,8 +75,8 @@ const dayOfId = (id: string): string => id.slice(0, Math.max(0, id.lastIndexOf('
 /** The questions of a `questions/` subject. */
 const about = (lists: Lists, s: Subject): Lists['queue'] => ({ ...lists.queue, items: lists.queue.items.filter((i) => isAbout(s, i)) });
 const SENT: Readonly<Record<SubjectKind, string>> = {
-  questions: 'The text holds these questions with their answers, dates and times, the stops and trips up to 2 hours around each (times, miles, categories, kinds of stops, home too), stores near a stop with no order, your earlier answer where a question is about it, and your question as you typed it.',
-  day: 'The text holds this day\'s dates, times, miles, categories, kinds of stops (home too), order times, what is in review, store names as DoorDash wrote them, its open questions with their answers, and your question as you typed it.',
+  questions: 'The text holds these questions with their answers, dates and times, the stops and trips up to 2 hours around each (times, miles, categories, kinds of stops, home too, order times, what is in review), store names as DoorDash wrote them, stores near a stop with no order, your earlier answer where a question is about it, and your question as you typed it.',
+  day: 'The text holds this day\'s dates, times, miles, categories, kinds of stops (home too), order times, what is in review, store names as DoorDash wrote them, stores near a stop with no order, its open questions with their answers, your earlier answer where a question is about it, and your question as you typed it.',
   year: 'The text holds the year\'s total miles, business share and deduction, and your question as you typed it.',
 };
 const dayName = (key: string): string => `${dayText(key.slice(0, 10))}${key.slice(10)}`;
@@ -147,7 +147,7 @@ export function Assistant({ page }: { page: Page }) {
     return lists === null || days === null || lists.computedAt !== computedAt ? null : matchReply(suggestions, askedQuestions(lists.queue, days), answered);
   }, [suggestions, lists, days, computedAt, answered]);
   useEffect(() => {
-    if (matched === null) return;
+    if (matched === null) { holdAll(); return; }
     const seen = matched.flatMap((m) => (m.item !== undefined && m.item.answered !== null ? [m.id!] : []));
     setAnswered((a) => (seen.every((id) => a.has(id)) ? a : new Set([...a, ...seen])));
     setWaiting({ computedAt: lists?.computedAt ?? 0, list: matched.flatMap((m) => (m.kind === 'suggestion' ? [{ item: m.item, offer: m.offer }] : [])) });
@@ -232,7 +232,7 @@ export function Assistant({ page }: { page: Page }) {
               <h3 ref={results}>4. Suggested answers</h3>
               <p className="note">Suggested by the assistant, which can be wrong. Nothing is saved until you tap an answer.</p>
               {matched === null || lists === null ? <p role="status">Checking the suggestions against your current questions...</p>
-                : <SuggestionList matched={matched} queue={lists.queue} dayOf={dayOf} busy={saving === lists && listError === null} onSend={send} onLeave={() => dialog.current!.close()} />}
+                : <SuggestionList matched={matched} queue={lists.queue} dayOf={dayOf} busy={saving === lists} onSend={send} onLeave={() => dialog.current!.close()} />}
             </>
           ) : null}
         </dialog>
