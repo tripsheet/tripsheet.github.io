@@ -12,6 +12,7 @@ import { textLine } from './dayTexts';
 import { askedBy, undoRequest } from './itemText';
 import { ItemAnswers, ItemQuestion } from './ItemAnswers';
 import { nextOpen } from './nextReview';
+import { useShowsSubject } from './subject';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
 import WorkDayMap from './WorkDayMap'; // small; MapView inside it loads lazily
 import './golden.css';
@@ -109,6 +110,7 @@ export function WorkDays() {
   const days = index?.days ?? [];
   const at = Math.max(0, days.findIndex((d) => d.key === hashKey));
   const day = days[at];
+  useShowsSubject(day === undefined ? null : `day/${day.key}`); // the assistant asks about the day on screen (design 0064)
   useEffect(() => {
     if (!index || !day) return;
     let stale = false;
@@ -297,7 +299,7 @@ export function WorkDays() {
                 <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} routes={route?.routes ?? null}
                   {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at, moved: true })), onShown: () => setPlacing((p) => (p === null ? p : { ...p, shown: true })), onFailed: () => setPlacing(null) } } : {})} />
                 {placing ? (
-                  <div className="marks">
+                  <div className="marks placing">
                     <p>Placing {placing.store}. Drag the pin or tap the map where the store is. Every guessed pickup stop of {placing.store}, on any date, moves here.</p>
                     <button type="button" disabled={busy || !placing.shown || (placing.first && !placing.moved)} onClick={() => send([{ kind: 'venues', value: { store: placing.store, position: placing.at } }], [])}>Save</button>
                     <button type="button" onClick={() => setPlacing(null)}>Cancel</button>

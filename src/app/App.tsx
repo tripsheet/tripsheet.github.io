@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Assistant } from './Assistant';
 import { ExportBanner } from './ExportBanner';
 import { GoldenReview } from './GoldenReview';
 import { Log, logYearOf } from './Log';
@@ -6,6 +7,7 @@ import { Report } from './Report';
 import { ReviewQueue } from './ReviewQueue';
 import { Setup } from './Setup';
 import { StoragePanel } from './StoragePanel';
+import type { Page } from './subject';
 import { WorkDays } from './WorkDays';
 
 export function App() {
@@ -21,12 +23,18 @@ export function App() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  if (golden) return <GoldenReview />;
-  if (days) return <WorkDays />;
-  if (review) return <ReviewQueue />;
-  if (setup) return <Setup />;
-  if (report) return <Report />;
-  if (logYear !== null) return <Log key={logYear} year={logYear} />;
+  const page: Page = golden ? 'golden' : days ? 'days' : review ? 'review' : setup ? 'setup' : report ? 'report' : logYear !== null ? 'log' : 'home';
+  return (
+    <>
+      <div className={golden ? undefined : 'withbubble'}>
+        {golden ? <GoldenReview /> : days ? <WorkDays /> : review ? <ReviewQueue /> : setup ? <Setup /> : report ? <Report /> : logYear !== null ? <Log key={logYear} year={logYear} /> : <Home />}
+      </div>
+      <Assistant page={page} />
+    </>
+  );
+}
+
+function Home() {
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 640, margin: '3rem auto', padding: '0 1rem', lineHeight: 1.5 }}>
       <ExportBanner />

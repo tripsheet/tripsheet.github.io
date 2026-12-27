@@ -129,7 +129,8 @@ If a single user's history would exceed a policy, the fallback is a provider wit
   app already offers; nothing changes until the user accepts. Texts are size-limited, and untrusted text (store names) is
   delimited as data.
 - Only the data needed for a question leaves the browser: no coordinates or addresses for the assistant, and vehicles and
-  files under neutral names. Map services get the positions their rows above name.
+  files under neutral names. The user copies the assistant's text into Claude himself; the app sends nothing there
+  and never reads the clipboard. Map services get the positions their rows above name.
 - The repository and its issues are public: no real data, keys or personal details anywhere in git.
 
 ## Hosting

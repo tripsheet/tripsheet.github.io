@@ -7,6 +7,7 @@ import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } f
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
 import { caseText, dateText, historyNotice, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
 import { PART_V } from './Setup';
+import { useShowsSubject } from './subject';
 import { useApplyGate } from './useApplyGate';
 import './golden.css';
 import './report.css';
@@ -225,6 +226,7 @@ export function Report() {
 
   const years = index ? [...index.years].sort((a, b) => b.year - a.year) : [];
   const y = years.find((x) => x.year === year) ?? years[0];
+  useShowsSubject(y === undefined ? null : `year/${y.year}`); // the assistant asks about the year on screen (design 0064)
   const ctx: Ctx | null = index ? { index, open, toggle: (id) => setOpen((o) => (o === id ? null : id)), stale: reload } : null;
 
   return (
