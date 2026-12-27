@@ -1,5 +1,5 @@
 {
-  "about": "STO-04: every form in which a released app stored an answer, a setting or a history fact (invented data). schema is the lowest vault version at which it was written. Append only: never edit or remove a line.",
+  "about": "STO-04: every form in which a released app stored an answer, a setting or a history fact (invented data). schema is the lowest vault version whose app knew the form. Append only: never edit or remove a line.",
   "answers": [
     {"schema":1,"kind":"categories","key":"1735800000000/1735800300000","value":{"start":1735800000000,"end":1735800300000,"category":"to_pickup"}},
     {"schema":1,"kind":"categories","key":"1735800600000/1735800900000","value":{"start":1735800600000,"end":1735800900000,"category":"delivery"}},
@@ -85,7 +85,9 @@
     {"schema":7,"kind":"kept","key":"LOC-08/1735837800000/1735838100000","value":{"rule":"LOC-08","start":1735837800000,"end":1735838100000,"unsure":true}},
     {"schema":7,"kind":"categories","key":"1735838400000/1735838700000","value":{"start":1735838400000,"end":1735838700000,"category":"delivery","suggested":true}},
     {"schema":7,"kind":"kept","key":"EVT-02/1735839000000/1735839300000/40.7/-74","value":{"rule":"EVT-02","start":1735839000000,"end":1735839300000,"position":{"lat":40.7,"lng":-74},"suggested":true}},
-    {"schema":7,"kind":"vehicles","key":"car-3","value":{"id":"car-3","name":"Invented car-3","ownership":"owned","inService":null,"line34":null,"line35":null,"line36":null,"refuelMiles":300}}
+    {"schema":7,"kind":"vehicles","key":"car-3","value":{"id":"car-3","name":"Invented car-3","ownership":"owned","inService":null,"line34":null,"line35":null,"line36":null,"refuelMiles":300}},
+    {"schema":2,"kind":"kept","key":"SRC-06/1736500000000/1736500300000","value":{"rule":"SRC-06","start":1736500000000,"end":1736500300000}},
+    {"schema":7,"kind":"kept","key":"SEG-05/1736500600000/1736500900000","value":{"rule":"SEG-05","start":1736500600000,"end":1736500900000}}
   ],
   "settings": [
     {"schema":1,"key":"timeZone","value":"America/Chicago"},
@@ -106,6 +108,7 @@
     {"schema":4,"kind":"trip","value":{"vehicle":"car-1","start":1735621200000,"miles":2.5,"dashcam":true,"business":true}},
     {"schema":7,"kind":"file","value":{"fileId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"card","fileName":"invented-card","at":1735707600000}},
     {"schema":7,"kind":"file","value":{"fileId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"gpay","fileName":"invented-gpay","at":1735707600000}},
-    {"schema":7,"kind":"pickup","value":{"store":"Invented Gas","order":"invented-2","attach":"EVT-07","stop":{"start":1735621200000,"end":1735621200000},"position":{"lat":40.7,"lng":-74},"source":"fuel_tap","visitHome":false}}
+    {"schema":7,"kind":"pickup","value":{"store":"Invented Gas","order":"invented-2","attach":"EVT-07","stop":{"start":1735621200000,"end":1735621200000},"position":{"lat":40.7,"lng":-74},"source":"fuel_tap","visitHome":false}},
+    {"schema":4,"kind":"clock","value":{"key":{"epoch":1735650000,"lat":40.7,"lng":-74},"lastKey":{"epoch":1735850000,"lat":40.7,"lng":-74},"winningBinMs":0,"anchors":[],"lastDay":-1}}
   ]
 }
