@@ -273,10 +273,20 @@ export function answerFor<T extends TripVehicleAnswer>(valid: readonly T[], t: R
   for (const a of valid) if (holds(a, t) && (best === undefined || !yieldsTo(a, best, t))) best = a;
   return best;
 }
-/** D-107 (8): how many drives in `range` keep their own answer when one is saved for the whole range; `valid` in save order. */
-export function drivesKeepingAnswer(valid: readonly TripVehicleAnswer[], range: Range, trips: readonly Trip[]): number {
+/**
+ * VEH-03 (a) (issue #437): whether a new answer for a range that already has one takes the old one's place in the save order. It does,
+ * unless the range is exactly one trip: the question asked about the drives that follow the old answer, and a drive's own later answer stays later.
+ */
+export const keepsPlace = (range: Range, trips: readonly Trip[]): boolean => !trips.some((t) => t.mode !== 'walk' && t.start === range.start && t.end === range.end);
+/** STO-02, VEH-03 (a): the answers in save order after `put` is saved: in the place of the one with its range (`keepsPlace`), else last. */
+export function withAnswer(answers: readonly TripVehicleAnswer[], put: TripVehicleAnswer, trips: readonly Trip[]): TripVehicleAnswer[] {
+  const same = (a: Range): boolean => a.start === put.start && a.end === put.end;
+  return answers.some(same) && keepsPlace(put, trips) ? answers.map((a) => (same(a) ? put : a)) : [...answers.filter((a) => !same(a)), put];
+}
+/** D-107 (8): how many drives in `range` keep their own answer when one is saved for the whole range; `answers` are all the stored ones, in save order. */
+export function drivesKeepingAnswer(answers: readonly TripVehicleAnswer[], vehicles: readonly Vehicle[], range: Range, trips: readonly Trip[]): number {
   const whole: TripVehicleAnswer = { start: range.start, end: range.end, vehicle: 'other' }; // which answer it is does not matter
-  const all = [...valid.filter((a) => a.start !== range.start || a.end !== range.end), whole]; // the same range is replaced (STO-02)
+  const all = validAnswers(withAnswer(answers, whole, trips), vehicles);
   return trips.filter((t) => isVehicleTrip(t) && holds(range, t) && answerFor(all, t) !== whole).length;
 }
 

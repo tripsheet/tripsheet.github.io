@@ -57,6 +57,15 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     expect(mine.question).toBe('block. 1 drive already has your answer and stays as it is.');
     expect(mine.answered).toMatchObject({ value: { ...block.key, vehicle: 'a' }, pending: true });
   });
+  it('STO-13 (i): a question whose first trip is out of history is shown on the first trip that is not (issue #379)', () => {
+    const items = [stopAt(0), trip(0, [block]), stopAt(1), trip(1, [block])];
+    const base = input(items);
+    const days = [{ ...base.days[0]!, last: 1 }, { ...base.days[0]!, key: '2026-03-06', first: 2 }];
+    const at = (historyFrom?: number) => buildQueue({ ...base, days, ...(historyFrom === undefined ? {} : { historyFrom }) }).items.map((i) => [i.seq, i.day, i.offers.length]);
+    expect(at()).toEqual([[1, '2026-03-05', 4]]);
+    expect(at(items[1]!.end + 1)).toEqual([[3, '2026-03-06', 4]]);
+    expect(at(items[3]!.end + 1)).toEqual([]);
+  });
   it('SEG-12 a: a drive that waits at both edges of the camera record is one queue item (issue #377)', () => {
     const whole: Review = { rule: 'SEG-12', question: 'your car?', key: { start: T0, end: T0 + 3 * H } };
     const q = buildQueue(input([stopAt(0), trip(0, [whole]), stopAt(1), trip(1, [whole])]));
@@ -181,6 +190,34 @@ describe('design 0033, 5.5: the answer write extends the periods', () => {
     const value = { start: t.start, end: t.end, vehicle: 'other' };
     await save(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value }], remove: [] });
     expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual([value]);
+  });
+
+  it('changing an old answer for many drives keeps a later own answer whose drive starts later now (issue #437)', async () => {
+    const t = drive();
+    const many = { start: t.start, end: t.end + H }, own = { start: t.start - 60_000, end: t.end, vehicle: 'taxi' };
+    putAnswer(vault, 'tripVehicles', { ...many, vehicle: 'other' });
+    putAnswer(vault, 'tripVehicles', own);
+    await recompute(vault, work, 1500);
+    const periods = readAnswers(vault, ['vehiclePeriods']);
+    await applyAnswer(vault, work, 2000, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: 'tripVehicles', value: { ...many, vehicle: 'a' } }], remove: [] });
+    expect(drive()).toMatchObject({ mode: 'taxi', vehicle: null });
+    expect(readAnswers(vault, ['tripVehicles']).map((r) => r.value)).toEqual([own, { ...many, vehicle: 'a' }]); // newest first
+    expect(readAnswers(vault, ['vehiclePeriods'])).toEqual(periods);
+    // The drive's own row still gives the latest answer.
+    const value = { start: t.start, end: t.end, vehicle: 'other' };
+    await applyAnswer(vault, work, 3000, newId, { computedAt: 2000, put: [{ kind: 'tripVehicles', value }], remove: [] });
+    expect(drive()).toMatchObject({ mode: 'other' });
+  });
+
+  it('answering a drive again under the same range makes that answer the latest (issue #437)', async () => {
+    const t = drive();
+    const value = { start: t.start, end: t.end, vehicle: 'other' };
+    putAnswer(vault, 'tripVehicles', value);
+    putAnswer(vault, 'tripVehicles', { start: t.start - H, end: t.end - 1, vehicle: 'taxi' }); // later, and it does not hold the first one's range
+    await recompute(vault, work, 1500);
+    expect(drive().mode).toBe('taxi');
+    await applyAnswer(vault, work, 2000, newId, { computedAt: 1500, put: [{ kind: 'tripVehicles', value }], remove: [] });
+    expect(drive().mode).toBe('other');
   });
 
   it('Undo of a drive\'s own answer adds its date to the vehicle of the wider answer it then follows (issue #434)', async () => {

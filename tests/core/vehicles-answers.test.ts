@@ -125,9 +125,12 @@ describe('VEH-03 a: veh-answer-matching', () => {
   it('drivesKeepingAnswer counts the drives an answer for the range leaves alone, not those of the range\'s own answer', () => {
     const t = trips(items), range = { start: t[0]!.start, end: t[2]!.end };
     const own = { start: t[1]!.start, end: t[1]!.end, vehicle: 'taxi' };
-    expect(drivesKeepingAnswer([own], range, t)).toBe(1);
-    expect(drivesKeepingAnswer([{ ...range, vehicle: 'a' }], range, t)).toBe(0);
-    expect(drivesKeepingAnswer([{ start: range.start - 1, end: range.end + 1, vehicle: 'a' }], range, t)).toBe(0);
+    expect(drivesKeepingAnswer([own], v.vehicles, range, t)).toBe(1);
+    expect(drivesKeepingAnswer([{ ...range, vehicle: 'a' }], v.vehicles, range, t)).toBe(0);
+    expect(drivesKeepingAnswer([{ start: range.start - 1, end: range.end + 1, vehicle: 'a' }], v.vehicles, range, t)).toBe(0);
+    // Issue #437: a changed answer keeps its place, so a later own answer that starts before the range counts too, also when the old one's vehicle was deleted.
+    const early = { ...own, start: own.start - 1 }, from = { start: own.start, end: range.end };
+    for (const vehicle of ['a', 'gone']) expect(drivesKeepingAnswer([{ ...from, vehicle }, early], v.vehicles, from, t)).toBe(1);
   });
   it('taxi and other set the mode, with no vehicle', () => {
     const r = run(items, v, [ans('2026-03-05T14:00:00Z', '2026-03-05T16:00:00Z', 'taxi'), ans('2026-03-05T16:30:00Z', '2026-03-05T18:00:00Z', 'other')]);

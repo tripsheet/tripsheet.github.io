@@ -906,12 +906,13 @@ export function classify(input: ClassifyInput): Item[] {
   const otherTrip = new Map<number, Review[]>();
   for (const a of orphans) {
     // On a drive the user can give the answer again; elsewhere it is a statement (REV-09 g).
-    const lost = (it: Item, drive: boolean): string => `You marked a drive ${rangeIn(a, timeZone, it.start)} as "${CATEGORY_NAMES[a.category]}", but no drive has these times now`
-      + (drive ? `. Is this drive, ${rangeIn(it, timeZone, it.start)}, "${CATEGORY_NAMES[a.category]}" too?` : ', so your answer is not used.');
+    // `others`: the other drives that ask about the same answer. "Yes" on one leaves them asking; forgetting the answer does not (issue #447).
+    const lost = (it: Item, drive: boolean, others = 0): string => `You marked a drive ${rangeIn(a, timeZone, it.start)} as "${CATEGORY_NAMES[a.category]}", but no drive has these times now`
+      + (drive ? `. Is this drive, ${rangeIn(it, timeZone, it.start)}, "${CATEGORY_NAMES[a.category]}" too?${others === 0 ? '' : ` ${others === 1 ? 'Another drive asks' : `${others} other drives ask`} about the same old answer; forgetting it closes the question there too.`}` : ', so your answer is not used.');
     const about = { kind: 'categories' as const, value: a };
     const overlaps = (i: number): boolean => items[i]!.start < a.end && items[i]!.end > a.start;
     const hit = drives.filter((k) => overlaps(k) && !answered.has(k));
-    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push({ ...tripReview(items[k]!, 'CLS-13', lost(items[k]!, true), [yes(a.category)]), about }); continue; }
+    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push({ ...tripReview(items[k]!, 'CLS-13', lost(items[k]!, true, hit.length - 1), [yes(a.category)]), about }); continue; }
     if (drives.some((k) => overlaps(k))) continue;
     items.forEach((it, i) => {
       if (!overlaps(i)) return;

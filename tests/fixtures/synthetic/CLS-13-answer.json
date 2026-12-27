@@ -382,6 +382,103 @@
     "CLS-13"
    ],
    "note": "An order event lies within 3 h and no home stop fences it off (D-82), so both drives are CLS-09."
+  },
+  {
+   "name": "an answer over two drives asks on both",
+   "places": [
+    {
+     "kind": "home",
+     "id": "home",
+     "at": [
+      50000,
+      0
+     ]
+    }
+   ],
+   "orders": [
+    {
+     "pickup": -60,
+     "delivery": -40
+    }
+   ],
+   "google": [
+    {
+     "visit": [
+      0,
+      10
+     ],
+     "at": [
+      0,
+      0
+     ]
+    },
+    {
+     "drive": [
+      10,
+      20
+     ],
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      3000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      20,
+      40
+     ],
+     "at": [
+      3000,
+      0
+     ]
+    },
+    {
+     "drive": [
+      40,
+      50
+     ],
+     "from": [
+      3000,
+      0
+     ],
+     "to": [
+      1000,
+      0
+     ]
+    },
+    {
+     "visit": [
+      50,
+      160
+     ],
+     "at": [
+      1000,
+      0
+     ]
+    }
+   ],
+   "categories": [
+    "unknown",
+    "unknown"
+   ],
+   "tripReviews": [
+    "CLS-09",
+    "CLS-09",
+    "CLS-13",
+    "CLS-13"
+   ],
+   "answers": [
+    {
+     "start": 12,
+     "end": 47,
+     "category": "personal"
+    }
+   ],
+   "note": "An order event lies within 3 h and no home stop fences it off (D-82), so both drives are CLS-09."
   }
  ]
 }

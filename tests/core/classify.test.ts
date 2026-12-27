@@ -126,6 +126,11 @@ describe('CLS-13: an answer must win', () => {
     const r = t.reviews.find((x) => x.rule === 'CLS-13')!;
     expect(r.question).toContain('personal');
     expect(t.category!.value).toBe('unknown');
+    expect(r.question).not.toContain('forgetting');
+  });
+  it('an orphaned answer over two drives asks on each, and says that forgetting it closes both (issue #447)', () => {
+    const items = run('CLS-13-answer', 'an answer over two drives');
+    for (const i of [0, 1]) expect(drive(items, i).reviews.find((x) => x.rule === 'CLS-13')!.question).toMatch(/too\? Another drive asks about the same old answer; forgetting it closes the question there too\.$/);
   });
 });
 
