@@ -2,7 +2,7 @@
 // Pure: items in, summaries out. Runs in the worker and in Node tests.
 import type { AnswerRow } from '../core/answer-rows';
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { answerTargets, gasAnswerAt, stopKey, type CategoryAnswer } from '../core/classify';
+import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { itemOf, type DroveAnswer } from '../core/drove';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
@@ -254,14 +254,9 @@ export function flexQuestion(r: Review, marked: readonly Range[], timeZone: stri
 type Range = { start: number; end: number };
 /** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
 export const NOT_OFFERED: readonly Category[] = ['unknown'];
-/** CLS-13, CAN-07 (d): a category answer of the drive `r` into the item `after`. "Cancelled order" may be about a longer drive than the one shown (`Stop.cancels`, issue #458). */
-export const categoryAnswer = (r: Range, category: Category, after: Item | undefined): CategoryAnswer => {
-  const on = category === 'cancelled_order' && after?.kind === 'stop' && after.cancels !== undefined ? after.cancels : r;
-  return { start: on.start, end: on.end, category };
-};
-/** CLS-13 (D-52, design 0045): the category answers of a drive over `r` into the item `after`, every category but `unknown`; the queue and the day view show these. */
-export const categoryOffers = (r: Range, after: Item | undefined): Offer[] =>
-  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: categoryButton(c), kind: 'categories', value: { ...categoryAnswer(r, c, after) } }));
+/** CLS-13 (D-52, design 0045): the category answers of a drive over `r`, every category but `unknown`; the queue and the day view show these. */
+export const categoryOffers = (r: Range): Offer[] =>
+  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: categoryButton(c), kind: 'categories', value: { start: r.start, end: r.end, category: c } }));
 /** VEH-03 (a) (designs 0033, 0038): the answers naming a vehicle, no car and other; the queue and the day view show these. */
 export const vehicleOffer = (r: Range, v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: v.id } });
 export const noCarOffer = (r: Range): Offer => ({ label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: 'taxi' } });
@@ -308,7 +303,7 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
     const a = follower.get(seq);
     const v = a?.value as { category: Category } | undefined;
     out[seq] = {
-      offers: categoryOffers(it, items[seq - first + 1]),
+      offers: categoryOffers(it),
       answer: a === undefined ? null : { stored: { kind: a.kind, key: a.key, value: a.value, day: localDate((a.value as { start: number }).start, timeZone) }, text: categoryButton(v!.category) },
     };
   }
@@ -407,7 +402,7 @@ export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
   // REV-09 (c): an applied answer that changed drives is undone by another one.
   const same = stop.undoes === 'split' ? UNDOES_SPLIT : stop.undoes === 'drive' ? DECIDES_AGAIN : NO_CHANGE;
   return [
-    drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { ...categoryAnswer(drive, 'cancelled_order', stop) } }
+    drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { ...(stop.cancels ?? { start: drive.start, end: drive.end }), category: 'cancelled_order' } }
       : { label: `${CANCELLED_NAME}${same}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
     { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${same}`, kind: 'gas', value: { ...key, position, placeId: null } },
     { label: outside ? `${WAITING_NAME}${same}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },

@@ -6,7 +6,7 @@ import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import type { VehiclePeriod } from '../../src/core/vehicles';
-import { categoryOffers, stopFinder, stopOffers } from '../../src/worker/days';
+import { stopFinder, stopOffers } from '../../src/worker/days';
 import { expand } from '../helpers/dashcamScenario';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
@@ -477,10 +477,7 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     expect(split.items[k - 2]).toMatchObject({ kind: 'stop', offerPoint: true, start: ms(16.3) });
     const value = stopOffers(stopOf(split), split.items[k - 1])[0]!.value as unknown as Answers['categories'][number];
     expect(value).toEqual({ start: ms(14), end: ms(18), category: 'cancelled_order' });
-    // The drive's own row offers the same answer, and the stop is found by it before the next run; other categories stay on the part.
-    const row = categoryOffers(split.items[k - 1]!, split.items[k]).map((o) => o.value as unknown as Answers['categories'][number]);
-    expect(row.find((v) => v.category === 'cancelled_order')).toEqual(value);
-    expect(row.find((v) => v.category === 'delivery')).toMatchObject({ start: ms(16.3) });
+    // The stop is found by it before the next run.
     expect(stopFinder(split.items)('categories', { ...value })).toBe(k);
     const r = go(meters, { categories: [value] }, offerAt, [], true);
     expect(r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CLS-13' || x.rule === 'CAN-07')).toEqual([]);

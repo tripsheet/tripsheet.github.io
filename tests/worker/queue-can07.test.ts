@@ -84,6 +84,24 @@ describe('CAN-07 in the queue', () => {
     expect(stored()).toEqual(['gas']);
   });
 
+  it('issue #458: "Cancelled order" saved for the last part, from any button, is stored for the whole drive and takes the answers of its parts with it', async () => {
+    const whole = { start: at(8, 30), end: at(10) };
+    writeWork(work, { items: [stop(at(8), at(8, 30)), trip(at(8, 30), at(9), []), stop(at(9), at(9), { offerPoint: true }), trip(at(9), at(10), []), stop(at(10), at(11), { evidence: ev, personal: 'long', cancels: whole }), trip(at(11), at(12), []), stop(at(12), at(13))],
+      home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, ++n, [], new Map());
+    const put = (value: object) => applyAnswer(vault, work, n + 1, newId, { computedAt: n, put: [{ kind: 'categories', value }], remove: [] });
+    const now = () => readAnswers(vault, ['categories']).map((r) => r.value);
+    const next = { start: at(11), end: at(12), category: 'delivery' };
+    putAnswer(vault, 'kept', kept as never);
+    putAnswer(vault, 'categories', next as never);
+    await put({ start: at(9), end: at(10), category: 'delivery' });
+    expect(now()).toHaveLength(2); // another category stays on the part
+    expect(stored()).toContain('kept');
+    await put({ start: at(9), end: at(10), category: 'cancelled_order' });
+    expect(now()).toHaveLength(2);
+    expect(now()).toEqual(expect.arrayContaining([next, { ...whole, category: 'cancelled_order' }]));
+    expect(stored()).not.toContain('kept');
+  });
+
   it('failure path: an answer about another stop, or a refused request, deletes nothing', async () => {
     putAnswer(vault, 'gas', { ...gas, start: at(14), end: at(15) });
     putAnswer(vault, 'categories', { start: at(14), end: at(15), category: 'cancelled_order' } as never);
