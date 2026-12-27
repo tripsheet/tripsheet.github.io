@@ -1,10 +1,11 @@
 // The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62). Pure.
-// Names and stores are file or user text: the log keeps them as plain strings, and `logCsv` neutralizes formulas.
+// Names and stores are file or user text: the log keeps their visible characters as plain strings, and `logCsv` neutralizes formulas.
 import { storeOf } from './doordash';
 import type { LatLng } from './geo';
 import type { Category } from './golden';
 import type { Figure, YearReport } from './report';
 import type { Item, Stop } from './segment';
+import { visibleText } from './text';
 import { isoWeek } from './time';
 import { dateOf, type DateText } from './vehicles';
 import { venuesNear, type Registry } from './venues';
@@ -65,7 +66,8 @@ const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && 
  * LOC-06, OUT-05, design 0035 5.2 and design 0050 5.3: the destination of the trip at `seq`. The stop E after the trip is
  * first moved past offer points and short personal stops (the first one skipped goes to `via`); then, first match wins:
  * a `refuel` trip, a pickup, a delivery, a `cancelled_order` trip, a home, a labeled place, a `flex` trip; for any other stop
- * the category's generic name ("DoorDash customer" for a delivery, else "DoorDash store"), never a later stop's name.
+ * the category's generic name ("DoorDash customer" for a delivery, else "DoorDash store"), never a later stop's name. A file's or the
+ * user's name is taken by its visible characters (OUT-05, issue #290); with none it names nothing.
  */
 function destinationOf(items: readonly Item[], seq: number, category: Category, names: LogNames): { destination: string; named: Named; via: number | null; at: LatLng | null } {
   let e = seq + 1, via: number | null = null;
@@ -80,16 +82,18 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
     const first = end?.events[0];
     const here = end?.position.value ?? null;
     if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via, at: here };
-    if (first?.kind === 'pickup' && storeOf(first.order) !== '') return { destination: storeOf(first.order), named: 'store', via, at: null };
+    const store = first?.kind === 'pickup' ? visibleText(storeOf(first.order)) : '';
+    if (store !== '') return { destination: store, named: 'store', via, at: null };
     if (first?.kind === 'delivery') return { destination: 'DoorDash customer', named: 'customer', via, at: here };
     if (category === 'cancelled_order' && end !== undefined) {
-      if (end.picked !== undefined) return { destination: end.picked.name, named: end.picked.id === null ? 'picked' : 'picked_map', via, at: null }; // D-85: the pick wins
+      const pick = visibleText(end.picked?.name ?? '');
+      if (end.picked !== undefined && pick !== '') return { destination: pick, named: end.picked.id === null ? 'picked' : 'picked_map', via, at: null }; // D-85: the pick wins
       const v = venuesNear(names.registry, end.position.value)[0]; // as CLS-07 matched it
-      return { destination: v ? v.store : NO_VENUE_STORE, named: 'cancelled_store', via, at: null }; // Q4 (a): no venue, "DoorDash store"
+      return { destination: visibleText(v?.store ?? '') || NO_VENUE_STORE, named: 'cancelled_store', via, at: null }; // Q4 (a): no venue, "DoorDash store"
     }
     if (end?.type.value === 'home') return { destination: 'Home', named: 'home', via, at: null };
-    const label = end?.type.place != null ? names.labels.get(end.type.place) : undefined;
-    if (end?.type.value === 'place' && label !== undefined) return { destination: label, named: 'label', via, at: null };
+    const label = end?.type.place != null ? visibleText(names.labels.get(end.type.place) ?? '') : '';
+    if (end?.type.value === 'place' && label !== '') return { destination: label, named: 'label', via, at: null };
     if (category === 'flex') return { destination: 'Amazon Flex customer', named: 'flex_customer', via, at: null };
     // Nothing names this stop: the category's generic name, never a later unrelated stop's (a pickup whose order names no store stays "DoorDash store").
     return category === 'delivery' ? { destination: 'DoorDash customer', named: 'customer', via, at: here } : { destination: NO_VENUE_STORE, named: 'store', via, at: null };

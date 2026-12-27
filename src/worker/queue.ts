@@ -333,7 +333,8 @@ function lostAnswers(stored: readonly StoredRow[], items: readonly Item[]): Stor
 /**
  * CLS-13 (D-52, issue #447): the stored category answers the new ones replace: that of the new one's own trip, and each lost one it
  * overlaps, but not while the lost one still overlaps a drive to which no later answer applies: that drive's question is about it. An
- * answer that still matches another trip stays.
+ * answer that still matches another trip stays. An answer about a whole drive that is in parts now (`Stop.cancels`, issue #458) replaces
+ * those of its parts, so none comes back with the split.
  */
 function replacedCategories(stored: readonly StoredRow[], items: readonly Item[], puts: readonly { start: number; end: number }[]): StoredRow[] {
   type Range = { start: number; end: number };
@@ -341,7 +342,12 @@ function replacedCategories(stored: readonly StoredRow[], items: readonly Item[]
   const lost = new Set(lostAnswers(stored, items).map((s) => s.key));
   const range = (s: StoredRow): Range => s.value as Range;
   const over = (a: Range, b: Range): boolean => a.start < b.end && a.end > b.start;
-  const own = stored.filter((s) => puts.some((p) => over(range(s), p) && answerMatches(p, range(s))));
+  const wholes = puts.filter((p) => items.some((it) => it.kind === 'stop' && it.cancels?.start === p.start && it.cancels.end === p.end));
+  const ofPart = (s: StoredRow): boolean => {
+    const d = wholes.length === 0 ? undefined : drives[answerTargets([range(s)], drives)[0]!];
+    return d !== undefined && wholes.some((p) => p.start <= d.start && d.end <= p.end);
+  };
+  const own = stored.filter((s) => puts.some((p) => over(range(s), p) && answerMatches(p, range(s))) || ofPart(s));
   const left = stored.filter((s) => !own.includes(s)).reverse(); // save order; the new ones come after them
   const latest = new Map<number, number>(); // by drive: the place of the latest answer that applies to it, as in the run
   answerTargets([...left.map(range), ...puts], drives).forEach((d, k) => { if (d >= 0) latest.set(d, k); });
@@ -574,6 +580,15 @@ export async function applyAnswer(
     if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
     return { kind: p.kind, value };
   });
+  // CAN-07 (d), issue #458: "Cancelled order" on the last part of a drive only "Personal stop" cut is about the whole drive, whichever button gave it.
+  if (put.some((p) => p.kind === 'categories' && p.value.category === 'cancelled_order')) {
+    const now = readItems(work), stopOf = stopFinder(now);
+    for (const p of put) {
+      if (p.kind !== 'categories' || p.value.category !== 'cancelled_order') continue;
+      const s = now[stopOf(p.kind, p.value)];
+      if (s?.kind === 'stop' && s.cancels !== undefined) p.value = { ...p.value, ...s.cancels };
+    }
+  }
   // STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is non-empty and bounded. Checked before any write.
   const placed = put.filter((p) => p.kind === 'venues').map((p) => (p.value as { store: string }).store);
   if (placed.length > 0) {

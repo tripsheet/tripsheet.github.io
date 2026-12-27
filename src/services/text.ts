@@ -1,10 +1,12 @@
-// Text from files, map services and the assistant is untrusted: no control or invisible characters (bidi, zero-width, variation selectors, private use).
+// Untrusted text for the screen and the requests: `visibleText`, cut to a length.
+import { visibleText } from '../core/text';
+
 const NAME_MAX = 80;
 
 /** One line of text, cut at `max` characters, or null when it is not text or nothing is left. */
 export const cleanLine = (v: unknown, max: number): string | null => {
   if (typeof v !== 'string') return null;
-  const t = v.replace(/[\p{Cf}\p{Co}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+  const t = visibleText(v);
   return t === '' ? null : [...t].slice(0, max).join('').trim(); // by code point, so no character is cut in half
 };
 /** The cleaned name, or null when it is not text or nothing is left. */

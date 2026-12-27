@@ -6,6 +6,7 @@ import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import type { VehiclePeriod } from '../../src/core/vehicles';
+import { stopFinder, stopOffers } from '../../src/worker/days';
 import { expand } from '../helpers/dashcamScenario';
 import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
@@ -406,11 +407,12 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
   const A: [number, number] = [2000, 0], S: [number, number] = [3000, 500], B: [number, number] = [5000, 0];
   const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
     + '2026-03-02 07:55:00,2026-03-02 08:02:00,2026-03-02 08:12:00,Test Burger,1,900,Order Delivered\n'
-    + '2026-03-02 08:20:00,2026-03-02 08:45:00,2026-03-02 09:00:00,Sample Tacos,1,900,Order Delivered\n';
+    + '2026-03-02 08:15:00,2026-03-02 08:45:00,2026-03-02 09:00:00,Sample Tacos,1,900,Order Delivered\n';
   type Answers = PipelineInput['answers'];
-  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = []) => {
+  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = [], pathIn = false) => {
     const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
-      visit(0, 4, [0, 0]), drive(4, 10, [0, 0], A, 2100), visit(10, 14, A), drive(14, 18, A, S, meters.in), visit(18, 28, S), drive(28, 36, S, B, meters.out),
+      visit(0, 4, [0, 0]), drive(4, 10, [0, 0], A, 2100), visit(10, 14, A), drive(14, 18, A, S, meters.in),
+      ...(pathIn ? [{ startTime: time(14), endTime: time(18), timelinePath: Array.from({ length: 5 }, (_, k) => ({ point: ll([A[0] + (S[0] - A[0]) * k / 4, A[1] + (S[1] - A[1]) * k / 4]), time: time(14 + k) })) }] : []), visit(18, 28, S), drive(28, 36, S, B, meters.out),
       { startTime: time(28), endTime: time(36), timelinePath: Array.from({ length: 9 }, (_, k) => ({ point: ll([S[0] + (B[0] - S[0]) * k / 8, S[1] + (B[1] - S[1]) * k / 8]), time: time(28 + k) })) },
       visit(36, 50, B), drive(50, 56, B, [7000, 0], 2100), visit(56, 66, [7000, 0]),
     ] }));
@@ -465,6 +467,22 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
       expect(turned(r)).toHaveLength(drives);
       expect(stopOf(r)).toMatchObject({ asks: 'CAN-02', personal: drives === 0 ? null : 'long', reviews: [] });
     }
+  });
+
+  it('issue #458: "Cancelled order" after "Personal stop" is about the whole drive in, which an offer point cut only for the split', () => {
+    const meters = { in: 1174, out: 8000 }, offerAt = 16.3;
+    const open = go(meters, {}, offerAt, [], true);
+    const split = go(meters, { kept: [personalStop(open)] }, offerAt, [], true);
+    const k = split.items.indexOf(stopOf(split));
+    expect(split.items[k - 2]).toMatchObject({ kind: 'stop', offerPoint: true, start: ms(16.3) });
+    const value = stopOffers(stopOf(split), split.items[k - 1])[0]!.value as unknown as Answers['categories'][number];
+    expect(value).toEqual({ start: ms(14), end: ms(18), category: 'cancelled_order' });
+    // The stop is found by it before the next run.
+    expect(stopFinder(split.items)('categories', { ...value })).toBe(k);
+    const r = go(meters, { categories: [value] }, offerAt, [], true);
+    expect(r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CLS-13' || x.rule === 'CAN-07')).toEqual([]);
+    expect(r.items[r.items.indexOf(stopOf(r)) - 1]).toMatchObject({ start: ms(14), category: { value: 'cancelled_order' } });
+    expect(stopOf(open).cancels ?? stopOf(r).cancels).toBeUndefined();
   });
 
   it('a road distance accepted on a part of a drive the split itself cut (EVT-08) does not take the split back', () => {

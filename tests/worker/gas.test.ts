@@ -175,6 +175,11 @@ describe('LOC-04 (d), (e) answers', () => {
     putAnswer(vault, 'categories', { start: at(9, 6), end: at(10), category: 'cancelled_order' });
     expect(gasItems()).toEqual([]);
   });
+  it('issue #458: so does a waiting "Cancelled order" about a whole drive that is in parts now', () => {
+    write({ cancels: { start: at(8) - 600_000, end: at(9) } });
+    putAnswer(vault, 'categories', { start: at(8) - 600_000, end: at(9), category: 'cancelled_order' });
+    expect(gasItems().map((i) => i.seq)).toEqual([4]);
+  });
   it('STO-13: a stop before the history cutoff asks nothing and suggests nothing', () => {
     vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('historyCutoff', ?)", bind: [JSON.stringify({ date: '2027-01-01', removedAt: 1 })] });
     vault.exec('DELETE FROM service_cache');
