@@ -26,6 +26,7 @@ import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, fle
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
 import { fuelQuestions, gasCarrier, readGas, type GasIndex } from './gas';
+import { refuelQuestions } from './refuels';
 import { STOP_RULES, gasExclusions, isStopAnswer, opposites, replacedLows, sameHome, stopExclusions, widenCancelled } from './replaced';
 import { isUnapplied, marked, readAppliedSet, type AppliedSet } from './pending';
 
@@ -58,6 +59,8 @@ export interface QueueInput {
   fuel?: readonly FuelPayment[];
   /** VEN-06: the stores an item of STOP_RULES lists. */
   registry?: Pick<Registry, 'venues' | 'pins'>;
+  /** LOC-08 (design 0075): every fuel payment. */
+  payments?: readonly FuelPayment[];
 }
 
 /** The "Why" lines of an item, as the day view shows them. */
@@ -441,6 +444,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
     add({ rule: 'LOC-07', question: `You paid for fuel at ${time}, during this drive. Did you stop for gas there?`, key: { start: p.time, end: p.time, position: p.position! } }, p.seq, p.evidence);
   }
   for (const r of input.others) add(r, null, r.rule === 'LOC-01' ? [...input.homeEvidence] : []);
+  // LOC-08 (design 0075): held by the queue only, with no work day.
+  const refuels = input.gas === undefined ? { items: [], notes: [] } : refuelQuestions({ items, payments: input.payments ?? [], vehicles: vehiclesOf(input.vehicles), stored: input.stored, applied: input.applied,
+    gas: input.gas, from: input.historyFrom ?? null, timeZone: input.timeZone, dayOf: (seq) => dayOfSeq(seq)?.key ?? null });
+  queue.push(...refuels.items);
   queue.sort((a, b) => a.key.start - b.key.start || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
 
   // DIST-04 (design 0073): a kept distance that closes nothing now (the drive changed, is gone or has a road distance) is listed on its own.
@@ -461,19 +468,20 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const hiddenDay = (key: string): boolean => { const d = days.find((x) => x.key === key); return input.historyFrom !== undefined && d !== undefined && items[d.last]!.end < input.historyFrom; };
   const weeks = input.weeks.filter((w) => !w.keys.every(hiddenDay)).map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
   const unplaced = queue.filter((q) => q.day === null && q.answered === null).length;
-  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })), gasTiles: input.gas?.waiting ?? [] };
+  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })), gasTiles: input.gas?.waiting ?? [], refuelNotes: refuels.notes };
 }
 
 /** The queue of the working DB and the vault; empty when the working DB was never written. */
 export function readQueue(vault: Database, work: Database, now = Date.now()): QueueIndex {
   const items = readItems(work);
   const index = readWorkDays(vault, work, items, false);
-  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0, gasTiles: [] };
+  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0, gasTiles: [], refuelNotes: [] };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
   const vaultInputs = readVaultInputs(vault);
   const veh = vaultInputs.vehicles;
   const from = cutoffMs(vaultInputs); // STO-13 (i)
   const input = reportInput(vault, work, items);
+  const payments = outputOf<FuelPayment[]>(work, 'fuelPayments') ?? [];
   return buildQueue({
     // VEH-09 (design 0040): the interval items are computed here, from the report's own intervals
     computedAt: index.computedAt, timeZone: index.timeZone, items, others: [...otherReviews(work), ...intervalReviews(buildReport(input), input)],
@@ -484,7 +492,7 @@ export function readQueue(vault: Database, work: Database, now = Date.now()): Qu
     roads: new Set(roadSeqs(work, 0, items.length - 1)),
     applied: readAppliedSet(work),
     gas: readGas(vault, work, items, outputOf<GasStop[]>(work, 'gasStops') ?? [], now),
-    fuel: fuelQuestions(vault, work, outputOf<FuelPayment[]>(work, 'fuelPayments') ?? []),
+    fuel: fuelQuestions(vault, work, payments), payments,
     registry: registryOf(work),
   });
 }

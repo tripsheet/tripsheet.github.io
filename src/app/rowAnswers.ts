@@ -16,12 +16,14 @@ export function controlHidden(
 export const GAS_ANSWER = 'Gas station (refueling)';
 
 /** The fields that tell the answers of one question apart; a picked place, kept facts and a stored id do not. */
-const CHOICE = ['vehicle', 'category', 'answer', 'fileId', 'offsetMs', 'noStop', 'drove', 'waiting', 'cancelled'] as const;
+const CHOICE = ['vehicle', 'category', 'answer', 'fileId', 'offsetMs', 'noStop', 'drove', 'waiting', 'cancelled', 'unsure'] as const;
 
 /** REV-05, REV-09: a stored answer to the question that has these offers, in the words of its button; null when no button matches (a typed clock offset). */
 export function buttonWords(offers: readonly { label: string; kind: string; value: unknown }[], a: { kind: string; value: unknown }): string | null {
   const field = (v: unknown, k: string): unknown => (v as Record<string, unknown>)[k];
-  return offers.find((o) => o.kind === a.kind && CHOICE.every((k) => field(o.value, k) === field(a.value, k)))?.label ?? null;
+  const match = offers.filter((o) => o.kind === a.kind && CHOICE.every((k) => field(o.value, k) === field(a.value, k)));
+  // LOC-08: buttons that differ only in their stop are told apart by its time.
+  return (match.find((o) => field(o.value, 'start') === field(a.value, 'start') && field(o.value, 'rule') === field(a.value, 'rule')) ?? match[0])?.label ?? null;
 }
 
 /** REV-05 (design 0066): a review item on the row already has the Undo of this saved answer (REV-07). */

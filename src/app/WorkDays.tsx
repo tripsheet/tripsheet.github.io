@@ -269,7 +269,7 @@ export function WorkDays() {
                   {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
                 </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} busy={busy} queueItems={dayItems} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null}
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} busy={busy} queueItems={dayItems} refuelNotes={live ? queue.refuelNotes : []} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null}
                   road={{ computedAt: detail.computedAt, onRoutes: (seq, routes) => setRoute(routes === null ? null : { seq, routes }), onChanged: (n) => { setNotice(n); reload(); } }} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>

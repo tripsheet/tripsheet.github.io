@@ -50,6 +50,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       if ((a.value as { rule?: string }).rule === 'CAN-07') return `${(a.value as { waiting?: boolean }).waiting === true ? WAITING_NAME : (a.value as { cancelled?: boolean }).cancelled === true ? CANCELLED_NAME : PERSONAL_NAME}${venueText(v)}: ${span}`;
       if ((a.value as { rule?: string }).rule === 'LOC-04') return `Did you refuel? No: ${span}`; // LOC-04 (d)
       if ((a.value as { rule?: string }).rule === 'LOC-07') return `Did you stop for gas? No, leave the drive as it is: ${when(v.start!, timeZone)}`; // LOC-07
+      if ((a.value as { rule?: string }).rule === 'LOC-08') return `${(a.value as { unsure?: true }).unsure === true ? "Refuels: I don't know" : 'Refuels: both are right and none is missing between them'}: ${span}`; // design 0075
       if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers
       if (['SEG-07', 'SEG-08'].includes((a.value as { rule?: string }).rule ?? '')) return `${(a.value as { noStop?: boolean }).noStop === true ? ONE_DRIVE : KEEP_STOP}: ${span}`; // designs 0048, 0071
       if (v.meters !== undefined) return `${keepDistance(v.meters)} (without a road check): ${span}`; // design 0073
@@ -114,6 +115,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
         {otherUndo(item).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or its dates</a> : null}
         {item.check !== undefined ? <><a href="#setup">Check the readings</a> <a href={drivesLink(item.check)}>See the drives</a></> : null}
+        {(item.stops ?? []).map((s) => <a key={s.seq} href={drivesLink(s)}>See {when(s.at, zone)}</a>)}
         {children}
       </div>
       {/* D-107 (3): the unlikely categories; open when the question has no likely one. */}

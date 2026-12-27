@@ -114,8 +114,8 @@ export async function applySetup(vault: Database, work: Database, now: number, n
         || !(v.inService === null || typeof v.inService === 'string') || (v.id !== undefined && typeof v.id !== 'string')) throw new Error(MSG_BAD);
       known(vehicles, v.id);
       if (typeof v.id === 'string' && RESERVED_VEHICLE_WORDS.includes(v.id)) throw new Error(MSG_BAD); // VEH-03 (a): `taxi` and `other` name answers
-      refuse(checkVehicle({ id: v.id, name: v.name, inService: v.inService }, vehicles));
-      const record: Vehicle = { id: v.id ?? newId(), name: v.name.trim(), ownership: v.ownership, inService: v.inService, line34: v.line34, line35: v.line35, line36: v.line36 };
+      refuse(checkVehicle({ id: v.id, name: v.name, inService: v.inService, refuelMiles: v.refuelMiles }, vehicles));
+      const record: Vehicle = { id: v.id ?? newId(), name: v.name.trim(), ownership: v.ownership, inService: v.inService, line34: v.line34, line35: v.line35, line36: v.line36, ...(v.refuelMiles === undefined ? {} : { refuelMiles: v.refuelMiles as number }) };
       // VEH-01 (D-59): a second vehicle ends "one car on every date", so the first car's dates are asked first.
       const only = v.id === undefined ? onlyCar(vehicles, periods) : null;
       let first: VehiclePeriod | null = null;

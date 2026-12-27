@@ -11,6 +11,8 @@ export type YesNo = 'yes' | 'no' | null;
 /** VEH-01. */
 export interface Vehicle {
   id: string; name: string; ownership: 'owned' | 'rented'; inService: DateText | null; line34: YesNo; line35: YesNo; line36: YesNo;
+  /** LOC-08 (design 0075): the most miles between two refuels, as the user entered it; absent: learned. */
+  refuelMiles?: number;
 }
 /** VEH-02: first and last local date, both included; a null `last` is still in use. */
 export interface VehiclePeriod { id: string; vehicle: string; first: DateText; last: DateText | null }
@@ -43,6 +45,8 @@ export function onlyCar(vehicles: readonly Vehicle[], periods: readonly VehicleP
 }
 
 export const MAX_VEHICLE_NAME = 200;
+/** VEH-01, LOC-08: whole miles from 100 to 2,000. */
+export const isRefuelMiles = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 100 && v <= 2000;
 export const MAX_NOTE = 500;
 const MAX_MILES = 10_000_000;
 export const MAX_ID = 100;
@@ -63,11 +67,12 @@ export function isRealDate(s: unknown): s is DateText {
 // ---- Write checks: null when fine, otherwise a fixed message ----
 
 /** VEH-01. `others` are the stored vehicles; the one with the same id is the record being edited. */
-export function checkVehicle(v: { id?: string; name: string; inService: unknown }, others: readonly Vehicle[]): string | null {
+export function checkVehicle(v: { id?: string; name: string; inService: unknown; refuelMiles?: unknown }, others: readonly Vehicle[]): string | null {
   const name = v.name.trim();
   if (name.length < 1 || name.length > MAX_VEHICLE_NAME) return 'Give the vehicle a name.';
   if (others.some((o) => o.id !== v.id && o.name.trim() === name)) return 'Another vehicle already has this name.';
   if (v.inService !== null && !isRealDate(v.inService)) return 'The date placed in service is not a real date.';
+  if (v.refuelMiles !== undefined && !isRefuelMiles(v.refuelMiles)) return 'The most miles between two refuels must be a whole number from 100 to 2,000.';
   return null;
 }
 
