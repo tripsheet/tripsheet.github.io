@@ -49,7 +49,8 @@ Folders appear when the first code needs them; do not create empty structure ahe
 - Saving an answer runs nothing (design 0060, D-83, STO-16): the answers are pending until one whole run applies them, started
   3 minutes after the last save, when the user leaves the day view, on "Apply now", when the report or the IRS log opens, and
   when storage opens. The working DB records the vault inputs its run read, so what is pending is exact and survives a reload.
-- The vault's schema version is SQLite's `user_version`; migrations are append-only (STO-04).
+- The vault's schema version is SQLite's `user_version`; migrations are append-only, and STO-04
+  says how a PR that changes the stored form of an answer keeps the old ones readable.
 - User answers are keyed to source facts (an order ID, a time window plus place), not to IDs of computed
   stops, so they survive recomputation (STO-02).
 - Vault export is one small JSON file of an allowlist of vault tables (STO-05); a full backup is a
