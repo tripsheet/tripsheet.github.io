@@ -10,8 +10,9 @@ import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { Confirm } from './Confirm';
-import { acceptText, askedBy, isKeptLow, keepLowQuestion, keepLowText, keptLowText, undoRequest } from './itemText';
+import { acceptText, askedBy, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
+import { itemStored, suggestedCount, suggestedNote, suggestedWhy } from './suggestedText';
 import { dayText } from './WorkDayList';
 import { RoadDistance } from './RoadDistance';
 import { DRIVE_CHOICES, ItemAnswers, ItemQuestion, describe, keptNote, words, type Value } from './ItemAnswers';
@@ -113,7 +114,7 @@ export function ReviewQueue() {
                 <p><ItemQuestion item={i} zone={zone} computedAt={queue.computedAt} /></p>
                 <details className="why" open>
                   <summary>Why</summary>
-                  <ul><li>{askedBy(i)}</li>{i.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul>
+                  <ul><li>{askedBy(i)}</li>{i.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}{suggestedWhy(itemStored(i), zone, queue.vehicles).map((t) => <li key={t}>{t}</li>)}</ul>
                 </details>
                 <ItemAnswers item={i} zone={zone} vehicles={queue.vehicles} busy={busy} onOffer={(o) => run([o, ...(o.also ?? [])], o.remove ?? [])} onRemove={(u) => run(...undoRequest(u))}
                   onClock={(offsetMs) => run([{ kind: 'clock', value: { ...i.clock!.key, offsetMs } }], [])}>
@@ -132,7 +133,7 @@ export function ReviewQueue() {
             <ul className="rows">
               {keptLow.length > 0 ? (
                 <li className="row">
-                  <p>{keptLowText(keptLow.map((a) => a.value as Value))}{pendingNote(keptLow.find((a) => a.pending))}</p>
+                  <p>{keptLowText(keptLow.map((a) => a.value as Value))}{pendingNote(keptLow.find((a) => a.pending))}{suggestedCount(keptLow)}</p>
                   <div className="bar">
                     <button type="button" disabled={busy} onClick={() => run([], keptLow.map((a) => ({ kind: a.kind, key: a.key })))}>{keptLow.length === 1 ? 'Undo' : `Undo for all ${keptLow.length}`}</button>
                     {keptLow.length > 1 ? <span>To undo one drive, open its day.</span> : null}
@@ -158,7 +159,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
   const [pick, setPick] = useState(current ?? '');
   return (
     <li className="row">
-      <p>{describe(a, zone, vehicles)}{a.unused === true ? ' (not used now)' : ''}{pendingNote(a)}</p>
+      <p>{describe(a, zone, vehicles)}{a.unused === true ? ' (not used now)' : ''}{pendingNote(a)}{suggestedNote(a)}</p>
       <div className="bar">
         <button type="button" disabled={busy} onClick={onUndo}>Undo</button>
         {a.kind === 'tripVehicles' && keptNote(a, vehicles) !== null ? <span>{keptNote(a, vehicles)}</span> : null}
@@ -168,7 +169,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
               {choices.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
               {!choices.some(([k]) => k === current) ? <option value={current ?? ''}>{words(current ?? '')}</option> : null}
             </select>
-            <button type="button" disabled={busy || pick === current} onClick={() => { const { keptFacts: _kept, venue: _venue, ...rest } = v; onChange({ ...rest, [field]: pick }); }}>Change</button>
+            <button type="button" disabled={busy || pick === current} onClick={() => onChange(changedValue(v, field, pick))}>Change</button>
           </>
         ) : null}
       </div>

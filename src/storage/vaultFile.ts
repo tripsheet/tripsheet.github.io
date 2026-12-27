@@ -88,8 +88,8 @@ const venueOk = (v: unknown, allowed: boolean): boolean => v === undefined
   || (allowed && isObject(v) && sameKeys(v, ['name', 'id']) && str(v.name) && v.name.trim() !== '' && v.name.length <= MAX_VENUE_NAME
     && (v.id === null || (typeof v.id === 'string' && /^(node|way|relation)\/\d{1,16}$/.test(v.id))));
 
-/** STO-06: the shape of each answer kind's core type (design 0021, Answer shapes). A new kind adds a line here. */
-export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
+/** STO-06: the shape of each answer kind's core type (design 0021, Answer shapes), without the mark of STO-02. A new kind adds a line here. */
+const KIND_SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   categories: (a) => hasOnly(a, ['start', 'end', 'category'], ['keptFacts', 'venue']) && range(a) && oneOf(a.category, CATEGORIES) && venueOk(a.venue, a.category === 'cancelled_order') && keptOk(a.keptFacts, /^order:./s),
   drives: (a) => hasOnly(a, ['start', 'end', 'answer'], ['keptFacts']) && range(a) && oneOf(a.answer, ['own_car', 'taxi', 'other']) && keptOk(a.keptFacts, DASHCAM_FACT),
   halts: (a) => sameKeys(a, ['start', 'end', 'position', 'answer']) && range(a) && pos(a.position) && oneOf(a.answer, ['traffic', 'stop']),
@@ -133,6 +133,18 @@ export const SHAPES: Record<AnswerKind, (a: Json) => boolean> = {
   odometer: (a) => sameKeys(a, ['id', 'vehicle', 'at', 'miles', 'source', 'note']) && isId(a.id) && isId(a.vehicle) && isReadingInstant(a.at)
     && checkMiles(a.miles) && oneOf(a.source, ODOMETER_SOURCES) && str(a.note) && a.note.length <= MAX_NOTE,
 };
+
+/** STO-02 (D-86 (4), design 0064, 4.3): the kinds a review item's offer can store, so the only ones that can follow the assistant's suggestion. */
+export const SUGGESTED_KINDS: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'gas', 'flexMarks', 'clock', 'labels', 'notHome', 'kept', 'tripVehicles', 'odometerIntervals'];
+/** The mark `suggested: true` is set aside and the kind's own check sees a copy without it; any other value is refused. */
+const markable = (check: (a: Json) => boolean) => (a: Json): boolean => {
+  if (!Object.hasOwn(a, 'suggested')) return check(a);
+  const { suggested, ...rest } = a;
+  return suggested === true && check(rest);
+};
+/** STO-06, STO-02: the check of every stored answer, for an import and for a save. */
+export const SHAPES = Object.fromEntries(Object.entries(KIND_SHAPES).map(([kind, check]) =>
+  [kind, SUGGESTED_KINDS.includes(kind as AnswerKind) ? markable(check) : check])) as typeof KIND_SHAPES;
 
 const validTimeZone = (v: unknown): boolean => {
   if (typeof v !== 'string') return false;

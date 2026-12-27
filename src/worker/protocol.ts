@@ -256,6 +256,8 @@ export interface QueueItem {
   approve: Offer | null;
   /** CLS-13 (design 0027, Q3): stored category answers that overlap the item, each of which can be undone. */
   undo: StoredAnswer[];
+  /** Design 0071: the stored denial a lost question is about; its "Yes" replaces it, so it has no Undo here. */
+  lost?: StoredAnswer;
   /** REV-05 (design 0045, D-67): why the item has no answer yet, in plain words; null when it has one. */
   noAnswer: string | null;
   /** VEN-07 (design 0055): the store of an EVT-02 item whose stop can be placed by hand; else null. */

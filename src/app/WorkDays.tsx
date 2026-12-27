@@ -7,6 +7,7 @@ import { ApplyBar } from './ApplyBar';
 import { dayAfterChange, CHANGED_NOTICE, refreshDay } from './dayChange';
 import { dayHash } from './dayHash';
 import { pendingNote } from './pendingText';
+import { itemStored, suggestedNote, suggestedWhy } from './suggestedText';
 import { markRange } from './flexMark';
 import { textLine } from './dayTexts';
 import { askedBy, undoRequest } from './itemText';
@@ -248,7 +249,7 @@ export function WorkDays() {
                     <ul>
                       {detail.data.marks.map((m) => (
                         <li key={m.key}>
-                          Amazon Flex block {markText(m, detail.data.items, index.timeZone)}{pendingNote(m)}{' '}
+                          Amazon Flex block {markText(m, detail.data.items, index.timeZone)}{pendingNote(m)}{suggestedNote(m)}{' '}
                           <button type="button" disabled={busy} onClick={() => setMarking({ a: null, b: null, old: m.key })}>Edit</button>
                           <button type="button" disabled={busy} onClick={() => send([], [{ kind: 'flexMarks', key: m.key }])}>Remove</button>
                         </li>
@@ -272,7 +273,7 @@ export function WorkDays() {
                       {dayItems.filter((q) => q.seq === null).map((q, i) => (
                         <li key={i}>
                           <p><ItemQuestion item={q} zone={index.timeZone} computedAt={detail.computedAt} /></p>
-                          <details className="why"><summary>Why</summary><ul><li>{askedBy(q)}</li>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}</ul></details>
+                          <details className="why"><summary>Why</summary><ul><li>{askedBy(q)}</li>{q.evidence.map((e, k) => <li key={k}>{e.rule}: {e.note}</li>)}{suggestedWhy(itemStored(q), index.timeZone, queue?.vehicles ?? []).map((t) => <li key={t}>{t}</li>)}</ul></details>
                           <ItemAnswers item={q} zone={index.timeZone} vehicles={queue?.vehicles ?? []} busy={busy} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} onClock={(ms) => sendClock(q, ms)} />
                         </li>
                       ))}

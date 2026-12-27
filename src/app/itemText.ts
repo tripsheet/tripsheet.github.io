@@ -48,6 +48,12 @@ export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Of
 /** REV-06: the bulk approve button. */
 export const acceptText = (n: number): string => `Accept ${n} suggested ${n === 1 ? 'answer' : 'answers'}`;
 
+/** REV-05: what Change under "Your answers" stores: the same range with the new choice. Kept facts (REV-07), the picked place (VEN-06) and the assistant's mark (STO-02) belong to the old one. */
+export function changedValue(value: unknown, field: 'category' | 'answer', pick: string): unknown {
+  const { keptFacts: _kept, venue: _venue, suggested: _mark, ...rest } = value as Record<string, unknown>;
+  return { ...rest, [field]: pick };
+}
+
 /** What Undo of a stored answer sends: `put` and `remove`. */
 export const undoRequest = (a: StoredAnswer): [{ kind: StoredAnswer['kind']; value: unknown }[], { kind: StoredAnswer['kind']; key: string }[]] =>
   (a.undo ? [a.undo.put, a.undo.remove] : [[], [{ kind: a.kind, key: a.key }]]);
