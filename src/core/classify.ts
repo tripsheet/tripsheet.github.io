@@ -669,8 +669,8 @@ export function classify(input: ClassifyInput): Item[] {
   });
 
   // ---- Pass 5: CLS-13 answers ----
-  const answered = new Set<number>();
-  const orphans: CategoryAnswer[] = [];
+  const answered = new Map<number, number>(); // by drive: the place in the save order of the answer that applies to it
+  const orphans: { a: CategoryAnswer; ai: number }[] = [];
   const picked = new Map<number, PickedVenue>(); // VEN-06 (design 0063): by the stop after the answered trip
   const targets = answerTargets(answers, drives.map((k) => items[k]!));
   for (const [ai, a] of answers.entries()) {
@@ -685,11 +685,11 @@ export function classify(input: ClassifyInput): Item[] {
       const facts = rev07 === null ? [] : [ev('REV-07', 'an order in hand makes a drive business (D-26)'),
         ...inHand.map((o) => ev('REV-07', `order from ${o.store}: picked up ${new Date(o.pickup).toISOString()}, delivered ${new Date(o.delivery).toISOString()} (EVT-04)`))];
       cat.set(hit, { value: a.category, confidence: 1, rule: 'CLS-13', reviews: rev07 === null ? [] : [rev07], evidence: [ev('CLS-13', `the user answered ${a.category}; computed ${old.value} (${old.confidence})`), ...facts, ...old.evidence] });
-      answered.add(hit);
+      answered.set(hit, ai);
       if (a.category === 'cancelled_order' && a.venue !== undefined) picked.set(hit + 1, a.venue); else picked.delete(hit + 1); // a later answer wins whole
       continue;
     }
-    orphans.push(a);
+    orphans.push({ a, ai });
   }
 
   // ---- CAN-07 (d), (e): what the user said about each unexplained stop ----
@@ -904,14 +904,16 @@ export function classify(input: ClassifyInput): Item[] {
   // CLS-13 (answered 2026-12-09, option a): an answer that matches no trip sends the drive trips its range overlaps to review;
   // when it overlaps no drive, the stops and other trips it overlaps carry the item, so the answer never vanishes.
   const otherTrip = new Map<number, Review[]>();
-  for (const a of orphans) {
+  for (const { a, ai } of orphans) {
     // On a drive the user can give the answer again; elsewhere it is a statement (REV-09 g).
-    const lost = (it: Item, drive: boolean): string => `You marked a drive ${rangeIn(a, timeZone, it.start)} as "${CATEGORY_NAMES[a.category]}", but no drive has these times now`
-      + (drive ? `. Is this drive, ${rangeIn(it, timeZone, it.start)}, "${CATEGORY_NAMES[a.category]}" too?` : ', so your answer is not used.');
+    // `others`: the other drives this answer is asked about. "Yes" on one leaves them asking; forgetting the answer does not (issue #447).
+    const lost = (it: Item, drive: boolean, others = 0): string => `You marked a drive ${rangeIn(a, timeZone, it.start)} as "${CATEGORY_NAMES[a.category]}", but no drive has these times now`
+      + (drive ? `. Is this drive, ${rangeIn(it, timeZone, it.start)}, "${CATEGORY_NAMES[a.category]}" too?${others === 0 ? '' : ` This old answer also covers ${others === 1 ? 'another drive' : `${others} other drives`}; forgetting it removes it there too.`}` : ', so your answer is not used.');
     const about = { kind: 'categories' as const, value: a };
     const overlaps = (i: number): boolean => items[i]!.start < a.end && items[i]!.end > a.start;
-    const hit = drives.filter((k) => overlaps(k) && !answered.has(k));
-    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push({ ...tripReview(items[k]!, 'CLS-13', lost(items[k]!, true), [yes(a.category)]), about }); continue; }
+    // An older answer that applies again (a split drive became one again) does not settle a newer one (issue #447).
+    const hit = drives.filter((k) => overlaps(k) && (answered.get(k) ?? -1) < ai);
+    if (hit.length > 0) { for (const k of hit) cat.get(k)!.reviews.push({ ...tripReview(items[k]!, 'CLS-13', lost(items[k]!, true, hit.length - 1), [yes(a.category)]), about }); continue; }
     if (drives.some((k) => overlaps(k))) continue;
     items.forEach((it, i) => {
       if (!overlaps(i)) return;

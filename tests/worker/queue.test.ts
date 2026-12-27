@@ -348,6 +348,27 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     expect(cats()).toHaveLength(3);
   });
 
+  it('CLS-13: a lost answer over two drives goes with the last of them answered, not the first (issue #447)', async () => {
+    const lost = { start: at(5, 8), end: at(5, 12), category: 'personal' as const };
+    const a = trip(at(5, 8), at(5, 9)), b = trip(at(5, 10), at(5, 11));
+    const items = [stop(at(5, 0), at(5, 8)), a, stop(at(5, 9), at(5, 10)), b, stop(at(5, 11), at(5, 20))];
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const put = (t: Item) => ({ kind: 'categories' as const, value: { start: t.start, end: t.end, category: 'personal' } });
+    const stored = (): string[] => readAnswers(vault, ['categories']).map((r) => r.key).sort();
+    const key = (t: { start: number; end: number }): string => `${t.start}/${t.end}`;
+    putAnswer(vault, 'categories', lost);
+    await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(a)], remove: [] });
+    expect(stored()).toEqual([key(a), key(lost)].sort());
+    await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(b)], remove: [] });
+    expect(stored()).toEqual([key(a), key(b)].sort());
+    // Both drives follow older answers and ask about a newer lost one: the first reply keeps it for the second.
+    putAnswer(vault, 'categories', lost);
+    await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(a)], remove: [] });
+    expect(stored()).toEqual([key(a), key(b), key(lost)].sort());
+    await save(vault, work, 6000, newId, { computedAt: 5000, put: [put(b)], remove: [] });
+    expect(stored()).toEqual([key(a), key(b)].sort());
+  });
+
   it('CLS-13 (D-52): a stored answer that still matches a drive survives a put over another range that overlaps it', async () => {
     const o = cls09().offers.find((x) => (x.value as { category: string }).category === 'personal')!;
     const { start } = o.value as { start: number };
