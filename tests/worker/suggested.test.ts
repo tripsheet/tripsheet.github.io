@@ -9,7 +9,7 @@ import { writeWork } from '../../src/storage/work';
 import { computedAt, readItems } from '../../src/worker/days';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { recompute } from '../../src/worker/recompute';
-import { readReport } from '../../src/worker/report';
+import { readLog, readReport } from '../../src/worker/report';
 import { undoRequest } from '../../src/app/itemText';
 import { expand } from '../helpers/dashcamScenario';
 import { memoryDb } from '../helpers/memoryDb';
@@ -65,9 +65,11 @@ async function open(sources: readonly Source[]): Promise<{ vault: Database; work
   await recompute(vault, work, 1000);
   return { vault, work };
 }
-/** Everything the user sees computed; `about` holds the stored answer itself, so its mark is left out. */
-const results = (vault: Database, work: Database): string =>
-  JSON.stringify([readItems(work), readReport(vault, work)], (k, v: unknown) => (k === 'suggested' || k === 'computedAt' ? undefined : v));
+/** Everything the user sees computed. An item's `about` holds the stored answer itself, so its mark is left out; the report and the IRS log must not hold one at all. */
+function results(vault: Database, work: Database): string {
+  const without = (v: unknown, ...keys: string[]): string => JSON.stringify(v, (k, x: unknown) => (keys.includes(k) ? undefined : x));
+  return without(readItems(work), 'suggested') + without([readReport(vault, work), readLog(vault, work, 2026)], 'computedAt');
+}
 
 describe('the mark `suggested` changes no result', () => {
   it('has a case for each of the 11 kinds', () => expect(Object.keys(CASES).sort()).toEqual([...SUGGESTED_KINDS].sort()));
@@ -132,6 +134,17 @@ describe('the mark through a save', () => {
     expect(offers()[0]).toEqual({ ...taxi, keptFacts: [fact] });
   });
 
+  it.each([['categories', { category: 'personal' }], ['tripVehicles', { vehicle: 'taxi' }]] as const)('REV-07: "Yes, keep" on %s keeps the mark, and has none after an Undo', async (kind, choice) => {
+    const value = { ...TRIP, ...choice, suggested: true }, fact = kind === 'categories' ? 'order:o1' : `dashcam:${'c'.repeat(64)}`;
+    const about = kind === 'categories' ? { about: { kind, value } } : { answer: value };
+    const { vault, work } = await asking({ rule: 'REV-07', question: 'q', key: TRIP, facts: [fact], ...about } as unknown as Review);
+    const keep = () => readQueue(vault, work).items.find((i) => i.rule === 'REV-07')!.offers[0]!.value;
+    expect(keep()).toEqual({ ...TRIP, ...choice, keptFacts: [fact] });
+    putAnswer(vault, kind, value as never);
+    await save(vault, work, [{ kind, value: keep() }]);
+    expect(readAnswers(vault, [kind]).map((r) => r.value)).toEqual([{ ...value, keptFacts: [fact] }]);
+  });
+
   it('design 0071: "Yes, it was my car" to a lost denial has no mark; the question still shows the marked denial', async () => {
     const said = { rule: 'SEG-03' as const, ...TRIP, position: P, drove: 'none' as const, suggested: true };
     const { vault, work } = await asking({ rule: 'SEG-03', question: 'q', key: TRIP, ask: 'lost', about: { kind: 'kept', value: said } });
@@ -141,6 +154,7 @@ describe('the mark through a save', () => {
     const { suggested: _mark, ...plain } = said;
     expect(item().offers[0]!.value).toEqual({ ...plain, drove: 'car' });
     await save(vault, work, [item().offers[0]!]);
+    expect(item().lost).toBeUndefined();
     await save(vault, work, ...undoRequest(item().answered!)); // Undo puts the denial back as it was
     expect(readAnswers(vault, ['kept']).map((r) => r.value)).toEqual([said]);
   });

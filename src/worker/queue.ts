@@ -455,7 +455,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const covering = coveringYes(r);
     const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
     if (r.rule === 'REV-07') answers.offers = answers.offers.map((o) => keepsMark(o, input.stored));
-    const lost = r.ask === 'lost' && about !== null ? input.stored.find((s) => s.kind === about.kind && s.key === about.key) : undefined;
+    // A saved "Yes" has the denial's key; it is the item's `answered`, not the denial.
+    const lost = r.ask === 'lost' && about !== null ? input.stored.find((s) => s.kind === about.kind && s.key === about.key && (s.value as KeptAnswer).drove !== 'car') : undefined;
     const marked = r.rule === 'FLX-02' && covering === null ? marksInside(r, input) : [];
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers the road check, and a stale answer's item, carry the button.
