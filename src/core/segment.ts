@@ -164,6 +164,8 @@ export interface Stop {
   asks?: AskRule;
   /** CAN-07 (g), REV-09: what another answer takes back here: the split of the dash, or a gas station or cancelled order answer the drive in follows; absent when nothing. */
   undoes?: 'split' | 'drive';
+  /** CAN-07 (d), issue #458: the whole drive "Cancelled order" is about, where only this stop's "Personal stop" let an offer point (EVT-08) cut the drive in; absent elsewhere. */
+  cancels?: TimeRange;
   /** VEN-06, LOC-06 (design 0063): the place the user picked with "Cancelled order" on the trip into this stop; absent when none. */
   picked?: PickedVenue;
   /** EVT-01 to EVT-07: the order events on this stop, in time order. */

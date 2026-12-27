@@ -73,6 +73,17 @@ describe('CAN-07 in the queue', () => {
     expect(stored()).toEqual(['kept']);
   });
 
+  it('issue #458: "Cancelled order" about the whole drive in, longer than the part before the stop, replaces "Personal stop" and is replaced before the next run', async () => {
+    const whole = { start: at(8, 30), end: at(10) };
+    writeWork(work, { items: [stop(at(8), at(9)), trip(at(9), at(10), []), stop(at(10), at(11), { evidence: ev, personal: 'long', cancels: whole }), trip(at(11), at(12), [])], home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, ++n, [], new Map());
+    const put = (kind: string, value: object) => applyAnswer(vault, work, n + 1, newId, { computedAt: n, put: [{ kind, value }], remove: [] });
+    putAnswer(vault, 'kept', kept as never);
+    await put('categories', { ...whole, category: 'cancelled_order' });
+    expect(stored()).toEqual(['categories']);
+    await put('gas', gas);
+    expect(stored()).toEqual(['gas']);
+  });
+
   it('failure path: an answer about another stop, or a refused request, deletes nothing', async () => {
     putAnswer(vault, 'gas', { ...gas, start: at(14), end: at(15) });
     putAnswer(vault, 'categories', { start: at(14), end: at(15), category: 'cancelled_order' } as never);

@@ -2,7 +2,7 @@
 // Pure: items in, summaries out. Runs in the worker and in Node tests.
 import type { AnswerRow } from '../core/answer-rows';
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
+import { answerTargets, gasAnswerAt, stopKey, type CategoryAnswer } from '../core/classify';
 import { itemOf, type DroveAnswer } from '../core/drove';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
@@ -254,9 +254,14 @@ export function flexQuestion(r: Review, marked: readonly Range[], timeZone: stri
 type Range = { start: number; end: number };
 /** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
 export const NOT_OFFERED: readonly Category[] = ['unknown'];
-/** CLS-13 (D-52, design 0045): the category answers of a drive over `r`, every category but `unknown`; the queue and the day view show these. */
-export const categoryOffers = (r: Range): Offer[] =>
-  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: categoryButton(c), kind: 'categories', value: { start: r.start, end: r.end, category: c } }));
+/** CLS-13, CAN-07 (d): a category answer of the drive `r` into the item `after`. "Cancelled order" may be about a longer drive than the one shown (`Stop.cancels`, issue #458). */
+export const categoryAnswer = (r: Range, category: Category, after: Item | undefined): CategoryAnswer => {
+  const on = category === 'cancelled_order' && after?.kind === 'stop' && after.cancels !== undefined ? after.cancels : r;
+  return { start: on.start, end: on.end, category };
+};
+/** CLS-13 (D-52, design 0045): the category answers of a drive over `r` into the item `after`, every category but `unknown`; the queue and the day view show these. */
+export const categoryOffers = (r: Range, after: Item | undefined): Offer[] =>
+  CATEGORIES.filter((c) => !NOT_OFFERED.includes(c)).map((c): Offer => ({ label: categoryButton(c), kind: 'categories', value: { ...categoryAnswer(r, c, after) } }));
 /** VEH-03 (a) (designs 0033, 0038): the answers naming a vehicle, no car and other; the queue and the day view show these. */
 export const vehicleOffer = (r: Range, v: Vehicle): Offer => ({ label: v.name, kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: v.id } });
 export const noCarOffer = (r: Range): Offer => ({ label: 'No car (taxi or ride-share)', kind: 'tripVehicles', value: { start: r.start, end: r.end, vehicle: 'taxi' } });
@@ -303,7 +308,7 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
     const a = follower.get(seq);
     const v = a?.value as { category: Category } | undefined;
     out[seq] = {
-      offers: categoryOffers(it),
+      offers: categoryOffers(it, items[seq - first + 1]),
       answer: a === undefined ? null : { stored: { kind: a.kind, key: a.key, value: a.value, day: localDate((a.value as { start: number }).start, timeZone) }, text: categoryButton(v!.category) },
     };
   }
@@ -365,17 +370,18 @@ export const isStopAnswer = (kind: string, value: Record<string, unknown>): bool
 
 /**
  * CAN-07 (d), STO-02 (design 0050): a finder of the unexplained stop (one holding CAN-07 evidence) an answer is about (index, or -1). A `kept` CAN-07
- * answer and a gas station answer match the stop as REV-08 and LOC-04 d do; a cancelled-order answer matches the drive into the stop as CLS-13 does.
+ * answer and a gas station answer match the stop as REV-08 and LOC-04 d do; a cancelled-order answer matches the drive into the stop as CLS-13 does,
+ * or the whole drive it is about there (`Stop.cancels`), so an answer that waits for the next run is found too.
  */
 export function stopFinder(items: readonly Item[]): (kind: string, value: Record<string, unknown>) => number {
-  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [i] : [])); // built once per call
-  const driveItems = drives.map((i) => items[i]!);
+  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ start: it.start, end: it.end, stop: i + 1 }] // built once per call
+    : it.kind === 'stop' && it.cancels !== undefined ? [{ ...it.cancels, stop: i }] : [])).sort((a, b) => a.start - b.start);
   const candidate = (i: number): boolean => items[i]?.kind === 'stop' && items[i]!.evidence.some((e) => e.rule === 'CAN-07');
   return (kind, value) => {
     const range = value as unknown as { start: number; end: number; position?: { lat: number; lng: number } };
     if (kind === 'categories') {
-      const hit = answerTargets([range], driveItems)[0]!;
-      return hit >= 0 && candidate(drives[hit]! + 1) ? drives[hit]! + 1 : -1;
+      const hit = answerTargets([range], drives)[0]!;
+      return hit >= 0 && candidate(drives[hit]!.stop) ? drives[hit]!.stop : -1;
     }
     return items.findIndex((it, i) => candidate(i) && (kind === 'gas' ? gasAnswerAt([value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it as Stop) !== null : keptKeyMatches(range, stopKey(it as Stop))));
   };
@@ -401,7 +407,7 @@ export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
   // REV-09 (c): an applied answer that changed drives is undone by another one.
   const same = stop.undoes === 'split' ? UNDOES_SPLIT : stop.undoes === 'drive' ? DECIDES_AGAIN : NO_CHANGE;
   return [
-    drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { start: drive.start, end: drive.end, category: 'cancelled_order' } }
+    drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { ...categoryAnswer(drive, 'cancelled_order', stop) } }
       : { label: `${CANCELLED_NAME}${same}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
     { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${same}`, kind: 'gas', value: { ...key, position, placeId: null } },
     { label: outside ? `${WAITING_NAME}${same}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },

@@ -46,7 +46,7 @@ export function readGas(vault: Database, work: Database, items: readonly Item[],
     if (from !== null && stop.end < from) continue;
     if (gasAnswerAt(yes, it) !== null || no.some((k) => keptKeyMatches(k, stopKey(it)))) continue; // (d)
     // The user already said what this stop was: "Personal stop", "Waiting", "Cancelled order", or left its CAN-01 or CAN-02 item as computed (e).
-    if (explained.some((k) => keptKeyMatches(k, stopKey(it))) || (into !== undefined && cancelled.some((c) => answerMatches(c, into)))
+    if (explained.some((k) => keptKeyMatches(k, stopKey(it))) || (into !== undefined && cancelled.some((c) => answerMatches(c, it.cancels ?? into)))
       || it.closed?.some((c) => c.rule === 'CAN-01' || c.rule === 'CAN-02') === true) continue;
     const path = fuelPath(stop.position);
     // A stop over 15 min is suggested by its payments alone (LOC-07): no map tile is asked for it.

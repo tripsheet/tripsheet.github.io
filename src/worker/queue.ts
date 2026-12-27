@@ -22,7 +22,7 @@ import type { FileShows } from '../core/timeline';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
+import { MAX_NAME_CHARS, categoryAnswer, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, isStopAnswer, localDate, NOT_OFFERED, stopFinder, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
 import { fuelQuestions, gasCarrier, gasExclusions, readGas, type GasIndex } from './gas';
@@ -249,9 +249,9 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
     // CLS-13 (D-52): a category answer is offered also on a drive with a CLS-13 item; saving it replaces the old answer, once no other drive asks about it.
     // D-107 (3): the likely answers first, in the question's words; every other category waits under "Something else".
-    const likely = r.likely ?? [];
-    const first = likely.map((a): Offer => ({ label: a.label, kind: 'categories', value: { ...range, category: a.category } }));
-    const rest = categoryOffers(range).filter((o) => !likely.some((a) => a.category === (o.value as { category: string }).category)).map((o): Offer => ({ ...o, more: true }));
+    const likely = r.likely ?? [], after = seq === null ? undefined : input.items[seq + 1];
+    const first = likely.map((a): Offer => ({ label: a.label, kind: 'categories', value: { ...categoryAnswer(range, a.category, after) } }));
+    const rest = categoryOffers(range, after).filter((o) => !likely.some((a) => a.category === (o.value as { category: string }).category)).map((o): Offer => ({ ...o, more: true }));
     const computed = carrier.category?.value;
     // REV-06 (D-52): a drive that also carries a CLS-13 item has a lost answer of the user's; bulk approve never replaces it.
     const hasLostAnswer = carrier.reviews.some((x) => x.rule === 'CLS-13');

@@ -309,6 +309,8 @@ export interface PersonalSplits {
    * drive in lies inside the session, so the stop is CAN-07 (a)'s unless FLX-03 names that drive; `classify`, which knows its category, tells.
    */
   outside: ReadonlyMap<number, { rule: AskRule; own: boolean }>;
+  /** CAN-07 (d), issue #458: by arrival, the drive into each breaking stop as it is without that break; none where another break of its window keeps the split. */
+  into: ReadonlyMap<number, TimeRange>;
 }
 
 /**
@@ -328,6 +330,7 @@ export function personalBreaks(a: {
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
   const asks: AskCtx = { items, times: ctx.times, flags, places, registry: a.registry, sessions };
   const breaks: number[] = [];
+  const broken: { w: StopWindow; into: Item | undefined }[] = [];
   const windows = new Map<number, StopWindow>();
   const outside = new Map<number, { rule: AskRule; own: boolean }>();
   items.forEach((it, i) => {
@@ -346,8 +349,12 @@ export function personalBreaks(a: {
     if (!given || gasAnswerAt(gas, it) !== null) return;
     if (into?.kind === 'trip' && into.mode === 'drive' && categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
     breaks.push(it.start);
+    broken.push({ w, into });
   });
-  return { breaks, windows, outside };
+  // EVT-08 b: an offer point sits on the chain between A and B, so each break of one window makes the same split.
+  const into = new Map(broken.flatMap(({ w, into: t }): [number, TimeRange][] =>
+    (t?.kind === 'trip' && t.mode === 'drive' && broken.filter((x) => x.w.a === w.a).length === 1 ? [[items[w.stop]!.start, { start: t.start, end: t.end }]] : [])));
+  return { breaks, windows, outside, into };
 }
 
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
@@ -937,6 +944,12 @@ export function classify(input: ClassifyInput): Item[] {
     }
   }
 
+  // CAN-07 (d), issue #458: "Cancelled order" takes the "Personal stop" split back, and the drive in is whole again.
+  const cancels = (i: number): TimeRange | null => {
+    const t = personal.get(i) === 'long' ? splits.into.get(items[i]!.start) : undefined;
+    return t !== undefined && t.start !== items[i - 1]!.start ? t : null;
+  };
+
   // ---- Output; REV-01: a category with a review item is held at 0.5 ----
   return items.map((it, i): Item => {
     if (it.kind === 'stop') {
@@ -944,7 +957,7 @@ export function classify(input: ClassifyInput): Item[] {
       const venue = picked.get(i);
       const pick = venue === undefined ? [] : [ev('VEN-06', `you picked "${venue.name}" (${venue.id === null ? 'a store from your DoorDash pickups' : `OpenStreetMap ${venue.id}`}) for this cancelled order`)];
       const evidence = [...it.evidence, ...(can ?? []), ...(tev ?? []), ...pick];
-      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), ...(outside.has(i) ? { asks: outside.get(i)! } : {}), ...(undoes.has(i) ? { undoes: undoes.get(i)! } : {}), reviews: more ? [...it.reviews, ...more] : it.reviews };
+      return { ...it, evidence, ...(venue === undefined ? {} : { picked: venue }), personal: personal.get(i) ?? null, ...(ifPersonal.has(i) ? { ifPersonal: ifPersonal.get(i)! } : {}), ...(outside.has(i) ? { asks: outside.get(i)! } : {}), ...(undoes.has(i) ? { undoes: undoes.get(i)! } : {}), ...(cancels(i) === null ? {} : { cancels: cancels(i)! }), reviews: more ? [...it.reviews, ...more] : it.reviews };
     }
     const r = cat.get(i);
     if (!r) { const more = otherTrip.get(i); return more ? { ...it, reviews: [...it.reviews, ...more] } : it; }
