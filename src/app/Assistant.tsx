@@ -39,7 +39,7 @@ export function QuestionText({ packed, pending }: { packed: PackedText; pending:
       </label>
       {packed.legend.length > 0 ? (
         <div className="note">
-          <p>Only you see these names; they are not in the text:</p>
+          <p>Only you see these names; Tripsheet does not put them in the text:</p>
           <ul>{packed.legend.map((l, i) => <li key={i}>{l.name}: {l.real}</li>)}</ul>
         </div>
       ) : null}
@@ -110,11 +110,12 @@ function Panel({ page, shown, pick, onPick, typed, onTyped, reply, onReply, onCl
   }, [data, day]);
 
   const packed = useMemo((): PackedText | null => {
-    if (data === null || subject === null) return null;
+    // Lists read before the last run are never offered: they are out of date, and `pending` no longer says so.
+    if (data === null || subject === null || data.computedAt !== computedAt) return null;
     if (kind === 'year') return packYear(data.report, Number(idOf(subject)), { typed, pending });
     if (detail === null || detail.key !== idOf(subject) || detail.computedAt !== data.computedAt) return null;
     return packDay(data.queue, new Map([[detail.key, detail.data]]), detail.key, false, { typed, pending }); // no open questions until issue #295
-  }, [data, detail, subject, kind, typed, pending]);
+  }, [data, detail, subject, kind, typed, pending, computedAt]);
 
   const nameOf = (s: Subject): string => { const id = idOf(s); return kindOf(s) === 'year' ? id : `${dayText(id.slice(0, 10))}${id.slice(10)}`; };
   const about = subject === null ? '' : nameOf(subject);
@@ -149,9 +150,9 @@ function Panel({ page, shown, pick, onPick, typed, onTyped, reply, onReply, onCl
           <h3>2. Copy the text into Claude</h3>
           <ul className="note">
             <li>{kind === 'year' ? 'The text holds the year\'s total miles, business share and deduction, and your question as you typed it.'
-              : 'The text holds this day\'s dates, times, miles, categories, kinds of stops (home too) and store names as DoorDash wrote them, and your question as you typed it.'} It holds no coordinates, order numbers, or names of your vehicles, homes and places.</li>
+              : 'The text holds this day\'s dates, times, miles, categories, kinds of stops (home too), order times, what is in review, and store names as DoorDash wrote them, and your question as you typed it.'} Tripsheet adds no coordinates, order numbers, or names of your vehicles, homes and places; leave them out of your question too.</li>
             <li>It is not anonymous. {kind === 'year' ? 'These are your tax figures.' : 'It shows when you were at home and which stores you were at, and someone could roughly work out where you live.'}</li>
-            <li>What you paste goes into your own Claude account and stays in its history, under that account's settings.</li>
+            <li>What you paste goes into your own Claude account and falls under that account's history and model training settings.</li>
             <li>Use a new chat with connectors and web search off.</li>
             <li>Do not paste the text into a GitHub issue: issues are public.</li>
             <li>Copied text may also reach your other devices, if they share a clipboard.</li>
@@ -179,7 +180,8 @@ export function Assistant({ page }: { page: Page }) {
   const [typed, setTyped] = useState('');
   const [reply, setReply] = useState(NO_REPLY);
   // A pick lasts until the page shows something else.
-  const [pick, setPick] = useState<{ page: Page; shown: Subject | null; subject: Subject } | null>(null);
+  const [pick, setPick] = useState<Subject | null>(null);
+  useEffect(() => setPick(null), [page, shown]);
   useEffect(() => { // a page change, also by Back, closes the panel
     const close = (): void => setOpen(false);
     window.addEventListener('hashchange', close);
@@ -192,7 +194,7 @@ export function Assistant({ page }: { page: Page }) {
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /></svg>
       </button>
       {open ? (
-        <Panel page={page} shown={shown} pick={pick !== null && pick.page === page && pick.shown === shown ? pick.subject : null} onPick={(subject) => setPick({ page, shown, subject })}
+        <Panel page={page} shown={shown} pick={pick} onPick={setPick}
           typed={typed} onTyped={setTyped} reply={reply} onReply={setReply} onClose={() => setOpen(false)} />
       ) : null}
     </>
