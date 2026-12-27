@@ -8,6 +8,7 @@ import type { ServiceFailure } from '../services/client';
 import type { LogPage, ReportIndex } from '../worker/protocol';
 import { downloadText, getLog, getReport, watchStorage, type StorageState } from '../worker/client';
 import { cellPaths, lookupPlaces } from './placeNames';
+import { useShowsSubject } from './subject';
 import { useApplyGate } from './useApplyGate';
 import { historyNotice, localYear, mi, monthDay, noticesOf, percent, plural, usd } from './reportText';
 import './golden.css';
@@ -26,6 +27,7 @@ export function Log({ year }: { year: number }) {
   const [index, setIndex] = useState<ReportIndex | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useShowsSubject(`year/${year}`); // the assistant asks about the year on screen (design 0064)
   useEffect(() => watchStorage(setState), []);
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   const reload = useCallback((): void => {

@@ -252,7 +252,8 @@ scroll for each suggestion, and Home, Report and Setup have no rows. "Open day" 
   app's storage.
 - App.tsx renders the bubble once, beside the page. So the panel's typed text, reply and suggestions survive every
   page change. A reload clears them; he pastes the reply again and the ids still match. A page tells the panel what it
-  shows through one small shared store, which also holds the suggestions.
+  shows through one small shared store, which also holds the suggestions. Hiding the bubble needs no store: src/app/assistant.css
+  does it.
 
 **On a phone**
 
