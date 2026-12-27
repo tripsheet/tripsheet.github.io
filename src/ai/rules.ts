@@ -8,8 +8,11 @@ export interface AskRule {
   about: string;
   /** The answer kinds the rule offers; an item with any other kind is left out of the text. */
   kinds: readonly AnswerKind[];
-  /** The assistant's own question, where the app's can hold a vehicle, file, station or place name, a reading or a fuel payment. Absent: the app's question is sent. */
-  question?: (item: QueueItem) => string;
+  /**
+   * The assistant's own question, where the app's can hold a vehicle, file, station or place name, a reading, a fuel payment, or the length of the
+   * straight line from home to a store (CLS-03, CAN-04), which would tell where home is. Absent or null: the app's question is sent.
+   */
+  question?: (item: QueueItem) => string | null;
   /** Asked after every other question: the text cannot hold what decides it. */
   last?: true;
 }
@@ -32,6 +35,14 @@ function contradicted(item: QueueItem): string {
   return `${said} Is your answer still right?`;
 }
 
+/** SEG-03 (design 0071): an old answer that does not apply now is in `undo`, or, where newer data shows a drive, its "No" is a vehicle answer. */
+function unexplained(item: QueueItem): string {
+  if (item.offers.some((o) => o.kind === 'tripVehicles')) return 'You said that you did not drive your car then, but the app now shows your car driving. Was it your car?';
+  const said = (item.undo.find((u) => u.kind === 'kept')?.value as { drove?: unknown } | undefined)?.drove;
+  if (said === 'car') return 'You said that you drove here, but the stops on both sides leave no time for a drive, so it is not counted. What happened?';
+  return `The records have a gap or a jump here: the car left one place and was next seen, or next driven, from another.${said === 'none' ? ' You said that you did not go anywhere, but the camera shows that the car moved.' : ''} Did you drive it then?`;
+}
+
 function dashcam(item: QueueItem): string {
   const { kind, value } = first(item);
   if (kind === 'kept') return 'More than one dashcam recording covers this time. Where they overlap, the app uses the one that started first.';
@@ -45,13 +56,15 @@ const ODOMETER_HIGH = 'The app counts more miles of drives in this vehicle betwe
 
 /** A `Map`, so a rule name from the data is never looked up as an object key. */
 export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>([
-  ['CLS-03', { about: 'a drive with an order in the car that went home on the way', kinds: CATEGORY }],
+  ['CLS-03', { about: 'a drive with an order in the car that went home on the way', kinds: CATEGORY,
+    question: () => 'You had an order with you and went home on the way. Does this drive count as delivery?' }],
   ['CLS-06', { about: 'a drive home in the middle of a dash with no order', kinds: CATEGORY }],
   ['CLS-07', { about: 'a drive to a store with no order there, maybe a cancelled order', kinds: CATEGORY }],
   ['CLS-09', { about: 'a drive the app could not give a category', kinds: CATEGORY }],
   ['CLS-12', { about: 'a drive in an Amazon Flex block next to a DoorDash order', kinds: CATEGORY }],
   ['CLS-13', { about: "the user's old category answer matches no drive now", kinds: CATEGORY }],
-  ['CAN-04', { about: 'a detour, maybe for a cancelled order', kinds: CATEGORY }],
+  ['CAN-04', { about: 'a detour, maybe for a cancelled order', kinds: CATEGORY,
+    question: (i) => (i.question.includes('straight line is') ? 'This drive was much longer than the straight line between its ends. Is the category the app gave it right?' : null) }],
   ['REV-02', { about: 'a very long drive with no order event', kinds: CATEGORY }],
   ['FLX-03', { about: 'a drive to or from an Amazon Flex block', kinds: CATEGORY }],
   ['CAN-01', { about: 'a stop near a store during a dash with no order there', kinds: STOP }],
@@ -64,8 +77,7 @@ export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>(
   ['EVT-06', { about: 'two order events too far apart for their times', kinds: KEPT }],
   ['EVT-07', { about: 'an order event marked while the car was moving', kinds: KEPT }],
   ['SEG-03', { about: 'a movement of the car that no record explains', kinds: ['kept', 'tripVehicles'],
-    question: (i) => (i.offers.some((o) => o.kind === 'tripVehicles') ? 'You said that you did not drive your car then, but the app now shows your car driving. Was it your car?'
-      : 'The records have a gap or a jump here: the car left one place and was next seen, or next driven, from another. Did you drive it then?') }],
+    question: unexplained }],
   ['SEG-05', { about: 'a short movement at a stop whose miles are not counted', kinds: KEPT }],
   ['SEG-06', { about: 'a movement inside a stop', kinds: ['kept', 'tripVehicles'] }],
   ['SEG-07', { about: 'the car stood still during a drive', kinds: KEPT }],

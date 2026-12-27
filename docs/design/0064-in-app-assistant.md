@@ -72,7 +72,8 @@ A **row** is one stop or trip:
   their time. A pickup has its store name.
 - Trip: date, start and end, mode, miles to 0.1, category, in review or not, and with two or more vehicles its vehicle
   as "Vehicle A".
-- An offer point (EVT-08 c) is no row: the user made no stop there, and its time comes from a DoorDash text.
+- An offer point (EVT-08 c) is no row: the user made no stop there. The drives it split keep their own times, so the
+  time of the offer can still be read from them.
 
 **Never sent as a field:** coordinates, not even rounded; raw track points; addresses, cities and neighborhoods;
 position of home; order ids; file names; vehicle names; names of homes and of the user's own places; odometer readings
@@ -90,6 +91,8 @@ Store names are sent as DoorDash wrote them, and they often hold a city, street 
 
 **Neutral names, by construction.** Nothing is searched and replaced inside a string:
 
+- Distances in the app's own words are rounded to 0.1 mile. The straight line between a drive's ends (CLS-03, CAN-04 with no
+  store near) is left out: from home to a few named stores it would place home far better than "roughly" (Q3).
 - An answer that names a vehicle or file (`tripVehicles`, `stretches`) is written from the id in its value, never from
   its label: "Vehicle A", "File 1", "No car", "Another vehicle". A clock answer is "Use the proposed offset" or "Keep
   the computed offsets". All other labels are the app's fixed words and go as they are.
@@ -97,7 +100,9 @@ Store names are sent as DoorDash wrote them, and they often hold a city, street 
   one for each case the rule can ask, so a later wording in src/core cannot leak a name. The cases: VEH-03 several in
   use, or a deleted vehicle; VEH-04 one date, or before or after all periods; VEH-09 too few, no or too many miles; REV-07
   category, taxi, own car, an answer that covers less than half of a recorded drive, or vehicle; SRC-06 no winner,
-  dropped fixes or overlap; SEG-03 a movement to explain, or an old "no" that newer data contradicts. The other rules
+  dropped fixes or overlap; SEG-03 a movement to explain (also after
+  "I did not go anywhere" where the car moved), a "yes" that leaves no time for a drive, or an old "no" that newer data
+  contradicts. The other rules
   send the app's question.
 - An id with no neutral name (a deleted vehicle, a missing file) is written "a deleted vehicle" or "a missing file",
   never as the id.
@@ -201,7 +206,7 @@ One mechanism covers every stale case, with nothing stored:
   ones, so a proposal that moves them to another minute changes the id. The panel shows the current offset on the button
   and says that the assistant did not see it.
 - The id reveals nothing more: the rest is sent anyway, and the vehicle and file ids are only hashed, never
-  sent. A hash of the exact position could be guessed by trying positions, so the answer's key is not used.
+  sent. The app's own ids cannot be guessed; a short readable vehicle id from a hand-made vault file could be. A hash of the exact position could be guessed by trying positions, so the answer's key is not used.
 - Two questions with the same id are both left out of the text.
 
 ### 5.2 Reading a reply
@@ -371,6 +376,8 @@ suggestion, and the miles line of 5.3 appears whatever the reason says.
 
 ## 6. Edge cases
 
+- Claude repeats, after its answer, a store name that is itself a tiny valid reply: that one is read, so the real answer is
+  lost. It cannot name a question, because its author cannot know an id. Accepted; the user sees the wrong text.
 - Reply for an older text: ids that still match work, the rest say why not.
 - Accepted answers get applied while the user reads: suggestions near them may expire. He makes a new text.
 - Reply cut off in the chat: no balanced JSON, so "No Tripsheet answer found in this text."
