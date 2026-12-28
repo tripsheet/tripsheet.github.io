@@ -99,7 +99,10 @@ Started 2026-12-27 (Kirill). In this order:
 
 - [ ] Maximum automation; Kirill labels the remainder (#488)
 - [x] From here on, user data is preserved with migrations (#489)
-- [ ] Security audit of the whole app after the assistant (#490)
+- [x] Security audit of the whole app after the assistant (#490): no P0 or P1; three small findings
+      about the assistant's text (#497, #498, #499)
+- [ ] The assistant's text sends no straight-line distance, the app never asks about a stay at home (Kirill 2026-12-28),
+      and the panel names the store distances (#497, #498, #499)
 - [ ] Final mileage log for the tax year (#491); needs exports that hold all of December, so not before 2027-01-01
 
 **Finish:** the mileage log for the year is ready.
