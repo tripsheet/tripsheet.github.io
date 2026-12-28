@@ -92,7 +92,7 @@ Store names are sent as DoorDash wrote them, and they often hold a city, street 
 **Neutral names, by construction.** Nothing is searched and replaced inside a string:
 
 - Distances in the app's own words are rounded to 0.1 mile. The straight line between a drive's ends (CLS-03, CAN-04 with no
-  store near, SEG-06, SEG-09, SEG-12's move) or two order stops (EVT-06) is left out: from home to a few named stores it would place home far better than "roughly" (Q3).
+  store near, SEG-06, SEG-09, SEG-12's move) or two order stops (EVT-06) is left out, and so is how far off that line a CAN-04 drive near a store went: from home to a few named stores it would place home far better than "roughly" (Q3).
 - An answer that names a vehicle or file (`tripVehicles`, `stretches`) is written from the id in its value, never from
   its label: "Vehicle A", "File 1", "No car", "Another vehicle". A clock answer is "Use the proposed offset" or "Keep
   the computed offsets". All other labels are the app's fixed words and go as they are, but "Personal stop" without its miles.

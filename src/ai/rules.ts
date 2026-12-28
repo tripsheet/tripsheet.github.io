@@ -72,7 +72,8 @@ export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>(
   ['CLS-12', { about: 'a drive in an Amazon Flex block next to a DoorDash order', kinds: CATEGORY }],
   ['CLS-13', { about: "the user's old category answer matches no drive now", kinds: CATEGORY }],
   ['CAN-04', { about: 'a detour, maybe for a cancelled order', kinds: CATEGORY,
-    question: (i) => (i.question.includes('straight line is') ? 'This drive was much longer than the straight line between its ends. Is the category the app gave it right?' : null) }],
+    question: (i) => (i.question.includes('straight line is') ? 'This drive was much longer than the straight line between its ends. Is the category the app gave it right?'
+      : i.question.replace(/went [\d.]+ (?:mi|ft) off the straight line/, 'went far off the straight line')) }],
   ['REV-02', { about: 'a very long drive with no order event', kinds: CATEGORY }],
   ['FLX-03', { about: 'a drive to or from an Amazon Flex block', kinds: CATEGORY }],
   ['CAN-01', { about: 'a stop near a store during a dash with no order there', kinds: STOP }],
@@ -89,7 +90,8 @@ export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>(
     question: (i) => unexplained(i, 'The records have a gap or a jump here: the car left one place and was next seen, or next driven, from another.') }],
   ['SEG-05', { about: 'a short movement at a stop whose miles are not counted', kinds: KEPT }],
   ['SEG-06', { about: 'the recorded points are far apart, but no record shows a drive', kinds: ['kept', 'tripVehicles'],
-    question: (i) => unexplained(i, 'The points recorded around this time are far apart, so the car may have moved, but no record shows a drive.') }],
+    question: (i) => unexplained(i, i.question.startsWith('Your car moved ') ? 'Your car moved around this time while the camera was off, and Google shows no drive.'
+      : 'The points recorded around this time are far apart, so the car may have moved, but no record shows a drive.') }],
   ['SEG-07', { about: 'the car stood still during a drive', kinds: KEPT }],
   ['SEG-08', { about: 'a round trip that passed a known place', kinds: KEPT, question: () => 'This round trip passed a place the app knows. Did you stop there?' }],
   ['SEG-09', { about: 'a movement Google shows without saying how the user moved', kinds: ['kept', 'tripVehicles'],

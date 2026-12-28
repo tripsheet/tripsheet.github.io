@@ -83,12 +83,15 @@ function fileNames(offers: readonly Offer[]): Neutral[] {
 const PLACES: Readonly<Record<StopKind, string>> = { home: 'home', venue: 'store', customer: 'customer', 'venue+customer': 'store and customer', place: 'place', stop: 'other' };
 /**
  * AI-01: a drive measured by the straight line between its ends, whose miles could tell where home is: an unknown route (DIST-06), or a
- * distance raised to that line or built on it without a point between (DIST-03, DIST-04, DIST-07), with SEG-05's carried meters or not.
+ * distance raised to that line or built on it without a point between (DIST-03, DIST-04, DIST-07). SEG-05: the drive can be
+ * measured from where the car left the stop (`leave`), and holds carried meters on top.
  */
 function isLine(t: Trip, from: Item | null | undefined, to: Item | null | undefined): boolean {
   if (t.distance === null) return false;
   if (t.distance.source === 'line') return true;
-  return from?.kind === 'stop' && to?.kind === 'stop' && t.distance.value - t.carryInMeters <= haversineMeters(from.position.value, to.position.value) + 1;
+  if (from?.kind !== 'stop' || to?.kind !== 'stop') return false;
+  const end = to.position.value, line = Math.max(haversineMeters(from.position.value, end), from.leave ? haversineMeters(from.leave, end) : 0);
+  return t.distance.value - t.carryInMeters <= line + 1;
 }
 function rowOf(it: Item, seq: number, line: boolean, stamp: Stamp, vehicles: Vehicles): Row {
   const base = { seq, start: it.start, end: it.end };
@@ -158,7 +161,7 @@ function questionOf(item: QueueItem, rows: Row[], stamp: Stamp, vehicles: Vehicl
     .flatMap((s) => { const name = cleanName(s.store); return name === null ? [] : [{ name, miles: milesOf(s.meters) }]; }).slice(0, LIMITS.stores);
   const body = {
     rule: item.rule, ...stamp(item.key, !datesOnly(item)), ...(about === null ? {} : { vehicle: about.name }),
-    question: rule.question?.(item) ?? coarse(cleanLine(item.question, LIMITS.question) ?? ''),
+    question: coarse(cleanLine(rule.question?.(item) ?? item.question, LIMITS.question) ?? ''),
     answers: Object.fromEntries(answers.map((a) => [a.key, a.words])), ...(stores.length > 0 ? { stores } : {}),
   };
   const names = [...(about === null ? [] : [about]), ...answers.flatMap((a) => (a.name === null ? [] : [a.name]))];

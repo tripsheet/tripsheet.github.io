@@ -4,7 +4,7 @@ import { askedQuestions, LIMITS, openQuestions, packDay, packQuestions, packYear
 import { ASK_RULES } from '../../src/ai/rules';
 import { gapReview, untypedReview } from '../../src/core/drove';
 import { distanceText, haversineMeters, type LatLng } from '../../src/core/geo';
-import type { Item, Stop } from '../../src/core/segment';
+import type { Item, Review, Stop } from '../../src/core/segment';
 import type { GoogleCtx } from '../../src/core/segment-google';
 import { at, dayInput, dayItems, daysOf, FILE_A, FILE_B, FILE_GONE, MARK, queueOf, reportOf, SECRET_NUMBERS, stop, STORE, trip, VEHICLES } from '../helpers/assistantDay';
 
@@ -87,7 +87,7 @@ describe('AI-01 which questions and answers are sent (design 0064, 4.1)', () => 
 
   it('sends no distance finer than 0.1 mile, and no straight line from home to a store', () => {
     const sent = (rule: string, question: string) => lineOf(askedQuestions({ ...queue, items: queue.items.filter((q) => q.rule === rule).slice(0, 1).map((q) => ({ ...q, question, offers: q.offers.map((o) => ({ ...o, label: 'Personal stop (2 drives, 4.26 mi, become personal)' })) })) }, days)[0]!);
-    expect(sent('CAN-04', `This drive went 3.27 mi off the straight line, near ${STORE}.`).question).toBe(`This drive went 3.3 mi off the straight line, near ${STORE}.`);
+    expect(sent('CAN-04', `This drive went 3.27 mi off the straight line, near ${STORE}.`).question).toBe(`This drive went far off the straight line, near ${STORE}.`);
     expect(sent('CAN-04', 'This drive was 5.32 mi, and the straight line is 2.41 mi. The app treats it as "personal". Is that right?').question).not.toMatch(/\d/);
     expect(sent('CLS-03', 'You went home on the way: 5.32 mi instead of 2.41 mi in a straight line.').question).not.toMatch(/\d/);
     expect(sent('SEG-05', 'Movements of 212 ft, 1320 ft and 12.3 mi are not counted.').question).toBe('Movements of under 0.1 mi, 0.3 mi and 12.3 mi are not counted.');
@@ -132,6 +132,19 @@ describe('AI-01 which questions and answers are sent (design 0064, 4.1)', () => 
       expect(homeDay(measured(LINE + 300, 'points', 300), last)).not.toContain('"miles":'); // SEG-05: carried meters on top
       expect(homeDay(measured(LINE + 300, 'activity'), last)).toContain('"miles":3.6');
     }
+  });
+
+  it('SEG-05: a drive raised to the line from where the car left the stop has no miles either', () => {
+    const leave = { lat: 0, lng: -0.002 }, line = haversineMeters(leave, AWAY);
+    const items = [stop(at(-600), at(0), { ...placed(HOME), leave }), trip(at(0), at(10), measured(line + 300, 'points', 300)), stop(at(10), at(20), placed(AWAY))];
+    const input = dayInput(items, { gas: null, fuel: [] } as never);
+    expect(packDay(queueOf(input), daysOf(input), DAY, true, NONE)!.text).not.toContain('"miles":');
+  });
+
+  it('SEG-06 says that the car moved only where the camera shows it', () => {
+    const text = (review: Review) => homeDay({ ...measured(LINE, 'line'), reviews: [review] });
+    expect(text(gapReview(ctx(() => ({ start: at(0), end: at(10), meters: LINE })), 'SEG-06', key, LINE))).toContain('Your car moved around this time while the camera was off');
+    expect(text(gapReview(ctx(), 'SEG-06', key, LINE))).toContain('so the car may have moved');
   });
 
   it('SEG-12 about a drive keeps the app\'s own question', () => {
