@@ -2,7 +2,7 @@
 
 Issue #488. Builds on designs 0057, 0072, 0073. Decisions touched: D-110, D-107 (7), D-52 (1), D-67 (1), D-32.
 
-**Status: proposed, waiting for Kirill.** No rule or code changes until he answers.
+**Status: answered 2026-12-28 (D-113).** Q1: none of the options; distances come from a road map instead (design 0077, #503). Q2: (b), by date as now.
 
 ## 1. Context
 

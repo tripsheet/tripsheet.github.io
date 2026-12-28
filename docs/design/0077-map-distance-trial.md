@@ -2,7 +2,7 @@
 
 Issue #495 (Q1 of #488). Builds on designs 0004, 0057, 0076. Decisions it would touch: D-22, D-32, D-79, D-81, D-107 (7), D-110.
 
-**Status: measured, waiting for Kirill.** Nothing in the app, the rules or the decisions changes until he answers.
+**Status: decided.** On 2026-12-28 Kirill chose option (a) with R = 200 m (D-113). The app changes with #503.
 
 ## 1. Context
 
@@ -119,24 +119,37 @@ One interval between readings is left out: two cars were in use on its first day
 - The radius was compared on the same odometer readings it is judged by. Only five values were tried, and all of them beat today's distances on the odometer total. For single drives every radius puts more of them over +5% and +20% than today.
 - Time: about 75 ms a drive on one server core with four runs at once.
 
+Settings, for whoever builds it: the nearest 6 roads, within 200 m of a stop and 120 m (or R, if larger) of a point; a road d meters away costs 17 s × d² / 3200; 3 s for each junction, 30 s for turning back at once. Speed is 90% of the speed limit where known, otherwise in km/h: motorway 105, trunk 80, primary 62, secondary 55, tertiary 48, unclassified 42, residential 36, unknown 30, service 20 (driveways and parking aisles 12), living street 15; links always 70% of their class, even where a limit is known. Roads closed to cars are left out. A point with no road in reach is ignored; a stop with none means no route.
+
+### Partly covered drives
+
+Tested after Kirill's answer: 12 of every 47 minutes were cut out of the camera's record, and the drives compared with the full record (start and end within 30 s, 254 drives with a route). Only the gaps are routed, with R = 200 m.
+
+| Distance | 10th | Median | 90th | Over +5% | Over +20% | All miles together |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| app now | -6.0% | -1.9% | +2.5% | 5.9% | 2.0% | -1.3% |
+| map in the gaps | -2.2% | +0.2% | +7.5% | 15.4% | 4.7% | +1.8% |
+
+The 498 drives within 3 min say the same. Gaps much longer than 12 minutes were not tested; most real ones are shorter. Today's distances are already good here, and the map makes more drives too long. **Recommended: partly covered drives stay as now.** This narrows what Kirill approved, so he is asked (#503); it is still one rule, by what the camera recorded and not by miles.
+
 ## 8. Options for Kirill
 
 "Map distance" in (a) and (b) is the fastest route with R = 200 m. Option (c), its test and the figures for drives that ask come from the first method and were not measured again.
 
 One rule must cover every drive without full camera coverage; using the map only where a drive asks, or only where it adds miles, would tilt the total (D-32).
 
-- **(a) Map distance on all of them; the questions stay, and one answer closes them. Recommended.** The same accuracy as (b), and nothing doubtful is accepted silently (hard rule 5). The one answer is D-110's button, now about the map distance.
+- **(a) Map distance on all of them; the questions stay, and one answer closes them. Recommended.** The same accuracy as (b), and the drives that ask keep their question (hard rule 5). The one answer is D-110's button, now about the map distance.
 - (b) Map distance on all of them, with no question. Closes 959 questions without a tap. It reverses D-110, where accepting such distances with no question was not chosen, although section 6 finds no test that says which of them are good.
 - (c) Map distance only where the test of section 6 passes. Safer for each drive, but it settles only 55 of the 945 drives that ask.
 - (d) Nothing changes. The miles of these drives stay about 10% short in the primary figure; the odometer-adjusted figure (D-22) already shows the difference. Q1 of design 0076, still open, would then close 106 of the 153 distance questions D-110's button leaves.
 
 What (a) and (b) cost: the primary miles, and with them the deduction, rise by about 9% on these drives. In total they stay under the odometer, but a single drive can be too long: by over 20% in about 1 drive in 20 to 25, and in about 1 in 15 of those that ask (first method). D-110's argument, that a kept distance is very unlikely to raise the deduction, no longer holds. The user's own road check still wins, and drives with no route stay as now.
 
-If (a), (b) or (c): partly covered drives (DIST-07 d) are tested first, since this trial has no figure for them; until then they stay as now. Then a design note comes first, for the rule, the download and the decisions that change. It has to settle where the browser gets the map (Overpass has to be tried from a browser), that the map's version is kept with the log so that a distance can be explained later, and the time on Kirill's phone. If the phone is too slow or the download does not work, the answer goes back to Kirill.
+If (a), (b) or (c): partly covered drives (DIST-07 d) are tested first (done, end of section 7). Then a design note comes first, for the rule, the download and the decisions that change. It has to settle where the browser gets the map (Overpass has to be tried from a browser), that the map's version is kept with the log so that a distance can be explained later, and the time on Kirill's phone. If the phone is too slow or the download does not work, the answer goes back to Kirill.
 
 ## 9. Limits
 
 - The camera drives are from the last months of the dataset only, one car, mostly one area.
-- 166 of the 168 tested drives that ask do so under DIST-04. Partly covered drives (161 in 2026; today's distances measured at -1 to -2% in design 0076), DIST-06, DIST-07 and SEG-13 questions were not tested, and a doubtful DIST-04 ratio was not looked at separately.
+- 166 of the 168 tested drives that ask do so under DIST-04. Partly covered drives (161 in 2026; tested later, end of section 7), DIST-06, DIST-07 and SEG-13 questions were not tested, and a doubtful DIST-04 ratio was not looked at separately.
 - The camera track itself reads 1% (this trial) to 3% (DIST-07) under the odometer, so against real miles both distances are a little shorter than the table says.
 - The dataset has no saved answers, so Kirill's real list of questions is shorter.
