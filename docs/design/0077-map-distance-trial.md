@@ -91,7 +91,36 @@ The last one is the best that still keeps half of the drives. It was picked by l
 - Size: 6.1 MB as compact binary, 4.4 MB with gzip.
 - Time: 0.3 s to load, about 60 ms a drive, so about 8 minutes for the year on one server core. Memory about 350 MB, the drives included. **Not measured on a phone**, which will be slower. Each drive is computed once, as long as its points and the map stay the same.
 
+### Second method: the fastest route, within a radius of the points
+
+After the first results Kirill asked to judge by the odometer over whole periods, to ignore detours caused by inexact Google points, and to prefer the fastest route over the shortest, because that is how he drives. So:
+
+1. Take the fastest route between the two stops.
+2. If a Timeline point lies farther than R from it, the route must pass near the farthest such point. Repeat until every point is within R.
+
+One interval between readings is left out: two cars were in use on its first days, so drives of one car were counted for both. It also stood in the odometer figures of section 5, as one of the intervals over the odometer both now and with the map.
+
+33 intervals over 50 miles where the camera has under 10% of the miles (all miles together: 34 intervals); single drives against the camera, 540 pairs within 30 s:
+
+| Distance | All miles against the odometer | Intervals within 3% | Within 5% | Drives over +5% | Drives over +20% | Fastest route needs no change (2026) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| app now | -9.7% | 1 | 2 | 2.8% | 0.9% | - |
+| first method (section 4) | -3.2% | 11 | 25 | 15.7% | 3.7% | - |
+| R = 100 m | -0.5% | 30 | 31 | 24.1% | 6.3% | 39% |
+| **R = 200 m** | -1.9% | 22 | 31 | 19.6% | 4.3% | 54% |
+| R = 300 m | -2.5% | 17 | 30 | 17.2% | 3.3% | 62% |
+| R = 500 m | -3.2% | 10 | 27 | 16.1% | 3.1% | 70% |
+| points ignored | -2.2% | 18 | 23 | 27.6% | 9.8% | 100% |
+
+- Kirill hoped for a radius where at least 90% of drives keep the plain fastest route. None up to 500 m does. Real detours and stops the app did not see are among the rest; how many is not measured.
+- 100 m is closest to the odometer; 200 m stays about 2% under it and makes fewer single drives too long. **Recommended: 200 m**, because a tax figure should err low.
+- The radius was compared on the same odometer readings it is judged by. Only five values were tried, and all of them beat today's distances.
+- Time: about 75 ms a drive on one server core with four runs at once.
+
 ## 8. Options for Kirill
+
+The figures below are from the first method. With R = 200 m the miles of these drives rise by about 9% instead of 7%.
+
 
 One rule must cover every drive without full camera coverage; using the map only where a drive asks, or only where it adds miles, would tilt the total (D-32).
 
