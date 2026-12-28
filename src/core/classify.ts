@@ -277,7 +277,7 @@ function asksAt({ items, times, flags: { home, hasEv }, places, registry, sessio
   const pos = it.position.value;
   const long = it.end - it.start > LONG_STOP_MS;
   const inSession = sessions.some((s) => s.start <= it.end && it.start <= s.end);
-  if (!long && !inSession) return null;
+  if (home[i] || (!long && !inSession)) return null; // CAN-03: never at home
   const venues = venuesNear(registry, pos).length > 0;
   // CAN-05: a stop over 2 h near a venue is not a venue stop.
   if (long && venues) {
@@ -293,7 +293,7 @@ function asksAt({ items, times, flags: { home, hasEv }, places, registry, sessio
     return side(true) && side(false) ? null : 'CAN-05';
   }
   // CAN-01, CAN-02: a stop during a session with no order event on or near it.
-  if (!inSession || home[i] || (nearWork(places, pos) && !between(times, it.start - NEAR_EVENT_MS, it.end + NEAR_EVENT_MS))
+  if (!inSession || (nearWork(places, pos) && !between(times, it.start - NEAR_EVENT_MS, it.end + NEAR_EVENT_MS))
     || (between(times, it.start - BRACKET_MS, it.start) && between(times, it.end, it.end + BRACKET_MS))) return null;
   return venues ? 'CAN-01' : 'CAN-02';
 }
