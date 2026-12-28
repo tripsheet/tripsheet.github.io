@@ -19,6 +19,7 @@ Drives without full camera coverage keep Google's distance or a path through a f
 - **For a single drive, better but not exact.** The typical error falls from about 7% short to 0 to 2% short, but more drives come out too long: 14 to 16% of them by over 5%, against 3 to 10% today. With no recorded point between the stops the map is no better.
 - **No test found picks out the trustworthy drives among those that ask.** Drives with many points can be trusted, but drives ask because they have few.
 - The map is small: 4.4 MB compressed.
+- After Kirill's comments a second method was measured: the fastest route, within 200 m of the points. It is about 2% under the odometer and is the one recommended (end of section 7). The points above are from the first method.
 
 ## 4. Method
 
@@ -91,7 +92,36 @@ The last one is the best that still keeps half of the drives. It was picked by l
 - Size: 6.1 MB as compact binary, 4.4 MB with gzip.
 - Time: 0.3 s to load, about 60 ms a drive, so about 8 minutes for the year on one server core. Memory about 350 MB, the drives included. **Not measured on a phone**, which will be slower. Each drive is computed once, as long as its points and the map stay the same.
 
+### Second method: the fastest route, within a radius of the points
+
+After the first results Kirill asked to judge by the odometer over whole periods, to ignore detours caused by inexact Google points, and to prefer the fastest route over the shortest, because that is how he drives. So:
+
+1. Take the fastest route between the two stops.
+2. If a Timeline point lies farther than R from it, the route must pass near the farthest such point. Repeat until every point is within R. R decides which points count; a point that counts is followed closely, on the nearest suitable road.
+
+One interval between readings is left out: two cars were in use on its first days, so drives of one car were counted for both. Without the shared days it is about 3% over with R = 200 m. With it kept, the total for R = 200 m would read -0.9%. It also stood in the odometer figures of section 5, as one of the intervals over the odometer both now and with the map.
+
+33 intervals over 50 miles where the camera has under 10% of the miles (all miles together: 34 intervals); single drives against the camera, 540 pairs within 30 s:
+
+| Distance | All miles against the odometer | Intervals within 3% | Within 5% | Drives over +5% | Drives over +20% | Fastest route needs no change (2026) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| app now | -9.7% | 1 | 2 | 2.8% | 0.9% | - |
+| first method (section 4) | -3.2% | 11 | 25 | 15.7% | 3.7% | - |
+| R = 100 m | -0.5% | 30 | 31 | 24.1% | 6.3% | 39% |
+| **R = 200 m** | -1.9% | 22 | 31 | 19.6% | 4.3% | 54% |
+| R = 300 m | -2.5% | 17 | 30 | 17.2% | 3.3% | 62% |
+| R = 500 m | -3.2% | 10 | 27 | 16.1% | 3.1% | 70% |
+| points ignored | -2.2% | 18 | 23 | 27.6% | 9.8% | 100% |
+
+- Kirill hoped for a radius where at least 90% of drives keep the plain fastest route. None up to 500 m does. Real detours and stops the app did not see are among the rest; how many is not measured.
+- 100 m is closest to the odometer; 200 m stays about 2% under it and makes fewer single drives too long. **Recommended: 200 m**, because a tax figure should err low.
+- That holds against the odometer. Against the camera, which itself reads 1 to 3% under the odometer, the summed miles of the 540 pairs are over at every radius: +2.0% at 100 m, +0.9% at 200 m, +0.4% at 300 m, +0.2% at 500 m; the first method gives -0.3%.
+- The radius was compared on the same odometer readings it is judged by. Only five values were tried, and all of them beat today's distances on the odometer total. For single drives every radius puts more of them over +5% and +20% than today.
+- Time: about 75 ms a drive on one server core with four runs at once.
+
 ## 8. Options for Kirill
+
+"Map distance" in (a) and (b) is the fastest route with R = 200 m. Option (c), its test and the figures for drives that ask come from the first method and were not measured again.
 
 One rule must cover every drive without full camera coverage; using the map only where a drive asks, or only where it adds miles, would tilt the total (D-32).
 
@@ -100,7 +130,7 @@ One rule must cover every drive without full camera coverage; using the map only
 - (c) Map distance only where the test of section 6 passes. Safer for each drive, but it settles only 55 of the 945 drives that ask.
 - (d) Nothing changes. The miles of these drives stay about 10% short in the primary figure; the odometer-adjusted figure (D-22) already shows the difference. Q1 of design 0076, still open, would then close 106 of the 153 distance questions D-110's button leaves.
 
-What (a) and (b) cost: the primary miles, and with them the deduction, rise by about 7% on these drives (4.5 to 8.9% depending on the settings). In total they stay under the odometer, but a single drive can be too long: by over 20% in about 1 drive in 25, and in about 1 in 15 of those that ask. D-110's argument, that a kept distance is very unlikely to raise the deduction, no longer holds. The user's own road check still wins, and drives with no route stay as now.
+What (a) and (b) cost: the primary miles, and with them the deduction, rise by about 9% on these drives. In total they stay under the odometer, but a single drive can be too long: by over 20% in about 1 drive in 20 to 25, and in about 1 in 15 of those that ask (first method). D-110's argument, that a kept distance is very unlikely to raise the deduction, no longer holds. The user's own road check still wins, and drives with no route stay as now.
 
 If (a), (b) or (c): partly covered drives (DIST-07 d) are tested first, since this trial has no figure for them; until then they stay as now. Then a design note comes first, for the rule, the download and the decisions that change. It has to settle where the browser gets the map (Overpass has to be tried from a browser), that the map's version is kept with the log so that a distance can be explained later, and the time on Kirill's phone. If the phone is too slow or the download does not work, the answer goes back to Kirill.
 
