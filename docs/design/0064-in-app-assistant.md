@@ -70,7 +70,7 @@ A **row** is one stop or trip:
 
 - Stop: date, start and end to the minute, kind (home, store, customer, place, other), and pickups and deliveries with
   their time. A pickup has its store name.
-- Trip: date, start and end, mode, miles to 0.1, category, in review or not, and with two or more vehicles its vehicle
+- Trip: date, start and end, mode, miles to 0.1 (none where a straight line measured the drive, issue #497), category, in review or not, and with two or more vehicles its vehicle
   as "Vehicle A".
 - An offer point (EVT-08 c) is no row: the user made no stop there. The drives it split keep their own times, so the
   time of the offer can still be read from them.
@@ -92,11 +92,11 @@ Store names are sent as DoorDash wrote them, and they often hold a city, street 
 **Neutral names, by construction.** Nothing is searched and replaced inside a string:
 
 - Distances in the app's own words are rounded to 0.1 mile. The straight line between a drive's ends (CLS-03, CAN-04 with no
-  store near) is left out: from home to a few named stores it would place home far better than "roughly" (Q3).
+  store near, SEG-06, SEG-09, SEG-12's move) or two order stops (EVT-06) is left out: from home to a few named stores it would place home far better than "roughly" (Q3).
 - An answer that names a vehicle or file (`tripVehicles`, `stretches`) is written from the id in its value, never from
   its label: "Vehicle A", "File 1", "No car", "Another vehicle". A clock answer is "Use the proposed offset" or "Keep
-  the computed offsets". All other labels are the app's fixed words and go as they are.
-- For SEG-03, SEG-08, LOC-04, LOC-07, VEH-03, VEH-04, VEH-09, REV-07, SRC-06, SRC-07 and LOC-01 the question is one of the assistant's own fixed texts,
+  the computed offsets". All other labels are the app's fixed words and go as they are, but "Personal stop" without its miles.
+- For EVT-06, SEG-03, SEG-06, SEG-08, SEG-09, SEG-12 about a move, LOC-04, LOC-07, VEH-03, VEH-04, VEH-09, REV-07, SRC-06, SRC-07 and LOC-01 the question is one of the assistant's own fixed texts,
   one for each case the rule can ask, so a later wording in src/core cannot leak a name. The cases: VEH-03 several in
   use, or a deleted vehicle; VEH-04 one date, or before or after all periods; VEH-09 too few, no or too many miles; REV-07
   category, taxi, own car, an answer that covers less than half of a recorded drive, or vehicle; SRC-06 no winner,

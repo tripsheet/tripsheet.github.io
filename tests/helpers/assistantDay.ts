@@ -25,7 +25,7 @@ export const stop = (start: number, end: number, extra: object = {}): Item => ({
 }) as unknown as Item;
 export const trip = (start: number, end: number, extra: object = {}): Item => ({
   kind: 'trip', start, end, mode: 'drive', parts: [], awaiting: null, vehicle: { value: 'v-b', confidence: 1, evidence }, chain: null, activities: [],
-  category: { value: 'between_orders', confidence: 0.5, evidence }, distance: { value: 3862, confidence: 1, evidence, source: 'line' }, reviews: [], confidence: 1, evidence, ...extra,
+  category: { value: 'between_orders', confidence: 0.5, evidence }, distance: { value: 3862, confidence: 1, evidence, source: 'activity' }, carryInMeters: 0, reviews: [], confidence: 1, evidence, ...extra,
 }) as unknown as Item;
 
 type On = (r: { start: number; end: number }) => Partial<Review> & { rule: string };

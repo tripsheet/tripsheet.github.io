@@ -2,7 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { askedQuestions, LIMITS, openQuestions, packDay, packQuestions, packYear, type AskedQuestion, type PackedText } from '../../src/ai/pack';
 import { ASK_RULES } from '../../src/ai/rules';
-import type { Item } from '../../src/core/segment';
+import { gapReview, untypedReview } from '../../src/core/drove';
+import { distanceText, haversineMeters, type LatLng } from '../../src/core/geo';
+import type { Item, Stop } from '../../src/core/segment';
+import type { GoogleCtx } from '../../src/core/segment-google';
 import { at, dayInput, dayItems, daysOf, FILE_A, FILE_B, FILE_GONE, MARK, queueOf, reportOf, SECRET_NUMBERS, stop, STORE, trip, VEHICLES } from '../helpers/assistantDay';
 
 const NONE = { typed: '', pending: false };
@@ -87,8 +90,52 @@ describe('AI-01 which questions and answers are sent (design 0064, 4.1)', () => 
     expect(sent('CAN-04', `This drive went 3.27 mi off the straight line, near ${STORE}.`).question).toBe(`This drive went 3.3 mi off the straight line, near ${STORE}.`);
     expect(sent('CAN-04', 'This drive was 5.32 mi, and the straight line is 2.41 mi. The app treats it as "personal". Is that right?').question).not.toMatch(/\d/);
     expect(sent('CLS-03', 'You went home on the way: 5.32 mi instead of 2.41 mi in a straight line.').question).not.toMatch(/\d/);
-    expect(sent('EVT-06', 'Two pickups are 212 ft apart, or 1320 ft, or 12.3 mi.').question).toBe('Two pickups are under 0.1 mi apart, or 0.3 mi, or 12.3 mi.');
-    expect(sent('CAN-07', 'q').answers.a1).toBe('Personal stop (2 drives, 4.3 mi, become personal)');
+    expect(sent('SEG-05', 'Movements of 212 ft, 1320 ft and 12.3 mi are not counted.').question).toBe('Movements of under 0.1 mi, 0.3 mi and 12.3 mi are not counted.');
+    expect(sent('CAN-07', 'q').answers.a1).toBe('Personal stop (2 drives, become personal)');
+  });
+
+  // Issue #497: the straight line from home must not be in the question, an answer or a row. Every number below is that line.
+  const HOME = { lat: 0, lng: 0 }, AWAY = { lat: 0, lng: 0.05 }, LINE = haversineMeters(HOME, AWAY), LINE_TEXT = distanceText(LINE);
+  const placed = (p: LatLng) => ({ position: { value: p, confidence: 1, evidence: [], source: 'timeline_visit' } });
+  const measured = (value: number, source: string, carryInMeters = 0) => ({ distance: { value, confidence: 0.5, evidence: [], source }, carryInMeters });
+  /** Home, a drive of 10 min, a stop: the text of the day with the drive's question. `last`: the day ends with the drive home, whose stop opens the next day. */
+  const homeDay = (drive: object, last = false): string => {
+    const atHome = (a: number, b: number) => stop(at(a), at(b), { type: { value: 'home', confidence: 1, evidence: [], place: null }, ...placed(HOME) }), away = (a: number, b: number) => stop(at(a), at(b), placed(AWAY));
+    const items = last ? [away(-600, 0), trip(at(0), at(10), drive), atHome(10, 900)] : [atHome(-600, 0), trip(at(0), at(10), drive), away(10, 20)];
+    const input = dayInput(items, { gas: null, fuel: [] } as never), detail = daysOf(input).get(DAY)!;
+    const split = new Map([[DAY, last ? { items: detail.items.slice(0, 2), next: items[2] as Stop } : detail]]);
+    return packDay(queueOf(input), split, DAY, true, NONE)!.text;
+  };
+  const key = { start: at(0), end: at(10), position: HOME };
+  const ctx = (movedAt?: () => unknown) => ({ timeZone: 'UTC', movedAt }) as unknown as GoogleCtx;
+  it.each([
+    ['SEG-06, no record', gapReview(ctx(), 'SEG-06', key, LINE)],
+    ['SEG-06, inside a stop', gapReview(ctx(), 'SEG-06', key, LINE, true)],
+    ['SEG-06, the camera was off', gapReview(ctx(() => ({ start: at(0), end: at(10), meters: LINE })), 'SEG-06', key, LINE)],
+    ['SEG-09', untypedReview(key, LINE, 'UTC')],
+    ['SEG-12, a move', { rule: 'SEG-12', key, ask: 'move' as const, question: `Your car moved ${LINE_TEXT} between 08:00 and 08:10 while the camera was off, but you said the drive was a taxi. Who moved the car?` }],
+    ['EVT-06', { rule: 'EVT-06', key, question: `Two pickups, at 08:00 and 08:02, are ${LINE_TEXT} apart, too far to drive in that time.` }],
+  ])('%s: the straight line from home is nowhere in the text', (_, review) => {
+    expect(review.question).toContain(LINE_TEXT);
+    const text = homeDay({ ...measured(LINE, 'line'), reviews: [review] });
+    expect(text).toContain(`"rule":"${review.rule}"`);
+    expect(text).toContain('"place":"home"');
+    expect(text).toContain('A drive without "miles" has an unknown distance.');
+    expect(text).not.toContain('"miles":');
+    expect(text).not.toMatch(/\d (mi|ft)\b/);
+  });
+
+  it('a drive measured by the straight line has no miles, whatever rule used the line; one with a route keeps them', () => {
+    for (const last of [false, true]) { // the drive home is the last row of its day
+      expect(homeDay(measured(LINE, 'line'), last)).not.toContain('"miles":');
+      expect(homeDay(measured(LINE, 'points'), last)).not.toContain('"miles":'); // DIST-03: raised to the line
+      expect(homeDay(measured(LINE + 300, 'points', 300), last)).not.toContain('"miles":'); // SEG-05: carried meters on top
+      expect(homeDay(measured(LINE + 300, 'activity'), last)).toContain('"miles":3.6');
+    }
+  });
+
+  it('SEG-12 about a drive keeps the app\'s own question', () => {
+    expect(of('SEG-12').map((l) => l.question)).toEqual(['app question SEG-12']);
   });
 
   it('sends up to 8 stores with their distance at an unexplained stop, and only dates where a question covers weeks', () => {
