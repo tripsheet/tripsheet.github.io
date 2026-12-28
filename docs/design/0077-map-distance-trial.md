@@ -1,0 +1,112 @@
+# 0077. Trial: road distances from a downloaded map
+
+Issue #495 (Q1 of #488). Builds on designs 0004, 0057, 0076. Decisions it would touch: D-22, D-32, D-79, D-81, D-107 (7), D-110.
+
+**Status: measured, waiting for Kirill.** Nothing in the app, the rules or the decisions changes until he answers.
+
+## 1. Context
+
+Drives without full camera coverage keep Google's distance or a path through a few Timeline points. Both run short. The routing service cannot be asked in bulk (D-22, D-81). A road map in the browser needs no request per drive. v1 routed only lost movement through OSRM, never whole drives (design 0004).
+
+## 2. Goal and non-goals
+
+- Goal: are map distances good enough to replace the per-drive road check, and what would change?
+- Not here: code in src, rule changes, the order of the Review page, a request queue.
+
+## 3. Answer in short
+
+- **In total, yes.** Against the odometer, drives without the camera are about 10% short today and about 3% short with the map.
+- **For a single drive, better but not exact.** The typical error falls from about 7% short to 0 to 2% short, but more drives come out too long: 14 to 16% of them by over 5%, against 3 to 10% today. With no recorded point between the stops the map is no better.
+- **No test found picks out the trustworthy drives among those that ask.** Drives with many points can be trusted, but drives ask because they have few.
+- The map is small: 4.4 MB compressed.
+
+## 4. Method
+
+**Map.** overpass-api.de closed every connection from the session, so the roads came from Overture Maps (release 2026-12-16), whose road layer is built from OpenStreetMap. The requests asked only for the parts of the public files that touch the rounded area. No point of a drive left the session. **The Overpass download itself, its size and its time are not measured.**
+
+The graph has about half a million road pieces, service roads and driveways included. One-way roads are respected. Turn restrictions are not.
+
+**Matching.** A hidden Markov model, the usual method, as in OSRM. For each point, the nearest 6 roads; between points, the fastest way by road class or speed limit. It picks the chain with the smallest sum of:
+
+- (distance from the road)² / (2 × 40²), in meters,
+- route length / 200 m,
+- 3 for each skipped point, at most 2 in a row.
+
+A camera fix at the end of a gap counts as exact to 8 m, not 40. Points with no road within reach are dropped at no price. Points closer than 200 m to the one before are left out. Stops are never skipped. Roads are sought within 200 m of a stop and 120 m of a point. As in DIST-09, the result is at least the straight line between the stops, and a partly covered drive (DIST-07 d) routes only its gaps.
+
+**Check.** The pipeline ran on the full private dataset with and without the dashcam. Each 2026 drive the camera covers whole was paired with the same drive built without it. Error = (distance - camera) / camera. The settings were chosen on half of the strict pairs (271 drives); "not used for tuning" leaves those out.
+
+**Control.** The camera's own track, matched to the map with settings for dense, exact points, gives a median error of +0.3% (393 drives; 10th to 90th percentile -3.1 to +1.7%). So the map is right, and the errors below come from sparse points and uncertain stops.
+
+## 5. Accuracy
+
+Drives not used for tuning:
+
+| Pairs | Distance | Drives | 10th | Median | 90th | Over +5% | Over +20% | All miles together |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Within 30 s | app now | 270 | -18.4% | -7.2% | -1.8% | 2.6% | 1.1% | -6.4% |
+| | map | 270 | -8.9% | +0.1% | +7.4% | 14.1% | 3.3% | -0.8% |
+| Within 3 min | app now | 2,015 | -26.4% | -7.1% | +4.7% | 9.8% | 3.6% | -6.9% |
+| | map | 2,005 | -23.2% | -1.8% | +8.1% | 14.6% | 3.9% | -2.2% |
+
+The 3 min pairs include drives whose ends really differ, which widens both rows. No route was found for 10 of 2,015.
+
+By route points, counting both stops (3 min pairs not used for tuning; the 30 s pairs are too few in the small groups):
+
+| Points | Drives | Median, app | Median, map | Over +5%, app | Over +5%, map | Over +20%, app | Over +20%, map |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 49 | -10.3% | -22.1% | 32.7% | 28.6% | 30.6% | 16.3% |
+| 3 | 139 | -20.9% | -19.2% | 24.5% | 17.3% | 12.2% | 5.8% |
+| 4 to 5 | 555 | -9.6% | -4.2% | 18.2% | 18.1% | 6.3% | 7.9% |
+| 6 to 9 | 846 | -7.2% | -1.7% | 5.3% | 15.8% | 0.7% | 2.2% |
+| 10 or more | 426 | -5.3% | -0.5% | 0.2% | 5.0% | 0.0% | 0.0% |
+
+Drives that would ask about their distance without the camera (168, within 3 min): median -17.5% now, -2.4% with the map; over +5%: 5.4% now, 22.6% with the map; over +20%: 3.0% now, 6.5% with the map.
+
+**Odometer.** A second check that does not use the camera. In the 34 intervals between odometer readings where the camera has under 10% of the miles, the median of measured over odometer miles is 0.90 now and 0.97 with the map. Of all 45 intervals over 50 miles, 12 are within 5% of the odometer now and 36 with the map. Intervals more than 2% over the odometer: 1 now, 2 with the map. The settings were not tuned on this.
+
+**Why a drive comes out too long.** A Timeline point is usually 20 to 40 m off the road, sometimes hundreds. One bad point adds a loop. Skipping points removes most loops; skipping more makes real detours too short.
+
+## 6. When can a map distance be trusted?
+
+On the 3 min pairs not used for tuning:
+
+| Test | Drives that pass | Over +5% | Over +20% |
+| --- | ---: | ---: | ---: |
+| none | 100% | 14.6% | 3.9% |
+| 6 or more points | 63% | 12.3% | 1.5% |
+| 10 or more points | 21% | 5.0% | 0.0% |
+| 6 or more points, and at most 15% longer than the app's distance | 51% | 7.4% | 0.3% |
+
+The last one is the best that still keeps half of the drives. It was picked by looking at these same drives, so expect it to do slightly worse on new ones. It hardly helps the questions: of the 945 drives that ask about their distance, 81 have 6 or more points and 55 pass the whole test. The gap between the best route and the next best, the largest detour and the number of skipped points separate good from bad worse than this.
+
+## 7. Effect on 2026
+
+7,514 drives without full camera coverage; 19 get no route, 17 of them because they leave the area of the map.
+
+- Distance questions: 961 on 945 drives. If every map distance stood without a question, 959 would close, and 934 drives would have no question left. But the "Keep the app's distance" button (D-110) already closes 808 of the 961 at once, so the gain over today is about 150 questions. The case for the map is accuracy, not the number of questions.
+- With the trust test, 55 drives would be settled.
+- 1,017 drives become shorter, the rest longer or the same. All together the miles of these drives rise by about 7%, business drives alike.
+- The total depends on the settings: on every tenth drive the rise was 6.4% with the chosen ones and 4.5 to 8.9% with three other reasonable choices of the weights.
+- Size: 6.1 MB as compact binary, 4.4 MB with gzip.
+- Time: 0.3 s to load, about 60 ms a drive, so about 8 minutes for the year on one server core. Memory about 350 MB, the drives included. **Not measured on a phone**, which will be slower. Each drive is computed once, as long as its points and the map stay the same.
+
+## 8. Options for Kirill
+
+One rule must cover every drive without full camera coverage; using the map only where a drive asks, or only where it adds miles, would tilt the total (D-32).
+
+- **(a) Map distance on all of them; the questions stay, and one answer closes them. Recommended.** The same accuracy as (b), and nothing doubtful is accepted silently (hard rule 5). The one answer is D-110's button, now about the map distance.
+- (b) Map distance on all of them, with no question. Closes 959 questions without a tap. It reverses D-110, where accepting such distances with no question was not chosen, although section 6 finds no test that says which of them are good.
+- (c) Map distance only where the test of section 6 passes. Safer for each drive, but it settles only 55 of the 945 drives that ask.
+- (d) Nothing changes. The miles of these drives stay about 10% short in the primary figure; the odometer-adjusted figure (D-22) already shows the difference. Q1 of design 0076, still open, would then close 106 of the 153 distance questions D-110's button leaves.
+
+What (a) and (b) cost: the primary miles, and with them the deduction, rise by about 7% on these drives (4.5 to 8.9% depending on the settings). In total they stay under the odometer, but a single drive can be too long: by over 20% in about 1 drive in 25, and in about 1 in 15 of those that ask. D-110's argument, that a kept distance is very unlikely to raise the deduction, no longer holds. The user's own road check still wins, and drives with no route stay as now.
+
+If (a), (b) or (c): partly covered drives (DIST-07 d) are tested first, since this trial has no figure for them; until then they stay as now. Then a design note comes first, for the rule, the download and the decisions that change. It has to settle where the browser gets the map (Overpass has to be tried from a browser), that the map's version is kept with the log so that a distance can be explained later, and the time on Kirill's phone. If the phone is too slow or the download does not work, the answer goes back to Kirill.
+
+## 9. Limits
+
+- The camera drives are from the last months of the dataset only, one car, mostly one area.
+- 166 of the 168 tested drives that ask do so under DIST-04. Partly covered drives (161 in 2026; today's distances measured at -1 to -2% in design 0076), DIST-06, DIST-07 and SEG-13 questions were not tested, and a doubtful DIST-04 ratio was not looked at separately.
+- The camera track itself reads 1% (this trial) to 3% (DIST-07) under the odometer, so against real miles both distances are a little shorter than the table says.
+- The dataset has no saved answers, so Kirill's real list of questions is shorter.
