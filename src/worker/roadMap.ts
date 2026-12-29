@@ -20,13 +20,13 @@ function packLine(line: readonly LatLng[]): number[] {
     return step;
   });
 }
-/** The kept routes of the row; none when another version of the router found them (or the text does not read: they are found again). */
-function readKept(text: string | null): Map<string, Kept> {
+/** The kept routes of the row; null when another version of the router found them (or the text does not read): they are found again, and the old text never stays. */
+function readKept(text: string | null): Map<string, Kept> | null {
   if (text === null) return new Map();
   try {
     const f = JSON.parse(text) as KeptFile;
-    return f.version === ROUTE_VERSION ? new Map(Object.entries(f.routes)) : new Map();
-  } catch { return new Map(); }
+    return f.version === ROUTE_VERSION ? new Map(Object.entries(f.routes)) : null;
+  } catch { return null; }
 }
 /** The key of a route: the SHA-256 of its start, its end and its points. */
 function routeKey(from: LatLng, to: LatLng, points: readonly LatLng[]): string {
@@ -44,7 +44,7 @@ export interface MapRun { input: { map?: MapInput }; /** The routes this run use
  */
 export function openRoadMap(row: RoadMapRow | null): { run(): MapRun } {
   if (row === null) return { run: () => ({ input: {}, routes: () => null }) };
-  const known = readKept(row.routes), stored = new Set(known.keys());
+  const kept = readKept(row.routes), known = kept ?? new Map<string, Kept>(), stored = new Set(known.keys());
   let search: ReturnType<typeof createRouter> | null = null;
   const find = (from: LatLng, to: LatLng, points: readonly LatLng[]): Kept => {
     search ??= createRouter(unpackRoadMap(row.bytes));
@@ -63,7 +63,7 @@ export function openRoadMap(row: RoadMapRow | null): { run(): MapRun } {
       };
       return {
         input: { map: { release: row.release, route: routesInside(route, row.area) } },
-        routes: () => (used.size === stored.size && [...used.keys()].every((k) => stored.has(k)) ? null
+        routes: () => (kept !== null && used.size === stored.size && [...used.keys()].every((k) => stored.has(k)) ? null
           : JSON.stringify({ version: ROUTE_VERSION, routes: Object.fromEntries(used) } satisfies KeptFile)),
       };
     },

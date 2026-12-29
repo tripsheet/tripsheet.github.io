@@ -89,8 +89,11 @@ describe('DIST-12: the stored map in a run', () => {
     expect(readRoadMap(vault)!.routes).toBe(good);
   });
 
-  it('a drive outside the area stays as it is and keeps no route', async () => {
-    putRoadMap(vault, await mapWith(0.001, ['0,0']));
+  it('a drive outside the area stays as it is and keeps no route, an old version\'s neither; the area alone makes the results out of date', async () => {
+    putRoadMap(vault, map);
+    await run();
+    putRoadMap(vault, { ...map, area: ['0,0'], routes: JSON.stringify({ version: 0, routes: { old: 0 } }) });
+    expect(readStatus(vault, work).pending).toBe(true);
     await run();
     expect(drive()!.source).not.toBe('map');
     expect(kept()).toEqual({});
@@ -106,6 +109,16 @@ describe('DIST-12: the stored map in a run', () => {
     expect(Object.keys(kept()).length).toBeGreaterThan(0);
     expect(readStatus(vault, work).pending).toBe(false);
   });
+});
+
+it('STO-16: an obsolete road answer the run deletes leaves nothing pending with a map either', async () => {
+  putRoadMap(vault, map);
+  putAnswer(vault, 'roads', { start: 1000, end: 2000 } as never);
+  const inner = createComputer(async (id) => readRawSourceById(vault, id));
+  setComputer(vault, { ...inner, run: async (job) => ({ ...(await inner.run(job)), obsoleteRoads: ['1000/2000'] }) });
+  await run();
+  expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(0);
+  expect(readStatus(vault, work).pending).toBe(false);
 });
 
 describe('STO-13, STO-15: a removal keeps the map, without the routes of the drives it removed', () => {

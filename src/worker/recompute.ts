@@ -8,7 +8,7 @@ import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
-import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, readRoadMap, readRoadMapId, refillRawSource, saveRoutes, supersedeRawSources, readVaultInputs, type RoadMapRow, type SourceKind } from '../storage/vault';
+import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, readRoadMap, readRoadMapId, refillRawSource, roadMapId, saveRoutes, supersedeRawSources, readVaultInputs, type RoadMapRow, type SourceKind } from '../storage/vault';
 import { batchMark, endRun, readComputedInputs, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeInputsRecord, writeRows, writeWork, type InputsRecord, type RejectedSource } from '../storage/work';
 import { createComputer, MSG_DAMAGED, parseAll, parseSource, type Computer, type ParsedFile, type RunJob, type SourceParse, type StoredSource } from './compute';
 import { buildRoadPlans, buildTracks } from './days';
@@ -47,7 +47,7 @@ export function computerOf(vault: Database): Computer {
 }
 
 /** STO-16: what the vault gives the pipeline, as `load` builds it; the one function behind the run, the snapshot and the pending check. */
-export interface VaultRun { given: PipelineInput['given']; answers: PipelineAnswers; /** DIST-12: the SHA-256 of the road map; null: none. Its kept routes change no result and do not count. */ mapId: string | null }
+export interface VaultRun { given: PipelineInput['given']; answers: PipelineAnswers; /** DIST-12: the road map (`roadMapId`); null: none. */ mapId: string | null }
 export function vaultRun(vault: Database): VaultRun {
   const { answers, labels, flexMarks, timeZone, vehicles, preserved } = readVaultInputs(vault);
   return { given: { timeZone, labels, flexMarks, vehicles, preserved }, answers, mapId: readRoadMapId(vault) };
@@ -200,7 +200,7 @@ export function settleObsoleteRoads(vault: Database, work: Database, job: Pick<R
   const gone = new Set(keys);
   const answers = { ...job.answers, roads: job.answers.roads.filter((a) => !gone.has(answerKey('roads', a))) };
   try {
-    writeInputsRecord(work, { inputs: hashRun({ given: job.given, answers, mapId: job.map?.sha256 ?? null }), applied: job.record.applied.filter(([kind, key]) => !(kind === 'roads' && gone.has(key))) });
+    writeInputsRecord(work, { inputs: hashRun({ given: job.given, answers, mapId: roadMapId(job.map) }), applied: job.record.applied.filter(([kind, key]) => !(kind === 'roads' && gone.has(key))) });
   } catch { /* the record stays: the answers read as pending until the next run */ }
 }
 

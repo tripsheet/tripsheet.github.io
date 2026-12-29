@@ -117,7 +117,7 @@ without the camera, for half the download. A drive is inside only when both stop
 
 - Routes are found inside the pipeline run, so questions and carries follow by themselves. The map is unpacked only at the first route that is not kept.
 - Every run gets the same function: batched answers, import, history removal, cleanup. Only a run that writes the working DB saves routes, after that.
-- The map's `sha256` counts among the inputs a run read, so a new, restored or removed map makes the results out of date by itself. `routes` does not
+- The map's `sha256`, release and area count among the inputs a run read, so a new, restored or removed map makes the results out of date by itself. `routes` does not
   count. The notice then says "your latest changes", not "answers".
 
 ### The way back
@@ -217,7 +217,7 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
 3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
    as a batched run does, then as an import does, and throws the result away. **Done**; measured on the full dataset on a server: the map 8.3 MB, 11,145 kept
    routes 2.9 MB, both within the limits below; the first run with the map 70 s (18 s without), 13 s with kept routes and the same working DB, byte for byte.
-   The kept routes are JSON text, their ways as differences of whole 1e-5 degrees. The table has a removal and the check for a downloaded map, but no
+   The whole "Full test run" in Chromium on a server took 150 s, 63 s and 76 s of it for its two runs. The kept routes are JSON text, their ways as differences of whole 1e-5 degrees. The table has a removal and the check for a downloaded map, but no
    message to the storage worker for either: these come with the page (number 6), and so do the texts "your latest changes".
 4. The one button and the credits.
 5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose.

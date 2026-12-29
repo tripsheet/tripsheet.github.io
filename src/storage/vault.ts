@@ -169,8 +169,13 @@ export function spendServiceBytes(db: Database, service: string, day: string, by
 /** `sha256` is of `bytes`, the packed map (core/roadMapPack.ts); `area` its 0.1 degree tiles; `routes` the kept routes as worker/roadMap.ts writes them. */
 export interface RoadMapRow { sha256: string; release: string; madeAt: number; area: string[]; bytes: Uint8Array; routes: string | null }
 
-/** Which map the vault holds, without its bytes: one of the inputs a run read (STO-16). */
-export const readRoadMapId = (db: Database): string | null => (db.selectValue('SELECT sha256 FROM road_map') as string | undefined) ?? null;
+/** Which map this is, for the inputs a run read (STO-16): its bytes, and what else of it a result shows. The kept routes change no result and do not count. */
+export const roadMapId = (m: Pick<RoadMapRow, 'sha256' | 'release' | 'area'> | null): string | null => (m === null ? null : [m.sha256, m.release, ...m.area].join(' '));
+/** The id of the stored map, without reading its bytes. */
+export function readRoadMapId(db: Database): string | null {
+  const r = db.selectObject('SELECT sha256, release, area FROM road_map');
+  return r === undefined ? null : roadMapId({ sha256: r.sha256 as string, release: r.release as string, area: JSON.parse(r.area as string) as string[] });
+}
 
 export function readRoadMap(db: Database): RoadMapRow | null {
   const r = db.selectObject('SELECT sha256, release, made_at, area, bytes, routes FROM road_map');

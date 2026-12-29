@@ -7,7 +7,7 @@ import { PIPELINE_VERSION, runPipeline, type PipelineInput } from '../core/pipel
 import { buildReport } from '../core/report';
 import { dateOf, type IntervalAnswer, type OdometerReading } from '../core/vehicles';
 import { pack } from '../storage/gzip';
-import { commitCleanup, cutoffMs, listRawSources, readAnswers, readRawSourceById, readVaultInputs, type HistoryCutoff, type SourceKind } from '../storage/vault';
+import { commitCleanup, cutoffMs, listRawSources, readAnswers, readRawSourceById, readVaultInputs, roadMapId, type HistoryCutoff, type SourceKind } from '../storage/vault';
 import { invalidateComputed, writeWork, type InputsRecord } from '../storage/work';
 import { buildRoadPlans, buildTracks, readItems, reportInputOf } from './days';
 import { cutAll, isCurrent, MSG_CHANGED_SINCE_CHECK, MSG_NEEDS_RECOMPUTE, removeHistory, seamOf, withCuts } from './history';
@@ -209,7 +209,7 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
       mode, removed, cut, held, readings: readingsGone.length, facts, frees, timeZone, date: null, changes,
       answers: answersGone.map(({ value: a }) => ({ vehicle: names.get(a.vehicle) ?? a.vehicle, from: a.from, to: a.to, answer: a.answer })),
     },
-    after, routes: map.routes(), record: { inputs: hashRun({ given: { ...l.given, preserved: withoutFacts ? null : l.given.preserved }, answers: l.answers, mapId: l.map?.sha256 ?? null }), applied: l.record.applied }, loaded: l, gone, cuts: rows, readingIds: [...goneIds], intervalKeys: [...goneKeys], factRanges,
+    after, routes: map.routes(), record: { inputs: hashRun({ given: { ...l.given, preserved: withoutFacts ? null : l.given.preserved }, answers: l.answers, mapId: roadMapId(l.map) }), applied: l.record.applied }, loaded: l, gone, cuts: rows, readingIds: [...goneIds], intervalKeys: [...goneKeys], factRanges,
   };
 }
 

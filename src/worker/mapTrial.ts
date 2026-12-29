@@ -25,20 +25,23 @@ export async function fullTrial(vault: Database, work: Database, now: number, re
   const bytes = new Uint8Array(req.bytes), map = await checkRoadMap({ sha256: await digestHex(bytes), release: req.release, madeAt: now, area: req.area }, bytes);
   if (map === null) throw new Error('This is not a road map.');
   await waitForBatch(work);
-  const t0 = clock(), first = await computerOf(vault).run({ ...snapshot(vault, now), map }), t1 = clock();
+  const t0 = clock();
+  const digest = (r: SerializedWork): Promise<string> => digestHex(new TextEncoder().encode(JSON.stringify([r.items, r.tracks, r.roads])));
+  // Only the digest and the size stay: a real import holds no earlier result, so this one must not either.
+  const first = await (async () => { const c = await computerOf(vault).run({ ...snapshot(vault, now), map }); return { ms: clock() - t0, rows: await digest(c.rows), routesBytes: c.routes?.length ?? 0 }; })();
   onHalf();
-  const l = await load(vault), roads = openRoadMap(map);
+  const t1 = clock(), l = await load(vault), roads = openRoadMap(map);
   const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
   const full = runPipeline({ ...input, ...roads.run().input });
   supersededCandidates(l.files, full);
   const again = runPipeline({ ...input, ...roads.run().input }); // the run of STO-09's proof, held beside the first
   const same = sameOutcome(full, again);
   const rows = serializeWork(full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full), buildRoadPlans(full), l.record);
-  const t2 = clock(), data = (r: SerializedWork): string => JSON.stringify([r.items, r.tracks, r.roads]);
+  const t2 = clock();
   const drives = full.items.filter((i) => i.kind === 'trip' && i.mode === 'drive' && i.distance !== null);
   return {
-    batchMs: t1 - t0, importMs: t2 - t1, drives: drives.length, mapped: drives.filter((d) => d.kind === 'trip' && d.distance?.source === 'map').length,
-    mapBytes: bytes.length, routesBytes: first.routes?.length ?? 0, same: same && data(rows) === data(first.rows),
+    batchMs: first.ms, importMs: t2 - t1, drives: drives.length, mapped: drives.filter((d) => d.kind === 'trip' && d.distance?.source === 'map').length,
+    mapBytes: bytes.length, routesBytes: first.routesBytes, same: same && (await digest(rows)) === first.rows,
   };
 }
 
