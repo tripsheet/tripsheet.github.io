@@ -5,11 +5,11 @@ import type { WorkDayDetail } from '../worker/protocol';
 import { fuelLabel, textLabel } from './dayTexts';
 import MapView, { type MapData, type PinPick, type Pos } from './MapView';
 
-interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick; /** DIST-09: a matched road route, [lat, lng] lines. */ routes?: [number, number][][] | null }
+interface Props { detail: WorkDayDetail; first: number; scope: string; selected: number | null; onSelect: (seq: number) => void; pick?: PinPick; /** DIST-09: a matched road route, [lat, lng] lines. */ routes?: [number, number][][] | null; /** DIST-07 h: the drive whose Google route is shown. */ google?: number | null }
 
 const DOT_OFFSET = 0.00008; // degrees (about 9 m): pickup and delivery dots sit around their stop
 
-function build(detail: WorkDayDetail, first: number, selected: number | null, routes: [number, number][][] | null): MapData {
+function build(detail: WorkDayDetail, first: number, selected: number | null, routes: [number, number][][] | null, google: number | null): MapData {
   const lines: MapData['lines']['features'] = [];
   const stops: MapData['stops']['features'] = [];
   detail.items.forEach((it, i) => {
@@ -31,6 +31,12 @@ function build(detail: WorkDayDetail, first: number, selected: number | null, ro
     const road = detail.roadRoutes[seq];
     for (const r of road ?? []) lines.push({ type: 'Feature', properties: { id, selected: isSel, dashed: false, route: true }, geometry: { type: 'LineString', coordinates: r.map(([lat, lng]) => [lng, lat]) } });
     for (const piece of detail.tracks[seq] ?? []) {
+      if (piece.source === 'google') { // DIST-07 h (issue #518): never `selected`, so showing it does not move the map
+        if (seq !== google) continue;
+        lines.push({ type: 'Feature', properties: { id, selected: false, dashed: false, google: true }, geometry: { type: 'LineString', coordinates: piece.points.map(([lat, lng]) => [lng, lat]) } });
+        for (const [lat, lng] of piece.dots ?? []) stops.push({ type: 'Feature', properties: { id, selected: false, dot: 'google' }, geometry: { type: 'Point', coordinates: [lng, lat] } });
+        continue;
+      }
       if (road && piece.source !== 'dashcam') continue;
       lines.push({ type: 'Feature', properties: { id, selected: isSel, dashed: piece.source !== 'dashcam' }, geometry: { type: 'LineString', coordinates: piece.points.map(([lat, lng]) => [lng, lat]) } });
     }
@@ -54,7 +60,7 @@ function build(detail: WorkDayDetail, first: number, selected: number | null, ro
   return { lines: { type: 'FeatureCollection', features: lines }, stops: { type: 'FeatureCollection', features: stops } };
 }
 
-export default function WorkDayMap({ detail, first, scope, selected, onSelect, pick, routes = null }: Props) {
-  const data = useMemo(() => build(detail, first, selected, routes), [detail, first, selected, routes]);
+export default function WorkDayMap({ detail, first, scope, selected, onSelect, pick, routes = null, google = null }: Props) {
+  const data = useMemo(() => build(detail, first, selected, routes, google), [detail, first, selected, routes, google]);
   return <MapView data={data} scope={scope} {...(pick ? { pick } : {})} onSelect={(id) => { const seq = Number(id); if (Number.isInteger(seq)) onSelect(seq); }} />;
 }

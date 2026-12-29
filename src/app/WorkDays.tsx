@@ -79,6 +79,7 @@ export function WorkDays() {
   const [notice, setNotice] = useState<string | null>(null);
   // DIST-09 (design 0004): the matched route of the trip whose Road distance was asked, drawn on the map.
   const [route, setRoute] = useState<{ seq: number; routes: [number, number][][] } | null>(null);
+  const [google, setGoogle] = useState<number | null>(null); // DIST-07 h
 
   useEffect(() => watchStorage(setState), []);
   // STO-16 (f): the day on screen, for comparing it with the one a run brings; and whether answers are pending, for leaving the day.
@@ -135,20 +136,21 @@ export function WorkDays() {
           if (r.shift !== 0) {
             const by = (n: number | null): number | null => (n === null ? n : n + r.shift);
             setSelected((n) => by(n));
+            setGoogle((n) => by(n));
             setMarking((m) => (m === null ? m : { ...m, a: by(m.a), b: by(m.b) }));
             setPlacing((p) => (p === null ? p : { ...p, seq: p.seq + r.shift }));
             setCursor((c) => (c === null || !Number.isFinite(c.seq) ? c : { ...c, seq: c.seq + r.shift }));
             const h = dayHash(window.location.hash);
             if (h !== null && h.seq !== null) window.history.replaceState(null, '', `#days/${encodeURIComponent(h.key)}/${h.seq + r.shift}`);
           }
-        } else { setMarking(null); setPlacing(null); setRoute(null); setNotice(CHANGED_NOTICE); }
+        } else { setMarking(null); setPlacing(null); setRoute(null); setGoogle(null); setNotice(CHANGED_NOTICE); }
       }
     }, (e: unknown) => { if (!stale) setError(e instanceof Error ? e.message : String(e)); });
     return () => { stale = true; };
   }, [index, day, reload]);
 
   // The marking and its rows belong to one day.
-  useEffect(() => { setMarking(null); setPlacing(null); setRoute(null); }, [hashKey]); // a day change leaves both modes; a run that changes the day clears them where it is found (STO-16 f)
+  useEffect(() => { setMarking(null); setPlacing(null); setRoute(null); setGoogle(null); }, [hashKey]); // a day change leaves both modes; a run that changes the day clears them where it is found (STO-16 f)
   const startPlace = (seq: number): void => {
     const row = detail?.data.placeRows[seq], it = detail?.data.items[seq - detail.first];
     if (!row || it?.kind !== 'stop') return;
@@ -270,7 +272,7 @@ export function WorkDays() {
                   {queue !== null && queue.unplaced > 0 ? <p>{queue.unplaced} more not in a work day: <a href="#review">answer them on the Review page</a></p> : null}
                 </div>
                 <p className="legend"><span className="c-work">Work</span> <span className="c-commute">Commute</span> <span className="c-personal">Personal</span></p>
-                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} busy={busy} queueItems={dayItems} refuelNotes={live ? queue.refuelNotes : []} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null}
+                <WorkDayList detail={detail.data} first={detail.first} timeZone={index.timeZone} selected={selected} onSelect={select} marking={marking} onPick={pick} onOffer={sendOffer} onRemove={(a) => send(...undoRequest(a))} busy={busy} queueItems={dayItems} refuelNotes={live ? queue.refuelNotes : []} vehicles={queue?.vehicles ?? []} onClock={sendClock} onPlace={startPlace} placing={placing?.seq ?? null} google={google} onGoogle={setGoogle}
                   road={{ computedAt: detail.computedAt, onRoutes: (seq, routes) => setRoute(routes === null ? null : { seq, routes }), onChanged: (n) => { setNotice(n); reload(); } }} onOpenNext={() => { const n = days[days.findIndex((d) => d.key === detail.key) + 1]; if (n) go(n.key); }} />
                 {dayItems !== null && dayItems.some((q) => q.seq === null) ? (
                   <>
@@ -303,7 +305,7 @@ export function WorkDays() {
                 ) : null}
               </div>
               <div className="map">
-                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} routes={route?.routes ?? null}
+                <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} routes={route?.routes ?? null} google={google}
                   {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at, moved: true })), onShown: () => setPlacing((p) => (p === null ? p : { ...p, shown: true })), onFailed: () => setPlacing(null) } } : {})} />
                 {placing ? (
                   <div className="marks placing">

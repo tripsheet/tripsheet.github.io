@@ -59,6 +59,8 @@ interface Props {
   onPlace: (seq: number) => void; placing: number | null;
   /** DIST-09 (design 0004): the results' `computedAt` for the "Check by road" button, the route for the map, and the reload after an accept. */
   road: { computedAt: number; onRoutes: (seq: number, routes: [number, number][][] | null) => void; onChanged: (notice: string | null) => void };
+  /** DIST-07 h: the drive whose Google route the map shows, and the button that shows or hides it. */
+  google: number | null; onGoogle: (seq: number | null) => void;
 }
 
 /**
@@ -118,7 +120,7 @@ function TripRow({ it }: { it: Trip }) {
 /** The queue item is the review: the same rule and key range. */
 const same = (q: QueueItem, r: { rule: string; key: { start: number; end: number } }): boolean => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end;
 
-export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, refuelNotes, vehicles, onClock, onPlace, placing, road }: Props) {
+export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpenNext, marking, onPick, onOffer, onRemove, busy, queueItems, refuelNotes, vehicles, onClock, onPlace, placing, road, google, onGoogle }: Props) {
   const lo = marking && marking.a !== null ? Math.min(marking.a, marking.b ?? marking.a) : null;
   const hi = marking && marking.a !== null ? Math.max(marking.a, marking.b ?? marking.a) : null;
   const list = useRef<HTMLUListElement>(null);
@@ -198,6 +200,13 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             ) : null}
             {it.kind === 'trip' && it.distance?.source !== 'map' && detail.roadRows[seq]?.plan && !rowItems.some((q) => q.road !== null) ? (
               <RoadDistance computedAt={road.computedAt} seq={seq} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} />
+            ) : null}
+            {/* DIST-07 h (issue #518): the drive as it was drawn without the road map, to compare by eye. */}
+            {it.kind === 'trip' && it.distance?.source === 'map' && it.distance.map && detail.tracks[seq]?.some((p) => p.source === 'google') ? (
+              <div className="vehicleanswer">
+                <button type="button" aria-pressed={google === seq} disabled={marking !== null || placing !== null} onClick={() => { if (google === seq) onGoogle(null); else { onSelect(seq); onGoogle(seq); } }}>{google === seq ? "Hide Google's route" : "Show Google's route"}</button>
+                {google === seq ? <p>Pink on the map: the route and the recorded points without the road map, {miles(it.distance.map.meters)} mi ({SOURCE_WORDS[it.distance.map.source]}).</p> : null}
+              </div>
             ) : null}
             {/* CLS-13 (design 0045): the category control; a category item on the row already has these buttons and its own Undo. */}
             {it.kind === 'trip' && detail.categoryRows[seq] ? (

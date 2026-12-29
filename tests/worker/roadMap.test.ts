@@ -1,4 +1,5 @@
 // DIST-12, STO-03, STO-07, STO-16 (design 0079, PR 3): the stored road map in every run, its kept routes, its removal, backup and restore. Invented roads.
+import { WorkDayList } from '../../src/app/WorkDayList';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -80,9 +81,28 @@ describe('DIST-12: the stored map in a run', () => {
     await run();
     const items = readItems(work), i = items.findIndex((x) => x.kind === 'trip' && x.mode === 'drive');
     const detail = readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: items.length - 1 })!;
-    expect(detail.tracks[i]!.map((p) => p.source)).toEqual(['map']);
+    expect(detail.tracks[i]!.map((p) => p.source)).toEqual(['map', 'google']);
     expect(detail.tracks[i]![0]!.points).toContainEqual([10.025, 20.001]); // the road's bend
     expect(Object.keys(drive()!.map!).sort()).toEqual(['meters', 'release', 'source']);
+  });
+
+  it('issue #515, #518: the row of a map-measured drive offers Google\'s route and no road check; without the map the other way round', async () => {
+    const none = (): void => {};
+    const html = async (google: number | null): Promise<string> => {
+      await run();
+      const items = readItems(work), at = computedAt(work)!;
+      return renderToStaticMarkup(createElement(WorkDayList, { detail: readWorkDay(vault, work, { computedAt: at, first: 0, last: items.length - 1 })!, first: 0, timeZone: 'UTC', selected: null, onSelect: none, onOpenNext: none,
+        marking: null, onPick: none, onOffer: none, busy: false, onRemove: none, refuelNotes: [], queueItems: [], vehicles: [], onClock: none, onPlace: none, placing: null,
+        road: { computedAt: at, onRoutes: none, onChanged: none }, google, onGoogle: none }));
+    };
+    const plain = await html(null);
+    expect(plain).toContain('Check by road');
+    expect(plain).not.toContain('Google&#x27;s route');
+    putRoadMap(vault, map);
+    const mapped = await html(null), seq = readItems(work).findIndex((x) => x.kind === 'trip' && x.mode === 'drive');
+    expect(mapped).toContain('Show Google&#x27;s route');
+    expect(mapped).not.toContain('Check by road');
+    expect(await html(seq)).toMatch(/Hide Google&#x27;s route.*Pink on the map: .*\d mi \(/);
   });
 
   it('kept routes give the same working DB, and the map is not even unpacked', async () => {

@@ -372,8 +372,19 @@ describe('DIST-07 h, DIST-12: the day map draws the way the drive was measured a
     const plainRun = run(shortMove), start = plane(-3000, 0), r = run(shortMove, { route: (a, b, p) => (line(a, start) < 5 ? 'outside' : bent(1.2)(a, b, p)) });
     const [first, second] = tracks(r);
     expect(first).toEqual(tracks(plainRun)[0]);
-    expect(second!.map((p) => [p.source, p.points.length])).toEqual([['map', 3]]);
+    expect(second!.map((p) => [p.source, p.points.length])).toEqual([['map', 3], ['google', expect.any(Number)]]);
     [plane(400, 0), corner(plane(400, 0), plane(3400, 0)), plane(3400, 0)].forEach((q, i) => expect(off(second![0]!.points[i]!, q)).toBeLessThan(3));
+  });
+  it('issue #518: beside the way stands the line it had without the map, with every recorded point, those DIST-11 leaves out too', () => {
+    const r = run(shortMove, { route: bent(1.2) }), i = r.items.findIndex((x) => x.kind === 'trip' && x.mode === 'drive'), t = r.items[i]!;
+    const at = (n: number): LatLng => (r.items[n] as Extract<Run['items'][number], { kind: 'stop' }>).position.value;
+    const raw = { ...plane(700, 30), time: t.start + 60_000 }, path = { ...plane(720, 0), time: t.start + 60_000 };
+    const g = buildTracks({ ...r, facts: { ...r.facts, track: [raw], points: [path] } } as unknown as Run).get(i)!.find((p) => p.source === 'google')!;
+    expect(g.points).toHaveLength(3);
+    [at(i - 1), raw, at(i + 1)].forEach((q, k) => expect(off(g.points[k]!, q)).toBeLessThan(3));
+    expect(g.dots).toHaveLength(2);
+    [raw, path].forEach((q, k) => expect(off(g.dots![k]!, q)).toBeLessThan(3));
+    expect(tracks(run(shortMove)).flat().some((p) => p.source === 'google')).toBe(false);
   });
   it('a road distance the user accepted, or a distance kept from before the map, is not drawn along the way', () => {
     const was = tracks(run(shortMove));

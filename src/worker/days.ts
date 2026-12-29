@@ -161,6 +161,16 @@ export function downsample(points: readonly LatLng[], meters: number): [number, 
   return out;
 }
 
+const pair = (p: LatLng): [number, number] => [round5(p.lat), round5(p.lng)];
+
+/** DIST-07 h (issue #518): a map-measured drive as it is drawn without the road map, with every recorded point: the track's, and the path points it leaves out (DIST-11), which DIST-12 reads. */
+function googlePiece(result: PipelineResult, it: Extract<Item, { kind: 'trip' }>, seq: number): TrackPiece {
+  if (it.way) return { source: 'google', points: [pair(it.way.from), pair(it.way.to)], dots: [] }; // SEG-18: the points are the walk's, not the car's
+  const track = pointsIn(result.facts.track, it.start, it.end), known = new Set<LatLng>(track);
+  const ends = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [s.position.value] : []; };
+  return { source: 'google', points: [...ends(seq - 1), ...track, ...ends(seq + 1)].map(pair), dots: [...track, ...pointsIn(result.facts.points, it.start, it.end).filter((p) => !known.has(p))].map(pair) };
+}
+
 /** STO-03, D-19: one list of pieces per trip item, keyed by its seq; a trip with no usable piece gets a straight line. */
 export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
   const out = new Map<number, TrackPiece[]>();
@@ -170,7 +180,7 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
     // DIST-07 h, DIST-12: a drive with the road map's distance is drawn along the way it was measured (for SEG-18 the one of the two ways that counts).
     // Not one whose other distance the user accepted or kept: that one was not measured there.
     const way = it.distance?.source === 'map' ? it.distance.map?.way : undefined;
-    if (way) { out.set(seq, [{ source: 'map', points: wayPoints(way).map((p): [number, number] => [round5(p.lat), round5(p.lng)]) }]); return; }
+    if (way) { out.set(seq, [{ source: 'map', points: wayPoints(way).map(pair) }, googlePiece(result, it, seq)]); return; }
     const pieces: TrackPiece[] = [];
     const fixesOf = (part: Extract<Item & { kind: 'trip' }, { kind: 'trip' }>['parts'][number]): readonly LatLng[] =>
       part.source === 'dashcam' ? (result.dashcam.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []) : [];

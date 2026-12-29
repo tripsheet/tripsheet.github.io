@@ -192,6 +192,8 @@ map (under it and the rows) and the log, printed too, when a drive there has a m
 - A drive waiting for an answer is routed and still counts nowhere.
 - The map knows no buildings, so a way can end on the road behind a store while the car stood in front. The last straight piece to the stop is drawn but not
   counted. In the one real case looked at, ways through the parking lot in front were within 0.05 mi of the one drawn. Left as is.
+  On the full dataset the straight pieces at both ends together are 55 m a drive (median), 90% under 90 m; all of them are 0.9% of the miles on the map.
+- To compare by eye, a drive's row shows Google's route and its recorded points over the way (DIST-07 h, issue #518).
 - The map is replaced or removed during a run: its routes are not saved, and another run follows.
 
 ## 7. Tests and PRs
