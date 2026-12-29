@@ -7,6 +7,7 @@ import { HistoryPanel } from './HistoryPanel';
 import { ImportPanel } from './ImportPanel';
 import { MapWayOut } from './RemoveRoadMap';
 import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
+import { MSG_IMPORT_RUN_FAILED } from '../worker/protocol';
 
 const PERSISTENCE_TEXT: Record<Persistence, string> = {
   granted: 'granted',
@@ -66,7 +67,7 @@ export function StoragePanel() {
     job().catch((e: unknown) => {
       const text = e instanceof Error ? e.message : String(e);
       setError(text);
-      setMapMayHelp(what === 'recompute' || what === 'backup' || text.includes('recomputing failed')); // STO-07: a restore whose run failed
+      setMapMayHelp(what === 'recompute' || what === 'backup' || text.startsWith(MSG_IMPORT_RUN_FAILED));
     }).finally(() => setRunning(null));
   };
   const recompute = (): void => run('recompute', recomputeFromScratch);

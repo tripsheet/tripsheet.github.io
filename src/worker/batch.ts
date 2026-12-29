@@ -2,7 +2,7 @@
 // (or in-process where none can start), so the storage worker keeps serving reads and saves meanwhile. Pure of the browser: the timer, the
 // request queue and the posting of events are passed in, so Node tests drive it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { endRun, runCutOff, startRun, writeRows } from '../storage/work';
+import { batchMark, endRun, runCutOff, startRun, writeRows } from '../storage/work';
 import type { Computed, RunJob } from './compute';
 import type { StorageStatus } from './protocol';
 import { computerOf, isPending, keepRoutes, rawWrites, readStatus, runState, settleObsoleteRoads, snapshot } from './recompute';
@@ -46,7 +46,12 @@ export class Batcher {
     // STO-11 (D-56): a mark of a cut-off run stops every run that starts on its own (the timer, leaving the day, a page opening, startup);
     // only a press of Apply now or Try again, or of the road map's download or removal, starts one.
     if (!explicit && runCutOff(this.work)) return Promise.resolve();
-    if (this.queued || !isPending(this.vault, this.work)) return Promise.resolve();
+    if (this.queued) return Promise.resolve();
+    if (!isPending(this.vault, this.work)) {
+      // DIST-12: the map whose run failed or was cut off is removed again: the results are of these inputs, so nothing is left of that run.
+      if (explicit) { if (batchMark(this.work)) endRun(this.work); this.st.applyError = null; }
+      return Promise.resolve();
+    }
     this.queued = true;
     this.st.applyError = null; // "Try again" and Apply now start a new attempt: the old failure is not shown meanwhile
     return new Promise<void>((resolve) => {

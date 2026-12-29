@@ -65,10 +65,11 @@ export function RoadMapPage() {
       if (gone.current) return;
       if (stored !== null && stored.release === release && stored.covers) { setPhase({ kind: 'note', text: 'You already have the newest road map, and it covers the area you drive in.' }); return; }
       const needed = files.filter((f) => area.boxes.some((b) => touches(b, f.box)));
+      if (needed.length === 0) { fail('The road map has no roads for your area. Nothing was changed.'); return; }
       const w = new Worker(new URL('../worker/roadMap.worker.ts', import.meta.url), { type: 'module' });
       worker.current = w;
       const send = (m: ToMapWorker, transfer: Transferable[] = []): void => w.postMessage(m, transfer);
-      w.onerror = (e) => fail(e.message || 'The download stopped. The device may be out of memory. Nothing was changed.');
+      w.onerror = (e) => fail(`The download stopped. The device may be out of memory. Nothing was changed.${e.message ? ` (${e.message})` : ''}`);
       w.onmessage = (e: MessageEvent<FromMapWorker>) => {
         const m = e.data;
         if (m.type === 'part') {

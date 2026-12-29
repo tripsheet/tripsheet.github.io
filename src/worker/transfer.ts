@@ -5,7 +5,7 @@ import { checkBackup, restoreBackup } from '../storage/backup';
 import { ImportError, MSG_TOO_LARGE } from '../storage/importError';
 import { importVaultFile, loadVaultFile, type ImportConfirm } from '../storage/vaultFile';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { StorageStatus } from './protocol';
+import { MSG_IMPORT_RUN_FAILED, type StorageStatus } from './protocol';
 import { readStatus, recompute } from './recompute';
 
 /** An error that follows a committed import: the vault was changed, the status says how. */
@@ -31,6 +31,6 @@ export async function importFile(
   try {
     return { status: await recompute(vault, work, now) };
   } catch (e) {
-    throw new RecomputeAfterImportError(`The file was imported, but recomputing failed: ${e instanceof Error ? e.message : String(e)}`, readStatus(vault, work));
+    throw new RecomputeAfterImportError(`${MSG_IMPORT_RUN_FAILED}${e instanceof Error ? e.message : String(e)}`, readStatus(vault, work));
   }
 }
