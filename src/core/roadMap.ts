@@ -21,7 +21,9 @@ const MAX_LIMIT = 350;
 /** The way kept with a drive leaves out corners that lie no farther than this from it (design 0079, section 4). */
 const LINE_M = 20;
 /** Entries of the search index. A real map of 33 tiles has 0.64 million; a broken one must not fill the memory. */
-const MAX_INDEX = 5_000_000;
+const MAX_INDEX = 2_000_000;
+/** Cells looked at to build it, an edge's repeated ones too: a line running to and fro over a wide box must not take minutes. */
+const MAX_STEPS = 20_000_000;
 /** Cell of the search index, degrees (about 220 m north to south). */
 const CELL = 0.002;
 /** Coordinates are kept as whole millionths of a degree (about 0.1 m). */
@@ -190,12 +192,13 @@ export function indexRoads(roads: Roads): RoadMap {
     top = Math.max(top, speed[e]!);
   }
   // The index: twice over every line, first to count, then to fill.
-  let entries = 0;
+  let entries = 0, steps = 0;
   const cells = new Map<number, number>(), count: number[] = [], last: number[] = [];
   const visit = (use: (cell: number, e: number) => void): void => {
     for (let e = 0; e < edges; e++) for (let i = pointStart[e]!; i + 1 < pointStart[e + 1]!; i++) {
       const y0 = Math.min(lat[i]!, lat[i + 1]!) / E6, y1 = Math.max(lat[i]!, lat[i + 1]!) / E6, x0 = Math.min(lng[i]!, lng[i + 1]!) / E6, x1 = Math.max(lng[i]!, lng[i + 1]!) / E6;
       for (let y = Math.floor(y0 / CELL); y <= Math.floor(y1 / CELL); y++) for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) {
+        if (++steps > 2 * MAX_STEPS) throw new Error('The road map is damaged.'); // both passes
         const key = (y + 50_000) * 200_000 + x + 100_000;
         let c = cells.get(key);
         if (c === undefined) { c = cells.size; cells.set(key, c); count.push(0); last.push(-1); }
@@ -221,7 +224,8 @@ interface Piece { edge: number; a: number; b: number }
 /** One way to reach a node: `by` is the edge times 2, plus 1 when driven backward. `start` is set when the leg began on that edge. */
 interface Arrival { by: number; cost: number; start: { state: State; piece: Piece } | null }
 /** The end of an edge a leg starts on. No route leaves a node back along the edge it came by: turning at the start itself (TURN_BACK_S) is the same
- *  turn, sooner. Here a way round the block can come back and take that edge, so the best arrival opens every other edge, and the next best opens that one. */
+ *  turn, sooner. Here a way round the block can come back and take that edge, so the best arrival opens every other edge, and the next best opens that one.
+ *  Other nodes keep one arrival only, so a loop beyond a further junction can be missed; the route then pays the turn, at most TURN_BACK_S too much. */
 interface Gate { waiting: Arrival[]; used: Arrival[] }
 
 /** Nearest place to a point on the part of a line between the shares `lo` and `hi`; `f` by length along the line. */

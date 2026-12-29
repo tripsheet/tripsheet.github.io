@@ -108,6 +108,14 @@ describe('the packed map (design 0079, section 4)', () => {
       } catch (e) { expect((e as Error).message).toBe('The road map is damaged.'); }
     }
   });
+  it('refuses a line that runs to and fro over a wide box, soon', () => {
+    const zigzag = Array.from({ length: 100 }, (_, i): [number, number] => (i % 2 === 0 ? [0, 0] : [0.9, 0.9]));
+    expect(() => build([road('primary', zigzag, [1, 2])])).toThrow('The road map is damaged.');
+    // The reader has the same guard.
+    const wide = { ...map, lat: map.lat.slice(), lng: map.lng.slice() };
+    wide.lat[0] = 80e6; wide.lng[0] = 170e6;
+    expect(() => unpackRoadMap(packRoadMap(wide))).toThrow('The road map is damaged.');
+  });
 });
 
 describe('the area of the map (design 0078)', () => {

@@ -52,7 +52,7 @@ export function unpackRoadMap(bytes: Uint8Array): RoadMap {
   check(MAGIC.every((b) => byte() === b));
   const speedCount = uint();
   check(speedCount * 4 <= bytes.length - at);
-  const speeds = new Float32Array(bytes.slice(at, at += speedCount * 4).buffer);
+  const speeds = new Float32Array(Uint8Array.from(bytes.subarray(at, at += speedCount * 4)).buffer);
   check(speeds.every((s) => s > 0 && s <= MAX_SPEED));
   const nodes = uint(), edges = uint();
   check(nodes * NODE_BYTES + edges * EDGE_BYTES <= bytes.length - at);

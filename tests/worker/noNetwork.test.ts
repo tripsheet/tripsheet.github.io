@@ -38,6 +38,7 @@ describe('NET-01 network API names', () => {
 describe('the check of the built workers (design 0079, section 5)', () => {
   it('finds network calls however they are written, and imports of other files', () => {
     expect(networkCalls('const f=globalThis.fetch;f(u);new WebSocket(u)')).toEqual(['WebSocket', 'fetch']);
+    expect(networkCalls('caches.open("a");new FontFace("a",u);new Worker(u);new SharedWorker(u)')).toEqual(['FontFace', 'SharedWorker', 'Worker', 'caches']);
     expect(networkCalls('import{a}from"./a.js";')).toEqual(['import']);
     expect(networkCalls('postMessage({prefetched:1});import.meta.url')).toEqual([]);
   });
