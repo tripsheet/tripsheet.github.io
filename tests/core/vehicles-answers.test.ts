@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { ClockPeriod } from '../../src/core/dashcam';
 import {
-  ASSUMED_CAR, assignParts, assignVehicles, piecesOf, drivesKeepingAnswer, vehicleGate, vehiclesOf, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
+  ASSUMED_CAR, assignParts, assignVehicles, piecesOf, drivesKeepingAnswer, vehicleGate, vehiclesOf, withAnswer, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,
 } from '../../src/core/vehicles';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';
 
@@ -180,6 +180,15 @@ describe('VEH-03 a: veh-deleted-vehicle and veh-lost-answer', () => {
     const t = trips(items)[0]!;
     expect(trips(run(items, v, [gone, { start: t.start, end: t.end, vehicle: 'taxi' }]).items)[0]!.reviews).toEqual([]);
     expect(trips(run(items, v, [gone, older]).items)[0]!.reviews).toMatchObject([{ rule: 'VEH-03', answer: gone }]);
+  });
+  it('three partly overlapping answers: answering the deleted-vehicle question decides the drive that asked, not the third answer (issue #487)', () => {
+    const day: Item[] = [stop(-100, 0), trip(0, 10), stop(10, 20), trip(20, 30), stop(30, 40), trip(40, 50), stop(50, 60), trip(60, 70), stop(70, 200)];
+    const drive = (answers: TripVehicleAnswer[]): Trip => trips(assignVehicles(day, v, ctx(), answers).items)[1]!;
+    // `last` reaches beyond `first` on both sides, so on their drives it gives way to it; `gone` came between them.
+    const first = { start: 20, end: 50, vehicle: 'taxi' }, gone = { start: 0, end: 30, vehicle: 'gone' }, last = { start: 20, end: 70, vehicle: 'b' };
+    expect(drive([first, gone, last])).toMatchObject({ mode: 'taxi', reviews: [{ rule: 'VEH-03', answer: gone }] });
+    const now = drive(withAnswer([first, gone, last], { ...gone, vehicle: 'a' }, trips(day)));
+    expect([now.mode, now.vehicle?.value, now.reviews]).toEqual(['drive', 'a', []]);
   });
   it('an answer that contains no drive is one standalone item, never also a deleted item', () => {
     const a = ans('2026-03-06T14:00:00Z', '2026-03-06T18:00:00Z', 'gone');

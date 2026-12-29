@@ -31,7 +31,7 @@ they were given on. Three things went wrong:
 - Point 4 changes miles in its own case only: the first part of that drive is business as soon as "Cancelled order" is given, not after the stop is asked again. An answer
   of the user's own on that part is replaced too, as for a single stop (issue #458).
 - A category picked on a part while an answer about the whole drive waits is about the whole drive; the button does not say so.
-- Not changed: a road distance accepted on a part under 2 min and 200 m short of the whole still applies to the whole drive once the split is gone (DIST-09). It is too low, never too high.
+- A road distance accepted on a part under 2 min and 200 m short of the whole still applied to the whole drive once the split is gone (DIST-09). Too low, never too high; settled in design 0081.
 - "Cancelled order" stored earlier for a last part, where the first part is under 2 min, no longer matches the whole drive: it asks once the split is gone.
 - An offer text that is no longer imported leaves no cut time, so the 2 min tolerance alone decides, as before.
 - The private dataset holds no saved answers, so it cannot show any of this.

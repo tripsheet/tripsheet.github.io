@@ -96,7 +96,7 @@ Saved D-108 answers: on a single walk they apply as before; on one of several wa
 | Taxi between and no other movement | no question |
 | Walk 600 m, answered taxi 1.4 km, then a drive | asks; "Yes" adds 600 m |
 | Two walks beside a taxi | one question; "Yes" adds the walk that asks, and the other stays uncounted (too low, never too high) |
-| A detour on foot with a short drive absorbed in the middle | "Yes" adds the missing way; that drive's meters (under 500 m) are in it and in the next drive. Not seen in real data |
+| A detour on foot with a short drive absorbed in the middle | "Yes" makes the missing way a drive; that drive's meters (under 500 m) are in it, so the next drive no longer counts them (design 0081). Not seen in real data |
 | A gap between that asks about the whole way | no second question |
 | A walk that already asks (`driveToCamera`, home up to 800 m, D-89) | keeps its question, no second one |
 | Movement with no type | SEG-18's question instead of SEG-09's; "Yes" adds the straight line, not Google's distance |

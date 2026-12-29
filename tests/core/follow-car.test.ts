@@ -98,6 +98,28 @@ describe('SEG-18: follow the car', () => {
     expect(adds(short, 'car')).toBeLessThanOrEqual(1200);
   });
 
+  // Issue #487 (12): 600 m are missing; on the detour on foot a short drive of 400 m was absorbed, which the next drive counts.
+  const around: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 25, 3000), move('walk', 25, 45, 3000, 5000), visit(45, 50, 5000), move('drive', 50, 52, 5000, 5400),
+    visit(52, 57, 5400), move('walk', 57, 77, 5400, 3600), visit(77, 82, 3600), move('drive', 82, 92, 3600, 8000), visit(92, 110, 8000)] };
+
+  it('a short drive absorbed on the detour is not counted twice: "Yes" adds the missing way less its meters (issue #487)', () => {
+    const items = build(around), q = asks(items)[0]!;
+    expect(trips(items).at(-1)!.carryInMeters).toBeCloseTo(420, 0); // Google's 400 m by DIST-01
+    expect(q.question).toMatch(/left the car 0\.37 mi from .* "Yes" adds 0\.11 mi \(0\.26 mi of the way is already counted\), the other answers add nothing\.$/);
+    expect([adds(around, 'car'), adds(around, 'other'), adds(around, 'none')]).toEqual([180, 0, 0]);
+    const now = build(around, [answer(q, 'car')]);
+    expect(trips(now).find((t) => t.way)!.distance!.value).toBeCloseTo(600, 0);
+    expect(trips(now).at(-1)!.carryInMeters).toBe(0);
+  });
+
+  it('a road distance accepted on the next drive before that "Yes" gives the absorbed meters back too, and takes them again after Undo (issue #487)', () => {
+    const { facts, periods } = expandDay(around);
+    const accept = (items: readonly Item[]) => roadAnswer(roadPlan(items.at(-2)!, items.at(-3), items.at(-1), facts, periods)!, { ok: true, meters: 5000, confidence: 1, sent: 2, ignored: 0, empty: 1, routes: [] }, 'k', 0);
+    const last = (items: readonly Item[], a: ReturnType<typeof accept>): number => Math.round((applyRoadAnswers(items, [a], facts, periods).items.at(-2) as Trip).distance!.value);
+    const was = build(around), now = build(around, [answer(asks(was)[0]!, 'car')]);
+    expect([last(was, accept(was)), last(now, accept(was)), last(now, accept(now)), last(was, accept(now))]).toEqual([5000, 4580, 5000, 5420]);
+  });
+
   it('silent when the car is where the drive starts, or 140 m from it, and with a gap that already asks', () => {
     expect(open(build(day(3000, [visit(20, 24, 3000), move('walk', 24, 32, 3000, 3900), visit(32, 40, 3900), move('walk', 40, 48, 3900, 3000), visit(48, 60, 3000)])))).toEqual([]);
     expect(open(build(day(3140, [visit(20, 30, 3000), move('walk', 30, 37, 3000, 3140), visit(37, 60, 3140)])))).toEqual([]);

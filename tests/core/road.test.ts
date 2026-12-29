@@ -197,6 +197,17 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
     expect(got.reviews.find((x) => x.rule === 'DIST-09')!.question).toMatch(/^This drive changed, so the road distance you accepted \(6\.84 mi\) no longer fits\. The app uses \d+\.\d+ mi now\.$/);
     expect(got.reviews.find((x) => x.rule === 'DIST-09')!.road).toEqual({ start: a.start, end: a.end, meters: 11_000 });
   });
+  it('a road distance accepted on a part cut at an offer never applies to the whole drive, also under 2 min and 200 m short of it (issue #487)', () => {
+    const offer = t.start + 90_000, whole = { ...t, offerTimes: [offer] };
+    for (const part of [{ ...a, start: offer }, { ...a, end: offer + 28 * MIN }]) {
+      const on = { ...whole, offerTimes: [part.start === offer ? offer : part.end] };
+      const got = applyRoadAnswers([from, on, to], [part], pts([]), []).items[1] as Trip;
+      expect(got.distance!.source).toBe('activity');
+      expect(got.reviews.map((x) => x.rule)).toContain('DIST-09');
+    }
+    // An offer inside the drive says nothing about an answer given on the whole of it.
+    expect((applyRoadAnswers([from, whole, to], [a], pts([]), []).items[1] as Trip).distance!.source).toBe('road');
+  });
   it('a trip the dashcam now covers: not applied, no review, and the answer is obsolete (D-19)', () => {
     const covered = trip(0, 34, 9000, 'track');
     const r = applyRoadAnswers([from, covered, { ...to, start: to.start + 4 * MIN }], [a], pts([]), []);

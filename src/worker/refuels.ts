@@ -38,6 +38,12 @@ export function refuelQuestions(input: {
   const settled = kept.filter((k) => k.rule === 'LOC-08');
   const refueled = new Set(stretches.flatMap((s) => [...s.a.seqs, ...s.b.seqs]));
 
+  /** Issue #487: two cars can be in use in the same weeks, so a waiting "No" on a stop of the other car is not this question's. */
+  const onOther = (k: KeptAnswer, vehicle: string): boolean => {
+    const seq = items.findIndex((it) => it.kind === 'stop' && keptKeyMatches(k, { start: it.start, end: it.end, position: it.position.value }));
+    return seq >= 0 && vehicleAt(items, seq) !== vehicle;
+  };
+
   for (const s of stretches) {
     if (s.kind === null) continue;
     const key = { start: s.a.time, end: s.b.time };
@@ -89,7 +95,7 @@ export function refuelQuestions(input: {
       // "None of these" on a stop that is no candidate any more: its "No" goes too.
       if (given.label === NONE) for (const p of pending.values()) {
         const v = p.value as KeptAnswer;
-        if (p.kind === 'kept' && v.rule === 'LOC-04' && v.start > s.a.last && v.end < s.b.time && !rows.some((r) => r.key === p.key)) rows.push({ kind: p.kind, key: p.key });
+        if (p.kind === 'kept' && v.rule === 'LOC-04' && v.start > s.a.last && v.end < s.b.time && !onOther(v, s.vehicle) && !rows.some((r) => r.key === p.key)) rows.push({ kind: p.kind, key: p.key });
       }
       const p = pending.get(idOf(given))!;
       answered = { kind: p.kind, key: p.key, value: p.value, day: null, pending: true, undo: { put: [], remove: rows } };

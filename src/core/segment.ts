@@ -212,7 +212,7 @@ export interface Trip {
   /** SEG-12 or SRC-07: a drive trip waiting for that answer counts in no total (OUT-01). */
   awaiting: 'SEG-12' | 'SRC-07' | null;
   carryInMeters: number;
-  /** SEG-05, DIST-09 (issue #507): the meters `carryInMeters` leaves out because an accepted road distance on the drive before already holds them (negative: added); absent when none. */
+  /** SEG-05, DIST-09 (issue #507): the meters `carryInMeters` leaves out because an accepted road distance on the drive before already holds them (negative: added), or the missing way of SEG-18 before it does (issue #487); absent when none. */
   roadCounted?: number;
   /** EVT-08, CLS-13 (issue #487): the times of the offers inside this drive, where a split can cut it; absent when none. An answer that starts or ends at one is about that part. */
   offerTimes?: number[];
