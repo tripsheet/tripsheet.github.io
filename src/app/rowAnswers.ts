@@ -32,7 +32,7 @@ export const undoHidden = (rowItems: readonly { undo: readonly { kind: string; k
 
 /**
  * CAN-07, REV-05 (design 0050): what an unexplained stop's row says about the answer it follows. `personal` is the stop's own `Stop.personal`
- * (a "Personal stop" answer on a window with an order in hand is passed through as well). `outside`: a stop CAN-07 (a) does not cover (design 0070), where only a long personal stop changes a drive.
+ * (a "Personal stop" answer on a window with an order in hand is passed through as well). `outside`: a stop CAN-07 (a) does not cover (design 0070), where only a long personal stop changes a drive; not while CAN-07 (h) asks there again.
  */
 export function stopAnswerText(a: { kind: string; value: unknown }, personal: 'short' | 'long' | null, outside = false): string {
   if (a.kind === 'gas') return GAS_ANSWER;

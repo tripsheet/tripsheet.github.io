@@ -405,7 +405,7 @@ export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
       : { label: `${CANCELLED_NAME}${same}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
     { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${same}`, kind: 'gas', value: { ...key, position, placeId: null } },
     { label: outside ? `${WAITING_NAME}${same}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
-    { label: `${PERSONAL_NAME}${stop.undoes === 'drive' && stop.ifPersonal?.drives === 0 ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+    { label: `${PERSONAL_NAME}${stop.undoes === 'drive' && stop.ifPersonal?.drives === 0 ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, ...(stop.ifPersonal === undefined ? {} : { split: stop.ifPersonal.splits }) } }, // CAN-07 (h): what the button said it does
   ];
 }
 
