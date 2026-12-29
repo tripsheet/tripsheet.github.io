@@ -175,7 +175,7 @@ one is in `closes`. A question the user never saw stays open.
 ### Credit
 
 "Distances of drives without the dashcam: road data © OpenStreetMap contributors, Overture Maps Foundation, release ..." on the Road map page, and on the report, the day
-map and the log, printed too, when a drive there has a map distance. The CSV holds only rows and gets none, as with place names today.
+map (under it and the rows) and the log, printed too, when a drive there has a map distance. The CSV holds only rows and gets none, as with place names today.
 
 ### Open points of design 0078, section 7
 
