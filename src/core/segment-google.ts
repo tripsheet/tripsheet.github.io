@@ -484,7 +484,8 @@ function gapTrip(ctx: GoogleCtx, a: WStop, b: WStop): WTrip {
   const far = known || line > GAP_DRIVE_METERS;
   const mode = homeException ? 'other' : viaPoints || far ? 'drive' : 'other';
   const evidence = [ev('SEG-03', viaPoints ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`)];
-  // SEG-16: a drive between touching stops takes its time from them.
+  // SEG-16: a drive between touching stops takes its time from them, also when both stand at one spot (known apart by their
+  // orders, D-44): a stop's place can still change when it joins the camera's stop or a venue, and the drive then has miles (issue #313).
   if (mode === 'drive' && start === end) {
     const seam = { start, end, evidence };
     giveSeamTime(ctx, seam, a, b, move);
@@ -532,7 +533,7 @@ function noTime(r: Review, a: DroveAnswer, t: WTrip): void {
 function confirmGap(ctx: GoogleCtx, t: WTrip, a: WStop, b: WStop): boolean {
   const walk = t.activities.length > 0;
   const move = walk ? null : pointsMove(ctx, a, b); // a walk's points are not the car's
-  if (t.start === t.end && !giveSeamTime(ctx, t, a, b, move)) return false;
+  if (t.start === t.end && (haversineMeters(a.position.value, b.position.value) === 0 || !giveSeamTime(ctx, t, a, b, move))) return false;
   t.parts = [{ source: 'timeline', start: t.start, end: t.end }];
   t.mode = 'drive'; t.activities = []; t.meters = null; t.noMode = false; t.confidence = REVIEW_CONFIDENCE;
   t.route = move ? null : 'DIST-06';
@@ -542,7 +543,6 @@ function confirmGap(ctx: GoogleCtx, t: WTrip, a: WStop, b: WStop): boolean {
 
 /** SEG-16: a gap drive between touching stops takes its time from them; the camera's stop is fixed (SEG-14 a, b). False when there is none to take. */
 function giveSeamTime(ctx: GoogleCtx, t: Pick<WTrip, 'start' | 'end' | 'evidence'>, a: WStop, b: WStop, move: { p: PathPoint; q: PathPoint } | null): boolean {
-  if (haversineMeters(a.position.value, b.position.value) === 0) return false;
   const side = (s: WStop): SeamSide => ({ start: s.start, end: s.end, pos: s.position.value, fixed: s.src === 'dash' });
   const r = seamTime(ctx, side(a), side(b), t.start, move);
   if (r.end <= r.start) return false;
@@ -1222,7 +1222,8 @@ function trimEdges(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip):
 /**
  * SEG-07: a drive with a stationary period becomes trip, stop, trip (issue #228, D-68). (a) At a known place: the
  * consecutive waypoints inside it, one being enough, stretched into the gaps on both sides at 25 mph (as SEG-15's gap
- * clause), from 5 min, in a drive of any length. (b) Elsewhere: 3 mph steps for 15 min, in a drive of 15 min or more (issue #244).
+ * clause), from 5 min, in a drive of any length. (b) Elsewhere: 3 mph steps for 15 min, in a drive of 15 min or more (issue #244);
+ * one that reaches the drive's start or end gives the way there its time and keeps at least 5 min (issue #309).
  * Only the longest period; a (b) period that overlaps an (a) period does not count. `skip` receives the windows of the
  * periods the user rejected (design 0048), for SEG-08.
  */
@@ -1231,7 +1232,7 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
   // SEG-14: "both end stops" are the stops' positions, not Google's activity endpoints (issue #94).
   const ends = endStops(items, i, t);
   const ok = (k: number) => ends.every((e) => haversineMeters(wp[k]!, e) > DWELL_END_METERS);
-  interface Period { from: number; to: number; start: number; end: number; place?: KnownPlace; gap: boolean }
+  interface Period { from: number; to: number; start: number; end: number; place?: KnownPlace; gap: boolean; atStart?: boolean; atEnd?: boolean; /** The stay's own waypoint times, before it gave any. */ seen?: TimeRange }
   const periods: Period[] = [];
   // SEG-07 (a)
   for (let k = 0; k < wp.length; ) {
@@ -1253,8 +1254,17 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
     let from = -1;
     const flush = (to: number) => {
       if (from < 0 || to <= from || wp[to]!.time - wp[from]!.time < AWAY_DWELL_MIN_MS) return;
-      const start = wp[from]!.time, end = wp[to]!.time;
-      if (!periods.slice(0, known).some((a) => a.start < end && a.end > start)) periods.push({ from, to, start, end, gap: false });
+      const seen = { start: wp[from]!.time, end: wp[to]!.time };
+      if (periods.slice(0, known).some((a) => a.start < seen.end && a.end > seen.start)) return;
+      // Issue #309: a stay that reaches the drive's start or end gives the way to it or from it its time, at 25 mph (SEG-01). It keeps
+      // at least 5 min, so the stop and its question never disappear, and its order events (SEG-16).
+      const atStart = seen.start <= t.start, atEnd = seen.end >= t.end;
+      const wantStart = atStart ? travelMs(ends[0], wp[from]!) : 0, wantEnd = atEnd ? travelMs(wp[to]!, ends[1]) : 0;
+      const part = Math.min(1, (seen.end - seen.start - KNOWN_DWELL_MIN_MS) / Math.max(1, wantStart + wantEnd));
+      const evs = eventsIn(ctx.events, seen.start + 1, seen.end - 1);
+      const start = Math.min(seen.start + Math.round(wantStart * part), evs[0]?.time ?? Infinity);
+      const end = Math.max(seen.end - Math.round(wantEnd * part), evs.at(-1)?.time ?? -Infinity);
+      periods.push({ from, to, start, end, gap: false, atStart, atEnd, seen });
     };
     for (let k = 0; k < wp.length; k++) {
       if (!ok(k)) { flush(k - 1); from = -1; continue; }
@@ -1268,12 +1278,15 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
     return { lat: r.reduce((x, q) => x + q.lat, 0) / r.length, lng: r.reduce((x, q) => x + q.lng, 0) / r.length };
   };
   // SEG-07 (design 0048): a period the user answered "No stop here" to does not count; an answer that matches no period does nothing.
-  const answerFor = (p: Period): NoStop | undefined => ctx.noStops.find((n) => n.rule === 'SEG-07' && keptKeyMatches(n, { start: p.start, end: p.end, position: meanOf(p) }));
+  // An answer given on the stay's waypoint times, before it gave time to the ways around it (issue #309), still counts.
+  const answerFor = (p: Period): NoStop | undefined => ctx.noStops.find((n) => n.rule === 'SEG-07' && [p, p.seen ?? p].some((r) => keptKeyMatches(n, { start: r.start, end: r.end, position: meanOf(p) })));
   const rejected = periods.filter((p) => answerFor(p) !== undefined);
   // SEG-08 reads these: each rejected period joined with its answer's window.
-  for (const p of rejected) { const n = answerFor(p)!; skip.push({ start: Math.min(p.start, n.start), end: Math.max(p.end, n.end) }); }
+  for (const p of rejected) { const n = answerFor(p)!, s = p.seen ?? p; skip.push({ start: Math.min(s.start, n.start), end: Math.max(s.end, n.end) }); }
   let best: Period | null = null;
-  for (const p of periods.filter((q) => !rejected.includes(q))) if (!best || p.end - p.start > best.end - best.start) best = p;
+  // The longest as the waypoints show it, before it gave any time.
+  const length = (p: Period): number => (p.seen ?? p).end - (p.seen ?? p).start;
+  for (const p of periods.filter((q) => !rejected.includes(q))) if (!best || length(p) > length(best)) best = p;
   if (!best) {
     if (rejected.length > 0) {
       const r = rejected.reduce((x, y) => (y.end - y.start > x.end - x.start ? y : x));
@@ -1290,6 +1303,22 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
     const mins = Math.round((b.end - b.start) / MINUTE_MS);
     stop.evidence = [ev('SEG-07', `a stay of ${mins} min at the known place ${b.place.id} inside a Google drive, at the mean position of ${run.length} waypoint(s)${b.gap ? '; its start or end was placed in a gap with no points, at 25 mph over the straight line to the nearest point' : ''}`)];
   }
+  if (b.atStart || b.atEnd) stop.evidence.push(ev('SEG-07', 'the points stood here from the start or to the end of the Google drive; the time of the way to or from the stop next to it was taken from the stay, at 25 mph over the straight line; the stay keeps at least 5 min and its order events'));
   stop.reviews.push({ rule: 'SEG-07', question: `The car stood still from ${timeIn(stop.start, ctx.timeZone, stop.start)} to ${timeIn(stop.end, ctx.timeZone, stop.start)} during this drive. Did you stop there?`, key: { start: stop.start, end: stop.end, position: mean } });
-  return splitTrip(items, i, stop);
+  const out = splitTrip(items, i, stop);
+  // Issue #309: no point shows the way to or from a stay that reaches the drive's edge, so its route is unknown (DIST-06 asks).
+  const [to, from] = [out[i], out[i + 2]] as [WTrip, WTrip];
+  if (b.atStart) to.route = 'DIST-06';
+  if (b.atEnd) from.route = 'DIST-06';
+  // DIST-05: when Google's movement itself begins (or ends) at the stay, its distance holds nothing of that way: all of it is the other piece's.
+  if (b.atStart !== b.atEnd && t.whole === undefined) {
+    const acts = t.activities.map((k) => ctx.facts.activities[k]!).sort((x, y) => x.start - y.start);
+    const edge = b.atStart ? acts[0]?.from : acts.at(-1)?.to;
+    if (edge && haversineMeters(edge, mean) < haversineMeters(edge, ends[b.atStart ? 0 : 1])) {
+      const own = parentOf(t);
+      if (b.atStart) from.whole = { ...own, from: mean, head: { time: t.start, p: mean }, standing: [{ start: t.start, end: stop.end }] };
+      else to.whole = { ...own, to: mean, tail: { time: t.end, p: mean }, standing: [{ start: stop.start, end: t.end }] };
+    }
+  }
+  return out;
 }

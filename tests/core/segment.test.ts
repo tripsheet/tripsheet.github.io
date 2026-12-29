@@ -1869,6 +1869,87 @@ describe('rule details', () => {
   });
 });
 
+describe('SEG-01, SEG-16: drives at touching stops have time (issues #309, #313)', () => {
+  const visit = (s: number, e: number, x: number) => ({ visit: [s, e] as [number, number], at: [x, 0] as [number, number] });
+  const stay = { drive: [36, 61] as [number, number], from: [4000, 0] as [number, number], to: [4400, 0] as [number, number], meters: 4000 };
+  for (const [name, car] of [['inside a dashcam silence', [{ stand: 30 }, { off: 40, east: 3000 }, { stand: 20 }]], ['without a dashcam', []]] as const) {
+    it(`SEG-07: a stay that fills a whole Google drive gives the ways to and from it their time, ${name}`, () => {
+      const { items } = buildTimeline(expandDay({ car: [...car], google: [visit(5, 36, 0), stay, visit(61, 80, 0)] }));
+      expect(checkTimeline(items)).toEqual([]);
+      const i = items.findIndex((x) => x.reviews.some((r) => r.rule === 'SEG-07'));
+      const [to, stop, from] = items.slice(i - 1, i + 2) as [Trip, Stop, Trip];
+      // 4 km and 4.4 km at 25 mph: 358 s and 394 s.
+      expect([to.start, stop.start, stop.end, from.end].map((t) => Math.round((t - at(36)) / 1000))).toEqual([0, 358, 1500 - 394, 1500]);
+      // No point shows either way: both are asked about.
+      for (const t of [to, from]) { expect(t.distance!.value).toBeCloseTo(4200, -1); expect(t.reviews.map((r) => r.rule)).toEqual(['DIST-06']); }
+    });
+  }
+  const day = (sc: DayScenario) => { const { items } = buildTimeline(expandDay(sc)); expect(checkTimeline(items)).toEqual([]); return items; };
+  const minutes = (x: Item) => [x.start, x.end].map((t) => Number(((t - at(0)) / 60_000).toFixed(1)));
+  const ruleOf = (x: Item) => x.reviews.map((r) => r.rule);
+  it('SEG-07: a stay too short for the ways to and from it keeps 5 min and every question', () => {
+    const items = day({ google: [visit(5, 36, 0), { ...stay, drive: [36, 52] }, visit(52, 80, 0)] });
+    expect(items.map(ruleOf)).toEqual([[], ['DIST-06'], ['SEG-07'], ['DIST-06'], []]);
+    expect(items[2]!.end - items[2]!.start).toBe(5 * 60_000);
+  });
+  it('SEG-07: the stay gives no time across its order events', () => {
+    const items = day({ google: [visit(5, 36, 0), stay, visit(61, 80, 0)], orders: [{ pickup: 20, delivery: 37 }] });
+    expect(minutes(items[1]!)).toEqual([36, 37]);
+    expect((items[2] as Stop).events.map((e) => e.kind)).toEqual(['delivery']);
+  });
+  it('SEG-07: "No stop here" counts on the stay\'s waypoint times too', () => {
+    const items = day({ google: [visit(5, 36, 0), stay, visit(61, 80, 0)], noStops: [{ start: 36, end: 61, at: [4200, 0] }] });
+    expect(trips(items).map(minutes)).toEqual([[36, 61]]);
+  });
+  it('SEG-08: after "No stop here" on the shortened stay the drive is not split at a labeled place there', () => {
+    const items = day({
+      google: [visit(5, 36, 0), { drive: [36, 61], from: [0, 0], to: [0, 0], meters: 50, points: false }, visit(61, 80, 0)],
+      points: [[36, 4000, 0], [48, 4010, 0], [61, 4000, 0]], places: [{ kind: 'place', id: 'p', at: [4000, 0] }],
+      noStops: [{ start: 42, end: 55, at: [4003, 0] }],
+    });
+    expect(trips(items).map(minutes)).toEqual([[36, 61]]);
+  });
+  it('DIST-05: the piece after the stay still knows that the drive holds lost movement (issue #318)', () => {
+    const sc: DayScenario = {
+      google: [visit(5, 36, 0), { drive: [36, 72], from: [4000, 0], to: [9000, 0], meters: 9000, points: false }, visit(90, 110, 15000)],
+      points: [[36, 4000, 0], [45, 4010, 0], [60, 4000, 0], [62, 4300, 0], [64, 5500, 800], [66, 6500, -300], [68, 7500, -800], [70, 8500, 200], [72, 9000, 500], [90, 15000, 0]],
+      orders: [{ pickup: 62, delivery: 100 }],
+    };
+    const items = day(sc);
+    const last = trips(items).at(-1)!;
+    expect(ruleOf(last)).toContain('SEG-06');
+    // The absorbed piece takes no share of Google's distance: it carries its own path.
+    expect(items.flatMap((x) => x.evidence).filter((e) => e.note.startsWith('an absorbed piece of a split drive carries its share'))).toEqual([]);
+  });
+  // A stay at 4 km reaches one edge of the drive; the rest of the drive leads to 10 km.
+  const way: [number, number, number][] = [[36, 4000, 0], [45, 4010, 0], [60, 4000, 0], [62, 4800, 600], [64, 5500, 800], [66, 6500, -300], [68, 7500, -800], [70, 8500, 200], [72, 9000, 500]];
+  const back = way.map(([m, x, y]): [number, number, number] => [111 - m, x, y]).reverse();
+  it('DIST-05: a Google drive that begins or ends at the stay keeps its whole distance on the other piece', () => {
+    const out = trips(day({ google: [visit(5, 36, 0), { drive: [36, 75], from: [4000, 0], to: [10000, 0], meters: 12000, points: false }, visit(75, 100, 10000)], points: way }));
+    const home = trips(day({ google: [visit(5, 36, 10000), { drive: [36, 75], from: [10000, 0], to: [4000, 0], meters: 12000, points: false }, visit(75, 100, 0)], points: back }));
+    for (const [asked, whole] of [[out[0]!, out[1]!], [home[1]!, home[0]!]] as const) {
+      expect(asked.distance!.value).toBeCloseTo(4003, -1); expect(ruleOf(asked)).toEqual(['DIST-06']);
+      expect(whole.distance!.value).toBeCloseTo(12000, 0); expect(ruleOf(whole)).toEqual([]);
+    }
+  });
+  it('DIST-05: a Google drive that begins at the stop shares its distance with the way to the stay', () => {
+    const [a, b] = trips(day({ google: [visit(5, 36, 0), { drive: [36, 75], from: [0, 0], to: [10000, 0], meters: 12000, points: false }, visit(75, 100, 10000)], points: way }));
+    expect(b!.distance!.value).toBeLessThan(8000);
+    expect(Math.abs(a!.distance!.value + b!.distance!.value - 12000)).toBeLessThan(20);
+  });
+  it('SEG-03: a gap drive between two visits at one spot has time, because the first can join a dashcam stop elsewhere', () => {
+    const { items } = buildTimeline(expandDay({
+      car: [{ stand: 30 }, { off: 60, east: 1500 }, { stand: 20 }], google: [visit(31, 33, 50), visit(33, 35, 50)],
+      orders: [{ pickup: 32, delivery: 33 }], places: [{ kind: 'home', id: 'home', at: [0, 0] }],
+    }));
+    expect(checkTimeline(items)).toEqual([]);
+    const t = trips(items)[0]!;
+    expect([t.start, t.end]).toEqual([at(33), at(34.5)]);
+    expect(t.distance!.value).toBeCloseTo(50, 0);
+    expect(t.evidence.map((e) => e.rule)).toContain('SEG-16');
+  });
+});
+
 describe('checkTimeline (SEG-01)', () => {
   const base = run('SEG-02-google-day', 'day');
   it('names each violation on hand-made broken lists', () => {
