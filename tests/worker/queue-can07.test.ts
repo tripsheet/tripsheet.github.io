@@ -7,6 +7,7 @@ import { migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { readWorkDay } from '../../src/worker/days';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
+import { stopFinder } from '../../src/worker/replaced';
 import { waitingText } from '../../src/app/ItemAnswers';
 import { memoryDb } from '../helpers/memoryDb';
 
@@ -100,6 +101,35 @@ describe('CAN-07 in the queue', () => {
     expect(now()).toHaveLength(2);
     expect(now()).toEqual(expect.arrayContaining([next, { ...whole, category: 'cancelled_order' }]));
     expect(stored()).not.toContain('kept');
+  });
+
+  it('issue #487 (5): until the next run both parts show the "Cancelled order" about the whole drive, and another category from a part replaces it', async () => {
+    const whole = { start: at(8, 30), end: at(10) };
+    const part = (start: number, end: number) => trip(start, end, [{ rule: 'CLS-06', question: 'q', key: { start, end } }]);
+    writeWork(work, { items: [stop(at(8), at(8, 30)), part(at(8, 30), at(9)), stop(at(9), at(9), { offerPoint: true }), part(at(9), at(10)), stop(at(10), at(11), { evidence: ev, personal: 'long', cancels: whole }), part(at(11), at(12)), stop(at(12), at(13))],
+      home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [], registry } } as unknown as PipelineResult, [], PIPELINE_VERSION, ++n, [], new Map());
+    const put = (value: object) => applyAnswer(vault, work, n + 1, newId, { computedAt: n, put: [{ kind: 'categories', value }], remove: [] });
+    const asked = () => readQueue(vault, work).items.filter((i) => i.rule === 'CLS-06');
+    const row = () => readWorkDay(vault, work, { computedAt: n, first: 0, last: 6 })!.categoryRows;
+    expect(asked().map((i) => (i.offers[0]!.value as { start: number }).start)).toEqual([at(8, 30), at(9), at(11)]); // each part on its own before
+    await put({ ...whole, category: 'cancelled_order' });
+    expect(asked().map((i) => i.answered?.value ?? null)).toEqual([{ ...whole, category: 'cancelled_order' }, { ...whole, category: 'cancelled_order' }, null]);
+    expect([1, 3, 5].map((k) => row()[k]!.answer?.stored.value ?? null)).toEqual([{ ...whole, category: 'cancelled_order' }, { ...whole, category: 'cancelled_order' }, null]);
+    // The offer point opens the next day: the first part's day still shows the answer.
+    expect(readWorkDay(vault, work, { computedAt: n, first: 0, last: 1 })!.categoryRows[1]!.answer?.stored.value).toEqual({ ...whole, category: 'cancelled_order' });
+    for (const offers of [asked()[1]!.offers, row()[3]!.offers]) {
+      const delivery = offers.find((o) => (o.value as { category: string }).category === 'delivery')!;
+      await put(delivery.value as object);
+      expect(readAnswers(vault, ['categories']).map((r) => r.value)).toEqual([{ ...whole, category: 'delivery' }]); // one answer, so the next run has no lost one
+    }
+  });
+
+  it('issue #487 (1): "Cancelled order" on the first part is not the stop\'s answer, though the rest is under 2 min', () => {
+    const offer = at(9, 58), whole = { start: at(9), end: at(10) };
+    const last = { ...trip(offer, at(10), []), offerTimes: [offer] } as Item;
+    const stopOf = stopFinder([last, stop(at(10), at(11), { evidence: ev, personal: 'long', cancels: whole })]);
+    expect(stopOf('categories', { start: at(9), end: offer, category: 'cancelled_order' })).toBe(-1);
+    expect(stopOf('categories', { ...whole, category: 'cancelled_order' })).toBe(1);
   });
 
   it('failure path: an answer about another stop, or a refused request, deletes nothing', async () => {

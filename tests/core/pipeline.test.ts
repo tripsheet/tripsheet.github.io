@@ -440,16 +440,16 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
   const visit = (a: number, b: number, p: [number, number]) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(p) } } } });
   const drive = (a: number, b: number, from: [number, number], to: [number, number], meters: number) =>
     ({ startTime: time(a), endTime: time(b), activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: meters, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } });
-  const A: [number, number] = [2000, 0], S: [number, number] = [3000, 500], B: [number, number] = [5000, 0];
+  const A: [number, number] = [2000, 0], S: [number, number] = [3000, 500], B: [number, number] = [5000, 0], M: [number, number] = [4000, 1500];
   const csv = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
     + '2026-03-02 07:55:00,2026-03-02 08:02:00,2026-03-02 08:12:00,Test Burger,1,900,Order Delivered\n'
     + '2026-03-02 08:15:00,2026-03-02 08:45:00,2026-03-02 09:00:00,Sample Tacos,1,900,Order Delivered\n';
   type Answers = PipelineInput['answers'];
-  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = [], pathIn = false) => {
+  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = [], pathIn = false, second = false) => {
     const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
       visit(0, 4, [0, 0]), drive(4, 10, [0, 0], A, 2100), visit(10, 14, A), drive(14, 18, A, S, meters.in),
-      ...(pathIn ? [{ startTime: time(14), endTime: time(18), timelinePath: Array.from({ length: 5 }, (_, k) => ({ point: ll([A[0] + (S[0] - A[0]) * k / 4, A[1] + (S[1] - A[1]) * k / 4]), time: time(14 + k) })) }] : []), visit(18, 28, S), drive(28, 36, S, B, meters.out),
-      { startTime: time(28), endTime: time(36), timelinePath: Array.from({ length: 9 }, (_, k) => ({ point: ll([S[0] + (B[0] - S[0]) * k / 8, S[1] + (B[1] - S[1]) * k / 8]), time: time(28 + k) })) },
+      ...(pathIn ? [{ startTime: time(14), endTime: time(18), timelinePath: Array.from({ length: 5 }, (_, k) => ({ point: ll([A[0] + (S[0] - A[0]) * k / 4, A[1] + (S[1] - A[1]) * k / 4]), time: time(14 + k) })) }] : []), visit(18, 28, S), ...(second ? [drive(28, 30, S, M, meters.out / 2), visit(30, 34, M), drive(34, 36, M, B, meters.out / 2)] : [drive(28, 36, S, B, meters.out),
+      { startTime: time(28), endTime: time(36), timelinePath: Array.from({ length: 9 }, (_, k) => ({ point: ll([S[0] + (B[0] - S[0]) * k / 8, S[1] + (B[1] - S[1]) * k / 8]), time: time(28 + k) })) }]),
       visit(36, 50, B), drive(50, 56, B, [7000, 0], 2100), visit(56, 66, [7000, 0]),
     ] }));
     const d = parseDoorDash('in2', csv);
@@ -519,6 +519,41 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     expect(r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CLS-13' || x.rule === 'CAN-07')).toEqual([]);
     expect(r.items[r.items.indexOf(stopOf(r)) - 1]).toMatchObject({ start: ms(14), category: { value: 'cancelled_order' } });
     expect(stopOf(open).cancels ?? stopOf(r).cancels).toBeUndefined();
+  });
+
+  it.each(['cancelled_order', 'delivery'] as const)('issue #487 (1): "%s" on the first part of the cut drive is about that part only, though the rest is under 2 min', (category) => {
+    const meters = { in: 1174, out: 8000 }, offerAt = 16.3;
+    const kept = [personalStop(go(meters, {}, offerAt, [], true))];
+    const categories = [{ start: ms(14), end: ms(offerAt), category }];
+    const r = go(meters, { kept, categories }, offerAt, [], true);
+    const k = r.items.indexOf(stopOf(r));
+    expect(stopOf(r).personal).toBe('long'); // the split stays
+    expect(r.items[k - 3]).toMatchObject({ start: ms(14), end: ms(offerAt), category: { value: category } });
+    expect(turned(r).map((t) => t.start)).toEqual([ms(offerAt), ms(28)]);
+    expect(r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CLS-13' || x.rule === 'CAN-07')).toEqual([]);
+    // Once "Personal stop" is undone the part is gone: the answer asks instead of taking the whole drive.
+    const undone = go(meters, { categories }, offerAt, [], true);
+    const whole = undone.items[undone.items.indexOf(stopOf(undone)) - 1] as Trip;
+    expect(whole.start).toBe(ms(14));
+    expect(whole.category!.evidence.map((e) => e.rule)).not.toContain('CLS-13');
+    expect(whole.reviews.map((x) => x.rule)).toEqual(expect.arrayContaining(['CLS-13', 'CAN-07']));
+  });
+
+  it('issue #487 (4): with two "Personal stop" answers in one window, "Cancelled order" on the first is about its whole drive in, and stays when the other changes', () => {
+    const meters = { in: 1174, out: 8000 }, offerAt = 16.3;
+    const day = (answers: Partial<Answers>) => go(meters, answers, offerAt, [], true, true);
+    const keyOf = (r: Run, m: number) => { const s = r.items.find((i): i is Stop => i.kind === 'stop' && i.start === ms(m))!; return { rule: 'CAN-07' as const, start: s.start, end: s.end, position: s.position.value }; };
+    const open = day({}), first = keyOf(open, 18), second = keyOf(open, 30);
+    const both = day({ kept: [first, second] });
+    const k = both.items.indexOf(stopOf(both));
+    expect(both.items[k - 2]).toMatchObject({ offerPoint: true });
+    const value = stopOffers(stopOf(both), both.items[k - 1])[0]!.value as unknown as Answers['categories'][number];
+    expect(value).toMatchObject({ start: ms(14), end: ms(18) });
+    const one = day({ kept: [second], categories: [value] });
+    expect(one.items[one.items.indexOf(stopOf(one)) - 1]).toMatchObject({ start: ms(14), category: { value: 'cancelled_order' } });
+    expect(turned(one).map((t) => t.start)).toEqual([ms(28), ms(34)]); // the second answer still splits the dash
+    const none = day({ kept: [{ ...second, waiting: true }], categories: [value] });
+    expect(none.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CLS-13' || x.rule === 'CAN-07')).toEqual([]);
   });
 
   it('a road distance accepted on a part of a drive the split itself cut (EVT-08) does not take the split back', () => {

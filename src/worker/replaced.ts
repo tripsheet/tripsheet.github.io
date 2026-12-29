@@ -16,14 +16,17 @@ export const STOP_RULES: ReadonlySet<string> = new Set(['CAN-07', 'CAN-01', 'CAN
 export const isStopAnswer = (kind: string, value: Record<string, unknown>): boolean =>
   (kind === 'kept' && value.rule === 'CAN-07') || kind === 'gas' || (kind === 'categories' && value.category === 'cancelled_order');
 
+/** Issue #487: every part of a cut drive carries the offers inside the whole one, so an answer about the first part is told from one about the whole. */
+const offersOn = (into: Item | undefined): number[] | undefined => (into?.kind === 'trip' ? into.offerTimes : undefined);
+
 /**
  * CAN-07 (d), STO-02 (design 0050): a finder of the unexplained stop (one holding CAN-07 evidence) an answer is about (index, or -1). A `kept` CAN-07
  * answer and a gas station answer match the stop as REV-08 and LOC-04 d do; a cancelled-order answer matches the drive into the stop as CLS-13 does,
  * or the whole drive it is about there (`Stop.cancels`), so an answer that waits for the next run is found too.
  */
 export function stopFinder(items: readonly Item[]): (kind: string, value: Record<string, unknown>) => number {
-  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ start: it.start, end: it.end, stop: i + 1 }] // built once per call
-    : it.kind === 'stop' && it.cancels !== undefined ? [{ ...it.cancels, stop: i }] : [])).sort((a, b) => a.start - b.start);
+  const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ start: it.start, end: it.end, offerTimes: it.offerTimes, stop: i + 1 }] // built once per call
+    : it.kind === 'stop' && it.cancels !== undefined ? [{ ...it.cancels, offerTimes: offersOn(items[i - 1]), stop: i }] : [])).sort((a, b) => a.start - b.start);
   const candidate = (i: number): boolean => items[i]?.kind === 'stop' && items[i]!.evidence.some((e) => e.rule === 'CAN-07');
   return (kind, value) => {
     const range = value as unknown as { start: number; end: number; position?: { lat: number; lng: number } };

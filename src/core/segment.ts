@@ -171,7 +171,7 @@ export interface Stop {
   asks?: AskRule;
   /** CAN-07 (g), REV-09: what another answer takes back here: the split of the dash, or a gas station or cancelled order answer the drive in follows; absent when nothing. */
   undoes?: 'split' | 'drive';
-  /** CAN-07 (d), issue #458: the whole drive "Cancelled order" is about, where only this stop's "Personal stop" let an offer point (EVT-08) cut the drive in; absent elsewhere. */
+  /** CAN-07 (d), issue #458: the whole drive "Cancelled order" is about, where a "Personal stop" let an offer point (EVT-08) cut the drive into this stop, which has that answer; absent elsewhere. */
   cancels?: TimeRange;
   /** VEN-06, LOC-06 (design 0063): the place the user picked with "Cancelled order" on the trip into this stop; absent when none. */
   picked?: PickedVenue;
@@ -212,6 +212,8 @@ export interface Trip {
   carryInMeters: number;
   /** SEG-05, DIST-09 (issue #507): the meters `carryInMeters` leaves out because an accepted road distance on the drive before already holds them (negative: added); absent when none. */
   roadCounted?: number;
+  /** EVT-08, CLS-13 (issue #487): the times of the offers inside this drive, where a split can cut it; absent when none. An answer that starts or ends at one is about that part. */
+  offerTimes?: number[];
   /** SEG-05, DIST-12: what `carryInMeters` is without the road map; absent when the same. */
   plainCarry?: number;
   /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
