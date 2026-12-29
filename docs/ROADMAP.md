@@ -97,7 +97,8 @@ policy pages were not read again for this check.
 
 Started 2026-12-27 (Kirill). In this order:
 
-- [ ] Maximum automation; Kirill labels the remainder (#488)
+- [x] Fewer questions: measured and decided (#488, #495; D-114)
+- [ ] Distances from a downloaded road map for drives without the camera (#503)
 - [x] From here on, user data is preserved with migrations (#489)
 - [x] Security audit of the whole app after the assistant (#490): no P0 or P1; three small findings
       about the assistant's text (#497, #498, #499)
