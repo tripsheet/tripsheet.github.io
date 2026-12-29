@@ -3,7 +3,7 @@
 Issue #503, step 1. Builds on design 0077 and D-114.
 
 **Status: decided.** On 2026-12-29 Kirill chose option (a), Overture Maps (D-115). #503 names Overpass, which does not fit.
-No code, rule or decision changes here.
+Step 2 adds a trial page (section 7); no distance changes.
 
 ## 1. Answer in short
 
@@ -44,10 +44,10 @@ leave the tiles its points are in, so the real map needs a margin.
   real request from Chromium.
 - The files are Parquet: 128 for the world's roads, 3 of them with the area. Only whole blocks can be read, about 20,000 roads each,
   so about half of the rows are not roads of the area. The columns a route needs were counted, without names and sources.
-- Finding the 3 files by reading the index of all 128 costs 258 MB, so the app needs a smaller list of them. Not solved here.
-- The shared client cannot fetch it as it is: it takes text only, no `Range` header, 4 MiB an answer, one request at a time. This source needs
-  a policy and a CSP host, and either a change to the client (NET-01, NET-02, NET-04) or an agreed exception like D-14's. The 41 s was
-  measured outside the client, with 16 requests at once (42 s with 6).
+- Finding the 3 files by reading the index of all 128 costs 258 MB. Overture's catalog (stac.overturemaps.org) names the current release and
+  each file's box in about 130 small requests, and allows any website.
+- The shared client took text only, no `Range` header, 4 MiB an answer, one request at a time. It now also reads parts of files (NET-06).
+  The 41 s was measured outside the client, with 16 requests at once (42 s with 6).
 - Kept on the device it is about 6 MB (design 0077, section 7).
 - Terms, read in the source of Overture's documentation (GitHub, OvertureMaps/docs) on 2026-12-29: the files are meant to be read in place,
   no limit on reading is named; the credit is "© OpenStreetMap contributors, Overture Maps Foundation" (ODbL); **a release stays online
@@ -68,10 +68,26 @@ partly covered drives as now, and the phone test before any distance changes.
 ## 6. Options for Kirill
 
 - **(a) Overture, downloaded once by a button. Recommended.** The page says the size first (about 90 to 160 MB, on Wi-Fi). It is refreshed only
-  when the user asks. It could work for any user, with no server of our own, once the list of files is solved.
+  when the user asks. It could work for any user, with no server of our own.
   If the phone test fails, the choice comes back to Kirill; (b) helps only when the download or the unpacking is the problem.
 - (b) A ready map file. An agent prepares it in the private repository, about 4 MB, and Kirill opens it in the app like his other files.
   The download is small and no service is asked; OpenStreetMap is still credited. Routing time on the phone is not measured here either. A new area or a newer map needs an agent, and other users would have no map.
 - (c) Overpass in small parts, over two weeks or more. Not recommended: it may be against the main server's policy, and distances would
   change bit by bit meanwhile.
 - (d) No map; today's distances stay about 10% short (design 0077).
+
+## 7. The trial page (step 2)
+
+`#map-trial`; no link leads there, Kirill gets the address. It says the size first, then downloads, builds the map, tries the user's own drives for
+up to a minute and shows the times. Nothing is saved. It goes away when the map itself is built.
+
+- **Kept for the real thing:** `src/core/roadMap.ts` (the map and design 0077's second method), `src/services/overture.ts` (the catalog),
+  the client's parts (NET-06), and `src/worker/roadMap.worker.ts`'s reading of the files. The worker has no network: it asks the page for each part.
+- **Area:** the 0.1 degree tiles that 10 drives or more touch, each 0.02 degrees wider.
+- **Dependencies** (D-08): `hyparquet` 1.35.3 reads Parquet, `fzstd` 0.1.1 unpacks it; both MIT, without dependencies of their own.
+- **Check against design 0077**, every 8th of the 2026 drives on the full area: +8.9% miles (0077: about 9%), 52% of the drives keep the plain fastest
+  route (54%). 4.6 ms a drive instead of 75, because the search heads for the goal.
+- **The whole page** in Chromium on a server, full real dataset: 86 MB downloaded and unpacked in 8 s, the map built in 0.2 s and 37 MB in memory,
+  11,146 drives of all years in 55 s, 4 without a route, +9.2% miles.
+- **What would send the choice back to Kirill:** the page fails for lack of memory, or the drives would take more than a few minutes. Each drive is
+  computed once, as long as its points and the map stay the same.

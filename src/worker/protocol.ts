@@ -8,6 +8,7 @@ import type { Category } from '../core/golden';
 import type { LatLng } from '../core/geo';
 import type { Log } from '../core/log';
 import type { Figure, Interval, YearReport } from '../core/report';
+import type { MapDrive } from '../core/roadMap';
 import type { RoadPlan } from '../core/road';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
 import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
@@ -87,6 +88,8 @@ export type StorageRequest = { id: number } & (
   | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup }
   /** Design 0004 (DIST-09): a trip's road request plan; accepting its routed distance, or keeping its current one (`keep`, design 0072); D-78: clearing the saved map answers. */
   | { type: 'roadPlan'; computedAt: number; seq: number } | { type: 'acceptRoad'; computedAt: number; seq: number; keep: boolean } | { type: 'clearServiceCache' }
+  /** Design 0078, section 7: the drives the road map would measure, for the trial page. Read only. */
+  | { type: 'mapDrives' }
   /** Design 0055 (NET-03, NET-04): the shared service client's cache and budget in the vault. */
   | ServiceCall);
 
@@ -362,6 +365,7 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; road: RoadPlan | null }
   /** D-78: how many saved map answers were cleared. */
   | { id: number; ok: true; status: StorageStatus; cleared: number }
+  | { id: number; ok: true; status: StorageStatus; drives: MapDrive[] }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

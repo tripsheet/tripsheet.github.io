@@ -3,6 +3,7 @@ import { Assistant } from './Assistant';
 import { ExportBanner } from './ExportBanner';
 import { GoldenReview } from './GoldenReview';
 import { Log, logYearOf } from './Log';
+import { MapTrial } from './MapTrial';
 import { Report } from './Report';
 import { ReviewQueue } from './ReviewQueue';
 import { Setup } from './Setup';
@@ -17,9 +18,10 @@ export function App() {
   const [review, setReview] = useState(() => window.location.hash === '#review');
   const [setup, setSetup] = useState(() => window.location.hash === '#setup');
   const [report, setReport] = useState(() => window.location.hash === '#report');
+  const [mapTrial, setMapTrial] = useState(() => window.location.hash === '#map-trial'); // design 0078, section 7: no link leads there
   const [logYear, setLogYear] = useState(() => logYearOf(window.location.hash));
   useEffect(() => {
-    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); setLogYear(logYearOf(window.location.hash)); };
+    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); setLogYear(logYearOf(window.location.hash)); setMapTrial(window.location.hash === '#map-trial'); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -27,7 +29,7 @@ export function App() {
   return (
     <>
       <div className={golden ? undefined : 'withbubble'}>
-        {golden ? <GoldenReview /> : days ? <WorkDays /> : review ? <ReviewQueue /> : setup ? <Setup /> : report ? <Report /> : logYear !== null ? <Log key={logYear} year={logYear} /> : <Home />}
+        {golden ? <GoldenReview /> : days ? <WorkDays /> : review ? <ReviewQueue /> : setup ? <Setup /> : report ? <Report /> : logYear !== null ? <Log key={logYear} year={logYear} /> : mapTrial ? <MapTrial /> : <Home />}
       </div>
       <Assistant page={page} />
     </>

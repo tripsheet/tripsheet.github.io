@@ -27,6 +27,8 @@ export interface ServicePolicy {
    * its result; null or a throw is a bad answer. Absent: the whole answer is kept.
    */
   keep?: (text: string) => string | null;
+  /** NET-06: a public file store read in parts, and how many requests may run at once. Such a service takes no text requests. */
+  parts?: number;
 }
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -35,6 +37,9 @@ export const POLICIES: Readonly<Record<string, ServicePolicy>> = {
   nominatim: { id: 'nominatim', label: 'Nominatim', base: 'https://nominatim.openstreetmap.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [], keep: keepPlace },
   overpass: { id: 'overpass', label: 'Overpass', base: 'https://overpass-api.de/api', method: 'GET', intervalMs: 1000, budget: { queries: 100, bytes: 10_000_000 }, cacheMs: 180 * DAY_MS, timeoutMs: 60_000, addHeaders: {}, allowHeaders: [], keep: keepElements },
   osrm: { id: 'osrm', label: 'OSRM', base: 'https://router.project-osrm.org', method: 'GET', intervalMs: 1000, budget: null, cacheMs: Infinity, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [] },
+  // D-115: Overture Maps, the road map: the catalog that names the files, and the files.
+  overturecatalog: { id: 'overturecatalog', label: 'Overture Maps', base: 'https://stac.overturemaps.org', method: 'GET', intervalMs: 0, budget: null, cacheMs: null, timeoutMs: 20_000, addHeaders: {}, allowHeaders: [], parts: 6 },
+  overture: { id: 'overture', label: 'Overture Maps', base: 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/release', method: 'GET', intervalMs: 0, budget: null, cacheMs: null, timeoutMs: 180_000, addHeaders: {}, allowHeaders: [], parts: 6 },
   anthropic: {
     id: 'anthropic', label: 'Anthropic', base: 'https://api.anthropic.com', method: 'POST', intervalMs: 0, budget: null, cacheMs: null, timeoutMs: 120_000,
     addHeaders: { 'anthropic-dangerous-direct-browser-access': 'true' }, allowHeaders: ['x-api-key', 'anthropic-version', 'content-type'],

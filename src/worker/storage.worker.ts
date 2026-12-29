@@ -18,6 +18,7 @@ import { readLog, readReport, readTrace } from './report';
 import { checkCleanup, readAction, readCleanupMenu, runCleanup } from './cleanup';
 import { runServiceCall } from './service';
 import { acceptRoad, clearServiceCache, readRoad } from './road';
+import { mapDrives } from './mapTrial';
 import { planHistory, removeHistory, resetHistory } from './history';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
@@ -181,6 +182,9 @@ async function main(): Promise<void> {
         }
         case 'serviceCacheGet': case 'serviceCachePut': case 'serviceReserve': case 'serviceSpend':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), service: runServiceCall(vault, req) }); // NET-03, NET-04
+          break;
+        case 'mapDrives':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), drives: mapDrives(work) });
           break;
         case 'roadPlan':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), road: readRoad(work, req) });

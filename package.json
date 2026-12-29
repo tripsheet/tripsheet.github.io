@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "fzstd": "0.1.1",
+    "hyparquet": "1.35.3",
     "maplibre-gl": "^6.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

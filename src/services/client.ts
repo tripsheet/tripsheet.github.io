@@ -1,7 +1,7 @@
 // The shared client for every external service (design 0055; NET-01 to NET-05). Pure of the browser: the network, the clock, the
 // online flag and the vault come in as arguments, so Node tests run it with a fake clock and a fake fetch.
 import { Sha256 } from '../storage/sha256';
-import { MAX_ANSWER_BYTES, MAX_REQUEST_PATH } from './limits';
+import { MAX_ANSWER_BYTES, MAX_PART_BYTES, MAX_REQUEST_PATH } from './limits';
 import { POLICIES, type ServicePolicy } from './policies';
 
 interface RequestBase {
@@ -36,6 +36,10 @@ export type ServiceResult =
   | { ok: true; text: string; cached: boolean; fetchedAt: number }
   | { ok: false; failure: ServiceFailure };
 
+/** NET-06: a file of a store, whole (at most 4 MiB) or the bytes from `start` up to, not including, `end`. */
+export interface PartRequest { service: string; path: string; range?: { start: number; end: number } }
+export type PartResult = { ok: true; bytes: Uint8Array } | { ok: false; failure: ServiceFailure };
+
 /** `sleep` ends early, and quietly, when `signal` aborts, so a finished request leaves no timer behind. */
 export interface Clock { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> }
 /** The vault, through the storage worker. */
@@ -68,9 +72,9 @@ export function cacheKey(service: string, path: string): string {
 }
 
 const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const fail = (failure: ServiceFailure): ServiceResult => ({ ok: false, failure });
+const fail = (failure: ServiceFailure): { ok: false; failure: ServiceFailure } => ({ ok: false, failure });
 
-export function createServiceClient(deps: ServiceClientDeps): { request(r: ServiceRequest): Promise<ServiceResult> } {
+export function createServiceClient(deps: ServiceClientDeps): { request(r: ServiceRequest): Promise<ServiceResult>; part(r: PartRequest): Promise<PartResult> } {
   const { clock, store } = deps;
   const createdAt = clock.now();
   const lanes = new Map<string, { tail: Promise<void>; lastStart: number; busy: number }>();
@@ -78,6 +82,11 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
 
   /** NET-01: the URL to send, or null when the request is refused. The same URL is the one fetched. */
   function allowed(p: ServicePolicy, r: ServiceRequest): string | null {
+    if (p.parts !== undefined) return null; // NET-06: read with `part` only
+    return urlOf(p, r) === null || !shaped(p, r) ? null : urlOf(p, r);
+  }
+
+  function urlOf(p: ServicePolicy, r: { path: string }): string | null {
     if (typeof r.path !== 'string' || !r.path.startsWith('/') || r.path.startsWith('//') || r.path.includes('\\') || r.path.length > MAX_REQUEST_PATH) return null;
     let href: string;
     try {
@@ -86,11 +95,15 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
       if (u.origin !== base.origin || !u.pathname.startsWith(base.pathname)) return null;
       href = u.href;
     } catch { return null; }
-    if (p.cacheMs !== null && typeof r.valid !== 'function') return null;
-    if (p.method === 'GET' && r.body !== undefined) return null;
-    if (r.body !== undefined && typeof r.body !== 'string') return null;
-    for (const name of Object.keys(r.headers ?? {})) if (!p.allowHeaders.includes(name.toLowerCase())) return null;
     return href;
+  }
+
+  function shaped(p: ServicePolicy, r: ServiceRequest): boolean {
+    if (p.cacheMs !== null && typeof r.valid !== 'function') return false;
+    if (p.method === 'GET' && r.body !== undefined) return false;
+    if (r.body !== undefined && typeof r.body !== 'string') return false;
+    for (const name of Object.keys(r.headers ?? {})) if (!p.allowHeaders.includes(name.toLowerCase())) return false;
+    return true;
   }
 
   /** NET-02: one lane per service for the whole app; the first slot opens one interval after the client was created. */
@@ -125,12 +138,12 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
   interface Sent { status: number; bytes: Uint8Array; received: number; tooLarge: boolean }
 
   /** Reads the body with a running count; stops past the cap, or at once when Content-Length already says so. */
-  async function readBody(res: Response): Promise<{ bytes: Uint8Array; received: number; tooLarge: boolean }> {
+  async function readBody(res: Response, cap: number): Promise<{ bytes: Uint8Array; received: number; tooLarge: boolean }> {
     const declared = Number(res.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_ANSWER_BYTES) { await res.body?.cancel().catch(() => {}); return { bytes: new Uint8Array(0), received: 0, tooLarge: true }; }
+    if (Number.isFinite(declared) && declared > cap) { await res.body?.cancel().catch(() => {}); return { bytes: new Uint8Array(0), received: 0, tooLarge: true }; }
     if (!res.body) { // no stream to count: read it whole
       const all = new Uint8Array(await res.arrayBuffer());
-      return { bytes: all, received: all.length, tooLarge: all.length > MAX_ANSWER_BYTES };
+      return { bytes: all, received: all.length, tooLarge: all.length > cap };
     }
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -140,7 +153,7 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
       if (done) break;
       chunks.push(value);
       total += value.length;
-      if (total > MAX_ANSWER_BYTES) { await reader.cancel().catch(() => {}); return { bytes: new Uint8Array(0), received: total, tooLarge: true }; }
+      if (total > cap) { await reader.cancel().catch(() => {}); return { bytes: new Uint8Array(0), received: total, tooLarge: true }; }
     }
     const bytes = new Uint8Array(total);
     let at = 0;
@@ -149,20 +162,20 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
   }
 
   /** NET-01, NET-05: send, bounded by the policy's timeout; the timer is cleared once the fetch settles. */
-  async function send(p: ServicePolicy, r: ServiceRequest, url: string): Promise<Sent | ServiceResult> {
+  async function send(p: ServicePolicy, r: Pick<RequestBase, 'headers' | 'body'>, url: string, cap = MAX_ANSWER_BYTES): Promise<Sent | { ok: false; failure: ServiceFailure }> {
     const controller = new AbortController();
     const settled = new AbortController();
     const headers: Record<string, string> = { ...(r.headers ?? {}), ...p.addHeaders };
-    const work = (async (): Promise<Sent | ServiceResult> => {
+    const work = (async (): Promise<Sent | { ok: false; failure: ServiceFailure }> => {
       try {
         const res = await deps.fetch(url, {
           method: p.method, headers, ...(r.body !== undefined ? { body: r.body } : {}), signal: controller.signal,
           referrerPolicy: 'strict-origin-when-cross-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
         });
-        return { status: res.status, ...(await readBody(res)) };
+        return { status: res.status, ...(await readBody(res, cap)) };
       } catch { return fail({ kind: 'network', message: MESSAGES.network }); }
     })();
-    const timeout = clock.sleep(p.timeoutMs, settled.signal).then((): ServiceResult => {
+    const timeout = clock.sleep(p.timeoutMs, settled.signal).then(() => {
       if (!settled.signal.aborted) controller.abort();
       return fail({ kind: 'timeout', message: MESSAGES.timeout });
     });
@@ -230,5 +243,28 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
     return fetchOne(p, r, url, null);
   }
 
-  return { request: async (r) => { try { return await request(r); } catch { return fail({ kind: 'network', message: MESSAGES.network }); } } };
+  /** NET-06: the running and waiting requests of each file store. */
+  const slots = new Map<string, { free: number; queue: (() => void)[] }>();
+  async function part(r: PartRequest): Promise<PartResult> {
+    const p = typeof r?.service === 'string' && Object.hasOwn(POLICIES, r.service) ? POLICIES[r.service]! : undefined;
+    if (!p) return fail({ kind: 'refused', reason: 'unknown-service', message: MESSAGES.unknown });
+    const url = p.parts === undefined ? null : urlOf(p, r), g = r.range;
+    const size = g ? g.end - g.start : MAX_ANSWER_BYTES;
+    if (url === null || p.parts === undefined || (g && !(Number.isSafeInteger(g.start) && Number.isSafeInteger(g.end) && g.start >= 0 && size > 0 && size <= MAX_PART_BYTES))) return fail({ kind: 'refused', reason: 'bad-request', message: MESSAGES.badRequest });
+    let s = slots.get(p.id);
+    if (!s) { s = { free: p.parts, queue: [] }; slots.set(p.id, s); }
+    const mine = s;
+    if (mine.free > 0) mine.free--; else await new Promise<void>((go) => mine.queue.push(go)); // a finished request hands its slot on
+    try {
+      if (!deps.online()) return fail({ kind: 'offline', message: MESSAGES.offline });
+      const sent = await send(p, g ? { headers: { Range: `bytes=${g.start}-${g.end - 1}` } } : {}, url, size);
+      if ('ok' in sent) return sent;
+      if (sent.status < 200 || sent.status > 299) return fail({ kind: 'http', status: sent.status, message: MESSAGES.http });
+      // A server that ignores the range would send the whole file: only exactly the part asked for is an answer.
+      if (sent.tooLarge || (g && (sent.status !== 206 || sent.received !== size))) return fail({ kind: 'bad-answer', message: MESSAGES.badAnswer });
+      return { ok: true, bytes: sent.bytes };
+    } finally { const next = mine.queue.shift(); if (next) next(); else mine.free++; }
+  }
+
+  return { part: async (r) => { try { return await part(r); } catch { return fail({ kind: 'network', message: MESSAGES.network }); } }, request: async (r) => { try { return await request(r); } catch { return fail({ kind: 'network', message: MESSAGES.network }); } } };
 }
