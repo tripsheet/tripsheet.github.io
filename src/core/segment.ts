@@ -11,7 +11,7 @@ import type { DrawnWay } from './roadMap';
 import type { Offer } from './sms';
 import { attachEvents, checkCloseEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
-import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, footTimes, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, parkBeforeGap, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
@@ -159,7 +159,7 @@ export interface Stop {
   carryMeters: number;
   /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; absent means at `position`. The next drive is measured from here (issue #314). */
   leave?: LatLng;
-  /** SEG-05 (issue #417): where the car stands, when an absorbed walk led from there to `position`; absent means at `position`. The drives around the stop are measured to and from here. */
+  /** SEG-05 (issue #417), SEG-13 d (issue #342), EVT-02 (issue #461): where the car stands, when the driver walked from there to `position`; absent means at `position`. The drives around the stop are measured to and from here. */
   car?: LatLng;
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
@@ -222,6 +222,8 @@ export interface Trip {
   offerAt: number | null;
   /** SEG-18: the missing way of the car, set by "Yes"; the drive is measured and routed between these places, not its stops. Absent on every other trip. */
   way?: MissingWay;
+  /** Issue #461: the times when the driver moved without the car inside this drive of unknown route; the points recorded then are not the car's (`carPoints`). */
+  foot?: TimeRange[];
   /** DIST-01 to DIST-08: null for a trip that is not a drive; set once, as the last step of the build (design 0014). */
   distance: Distance | null;
   /** CLS-01 to CLS-14: null from the builder; classify sets it on drive trips (design 0015). */
@@ -1643,7 +1645,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       // Both ways are read once the camera's next stop is joined, so each is measured to where the camera saw the car (issue #341).
       if (seen.left && isCam(out[seen.cam])) driveToCamera(ctx, out, seen.cam, 1, edges, seen.move);
       const cam = it.kind === 'stop' ? out.length - 1 : out.length - 2;
-      if (seen.right && isCam(out[cam])) driveToCamera(ctx, out, cam, -1, edges, seen.move);
+      if (seen.right && isCam(out[cam])) { driveToCamera(ctx, out, cam, -1, edges, seen.move); parkBeforeGap(out, cam); }
     });
     if (sides) kept = { ...sides, cam: before?.kind === 'stop' ? base - 1 : base, time: leftTime, trip: items[0] };
   });
@@ -1886,6 +1888,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
     if (centers.size !== 1) continue;
     const [[store, c]] = [...centers.entries()] as [[string, NonNullable<ReturnType<typeof learnedCenter>>]];
     s.position = { value: c.value, confidence: c.confidence, evidence: [...c.evidence, evidence('VEN-03', `the learned center of ${store}`)], source: 'interpolated' };
+    delete s.car; // issue #461: the car went to the store, not along its straight line
     // The EVT-02 question keeps its place but names the new position.
     for (const r of s.reviews) if (r.rule === 'EVT-02') r.key = { ...r.key, position: c.value };
     // DIST-05 (Q4 a): the parent's trusted total is shared along the path through this position.
@@ -1951,6 +1954,8 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
   items.forEach((it, i) => {
     if (it.kind === 'stop') { if (it.carryMeters > 0) carryOn(items, i, it, dist, road); return; }
+    const foot = footTimes(ctx.facts, it);
+    if (foot.length > 0) it.foot = foot;
     measureInto(it, items[i - 1] as WStop, items[i + 1] as WStop, dist);
   });
   const plain = items.map((it): Item => {
@@ -1959,7 +1964,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
         carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.car ? { car: it.car } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
-      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.way ? { way: it.way } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };
+      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.foot ? { foot: it.foot } : {}), ...(it.way ? { way: it.way } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };
   });
   return { items: plain, registry };
 }

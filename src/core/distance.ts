@@ -5,7 +5,7 @@ import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { DrawnWay, RoadRoute } from './roadMap';
 import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WStop, type WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, carPoints, pointsIn, trackMeters, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0014, section 4) ----
 const SECOND_MS = 1000;
@@ -259,7 +259,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
   const reviews: Review[] = []; // `question` holds the reason alone until the distance is final (`unsure`, at the end)
   // DIST-01 to DIST-05 read the `timelinePath` points; DIST-06, DIST-07 (c, d, g), DIST-08 and SEG-03 read the Timeline track (DIST-11).
   const points = ctx.facts.points;
-  const inside = pointsIn(points, t.start, t.end);
+  const inside = carPoints(t, points);
   const padded = pathMeters([A, ...inside, B]);
   const track = ctx.facts.track;
   const insideT = pointsIn(track, t.start, t.end);

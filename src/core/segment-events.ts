@@ -5,9 +5,9 @@ import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
-import { addStanding, addVia, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
+import { addStanding, addVia, clipTrip, footTimes, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { listed, timeIn } from './time';
-import { pathMeters, pointsIn, type TimedPoint } from './track';
+import { carPoints, pathMeters, pointsIn, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
 const MINUTE_MS = 60_000;
@@ -293,9 +293,16 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
     const p = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
     const about = eventsText(evs, ctx.timeZone, t);
-    return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
+    const stop = splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
       p.why ? { rule: 'EVT-02', question: `The app had to guess where the ${about.text} ${about.was}: ${p.why}.` } : null);
+    // Issue #461: the points of a walk say where the driver was; the car's place comes from the other points, else from the straight line.
+    const own = carPoints({ start: trip.start, end: trip.end, foot: footTimes(ctx.facts, trip) }, waypoints);
+    if (own.length < waypoints.length) {
+      stop.car = interpolate(own, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end).pos;
+      stop.evidence.push(ev('EVT-02', `Google shows a movement without the car here, so ${waypoints.length - own.length} of the points are not the car's: the car's place is ${own.length > 0 ? 'read from the others' : 'on the straight line of the drive'}, by time`));
+    }
+    return stop;
   }
 
   // ---- EVT-03 and EVT-02: any other trip. Returns true when it joined the stop after it. ----

@@ -10,7 +10,7 @@ import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHAN
 import { carAt, distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { wayPoints } from '../core/roadMap';
-import { pointsIn } from '../core/track';
+import { carPoints, pointsIn } from '../core/track';
 import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
@@ -167,9 +167,9 @@ const pair = (p: LatLng): [number, number] => [round5(p.lat), round5(p.lng)];
 /** DIST-07 h (issue #518): a map-measured drive as it is drawn without the road map, with every recorded point: the track's, and the path points it leaves out (DIST-11), which DIST-12 reads. */
 function googlePiece(result: PipelineResult, it: Extract<Item, { kind: 'trip' }>, seq: number): TrackPiece {
   if (it.way) return { source: 'google', points: [pair(it.way.from), pair(it.way.to)], dots: [] }; // SEG-18: the points are the walk's, not the car's
-  const track = pointsIn(result.facts.track, it.start, it.end), known = new Set<LatLng>(track);
+  const track = carPoints(it, result.facts.track), known = new Set<LatLng>(track);
   const ends = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [carAt(s)] : []; };
-  return { source: 'google', points: [...ends(seq - 1), ...track, ...ends(seq + 1)].map(pair), dots: [...track, ...pointsIn(result.facts.points, it.start, it.end).filter((p) => !known.has(p))].map(pair) };
+  return { source: 'google', points: [...ends(seq - 1), ...track, ...ends(seq + 1)].map(pair), dots: [...track, ...carPoints(it, result.facts.points).filter((p) => !known.has(p))].map(pair) };
 }
 
 /** STO-03, D-19: one list of pieces per trip item, keyed by its seq; a trip with no usable piece gets a straight line. */
@@ -198,7 +198,7 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
       const prev = it.parts[k - 1], next = it.parts[k + 1];
       const before = prev?.source === 'dashcam' ? fixesOf(prev).slice(-1) : prev === undefined ? stopPos(seq - 1) : [];
       const after = next?.source === 'dashcam' ? fixesOf(next).slice(0, 1) : next === undefined ? stopPos(seq + 1) : [];
-      pieces.push({ source: 'timeline', points: downsample([...before, ...pointsIn(times, part.start, part.end), ...after], TRACK_STEP_METERS) });
+      pieces.push({ source: 'timeline', points: downsample([...before, ...carPoints({ ...part, ...(it.foot ? { foot: it.foot } : {}) }, times), ...after], TRACK_STEP_METERS) });
     });
     const usable = it.way ? [] : pieces.filter((p) => p.points.length >= 2); // SEG-18: the points are the walk's, not the car's
     if (usable.length === 0) { // DIST-06 look: a straight line between the two stops, or over the missing way (SEG-18)

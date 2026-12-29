@@ -121,6 +121,12 @@ export function pointsIn<T extends TimedPoint>(points: readonly T[], from: numbe
   return points.slice(lowerBound(points, from), lowerBound(points, to + 1));
 }
 
+/** The points of a drive that can be the car's: those in its time, without the ones recorded while the driver moved without the car (`foot`, issue #461). */
+export function carPoints<T extends TimedPoint>(t: { start: number; end: number; foot?: readonly { start: number; end: number }[] }, points: readonly T[]): T[] {
+  const inside = pointsIn(points, t.start, t.end);
+  return t.foot ? inside.filter((p) => !t.foot!.some((f) => p.time >= f.start && p.time <= f.end)) : inside;
+}
+
 /** DIST-07 b: length of the dashcam track over [from, to]; only steps between 1 and 60 m/s count (drops parked jitter and jumps). */
 export function trackMeters(fixes: readonly TimedPoint[], from: number, to: number): number {
   let total = 0;

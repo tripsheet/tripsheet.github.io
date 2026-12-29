@@ -6,7 +6,7 @@ import type { KeptAnswer } from './pipeline';
 import { plainMeters, type Distance, type Evidence, type Item, type Review, type Stop, type Trip } from './segment';
 import { keptKeyMatches } from './segment-google';
 import type { TimeRange } from './timeline';
-import { pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
+import { pathMeters, carPoints, pointsIn, trackMeters, type TimedPoint } from './track';
 
 /** NET-01: the policy id of the routing service (src/services/policies.ts). */
 export const ROAD_SERVICE = 'osrm';
@@ -113,7 +113,7 @@ function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: Roa
   if (t.way) return { pieces: [{ a: A, b: B, points: [], meters: haversineMeters(A.p, B.p) }], kept: 0, track: 0 };
   if (t.distance?.source !== 'track_gaps') {
     // Waypoints are path points only (Conventions); the piece's meters are measured along the track, as DIST-07 d's would be.
-    return { pieces: [{ a: A, b: B, points: pointsIn(path, t.start, t.end), meters: pathMeters([A.p, ...pointsIn(track, t.start, t.end), B.p]) }], kept: 0, track: 0 };
+    return { pieces: [{ a: A, b: B, points: carPoints(t, path), meters: pathMeters([A.p, ...carPoints(t, track), B.p]) }], kept: 0, track: 0 };
   }
   // The walk of DIST-07 c, d (core/distance.ts, measureTrip): the dashcam parts' track, every other stretch a join.
   const pieces: RawPiece[] = [];

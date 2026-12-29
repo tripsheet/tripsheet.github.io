@@ -4,7 +4,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { carAt } from '../core/geo';
 import { roadEligible } from '../core/road';
 import { mapArea, routesInside, type Box, type MapDrive } from '../core/roadMap';
-import { pointsIn, type TimedPoint } from '../core/track';
+import { carPoints, type TimedPoint } from '../core/track';
 import { checkRoadMap, digestHex } from '../storage/roadMap';
 import { putRoadMap, readRoadMapId, readRoadMapInfo, roadMapId } from '../storage/vault';
 import { computedAt, outputOf, readItems } from './days';
@@ -27,7 +27,7 @@ export function mapDrives(work: Database): MapDrive[] {
     if (!roadEligible(t) || t.awaiting !== null || t.distance.source === 'track_gaps' || a?.kind !== 'stop' || b?.kind !== 'stop') return;
     const at = (p: { lat: number; lng: number }): { lat: number; lng: number } => ({ lat: p.lat, lng: p.lng });
     // As DIST-09 (core/road.ts, routePieces): from where an absorbed drive ended; a missing way (SEG-18) has no points of its own.
-    out.push({ from: at(t.way?.from ?? a.leave ?? carAt(a)), to: at(t.way?.to ?? carAt(b)), points: t.way ? [] : pointsIn(points, t.start, t.end).map(at) });
+    out.push({ from: at(t.way?.from ?? a.leave ?? carAt(a)), to: at(t.way?.to ?? carAt(b)), points: t.way ? [] : carPoints(t, points).map(at) });
   });
   return out;
 }
