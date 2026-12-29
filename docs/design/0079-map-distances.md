@@ -1,217 +1,224 @@
 # 0079. Map distances for drives without the camera
 
-Issue #503, step 3. Decisions: D-114, D-115. Builds on designs 0004, 0057, 0073, 0077, 0078.
+Issue #503, step 3. Decisions: D-114, D-115, D-116. Builds on designs 0004, 0057, 0072, 0073, 0077, 0078.
 
-**Status: draft.** One question for Kirill (section 8). It blocks only the last PR.
+**Status: decided.** On 2026-12-29 Kirill chose one map for everything (D-116): it measures drives of all years, and a newer map measures them all again.
+Nothing is open (section 8).
 
 ## 1. Context
 
-Drives the camera did not record at all take the fastest way on the Overture map, within 200 m of the Timeline points. Kirill decided this
-(D-114), and the test on his phone passed: about 15 s to download, about 80 s to route some 11,000 drives.
+Drives the camera did not record at all take the fastest way on the Overture map, within 200 m of the Timeline points (D-114). The test on Kirill's phone
+passed: about 15 s to download, about 80 s to route some 11,000 drives. v1 has nothing to port: it routed only lost movement, through a routing service (design 0004).
 
-v1 has nothing to port: it routed only lost movement, through a routing service (design 0004).
+**Measured** with a prototype of these rules on the full private dataset (no saved answers, the full area of design 0077, so slightly larger than the
+real one):
 
-**Measured for this note** with a trial version of the rule on the full private dataset (all years, no saved answers, the full area of design 0077):
+| | Drives with a map distance | Stay as now | Their miles | Miles of all drives | Business miles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2025 | 3,866 | 20 | +9.5% | +9.2% | +9.3% |
+| 2026 | 7,350 | 3 | +8.8% | +6.5% | +6.8% |
 
-- 11,216 drives get a map distance, and their miles rise by 9.1%. 22 keep today's: 18 leave the map, 4 have no route.
-- Distance questions stay almost the same. DIST-08 (under 2 mph) goes from 45 to 49: 24 new, 20 gone. The other distance rules ask as often as before.
-- A run takes 13 s without the map, 69 s the first time with it, 14 s when the routes are kept.
+- Categories and offer points do not change. DIST-08 asks 69 times instead of 45; no other rule asks more or less often.
+- No distance measured by the camera changes.
+- A run on a server takes 13 s without the map, about 80 s the first time with it, 17 s when the routes are kept.
 
 ## 2. Goal and non-goals
 
-- Goal: the rule, where the map lives, and how a distance can be explained years later.
-- Not here: partly covered drives (they stay as now), a new trust test, removing the map, a map for each year, a frozen log for filed years.
+- Goal: the rule, where the map lives, how a distance can be explained years later, and a way back.
+- Not here: partly covered drives (they stay as now), a new trust test, a start date for the map, several maps, a frozen log for filed years.
 
 ## 3. Rules
 
 ### DIST-12 (new): distance from the road map
 
-> A drive with no dashcam part takes the length of the fastest way on the stored road map from its start to its end. The way must pass within
-> 200 m of every `timelinePath` point inside the drive's time; a point no road can reach is ignored. It is at least the straight line between
-> the same two places. This replaces the distance of DIST-01 to DIST-06, DIST-07 (g), DIST-11 or SEG-03, whichever measured the drive, whether
-> it gets longer or shorter. With no map, a stop or point outside the map's area, or no way, the drive keeps that distance.
+> A drive with no dashcam part takes the length of the fastest way on the stored road map from its start to its end, the same two places DIST-03 uses.
+> The way must pass within 200 m of every `timelinePath` point inside the drive's time; a point no road can reach is ignored. It is at least the
+> straight line between the two places. It replaces the distance of DIST-01 to DIST-06, DIST-07 (g), DIST-11 or SEG-03, longer or shorter. With no
+> map, a stop or point outside the map's area, or no way, the drive keeps that distance.
 
-What it does to the other rules:
+"Without the map" below means the distance those rules give, exactly as today. It is always computed too, and kept with the drive.
 
 | Rule | Effect |
 | --- | --- |
-| DIST-01 to DIST-05, DIST-11, SEG-03 | Still computed first. They decide the questions and the confidence, give the fallback, and stay in the evidence. |
-| Split drives (DIST-05) | Each part is routed between its own stops. Exception: EVT-08, below. |
-| DIST-06 | An unknown route is routed too; its question stays. D-81 changes: no request is sent, the map is on the device. |
-| DIST-07 | (c) and (d) do not change. (g) is replaced. |
-| DIST-08 | Unchanged words, tested on the distance the drive now has. It also catches a way that is far too short. |
+| DIST-01 to 05, DIST-11, SEG-03 | Decide the questions and the confidence, give the fallback, stay in the evidence. |
+| DIST-05 | Each part of a split drive is routed between its own stops (not EVT-08's, below). |
+| DIST-06 | An unknown route is routed too; its question stays. No request is sent, so this is not D-81's bulk routing. |
+| DIST-07 | (c), (d) unchanged; (g) replaced. |
+| SEG-13 (d) | Its 2 mile test reads the distance without the map, so it asks as today. |
+| DIST-08 | Asks when the drive is under 2 mph by the map **or** without it. A question of today never goes away. The exemption for a dense track holds only for the distance without the map: that track did not measure the way. |
 | DIST-09 | A road check still wins (section 5). |
-| SEG-05 | The way into a stop that absorbed a short drive ends where that short drive began. The next one starts where it ended, and all its meters are carried. Nothing counts twice, and no difference of two routes is needed. |
-| SEG-18 | Routed between the missing way's own places, without points: those belong to the walk. |
-| EVT-08 | Whether an offer splits a drive is decided on the distance without the map, as now. Its two parts then share the map distance in the same proportion, so they add up. |
-| CAN-04, CAN-07 (b) | The detour tests keep reading the distance without the map. Otherwise 15 more stops would ask, and a "Personal stop" answered long ago could start to change miles. |
+| SEG-05 | See below. |
+| SEG-18 | Routed between the missing way's own places, without points. Its question asks the same function, so "Yes" adds what it says: "2.4 mi by road". The rule's limit becomes "never more than the way by road between the places". |
+| EVT-08 | Decided without the map: the parts' sum, and the questions that stop a split. A DIST-08 question the map alone raises does not stop it and goes to both parts, shown once. The parts share the map distance in proportion to their distances without it. |
+| CAN-04, CAN-07 (b) | Test the distance without the map. Otherwise 15 more stops would ask, and an old "Personal stop" could start to change miles. |
+| VEH-07, VEH-09, LOC-08 | Read the distance the drive has, like the totals. On the dataset VEH-09 asks about 2 of 46 intervals instead of 1 (both over 1.03). LOC-08 finds 9 long stretches instead of 11, and 6 short ones as before, with a learned limit; a limit typed by hand would be passed more often. |
 
-Also changed: DIST-04, REV-05, REV-06, REV-08 (one answer), STO-01, STO-03, STO-07, STO-11, STO-16 (the map in runs and backups), NET-06 (used by the
-real page), DIST-07 (h) (the drawn way), OUT rules of the report and log (the credit), AI-01 (it goes on hiding the miles of a drive whose
-distance without the map is a straight line).
+**CAN-04's words.** Its question for a large detour names miles. With a map distance: "is 5.3 mi by the road map and 4.8 mi without it, and the straight line
+is 1.9 mi". CAN-07's evidence says "without the road map" next to its path.
+
+Also changed: DIST-04, REV-05, REV-06, REV-08 (one answer), STO-01, 02, 03, 07, 11, 16, NET-06, DIST-07 (h) (the drawn way), the report and log (the credit),
+AI-01 (goes on hiding the miles of a drive that is a straight line without the map).
+
+### SEG-05: absorbed meters count once
+
+Every drive into a stop is measured to the stop's **position**, as today, also by the map and by a road check. What is carried on is the
+absorbed drive less what the drive in already holds past the place where the absorbed drive began.
+
+| Drive into the stop | What it already holds |
+| --- | --- |
+| map | the way to the position less the way to that place (negative when the position lies back along the way) |
+| map, but no way to that place | both distances taken without the map |
+| camera, or stays as now | as today |
+| road distance accepted, before or after the map | as the map; the road check runs to the same position, so nothing counts twice |
+| "Keep D" (section 5) | as the map. Known limit: D may hold a little more or less of that short way than the map does |
+
+The next drive, **also one the camera measured**, gets that carry. The stop hands on a second carry, computed without the map, for the next drive's distance without
+the map; one number would be wrong for 9 drives. On the dataset 24 stops are affected and no camera-measured drive changes. A road distance already accepted on the
+next drive keeps the carry it was accepted with, as today.
+
+One flaw exists today and stays without a map: after a drive in by Google's distance the whole absorbed drive is carried, and a road check accepted on that
+drive counts part of it again. That needs its own issue.
 
 ### Evidence and confidence
 
-- The first evidence line names the rule, the map's release, what the way was led by, and the old distance. For example: "DIST-12: fastest way
-  on the road map (Overture Maps 2026-12-16.0), 5.3 mi; 7 recorded points, led past 2, 0 ignored; without the map 4.8 mi (DIST-01)".
-- The lines of the rule that measured it before follow, so an open question can still be understood.
-- A drive that stays as now says why: outside the map, or no way found.
-- **Confidence does not rise.** It stays what the older rule gave: 0.8, 0.7, or 0.5 with a question. Design 0077 found no test that picks out the
-  good routes.
-
-45 drives over a mile get more than twice today's distance and ask nothing. D-114 accepted that such drives change without a question. Against the camera,
-10 drives of this kind were on average closer with the map (median 10% long, today 51% short), so no new question is proposed.
+- First evidence line: "DIST-12: fastest way on the road map (Overture Maps 2026-12-16.0), 5.3 mi; 7 recorded points, led past 2, 0 ignored; without the map 4.8 mi
+  (DIST-01)". The older rule's lines follow. A drive that stays as now says why.
+- **Confidence does not rise:** 0.8, 0.7, or 0.5 with a question, as the older rule gave. Design 0077 found no test that picks out good routes.
+- 45 drives over a mile get more than twice their distance and ask nothing. D-114 accepted that. Of 10 such drives the camera also saw, the map was closer on 6.
 
 ## 4. Data
 
-**Core.** `Distance` gets the source `map`, and with it `map: { release, meters, source }`: the release, and the distance without the map.
-`PipelineInput` gets an optional `map: { release, route }`. `route` is a function handed in from outside, so src/core stays pure and golden runs have none.
+**Core.** `Distance` gets the source `map` and `map: { release, meters, source }`, the distance without the map. `PipelineInput` gets an optional
+`map: { release, route }`. `route` is a function handed in, so src/core stays pure and golden runs have none.
 
-**Vault: one new table** (migration 8), one row for the map:
+**Vault: table `road_map`** (migration 8), one row: `sha256` of `bytes`; `release`; `made_at`; `area` (its 0.1 degree tiles); `bytes` (the built map, packed,
+about 6 MB by design 0077); `routes` (kept routes, or null). It is in the vault so that a restore replaces files, answers and map in one step. The vault export does not
+hold it.
 
-| Column | Holds |
-| --- | --- |
-| `sha256` | of `bytes`; says which map it is |
-| `release`, `made_at` | Overture's release, and when it was downloaded |
-| `area` | the 0.1 degree tiles it was made for |
-| `bytes` | the built map, packed, about 6 MB (design 0077; to measure again) |
-| `routes` | the routes already found, as JSON, or null |
+**Kept routes.** Key: SHA-256 of start, end and points. Value: meters, points led past and ignored, and the way as a line simplified to 20 m; or "no way".
+A list made by another `ROUTE_VERSION` is dropped. A run saves only the routes it used, and **only when the row's `sha256` is still the one it read**.
 
-Why the vault: a restore must replace files, answers and map in one step. The table is not in the vault export and does not set its reminder.
-
-**Kept routes.** Key: SHA-256 of start, end and points. Value: meters, points led past, points ignored, and the way as a line simplified to 20 m;
-or "no way". The list carries `ROUTE_VERSION`, which goes up with every change that can change a route; a list of another version is dropped.
-Each saved list holds only the routes its run used, so it cannot grow without end.
+**`kept` answer** (STO-02): a new optional field `closes`, the distance rules that were open when the user answered. Rows without it stay valid (STO-04).
 
 ## 5. How it works
 
-### Download
+### Download, also of a newer map
 
-1. A "Road map" page replaces the trial page. It shows the size first, then downloads and builds the map as the trial does.
-2. The storage worker saves the finished map in one step. A download cut off saves nothing and is started again.
-3. The app starts a normal run in the background (STO-16) and says: "Measuring your drives on the map, about 2 minutes the first time. Keep this page open."
+1. The Road map page says first: the size; that the miles of drives without the dashcam change, **in earlier years too**, so a year already filed may
+   show other miles than its saved log; and offers "Download full backup". The same before a newer map; that backup keeps the old one.
+2. It downloads and builds the map, and the storage worker saves it in one step, replacing the old row and its routes. A download cut off changes nothing.
+3. A background run follows (STO-16): "Measuring your drives on the map, about 2 minutes the first time. Keep this page open."
 
-**Area:** as tested on the phone, the tiles that 10 or more drives touch, with a margin. In 2026 this leaves out 45 of 7,353 drives, about 1% of the business
-miles without the camera. The map would change those drives by under 3%, so half the download loses almost nothing. They stay as now. A drive counts as
-inside only when both stops and all its points are in the tiles, without the margin.
+**Area:** as on the phone, the tiles that 10 or more drives touch, plus a margin. In 2026 this leaves out 45 of 7,353 drives, about 1% of the business miles
+without the camera, for half the download. A drive is inside only when both stops and all its points are in the tiles, without the margin.
 
 ### Runs
 
-- Routes are found **inside the pipeline run**, where a drive is measured. A separate pass would have to repeat DIST-08, SEG-05 and the question texts.
-- The run gets the map's bytes and the kept routes. It unpacks the map only at the first route it does not have, so most runs never do.
-- Every run uses the same function: batched answers, import, history removal and cleanup. Only a run that writes the working DB saves its routes, after
-  that. If the save is lost, the next run finds them again.
-- The map's `sha256` counts among the vault inputs a run read. A new or restored map therefore makes the results out of date by itself, also when the
-  page was closed too early. `routes` does not count. The notice about answers not applied yet has to say "changes" instead.
-- A run cut off in the middle follows STO-11: it does not start again on its own.
+- Routes are found inside the pipeline run, so questions and carries follow by themselves. The map is unpacked only at the first route that is not kept.
+- Every run gets the same function: batched answers, import, history removal, cleanup. Only a run that writes the working DB saves routes, after that.
+- The map's `sha256` counts among the inputs a run read, so a new, restored or removed map makes the results out of date by itself. `routes` does not
+  count. The notice then says "your latest changes", not "answers".
 
-### Before the map, new imports, a newer map
+### The way back
 
-- **No map:** every distance is as today, and D-110's button too. The report says that these drives read about 10% short and links to the page.
-- **New files:** new drives inside the area are routed in the run after the import. Drives outside stay as now; the page counts them.
-- **A newer or larger map** is the same act. A release stays online 60 days at most, so a new area usually comes with a newer map. What it does to old
-  distances is question 1.
+**"Remove the road map"** on that page deletes the row. The next run gives every distance as without the map.
 
-### Backup, restore, another device, cleanup
+A run with the map may run out of memory on a phone, and again at each try, since routes are saved only at the end. After a failed or cut-off run the app keeps the old results and
+starts nothing on its own (STO-11, STO-16). Its notice then also offers "Remove the road map", which needs no run first. Saved answers stay and apply in the next run.
+
+### No map, new files
+
+- No map: all as today, with D-110's button. The report says that these drives read about 10% short and links to the page.
+- New drives inside the area are routed after the import. The page counts those outside.
+
+### Backup, restore, cleanup
 
 | Case | What happens |
 | --- | --- |
-| Full backup | Holds the map as one more entry, without the routes. |
-| Restore with a map | Replaces the map here, in the same step. Routes are found again (about 80 s) and the miles are the same. |
-| Restore of an older backup without a map | The map here stays. |
-| Vault import | The map here stays; the file has none. On a new device distances are as now until a map is downloaded, perhaps a newer one. The page says that only a full backup keeps the map. |
-| Removing history or files (STO-13, STO-15) | The map stays. Miles kept for removed years do not change; those drives are gone and cannot be routed. |
-| "Clear saved map answers" (D-78) | Leaves the map. |
+| Full backup | Holds the map, without the routes. |
+| Restore with a map | Replaces the map here in the same step; same miles, routes found again. |
+| Restore of a backup without a map, or vault import | The map here stays; it can be removed. |
+| Vault import on a new device | No map. A release is online for 60 days at most, so only a full backup gives the same miles later. The page says so. |
+| Removing history or files, "Clear saved map answers" | The map stays. Miles kept for removed years do not change. |
 
-A map from a backup is untrusted: size limit, SHA-256, and a full unpack with every index and coordinate checked before anything is written. No existing row or
-answer changes its form (STO-04).
+A map from a backup is untrusted: size limit, SHA-256, and a full unpack with every index and coordinate checked before anything is written.
 
-### Questions, the one answer, saved answers
+### Questions and the one answer
 
-**Question texts** must be true again. DIST-04 today says "the app used the path through the recorded points instead". It becomes: "[why Google's distance was
-rejected], and its route has only 3 points counting both stops. The app uses the fastest way on the road map: 5.3 mi." The ratio reason names the path
-through the points. DIST-06 and SEG-13 (d) say "the fastest way on the road map" where they now name a straight line or points.
+**Texts.** DIST-04: "[why Google's distance was rejected], and its route has only 3 points counting both stops. The app uses the fastest way on the road map: 5.3 mi."
+The ratio reason names the path through the points. DIST-06 and SEG-13 (d) say "the fastest way on the road map". DIST-08, when only the distance without the map
+is slow: "without the road map it averages under 2 mph, so its times or its way may be wrong".
 
-**One button** in place of D-110's covers the drives shown that:
+**One button** in place of D-110's: "Keep the app's distance for these N drives (X mi)". It covers the drives shown that have a map distance and any open
+distance question (DIST-04, 06, 08, SEG-13 d), 1,314 on the dataset, and those without a map distance that D-110 covers. Never a drive whose old road answer no
+longer fits. "Did you drive?" stays open.
 
-- have a map distance and one or more open distance questions (DIST-04 with any reason, DIST-06, DIST-08, SEG-13 d); or
-- have no map distance and D-110 already covers them.
+Before saving: "These distances are estimates. Those from the road map are the fastest way near your recorded points. A single one can be too long: about
+1 in 10 by more than 20%. You can undo this, and you can still check a drive by road."
 
-It never covers a drive with an old road answer that no longer fits (DIST-09). A "did you drive?" question stays open beside it. On the dataset it covers 1,300 drives with a map distance.
+The 1 in 10 is measured for this method: 186 drives that ask and that the camera also saw, times within 3 min; 18 are over by more than 20%, all their miles
+together 0.9% under (16% under without the map). Nearly all of them ask under DIST-04; for the other rules there are too few to say.
 
-Text: "Keep the app's distance for these N drives (X mi)". Before saving: "These distances are estimates. Those from the road map are the fastest way near your
-recorded points. Over long periods they come out about 2% under the odometer, but a single drive can be too long: about 1 in 15 of these by more than 20%. You
-can undo this, and you can still check a drive by road." (1 in 15 is design 0077's figure for drives that ask, from its first method.)
+The answer is a `kept` DIST-04 answer with the meters and `closes`. It closes the drive's distance questions only while the distance reads the same and every open
+one is in `closes`. A question the user never saw stays open.
 
-Stored as now: one `kept` answer with rule DIST-04 and the meters for each drive. It now closes every distance question of that drive, while
-the distance reads the same.
+### Answers saved before the map
 
-**Answers saved before the map:**
-
-- *D-110's button:* the distance changed, so the question comes back and names the old one, as DIST-04 already says. One press closes them all again.
-- *A road distance the user accepted:* stays, nothing changes.
-- *"Keep D" after a road check:* the drive keeps D while its distance without the map still reads D. The user chose D with the road distance in view, and a
-  road check by hand wins.
+- *D-110's button* (no `closes`): works as today on a drive without a map distance. On a drive with one the question comes back and names the old distance.
+  One press closes them all again.
+- *Accepted road distance:* stays.
+- *"Keep D" after a road check:* a road check by hand wins. The answer already stores the rules of D. With DIST-12 among them, D was a map distance and is
+  compared with the map distance now. Without it, D is compared with the distance without the map; when it reads the same, the drive keeps D and not the map's. The
+  two are never compared across. No match: DIST-09 asks again, as today.
 
 ### Credit
 
-"Distances of drives without the dashcam: road data © OpenStreetMap contributors, Overture Maps Foundation, release ..." stands on the Road map page, and on the
-report and the log, printed too, when one of their drives has a map distance. The release makes a printed log explainable. The CSV holds only
-rows and gets no note, as with place names today.
+"Distances of drives without the dashcam: road data © OpenStreetMap contributors, Overture Maps Foundation, release ..." on the Road map page, and on the report, the day
+map and the log, printed too, when a drive there has a map distance. The CSV holds only rows and gets none, as with place names today.
 
 ### Open points of design 0078, section 7
 
-- **Turning back at the next junction:** now costs the same 30 s as turning at the point. Tried on 3,720 routes: 137 change by over 50 m, all miles together by 0.01%.
-- **Limits and openings for some vehicles or one direction:** 14 of 351,879 roads have such a limit, 1 such an opening. Left as it is.
-- **Shorter than the straight line:** 102 routes, typically by 17 m, because a stop is not on the road. Raised to the line, as in every DIST rule.
-- **No network in the built worker:** `npm run build` fails when the built map worker or pipeline worker names a network call. Both are clean today. The storage
-  worker cannot be tested this way, because SQLite's own loader names `fetch`; the test on `src` still covers it.
+- **Turning back at the next junction** now costs 30 s too. Of 3,720 routes 137 change by over 50 m, their miles together by 0.01%.
+- **Limits or openings for some vehicles or one direction:** 14 and 1 of 351,879 roads. Left as is.
+- **Shorter than the straight line:** 102 routes, typically by 17 m. Raised to the line.
+- **No network in built workers:** `npm run build` fails when the built map or pipeline worker names a network call. Both are clean today. The storage worker cannot be
+  tested so (SQLite's loader names `fetch`); the test on `src` covers it.
 
 ## 6. Edge cases
 
-- A loop back to its start with no far point: the way is almost 0 m. No drive of over a mile fell under a tenth of a mile; DIST-08 asks when it is that slow.
-- A drive with no points: the plain fastest way.
-- A point inside the area but far from any road: ignored and counted in the evidence. A point outside the area: the whole drive stays as now, else a long trip would be cut short.
-- A drive waiting for an answer (SEG-12, SRC-07) is routed like any other and still counts nowhere.
-- The worker runs out of memory: the previous results stay (STO-11, STO-16 d).
+- A loop with no far point: the way is almost 0 m, and DIST-08 asks. None on the dataset fell from over a mile to under a tenth.
+- A point outside the area: the whole drive stays as now, else a long trip would be cut short.
+- A drive waiting for an answer is routed and still counts nowhere.
+- The map is replaced or removed during a run: its routes are not saved, and another run follows.
 
 ## 7. Tests and PRs
 
-**Tests**, on small invented maps:
+Small invented maps (`DIST-12-town.json`, `DIST-12-drives.json`):
 
-- Main path: a drive without the camera takes the way, its question stays with the new distance, one answer closes it, and the log shows it with the credit.
-- Critical failure: map missing, point outside, no way: miles, questions and confidence exactly as before.
-- Each row of the table in section 3; both kinds of saved answers; a covered and a partly covered drive unchanged.
-- A run with kept routes writes the same working DB as one without; another `ROUTE_VERSION` drops the list.
-- Backup and restore give the same miles; a damaged map changes nothing; an older backup leaves the map alone; migration 8 keeps every row.
+- Main path: a drive takes the way, its question stays, one answer closes it, the printed log has the credit.
+- Critical failure: no map, a point outside, no way, map removed: everything exactly as before.
+- One test for each row of the SEG-05 table, one for a camera-measured next drive, one for the second carry.
+- One for each other row of section 3: DIST-08 slow only by the map, only without it, and dense; what SEG-18's "Yes" adds; EVT-08 with a question from the map alone.
+- Answers: old D-110, `closes` with a new question, "Keep D" from before and after the map, an accepted distance.
+- Runs: kept routes give the same working DB; another `ROUTE_VERSION`; a map replaced during a run; a failed run, then removal, then the answers apply.
+- Backup and restore; a damaged map changes nothing; migration 8.
 
-Fixtures: `DIST-12-town.json` (a few invented roads), `DIST-12-drives.json`. **Golden runs do not change**, since they have no map. `npm run compare` gets an
-option to read a map file from outside the repository; it shows about +9% on these drives.
+Golden runs do not change: they have no map. `npm run compare` gets an option for a map file outside the repository.
 
-**PRs, in order.** The app shows no change until number 5.
+**PRs, in order.** None waits for an answer. Distances change only with number 6.
 
-1. The map's packed form, the drawn line, the price for turning back, the check of the built workers.
-2. DIST-12 in the core, the question texts, saved answers in the core, `compare` with a map. RULES.md, and a decision that records what changes in D-22, D-32, D-81, D-107 (7) and D-110.
-3. Migration 8, the map and kept routes in every run, backup and restore.
-4. The one button, its texts, and the credit on the report and the log.
-5. The Road map page and the first download; the trial page and its code go. This turns map distances on. Kirill checks a few days he knows.
-6. The day map draws the way, dashed, instead of a line through the points (DIST-07 h: a trip is drawn as it is measured).
-7. A newer or larger map, after question 1.
+1. The packed map, the line, the price for turning back, the check of the built workers.
+2. DIST-12 in the core with every row of section 3, texts, saved answers, `compare` with a map.
+3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
+   as a batched run does, then as an import does, and throws the result away.
+4. The one button and the credits.
+5. The day map draws the way, dashed (DIST-07 h).
+6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
 
-Limits for PR 3, else back to this note: packed map at most 10 MB, kept routes at most 5 MB, a run with kept routes at most 20% slower than today.
+**Before number 6 merges: a full test run on Kirill's phone, with his own data, passes.** If it runs out of memory, back to this note.
+
+Limits for number 3, else back to this note: packed map at most 10 MB, kept routes at most 5 MB.
 
 ## 8. Open questions
 
-**Question 1. When you download a newer map, should the miles of earlier drives change too?**
-
-You would need a newer map when you drive in a new area, or when roads have changed. The new map may give an old drive slightly different miles. How much is not
-measured, since only one version has been tried.
-
-- **(a) One map for everything. Recommended.** All drives without the camera are measured again, earlier years too. The page says so before the
-  download and offers a full backup, which keeps the old map. Simple, and the whole log comes from one map. But if you filed a year already, the app may later show
-  slightly different miles for it than the log you saved. Updates of the app can do that today as well.
-- (b) Earlier years keep their map. The new map measures drives from January 1 of the year you download it, and older drives the old map did not
-  hold. Filed years stay the same. The app then keeps several maps, about 6 MB each, and one log can rest on two of them.
-- (c) The new map only adds new areas. No old distance ever changes, but new roads in the area you already have never appear.
-
-Nothing before PR 7 depends on the answer.
+None. D-116 answers the only one: all years, and one map for everything.
