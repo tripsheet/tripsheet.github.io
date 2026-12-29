@@ -1,0 +1,278 @@
+// DIST-12 (design 0079): distances from the road map, on invented days along an invented plane.
+import { describe, expect, it } from 'vitest';
+import type { MapInput } from '../../src/core/distance';
+import type { DroveAnswer } from '../../src/core/drove';
+import { parseDoorDash } from '../../src/core/doordash';
+import { haversineMeters, type LatLng } from '../../src/core/geo';
+import { NO_ANSWERS, runPipeline, type PipelineAnswers } from '../../src/core/pipeline';
+import { applyKeptDistances, applyRoadAnswers, lowDistance, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
+import { createRouter, RoadMapBuilder, routesInside } from '../../src/core/roadMap';
+import { buildTimeline, checkTimeline, plainMeters, type Item, type Trip } from '../../src/core/segment';
+import { readSmsFile } from '../../src/core/sms';
+import { parseTimeline } from '../../src/core/timeline';
+import { expandDay, plane, type DayScenario } from '../helpers/dayScenario';
+
+type Route = MapInput['route'];
+const line = haversineMeters;
+/** An invented map: every way is `k` times the straight line, whatever the points. */
+const times = (k: number): Route => (a, b, p) => ({ meters: line(a, b) * k, via: 0, ignored: p.length > 99 ? 1 : 0 });
+const meters = (m: number): Route => () => ({ meters: m, via: 1, ignored: 0 });
+const mapOf = (route: Route): MapInput => ({ release: 'test.0', route });
+const drives = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip' && i.mode === 'drive');
+const seen = (items: readonly Item[]) => drives(items).map((t) => [t.distance!.source, Math.round(t.distance!.value)]);
+const plain = (items: readonly Item[]) => drives(items).map((t) => Math.round(plainMeters(t.distance!)));
+const asks = (t: Trip) => t.reviews.map((r) => r.rule);
+const notes = (t: Trip) => [...t.distance!.evidence, ...t.evidence].map((e) => `${e.rule}: ${e.note}`).join('\n');
+const day = (sc: DayScenario, route?: Route) => buildTimeline({ ...expandDay(sc), ...(route ? { map: mapOf(route) } : {}) }).items;
+
+/** One Google drive of 3 km in a straight line. */
+const simple: DayScenario = { google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0], meters: 3300, points: true }, { visit: [20, 40], at: [3000, 0] }] };
+/** Google's distance under the straight line and no points: DIST-03, DIST-04. */
+const doubted: DayScenario = { google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0], meters: 1000, points: false }, { visit: [20, 40], at: [3000, 0] }] };
+
+describe('DIST-12: a drive without the camera takes the way on the road map', () => {
+  it('takes the way, longer or shorter, and keeps the distance without it', () => {
+    for (const k of [1.4, 1.05]) {
+      const [t] = drives(day(simple, times(k)));
+      expect(t!.distance).toMatchObject({ source: 'map', confidence: 0.8, map: { release: 'test.0', source: 'activity' } });
+      expect(t!.distance!.value).toBeCloseTo(3000 * k, 0);
+      expect(plainMeters(t!.distance!)).toBeCloseTo(3300, 0);
+      expect(t!.distance!.evidence[0]!.rule).toBe('DIST-12');
+      expect(t!.distance!.evidence[0]!.note).toMatch(/without the map 2\.05 mi \(DIST-01\)$/);
+    }
+  });
+  it('is never shorter than the straight line', () => {
+    expect(seen(day(simple, meters(100)))).toEqual([['map', 3000]]);
+  });
+  it('gives the route the drive\'s own places and points', () => {
+    const got: { from: LatLng; to: LatLng; n: number }[] = [];
+    day(simple, (from, to, p) => { got.push({ from, to, n: p.length }); return null; });
+    expect(got).toHaveLength(1);
+    expect(line(got[0]!.from, plane(0, 0)) + line(got[0]!.to, plane(3000, 0))).toBeLessThan(1);
+    expect(got[0]!.n).toBe(21);
+  });
+  it('no way, or a point outside the map: everything as without it, and the drive says why (critical failure path)', () => {
+    const [was] = drives(day(simple));
+    for (const [route, why] of [[() => null, 'no way between'], [() => 'outside', 'lies outside the map']] as [Route, string][]) {
+      const [t] = drives(day(simple, route));
+      expect(t!.distance).toEqual(was!.distance);
+      expect(t!.reviews).toEqual(was!.reviews);
+      expect(notes(t!)).toContain(why);
+    }
+  });
+  it('a real small map measures it, and only inside its tiles', () => {
+    const b = new RoadMapBuilder(), p = plane(0, 0), q = plane(3000, 0), top = plane(1500, 900);
+    b.add({ class: 'residential', geometry: { type: 'LineString', coordinates: [[p.lng, p.lat], [top.lng, top.lat], [q.lng, q.lat]] }, connectors: [{ connector_id: '00000001-0000-4000-8000-000000000001', at: 0 }, { connector_id: '00000002-0000-4000-8000-000000000002', at: 1 }] });
+    const route = createRouter(b.finish()), tile = '100,200';
+    const bare: DayScenario = { google: simple.google!.map((g) => ({ ...g, points: false })) };
+    expect(Math.abs(drives(day(bare, routesInside(route, [tile])))[0]!.distance!.value - 2 * Math.hypot(1500, 900))).toBeLessThan(5);
+    expect(drives(day(bare, routesInside(route, ['1,1'])))[0]!.distance!.source).toBe('activity');
+  });
+  it('never touches a drive the camera measured, whole or partly', () => {
+    const car: DayScenario = { car: [{ stand: 10 }, { drive: 5, east: 3000 }, { off: 4, east: 2000 }, { drive: 5, east: 3000 }, { stand: 10 }] };
+    expect(day(car, times(2))).toEqual(day(car));
+  });
+});
+
+describe('DIST-12: the questions', () => {
+  it('DIST-04 stays with its confidence, and names the way on the map', () => {
+    const [was] = drives(day(doubted)), [t] = drives(day(doubted, times(1.5)));
+    expect([asks(was!), asks(t!)]).toEqual([['DIST-04'], ['DIST-04']]);
+    expect(t!.distance!.confidence).toBe(0.5);
+    expect(t!.reviews[0]!.question).toContain('and its route has only the 2 stops, no recorded points between them (6 route points needed). The app uses the fastest way on the road map: 2.80 mi.');
+    expect(t!.reviews[0]!.question).not.toContain('instead');
+    expect(lowDistance(was!)).not.toBeNull();
+    expect(lowDistance(t!), 'D-110 is about distances without the map').toBeNull();
+  });
+  it('DIST-06: an unknown route is routed too, and its question stays', () => {
+    const lost: DayScenario = { car: [{ stand: 10 }, { off: 20, east: 5000 }, { stand: 10 }] };
+    const [was] = drives(day(lost)), [t] = drives(day(lost, times(1.3)));
+    expect(asks(t!)).toEqual(asks(was!));
+    expect(asks(t!)).toEqual(['DIST-06']);
+    expect(t!.distance).toMatchObject({ source: 'map', confidence: 0.5, map: { source: 'line' } });
+    expect(t!.reviews[0]!.question).toContain('The app uses the fastest way on the road map: 4.04 mi.');
+  });
+  // 100 m apart by a detour of 1.5 km out and back, in 10 min.
+  const loop = (m: number, dense = false): DayScenario => ({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [100, 0], meters: m }, { visit: [20, 40], at: [100, 0] }],
+    ...(dense ? { positions: Array.from({ length: 121 }, (_, i): [number, number, number] => [10 + i / 12, i / 1.2, 0]) } : {}) });
+  it('DIST-08 asks when only the map makes it slow, and marks the question', () => {
+    expect(asks(drives(day(loop(3000)))[0]!)).toEqual([]);
+    const [t] = drives(day(loop(3000), meters(120)));
+    expect(asks(t!)).toEqual(['DIST-08']);
+    expect(t!.reviews[0]!.mapOnly).toBe(true);
+    expect(t!.distance!.confidence).toBe(0.5);
+  });
+  it('DIST-08 still asks when only the distance without the map is slow, and says so', () => {
+    const [t] = drives(day(loop(200), meters(3000)));
+    expect(asks(t!)).toEqual(['DIST-08']);
+    expect(t!.reviews[0]!.mapOnly).toBeUndefined();
+    expect(t!.reviews[0]!.question).toContain('without the road map it averages under 2 mph, so its times or its way may be wrong');
+  });
+  it('DIST-08: a dense track excuses only the distance it measured', () => {
+    expect(asks(drives(day(loop(200, true)))[0]!)).toEqual([]);
+    expect(asks(drives(day(loop(200, true), meters(3000)))[0]!)).toEqual([]);
+    expect(asks(drives(day(loop(200, true), meters(120)))[0]!)).toEqual(['DIST-08']);
+  });
+});
+
+// Minutes from 08:00 UTC, on a line: the day of issue #507. A winding 3600 m drive over 3 km, 400 m more to the pickup at 24 to 40, then 3.1 km on.
+const ll = (x: number): string => `10.000000°, ${(20 + x / (111_195 * Math.cos((10 * Math.PI) / 180))).toFixed(6)}°`;
+const ms = (m: number): number => Date.UTC(2026, 2, 2, 8) + m * 60_000, time = (m: number): string => new Date(ms(m)).toISOString();
+const visit = (a: number, b: number, x: number) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(x) } } } });
+const drive = (a: number, b: number, from: number, to: number, m: number, far?: number) =>
+  [{ startTime: time(a), endTime: time(b), activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: m, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } },
+    { startTime: time(a), endTime: time(b), timelinePath: Array.from({ length: (b - a) * 2 + 1 }, (_, k) => { const f = k / ((b - a) * 2);
+      return { point: ll(far === undefined ? from + (to - from) * f : f < 0.5 ? from + (far - from) * f * 2 : far + (to - far) * (f - 0.5) * 2), time: time(a + k / 2) }; }) }];
+const parsed = (segments: unknown[]) => { const t = parseTimeline('in1', JSON.stringify({ semanticSegments: segments })); if (!t.ok) throw new Error('fixture'); return t.file; };
+const orders = parseDoorDash('in2', 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+  + '2026-03-02 08:14:00,2026-03-02 08:30:00,2026-03-02 08:55:00,Sample Tacos,1,900,Order Delivered\n');
+const text = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: ms(15), type: 1 }] }), 'in3');
+if (!orders.ok || !text.ok) throw new Error('fixture does not parse');
+const run = (file: ReturnType<typeof parsed>, o: { route?: Route; offer?: boolean; orders?: boolean; answers?: Partial<PipelineAnswers> } = {}) => runPipeline({
+  timeline: [file], doordash: o.orders === false ? [] : [orders.file], dashcam: [], sms: o.offer ? [text.file] : [], given: { timeZone: 'UTC', labels: [], flexMarks: [] },
+  answers: { ...NO_ANSWERS, ...o.answers }, ...(o.route ? { map: mapOf(o.route) } : {}),
+});
+type Run = ReturnType<typeof run>;
+/** The road distance `m` accepted, or with `keep` the current distance kept, on the n-th drive. */
+const checked = (r: Run, n: number, m: number, keep = false): RoadAnswer => {
+  const i = r.items.indexOf(drives(r.items)[n]!);
+  return roadAnswer(roadPlan(r.items[i]!, r.items[i - 1], r.items[i + 1], r.facts, r.dashcam.periods)!, { ok: true, meters: m, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, '0'.repeat(64), n, keep);
+};
+const shortMove = parsed([visit(0, 10, -3000), ...drive(10, 20, -3000, 0, 3600), ...drive(22, 24, 0, 400, 400), visit(24, 40, 400), ...drive(40, 50, 400, 3400, 3100), visit(50, 60, 3400)]);
+
+describe('DIST-12, SEG-05: the meters of an absorbed drive count once', () => {
+  const x = times(1.2);
+  it('the map runs to the stop\'s position, so the next drive gets none of them; without the map it still does', () => {
+    expect(seen(run(shortMove).items)).toEqual([['activity', 3600], ['activity', 3500]]);
+    const r = run(shortMove, { route: x });
+    expect(seen(r.items)).toEqual([['map', 4080], ['map', 3600]]);
+    expect(plain(r.items)).toEqual([3600, 3500]);
+  });
+  it('no way to where the absorbed drive began: both distances are taken without the map', () => {
+    const zero = plane(0, 0);
+    const r = run(shortMove, { route: (a, b, p) => (line(b, zero) < 5 ? null : x(a, b, p)) });
+    expect(seen(r.items)).toEqual([['map', 4080], ['map', 4000]]);
+    expect(plain(r.items)).toEqual([3600, 3500]);
+  });
+  it('the drive in stays as now: as today', () => {
+    const start = plane(-3000, 0);
+    const r = run(shortMove, { route: (a, b, p) => (line(a, start) < 5 ? 'outside' : x(a, b, p)) });
+    expect(seen(r.items)).toEqual([['activity', 3600], ['map', 4000]]);
+  });
+  it('a road distance on the drive in, accepted before or after the map, holds as much as the map', () => {
+    for (const from of [run(shortMove), run(shortMove, { route: x })]) {
+      expect(seen(run(shortMove, { route: x, answers: { roads: [checked(from, 0, 4300)] } }).items)).toEqual([['road', 4300], ['map', 3600]]);
+    }
+  });
+  it('"Keep D" on the drive in counts as the map', () => {
+    // Keeping needs an open question on the page only; the core applies the answer to any drive it fits.
+    expect(seen(run(shortMove, { route: x, answers: { roads: [checked(run(shortMove), 0, 4300, true)] } }).items)).toEqual([['activity', 3600], ['map', 3600]]);
+  });
+  it('a road distance on the next drive keeps the carry it was accepted with, less what one on the drive in holds', () => {
+    const before = checked(run(shortMove), 1, 3900);
+    expect(seen(run(shortMove, { route: x, answers: { roads: [before] } }).items)[1]).toEqual(['road', 3900]);
+    expect(seen(run(shortMove, { route: x, answers: { roads: [checked(run(shortMove), 0, 4300), before] } }).items)[1]).toEqual(['road', 3500]);
+    const after = checked(run(shortMove, { route: x }), 1, 3700); // its carry is 0 already
+    expect(seen(run(shortMove, { route: x, answers: { roads: [checked(run(shortMove), 0, 4300), after] } }).items)[1]).toEqual(['road', 3700]);
+    expect(seen(run(shortMove, { answers: { roads: [after] } }).items)[1], 'the map removed').toEqual(['road', 4100]);
+  });
+  it('a next drive the camera measured gets the carry too, and keeps its distance without the map', () => {
+    const cam: DayScenario = { google: [{ visit: [0, 10], at: [-3000, 0] }, { drive: [10, 20], from: [-3000, 0], to: [0, 0], meters: 3600, points: true }, { drive: [22, 24], from: [0, 0], to: [400, 0], meters: 400 }, { visit: [24, 40], at: [400, 0] }],
+      carStart: 30, carAt: [400, 0], car: [{ stand: 10 }, { drive: 10, east: 3000 }, { stand: 10 }] };
+    const was = day(cam), now = day(cam, x);
+    expect(seen(was)).toEqual([['activity', 3600], ['track', 3400]]);
+    expect(seen(now)).toEqual([['map', 4080], ['track', 3000]]);
+    expect(plain(now)).toEqual([3600, 3400]);
+    expect(notes(drives(now)[1]!)).toContain('DIST-12: the drive before this one was measured on the road map');
+  });
+});
+
+describe('DIST-12, EVT-08: an offer splits a drive as without the map', () => {
+  it('the parts share the map distance in proportion to their distances without it', () => {
+    const was = run(shortMove, { offer: true }), r = run(shortMove, { offer: true, route: times(1.2) });
+    expect(drives(r.items)).toHaveLength(3);
+    expect(plain(r.items)).toEqual(plain(was.items));
+    const [a, b] = drives(r.items).map((t) => t.distance!);
+    expect([a!.source, b!.source]).toEqual(['map', 'map']);
+    expect(a!.value + b!.value).toBeCloseTo(4080, 0);
+    expect(a!.value / b!.value).toBeCloseTo(plainMeters(a!) / plainMeters(b!), 5);
+    expect(checkTimeline(r.items)).toEqual([]);
+  });
+  it('a question only the map raises stops no split and goes to both parts', () => {
+    const loop = parsed([visit(0, 10, 0), ...drive(10, 20, 0, 100, 3000, 1500), visit(20, 40, 100), ...drive(40, 50, 100, 3100, 3100), visit(50, 60, 3100)]);
+    expect(drives(run(loop, { offer: true }).items)).toHaveLength(3);
+    const [a, b, c] = drives(run(loop, { offer: true, route: times(1.2) }).items);
+    expect(c, 'split').toBeDefined();
+    expect([asks(a!), asks(b!)]).toEqual([['DIST-08'], ['DIST-08']]);
+    expect(a!.reviews[0]!.key).toEqual(b!.reviews[0]!.key);
+  });
+});
+
+describe('DIST-12: saved answers', () => {
+  const at = (route?: Route) => { const items = day(doubted, route); return { items, i: items.indexOf(drives(items)[0]!) }; };
+  const facts = expandDay(doubted).facts;
+  const keep = (route?: Route): RoadAnswer => { const { items, i } = at(route); return roadAnswer(roadPlan(items[i]!, items[i - 1], items[i + 1], facts, [])!, { ok: true, meters: 5000, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, '0'.repeat(64), 0, true); };
+  const apply = (a: RoadAnswer, route?: Route): Trip => drives(applyRoadAnswers(at(route).items, [a], facts, []).items)[0]!;
+  it('"Keep D" from before the map keeps D in place of the map\'s distance', () => {
+    const t = apply(keep(), times(1.5));
+    expect(t.distance).toMatchObject({ source: 'points', kept: true, confidence: 1 });
+    expect(t.distance!.map).toBeUndefined();
+    expect(t.distance!.value).toBeCloseTo(3000, 0);
+    expect(t.reviews).toEqual([]);
+  });
+  it('"Keep D" of a map distance holds while the map reads the same, and asks again for a newer map or none', () => {
+    const a = keep(times(1.5));
+    expect(a.replaced.rules).toContain('DIST-12');
+    expect(apply(a, times(1.5)).distance).toMatchObject({ source: 'map', kept: true });
+    expect(asks(apply(a, times(1.7)))).toContain('DIST-09');
+    expect(asks(apply(a))).toContain('DIST-09');
+    // The map's distance was the straight line: the same number without the map is not the one that was kept.
+    const same = apply(keep(times(1)));
+    expect(same.reviews.find((r) => r.rule === 'DIST-09')!.question).toContain('came from the road map');
+  });
+  it('a distance kept with D-110\'s button before the map comes back as a question that names it', () => {
+    const { items, i } = at(), t = items[i] as Trip;
+    const k = { rule: 'DIST-04' as const, start: t.start, end: t.end, meters: t.distance!.value };
+    expect(asks(drives(applyKeptDistances(items, [k]))[0]!)).toEqual([]);
+    for (const f of [1, 1.5]) {
+      const [now] = drives(applyKeptDistances(at(times(f)).items, [k]));
+      expect(asks(now!)).toEqual(['DIST-04']);
+      expect(now!.reviews[0]!.question).toContain('You kept 1.86 mi before, but the road map measures this drive now.');
+    }
+  });
+});
+
+describe('DIST-12: CAN-04 tests the distance without the map', () => {
+  // 3 km apart with no order near: Google's distance or the map's makes the detour.
+  const far = (m: number) => parsed([visit(0, 10, 0), ...drive(10, 25, 0, 3000, m), visit(25, 60, 3000), ...drive(60, 70, 3000, 9000, 6100), visit(70, 90, 9000)]);
+  const detour = (m: number, route?: Route) => run(far(m), { orders: false, ...(route ? { route } : {}) }).items.flatMap((i) => [...i.evidence, ...((i as Trip).category?.evidence ?? [])]).filter((e) => e.rule === 'CAN-04').map((e) => e.note);
+  it('the map alone makes no detour, and takes none away', () => {
+    expect(detour(3300, times(3))).toEqual([]);
+    expect(detour(9000)[0]).toContain('distance 5.59 mi is 3.0 times');
+    expect(detour(9000, times(1.1))[0]).toContain('distance 5.59 mi without the road map (2.05 mi by it) is 3.0 times');
+    // After the last order of the day: the drive that asks names both distances.
+    const late = parsed([visit(0, 20, 0), ...drive(20, 28, 0, 3000, 3300), visit(28, 40, 3000), ...drive(40, 50, 3000, 6000, 3300), visit(50, 60, 6000), ...drive(60, 75, 6000, 9000, 9000), visit(75, 85, 9000), ...drive(85, 95, 9000, 15000, 6100), visit(95, 120, 15000)]);
+    const asked = run(late, { route: times(1.1) }).items.flatMap((i) => i.reviews).find((r) => r.rule === 'CAN-04');
+    expect(asked?.question).toContain('is 2.05 mi by the road map and 5.59 mi without it, and the straight line is 1.86 mi.');
+  });
+});
+
+describe('DIST-12, SEG-18: the missing way of the car by road', () => {
+  const walked = (x: number): DayScenario => ({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0] }, { visit: [20, 30], at: [3000, 0] }, { walk: [30, 45], from: [3000, 0], to: [x, 0] }, { visit: [45, 60], at: [x, 0] },
+    { drive: [60, 70], from: [x, 0], to: [8000, 0] }, { visit: [70, 90], at: [8000, 0] }] });
+  const build = (drove: DroveAnswer[], route?: Route) => { const input = expandDay(walked(4000)); return buildTimeline({ ...input, answers: { ...input.answers, drove }, ...(route ? { map: mapOf(route) } : {}) }).items; };
+  it('"Yes" adds what the question says: the way by road, without the points of the walk', () => {
+    const r = build([], times(1.5)).flatMap((i) => i.reviews).find((x) => x.rule === 'SEG-03')!;
+    expect(r.question).toContain('"Yes" adds 0.93 mi by road, the other answers add nothing.');
+    const seenPoints: number[] = [];
+    const items = build([{ rule: 'SEG-03', start: r.key.start, end: r.key.end, position: r.key.position!, drove: 'car' }], (a, b, p) => { if (Math.abs(line(a, b) - 1000) < 5) seenPoints.push(p.length); return times(1.5)(a, b, p); });
+    const t = drives(items).find((x) => x.way !== undefined)!;
+    expect(t.distance).toMatchObject({ source: 'map', map: { source: 'line' } });
+    expect(t.distance!.value).toBeCloseTo(1500, 0);
+    expect(new Set(seenPoints)).toEqual(new Set([0]));
+    expect(asks(t)).toEqual(['DIST-06']);
+  });
+  it('no way by road: the straight line, as without the map', () => {
+    expect(build([], () => null).flatMap((i) => i.reviews).map((r) => r.question)).toEqual(build([]).flatMap((i) => i.reviews).map((r) => r.question));
+  });
+});

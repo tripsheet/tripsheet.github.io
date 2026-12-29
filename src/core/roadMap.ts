@@ -1,5 +1,5 @@
 // The road map of D-114 and D-115 and the fastest route on it (design 0077, "Second method"; design 0078, section 7). Pure: no DOM, network,
-// storage, clock or randomness. For now only the trial page uses it; no distance in the log comes from here (design 0079, section 7).
+// storage, clock or randomness. DIST-12 (core/distance.ts) measures drives with it once a run is given a map (design 0079, section 7).
 import type { LatLng } from './geo';
 
 // ---- Numbers (design 0077, settings) ----
@@ -459,13 +459,22 @@ const TILE = 10; // tiles of 0.1 degree
 /** Wider than a tile by about 2 km, because a fastest route can leave the tiles its points are in. */
 const MARGIN = 0.02;
 
-/** The 0.1 degree tiles that at least `least` drives touch, each with a margin; and how many drives lie wholly inside them. */
-export function mapArea(drives: readonly MapDrive[], least: number): { boxes: Box[]; inside: MapDrive[] } {
-  const tilesOf = drives.map((d) => new Set([d.from, ...d.points, d.to].map((p) => `${Math.floor(p.lat * TILE)},${Math.floor(p.lng * TILE)}`)));
+const tileOf = (p: LatLng): string => `${Math.floor(p.lat * TILE)},${Math.floor(p.lng * TILE)}`;
+
+/** DIST-12: the routes of a map that holds the roads of these tiles. A drive with a place or a point in another tile is `outside`: its way could leave the map, so it is not measured. */
+export function routesInside(route: ReturnType<typeof createRouter>, tiles: readonly string[]): (from: LatLng, to: LatLng, points: readonly LatLng[]) => RoadRoute | 'outside' | null {
+  const known = new Set(tiles);
+  return (from, to, points) => ([from, to, ...points].every((p) => known.has(tileOf(p))) ? route(from, to, points) : 'outside');
+}
+
+/** The 0.1 degree tiles that at least `least` drives touch, the same with a margin each; and the drives that lie wholly inside them. */
+export function mapArea(drives: readonly MapDrive[], least: number): { tiles: string[]; boxes: Box[]; inside: MapDrive[] } {
+  const tilesOf = drives.map((d) => new Set([d.from, ...d.points, d.to].map(tileOf)));
   const count = new Map<string, number>();
   for (const s of tilesOf) for (const t of s) count.set(t, (count.get(t) ?? 0) + 1);
   const kept = new Set([...count].filter(([, n]) => n >= least).map(([t]) => t));
   return {
+    tiles: [...kept],
     boxes: [...kept].map((t) => { const [y, x] = t.split(',').map(Number) as [number, number]; return { south: y / TILE - MARGIN, west: x / TILE - MARGIN, north: (y + 1) / TILE + MARGIN, east: (x + 1) / TILE + MARGIN }; }),
     inside: drives.filter((_, i) => [...tilesOf[i]!].every((t) => kept.has(t))),
   };

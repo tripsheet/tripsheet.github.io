@@ -1,50 +1,37 @@
 // What a change does to the full real dataset: runs the whole pipeline of two versions of src/core over every
 // export in the private fixtures repository and prints how many rows, miles and questions differ (docs/WORKFLOW.md).
 //   npm run compare -- <path to tripsheet-fixtures> [--base <git ref>]     (default base: origin/main)
+//   ... --map <file>          the head measures drives on that road map (DIST-12; scripts/road-map.mjs makes the file); --both: the base too
 // The head is the working tree. Never a date, time, place or path. In CI, whose logs are public, counts only; miles are
 // printed on a local run, where the difference can be one drive's own distance.
 // No saved answers are in the dataset, so a change to what an answer does shows nothing here.
 // Exit codes: 0 compared, whatever the difference; 2 an error.
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
 import { runnerImport } from 'vite';
+import { readDataset } from './dataset.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 
 /** Child process: one version's pipeline over the dataset; writes the rows to `out`. */
-async function runVersion(tree, fx, out) {
+async function runVersion(tree, fx, out, mapFile) {
   const load = async (file) => (await runnerImport(join(tree, 'src/core', file), { configFile: false, logLevel: 'error' })).module;
-  const [tl, dd, dc, sm, pipe] = await Promise.all(['timeline.ts', 'doordash.ts', 'dashcam.ts', 'sms.ts', 'pipeline.ts'].map(load));
-  const input = { timeline: [], doordash: [], dashcam: [], sms: [] };
-  let skipped = 0;
-  // Export folders are named by date, so this is import order (SRC-07).
-  for (const dir of readdirSync(join(fx, 'raw')).sort()) {
-    for (const name of readdirSync(join(fx, 'raw', dir)).sort()) {
-      const ext = /\.(json|csv|txt)\.gz$/.exec(name)?.[1];
-      if (ext === undefined) continue;
-      const text = gunzipSync(readFileSync(join(fx, 'raw', dir, name))).toString('utf8');
-      const id = `${dir}/${name}`;
-      const readers = ext === 'json' ? [['sms', () => sm.readSmsFile(text, id)], ['timeline', () => tl.parseTimeline(id, text)]]
-        : ext === 'csv' ? [['doordash', () => dd.parseDoorDash(id, text)]] : [['dashcam', () => dc.parseDashcam(id, text)]];
-      let used = false;
-      for (const [kind, read] of readers) {
-        const r = read();
-        if (r.ok) { input[kind].push(r.file); used = true; break; }
-      }
-      if (!used) skipped++; // card statements and Google Pay: golden runs carry none either
-    }
+  const { input, files, skipped } = await readDataset(tree, fx);
+  const pipe = await load('pipeline.ts');
+  let map;
+  if (mapFile !== undefined) { // DIST-12
+    const { release, tiles, roads } = JSON.parse(readFileSync(mapFile, 'utf8'));
+    const [m, pack] = await Promise.all(['roadMap.ts', 'roadMapPack.ts'].map(load));
+    map = { release, route: m.routesInside(m.createRouter(pack.unpackRoadMap(Buffer.from(roads, 'base64'))), tiles) };
   }
-  const golden = readdirSync(join(fx, 'golden')).filter((d) => /^p\d+$/.test(d)).sort()[0];
-  const timeZone = JSON.parse(readFileSync(join(fx, 'golden', golden, 'period.json'), 'utf8')).time_zone;
-  const { items } = pipe.runPipeline({ ...input, given: { timeZone, labels: [], flexMarks: [] }, answers: pipe.NO_ANSWERS });
+  const { items } = pipe.runPipeline({ ...input, answers: pipe.NO_ANSWERS, ...(map ? { map } : {}) });
   writeFileSync(out, JSON.stringify({
-    files: Object.fromEntries(Object.entries(input).map(([k, v]) => [k, v.length])), skipped,
+    files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.length])), skipped,
     rows: items.map((i) => ({
       kind: i.kind, mode: i.mode ?? i.type.value, start: i.start, end: i.end, awaiting: i.awaiting ?? null,
       category: i.category?.value ?? null, meters: i.distance?.value ?? null, rules: i.reviews.map((r) => r.rule).sort(),
@@ -53,8 +40,8 @@ async function runVersion(tree, fx, out) {
   }));
 }
 
-const child = (tree, fx, out) => new Promise((done, fail) => {
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(import.meta.url), '--run', tree, fx, out], { stdio: ['ignore', 'ignore', 'pipe'] });
+const child = (tree, fx, out, ...map) => new Promise((done, fail) => {
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(import.meta.url), '--run', tree, fx, out, ...map], { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   p.stderr.on('data', (d) => { err += d; });
   p.on('error', fail);
@@ -102,13 +89,13 @@ function report(base, head) {
 }
 
 if (args[0] === '--run') {
-  await runVersion(args[1], args[2], args[3]);
+  await runVersion(args[1], args[2], args[3], args[4]);
 } else {
-  const at = args.indexOf('--base');
-  const ref = at >= 0 ? args[at + 1] : 'origin/main';
-  const fixtures = args.find((a, i) => !a.startsWith('--') && (at < 0 || i !== at + 1));
-  if (!fixtures || !ref) {
-    console.error('usage: npm run compare -- <path to tripsheet-fixtures> [--base <git ref>]');
+  const option = (name) => { const at = args.indexOf(name); return at < 0 ? undefined : args.splice(at, 2)[1] ?? ''; };
+  const ref = option('--base') ?? 'origin/main', map = option('--map'), baseMap = args.includes('--both');
+  const fixtures = args.find((a) => !a.startsWith('--'));
+  if (!fixtures || !ref || map === '') {
+    console.error('usage: npm run compare -- <path to tripsheet-fixtures> [--base <git ref>] [--map <file of scripts/road-map.mjs> [--both]]');
     process.exit(2);
   }
   const temp = mkdtempSync(join(tmpdir(), 'tripsheet-compare-')); // holds rows of real data: always removed
@@ -123,7 +110,8 @@ if (args[0] === '--run') {
     symlinkSync(join(root, 'node_modules'), join(tree, 'node_modules'));
     const fx = resolve(fixtures);
     const outs = [join(temp, 'base.json'), join(temp, 'head.json')];
-    await Promise.all([child(tree, fx, outs[0]), child(root, fx, outs[1])]);
+    const maps = map === undefined ? [] : [resolve(map)];
+    await Promise.all([child(tree, fx, outs[0], ...(baseMap ? maps : [])), child(root, fx, outs[1], ...maps)]);
     const [base, head] = outs.map((f) => JSON.parse(readFileSync(f, 'utf8')));
     report(base, head);
   } catch (e) {

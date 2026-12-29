@@ -8,7 +8,7 @@ import type { MoveResult, DriveAnswer, Silence, Evidence, Item, KnownPlace, Revi
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
-import { routeUnknownOf } from './distance';
+import { mapWay, routeUnknownOf, type MapInput } from './distance';
 import { dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
 const MINUTE_MS = 60_000;
@@ -84,6 +84,8 @@ export interface GoogleCtx {
   byGoogleDistance?: boolean;
   /** SEG-17 (e): what the user's answers make of a move of the car over this time; set once the build knows it. */
   moveOf?: (way: TimeRange) => MoveResult;
+  /** DIST-12, for what a "Yes" to SEG-18 adds. */
+  map?: MapInput;
 }
 /** REV-08: an answer's (or an item's) time range and position. */
 export interface KeptKey { start: number; end: number; position?: LatLng }
@@ -240,7 +242,7 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
-    if (to === 'from') { cut.carryInMeters = 0; delete cut.roadCounted; }
+    if (to === 'from') { cut.carryInMeters = 0; delete cut.roadCounted; delete cut.plainCarry; }
     // SEG-17 (6): only the piece at the move keeps the cut.
     if (cut.cut) { cut.cut = { ...cut.cut }; delete cut.cut[to === 'to' ? 'end' : 'start']; }
     if (whole) cut.whole = whole;
@@ -671,6 +673,11 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
   const asks: { t: WTrip; a: WStop; b: WStop; r: Review; way: NonNullable<Trip['way']> }[] = [];
   const zone = ctx.timeZone;
   const leftAt = (s: WStop): LatLng => s.leave ?? s.position.value;
+  /** What "Yes" adds: the way by the road map (DIST-12), as the drive is measured then, else the straight line. */
+  const adds = (w: NonNullable<Trip['way']>): { meters: number; road: boolean } => {
+    const r = ctx.map && mapWay(ctx.map.route, w.from, w.to, []);
+    return typeof r === 'object' && r !== null ? { meters: r.meters, road: true } : { meters: haversineMeters(w.from, w.to), road: false };
+  };
   const nameOf = (s: WStop): string => {
     const k = ctx.places.find((x) => x.kind !== 'venue' && placeHolds(x, s.position.value, s.start, s.end));
     return k ? `at ${k.kind === 'home' ? 'home' : k.label} ` : '';
@@ -699,12 +706,13 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     const { t, a, b } = on;
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
     const alone = { from: leftAt(a), to: b.arrive ?? b.position.value };
-    const way = known > 0 && haversineMeters(alone.from, alone.to) < meters ? alone : { from, to };
+    const all = adds({ from, to }), part = known > 0 ? adds(alone) : all, less = part.meters < all.meters;
+    const way = less ? alone : { from, to }, yes = less ? part : all;
     const key = { start: t.start, end: t.end, position: { lat: t.from.lat, lng: t.from.lng } };
     const s = ctx.movedAt?.(key);
     const seen = s ? ` Your car moved ${distanceText(s.meters ?? 0)} between ${timeIn(s.start, zone, t.start)} and ${timeIn(s.end, zone, t.start)} while the camera was off.` : '';
     const r: Review = { rule: 'SEG-03', key, ...(s ? { moved: true as const } : {}),
-      question: `Your drive that ended ${nameOf(p)}at ${timeIn(items[before]!.end, zone, t.start)} left the car ${distanceText(meters)} from where your next drive starts ${nameOf(q)}at ${timeIn(next.start, zone, t.start)}, and the app knows no drive of your car in between.${seen} Did you drive it there? "Yes" adds ${distanceText(haversineMeters(way.from, way.to))}, the other answers add nothing.` };
+      question: `Your drive that ended ${nameOf(p)}at ${timeIn(items[before]!.end, zone, t.start)} left the car ${distanceText(meters)} from where your next drive starts ${nameOf(q)}at ${timeIn(next.start, zone, t.start)}, and the app knows no drive of your car in between.${seen} Did you drive it there? "Yes" adds ${distanceText(yes.meters)}${yes.road ? ' by road' : ''}, the other answers add nothing.` };
     t.reviews = [...t.reviews.filter((x) => x.rule !== 'SEG-09'), r]; // one question about one movement
     t.evidence.push(ev('SEG-18', `the next drive starts ${distanceText(meters)} from where the last one ended`));
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);

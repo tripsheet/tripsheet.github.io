@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
-import { absorbedGoogle, absorbedShare, countedBefore, measureInto, SILENCE_REASON, unsure, type DistCtx } from './distance';
+import { absorbedGoogle, absorbedShare, countedBefore, measureInto, SILENCE_REASON, unsure, type DistCtx, type MapInput } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
@@ -86,6 +86,8 @@ export interface Review {
   road?: { start: number; end: number; meters: number };
   /** DIST-04 (D-110): the item asks only because the route has too few points; the one answer for all such drives may close it. */
   low?: true;
+  /** DIST-08, DIST-12: only the road map makes the drive this slow, so the item never decides whether an offer splits it (EVT-08). */
+  mapOnly?: true;
   /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. `lost` (design 0071): a denied movement where the results now show a drive. */
   ask?: 'move' | 'part' | 'lost';
   /** SEG-03, SEG-06 (design 0071): the camera shows that the car moved then, so "I did not go anywhere" is no answer. */
@@ -184,10 +186,14 @@ export type DistanceSource =
   | 'activity'    // DIST-01/02: Google's activity distance, or its DIST-05 share
   | 'points'      // a path through Timeline points between the stops: DIST-07 g, SEG-03, DIST-03
   | 'line'        // DIST-06: straight line, route unknown
+  | 'map'         // DIST-12: the fastest way on the road map
   | 'road';       // DIST-09: the road distance the user accepted
 /** `kept`: DIST-09 (design 0072): the user kept this distance after a road check; its value and source stay as computed.
- * `track`: DIST-09, VEH-09: of an accepted road distance, the meters of DIST-07 b track it kept (a partly covered trip). */
-export type Distance = Inferred<number> & { source: DistanceSource; track?: number; kept?: true };
+ * `track`: DIST-09, VEH-09: of an accepted road distance, the meters of DIST-07 b track it kept (a partly covered trip).
+ * `map`: DIST-12: the distance and source without the road map, where the map measured the drive or changed the meters carried into it (SEG-05). */
+export type Distance = Inferred<number> & { source: DistanceSource; track?: number; kept?: true; map?: { release: string; meters: number; source: DistanceSource } };
+/** The distance the drive has without the road map (DIST-12): what CAN-04, CAN-07 (b), CLS-03 and EVT-08 decide by. */
+export const plainMeters = (d: Distance): number => d.map?.meters ?? d.value;
 /** OUT-12: `straight`: anchors at both ends and only offer points inside; `homes`: ids of the homes (LOC-01) holding either end stop. */
 export interface TripChain { straight: boolean; homes: string[] }
 export interface Trip {
@@ -201,6 +207,8 @@ export interface Trip {
   carryInMeters: number;
   /** SEG-05, DIST-09 (issue #507): the meters `carryInMeters` leaves out because an accepted road distance on the drive before already holds them (negative: added); absent when none. */
   roadCounted?: number;
+  /** SEG-05, DIST-12: what `carryInMeters` is without the road map; absent when the same. */
+  plainCarry?: number;
   /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
   offerAt: number | null;
   /** SEG-18: the missing way of the car, set by "Yes"; the drive is measured and routed between these places, not its stops. Absent on every other trip. */
@@ -237,6 +245,8 @@ export interface BuildInput {
   answers: { drives: readonly DriveAnswer[]; halts: readonly HaltAnswer[]; /** SEG-07, SEG-08: stops answered "No, it was one drive" (designs 0048, 0071) */ noStops: readonly NoStop[]; /** SEG-03, SEG-06, SEG-09 (design 0071) */ drove?: readonly DroveAnswer[]; /** LOC-07: added gas station stops, in any order. */ taps?: readonly { time: number; position: LatLng }[]; /** SEG-05, DIST-09 (issue #507): the road answers, latest last; only what a drive carries reads them here. */ roads?: readonly RoadAnswer[] };
   /** EVT-08: the times of the paired offers, where a drive can be split later. */
   offerTimes?: readonly number[];
+  /** DIST-12: the road map; absent: every distance is as without it. */
+  map?: MapInput;
   /** VEN-07: venues placed by hand (the vault); [] until phase 3. */
   venues: readonly ManualVenue[];
   /** SEG-12 (a): whether a Google drive at the edge of camera time starting at `t` may ask; absent means always. Not read by (b), (c), which keep asking on every date (D-60). */
@@ -776,7 +786,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const { periods, facts, orders, sessions, places, answers, venues, timeZone } = input;
   const events = orderEvents(orders);
   const eventTimes = events.map((e) => e.time);
-  const ctx: GoogleCtx = { timeZone, facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops, drove: answers.drove ?? [] };
+  const ctx: GoogleCtx = { timeZone, facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops, drove: answers.drove ?? [], ...(input.map ? { map: input.map } : {}) };
   const runs = findRuns(periods, facts.visits, eventTimes);
   const { ranges, overlaps } = dashRanges(periods);
   const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));
@@ -1380,7 +1390,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   answerGaps(ctx, out);
   // EVT-01 to EVT-07 inside the build, after the stitch: no later repair pass (design 0013).
   const attached = attachEvents(out, eventCtx);
-  const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences }, { answers: answers.roads ?? [], offerTimes: input.offerTimes ?? [] }, input.preserved ?? null);
+  const { items, registry } = finish(attached.items, ctx, overlaps, orders, venues, { facts, periods, dashcamTime, silences, ...(input.map ? { map: input.map } : {}) }, { answers: answers.roads ?? [], offerTimes: input.offerTimes ?? [] }, input.preserved ?? null);
   return { items, runs, silences: silences.sort((a, b) => a.start - b.start), dashcamTime, registry, unattached: attached.unattached };
 }
 
@@ -1709,14 +1719,17 @@ interface RoadInto { answers: readonly RoadAnswer[]; offerTimes: readonly number
  */
 function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx, road: RoadInto): void {
   const into = items[i - 1];
-  const held = (byRoad: boolean): number => {
+  const held = (byRoad: boolean, map: boolean): number => {
     if (!stop.arrive || into?.kind !== 'trip' || into.awaiting !== null) return 0;
-    const m = Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist, byRoad));
+    const m = Math.min(stop.carryMeters, countedBefore(into, items[i - 2] as WStop, stop, stop.arrive, dist, byRoad, map));
     return Math.abs(m) >= 1 ? m : 0;
   };
   // DIST-09 (issue #507): an accepted road distance runs to the stop's position, whatever measured the drive without it.
-  const measured = held(false);
-  const counted = into?.kind === 'trip' && roadReaches(road.answers, road.offerTimes, into, items[i - 2] as WStop, stop) ? held(true) : measured;
+  // DIST-12: the map runs there too, so with a map both hold the same; the carry without the map goes on beside it.
+  const byRoad = into?.kind === 'trip' && roadReaches(road.answers, road.offerTimes, into, items[i - 2] as WStop, stop);
+  const measured = held(false, false), counted = held(byRoad, true);
+  const plain = dist.map === undefined ? counted : held(byRoad, false);
+  const plainCarry = stop.carryMeters - plain < 1 ? 0 : stop.carryMeters - plain;
   if (counted !== 0) {
     stop.carryMeters -= counted;
     stop.evidence.push(evidence('SEG-05', counted > 0
@@ -1724,8 +1737,11 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx,
       : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting === null);
-  if (next && Math.abs(counted - measured) >= 1) next.roadCounted = (next.roadCounted ?? 0) + counted - measured;
-  if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
+  if (next && byRoad && Math.abs(counted - measured) >= 1) next.roadCounted = (next.roadCounted ?? 0) + counted - measured;
+  if (stop.carryMeters < 1) stop.carryMeters = 0;
+  if (next && Math.abs(plainCarry - stop.carryMeters) >= 1) next.plainCarry = (next.plainCarry ?? next.carryInMeters) + plainCarry;
+  else if (next?.plainCarry !== undefined) next.plainCarry += plainCarry;
+  if (stop.carryMeters === 0) return;
   if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
   stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
   // The position tells this item from the other SEG-05 item of a stop, which has none, so one "OK" never closes both (REV-08).
@@ -1924,7 +1940,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
         carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
-      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.way ? { way: it.way } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}) };
+      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.way ? { way: it.way } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };
   });
   return { items: plain, registry };
 }

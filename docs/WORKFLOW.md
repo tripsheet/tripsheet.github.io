@@ -59,6 +59,8 @@ GitHub numbers issues and pull requests in one sequence, so issue numbers skip t
    why the change is still worth it. PRs are public, so miles go in only as a difference rounded to whole miles, and only
    when 20 rows or more changed; tell Kirill the rest in the chat. The Golden workflow prints the counts on every PR. The dataset holds no
    saved answers, so for a change to what an answer does, say that the totals cannot show it.
+   For distances from the road map (DIST-12) add `--map <file>`, with a file that `node scripts/road-map.mjs <tripsheet-fixtures> <file>`
+   wrote outside this repository.
 5. **Review.** The reviewer subagent reviews the diff locally; fix what it finds before opening the PR.
 6. **Pull request** using the template, linked to the issue (`Closes #N`). CI, Feature gate and the
    Claude review run automatically.
