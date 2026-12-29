@@ -159,7 +159,7 @@ export interface Stop {
   carryMeters: number;
   /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; absent means at `position`. The next drive is measured from here (issue #314). */
   leave?: LatLng;
-  /** SEG-05 (issue #417): where the car stands, when an absorbed walk led from there to `position`; absent means at `position`. The drives around the stop are measured to and from here. */
+  /** SEG-05 (issue #417), SEG-13 d (issue #342), EVT-02 (issue #461): where the car stands, when the driver walked from there to `position`; absent means at `position`. The drives around the stop are measured to and from here. */
   car?: LatLng;
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
@@ -1886,6 +1886,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
     if (centers.size !== 1) continue;
     const [[store, c]] = [...centers.entries()] as [[string, NonNullable<ReturnType<typeof learnedCenter>>]];
     s.position = { value: c.value, confidence: c.confidence, evidence: [...c.evidence, evidence('VEN-03', `the learned center of ${store}`)], source: 'interpolated' };
+    delete s.car; // issue #461: the car went to the store, not along its straight line
     // The EVT-02 question keeps its place but names the new position.
     for (const r of s.reviews) if (r.rule === 'EVT-02') r.key = { ...r.key, position: c.value };
     // DIST-05 (Q4 a): the parent's trusted total is shared along the path through this position.

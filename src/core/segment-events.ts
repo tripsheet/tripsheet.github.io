@@ -5,7 +5,7 @@ import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
-import { addStanding, addVia, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
+import { addStanding, addVia, clipTrip, DRIVE_MODE, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { listed, timeIn } from './time';
 import { pathMeters, pointsIn, type TimedPoint } from './track';
 
@@ -293,9 +293,21 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
     const p = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
     const about = eventsText(evs, ctx.timeZone, t);
-    return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
+    const stop = splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
       p.why ? { rule: 'EVT-02', question: `The app had to guess where the ${about.text} ${about.was}: ${p.why}.` } : null);
+    if (waypoints.length > 0 && onFoot(trip, before)) {
+      // Issue #461: the points say where the driver was; the car's own way is a straight line, and it stays on it.
+      stop.car = interpolate([], t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end).pos;
+      stop.evidence.push(ev('EVT-02', 'the points here are those of a way without the car, so the drive does not go through them: the car is placed on its straight line by time'));
+    }
+    return stop;
+  }
+
+  /** EVT-02 (issue #461): a drive with an unknown route whose recorded points are not the car's: Google shows only a movement without the car then, or the driver had walked away from it (SEG-13 d). */
+  function onFoot(trip: WTrip, before: WStop): boolean {
+    return trip.route === 'DIST-06' && trip.activities.length === 0 && (before.car !== undefined
+      || ctx.facts.activities.some((a) => a.mode !== null && a.mode !== DRIVE_MODE && a.start < trip.end && a.end > trip.start));
   }
 
   // ---- EVT-03 and EVT-02: any other trip. Returns true when it joined the stop after it. ----

@@ -1,0 +1,88 @@
+// SEG-13 (d), EVT-02: detours on foot around the drives of a dashcam silence (issues #338, #342, #461). All places are invented.
+import { describe, expect, it } from 'vitest';
+import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { haversineMeters } from '../../src/core/geo';
+import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
+
+const run = (sc: DayScenario): Item[] => {
+  const { items } = buildTimeline(expandDay(sc));
+  expect(checkTimeline(items)).toEqual([]);
+  return items;
+};
+const trips = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip');
+const km = (items: readonly Item[]) => trips(items).map((t) => (t.mode === 'drive' ? Math.round(t.distance!.value) : t.mode));
+const silent = (east: number): DayScenario['car'] => [{ stand: 30 }, { off: 40, east }, { stand: 20 }];
+const later: DayScenario['car'] = [{ drive: 10, east: 3000 }, { stand: 10 }];
+
+describe('SEG-13 d: the gap into the camera\'s stop after a detour on foot (issue #342)', () => {
+  const past: DayScenario = { car: silent(1500), google: [
+    { drive: [32, 38], from: [0, 0], to: [1200, 0], meters: 1200 }, { walk: [38, 50], from: [1200, 0], to: [2200, 0] }, { visit: [50, 58], at: [2200, 0] }] };
+  const beside: DayScenario = { car: silent(1500), google: [
+    { drive: [32, 38], from: [0, 0], to: [600, 0], meters: 600 }, { walk: [38, 50], from: [600, 0], to: [1700, 0] }, { visit: [50, 58], at: [1700, 0] }] };
+
+  it('the gap drive runs from where the last drive left the car, in one question', () => {
+    for (const [sc, want] of [[past, [1200, 'walk', 300]], [beside, [600, 'walk', 900]]] as const) {
+      const items = run(sc);
+      expect(km(items)).toEqual(want);
+      expect(trips(items).map((t) => t.reviews.map((r) => r.rule))).toEqual([[], [], ['SEG-03']]);
+      const visit = items.at(-3) as Stop; // the place the driver walked to keeps its position
+      expect(haversineMeters(visit.position.value, plane(want[0] === 600 ? 1700 : 2200, 0))).toBeLessThan(1);
+    }
+  });
+
+  it('SEG-18 asks nothing more when the car drives on', () => {
+    const items = run({ ...beside, car: [...beside.car!, ...later!] });
+    expect(km(items)).toEqual([600, 'walk', 900, 3000]);
+    expect(items.flatMap((i) => i.reviews)).toHaveLength(1);
+  });
+
+  it('an answer settles the whole way, with no second question about the walk', () => {
+    const sc = { ...beside, car: [...beside.car!, ...later!] };
+    const ask = run(sc).flatMap((i) => i.reviews)[0]!;
+    for (const [drove, want] of [['car', [600, 'walk', 900, 3000]], ['other', [600, 'walk', 'other', 3000]]] as const) {
+      const input = expandDay(sc);
+      const { items } = buildTimeline({ ...input, answers: { ...input.answers, drove: [{ rule: 'SEG-03', ...ask.key, position: ask.key.position!, drove }] } });
+      expect(km(items), drove).toEqual(want);
+      expect(items.flatMap((i) => i.reviews.map((r) => r.rule)), drove).toEqual(drove === 'car' ? ['DIST-06'] : []);
+    }
+  });
+
+  it('an order event in the gap adds no miles', () => {
+    const items = run({ ...beside, orders: [{ pickup: 5, delivery: 64 }] });
+    expect(trips(items).filter((t) => t.mode === 'drive').reduce((sum, t) => sum + t.distance!.value, 0)).toBeCloseTo(1500, 0);
+  });
+});
+
+describe('SEG-13 d: lost movement after a Google drive already ended at the camera\'s place (issue #338)', () => {
+  it('makes no extra drive', () => {
+    const items = run({ car: silent(2800), google: [{ drive: [32, 38], from: [0, 0], to: [1000, 0], meters: 1050, points: false }, { visit: [50, 57], at: [3100, 0] }],
+      points: [[32, 0, 0], [35, 500, 0], [38, 1000, 0], [50, 2800, 0]] });
+    expect(trips(items).map((t) => t.mode)).toEqual(['drive', 'other']);
+    expect(trips(items)[0]!.distance!.value).toBeCloseTo(3150, -1);
+  });
+});
+
+describe('EVT-02: an order event in a drive over a walk (issue #461)', () => {
+  const total = (items: readonly Item[]) => Math.round(trips(items).reduce((sum, t) => sum + (t.distance?.value ?? 0), 0));
+
+  it('a drive made for the move is not sent through the walk', () => {
+    const items = run({ car: silent(2000), orders: [{ pickup: 10, delivery: 45 }],
+      google: [{ walk: [35, 45], from: [0, 0], to: [3000, 0] }, { walk: [45, 60], from: [3000, 0], to: [0, 0] }] });
+    expect(total(items)).toBe(2000);
+    const stop = items.find((i): i is Stop => i.kind === 'stop' && i.events.some((e) => e.kind === 'delivery'))!;
+    expect(stop.start).toBe(at(45));
+    expect(haversineMeters(stop.position.value, plane(3000, 0))).toBeLessThan(5); // where the driver was
+  });
+
+  it('a store placed by hand takes the car with it', () => {
+    const items = run({ car: silent(2000), orders: [{ pickup: 45, delivery: 80, store: 'Cafe' }], venues: [{ store: 'Cafe', at: [2500, 0] }],
+      google: [{ walk: [35, 45], from: [0, 0], to: [3000, 0] }, { walk: [45, 60], from: [3000, 0], to: [0, 0] }] });
+    expect(km(items)).toEqual([2500, 500]);
+  });
+
+  it('nor is a walk made a drive', () => {
+    const items = run({ car: silent(1500), orders: [{ pickup: 10, delivery: 60 }],
+      google: [{ drive: [40, 50], from: [0, 0], to: [600, 0], meters: 600 }, { walk: [55, 66], from: [600, 0], to: [2600, 0] }] });
+    expect(total(items)).toBe(1500);
+  });
+});
