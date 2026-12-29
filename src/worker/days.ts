@@ -9,6 +9,7 @@ import { CATEGORIES, type Category } from '../core/golden';
 import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
 import { distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
+import { wayPoints } from '../core/roadMap';
 import { pointsIn } from '../core/track';
 import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
@@ -166,6 +167,10 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
   const times = result.facts.track; // DIST-07 h, DIST-11: the map draws the track the trip was measured through
   result.items.forEach((it, seq) => {
     if (it.kind !== 'trip') return;
+    // DIST-07 h, DIST-12: a drive with the road map's distance is drawn along the way it was measured (for SEG-18 the one of the two ways that counts).
+    // Not one whose other distance the user accepted or kept: that one was not measured there.
+    const way = it.distance?.source === 'map' ? it.distance.map?.way : undefined;
+    if (way) { out.set(seq, [{ source: 'map', points: wayPoints(way).map((p): [number, number] => [round5(p.lat), round5(p.lng)]) }]); return; }
     const pieces: TrackPiece[] = [];
     const fixesOf = (part: Extract<Item & { kind: 'trip' }, { kind: 'trip' }>['parts'][number]): readonly LatLng[] =>
       part.source === 'dashcam' ? (result.dashcam.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []) : [];

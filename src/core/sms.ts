@@ -5,6 +5,7 @@ import { anchorFlags, answerMatches, chainsOf, type CategoryAnswer, type Chain, 
 import { measureInto, type DistCtx } from './distance';
 import type { Order } from './doordash';
 import { distanceText, type LatLng } from './geo';
+import { splitWay } from './roadMap';
 import { interpolate } from './segment-events';
 import { splitTrip } from './segment-google';
 import { plainMeters, type DriveAnswer, type Evidence, type Item, type KnownPlace, type Stop, type Trip, type WTrip } from './segment';
@@ -356,11 +357,11 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
     const plain = parts.map((part) => plainMeters(part.distance!)), sum = plain[0]! + plain[1]!;
     if (parts.some(asksPlain) || Math.abs(sum - plainMeters(here.distance)) > 1) continue;
     // DIST-12: the parts share the map distance in proportion to their distances without it; the map's own question goes to both.
-    const { map, value } = here.distance;
+    const { map, value } = here.distance, ways = map?.way && splitWay(map.way, sum > 0 ? plain[0]! / sum : (T - here.start) / (here.end - here.start)); // DIST-07 h: each part draws its share of the way
     parts.forEach((part, x) => {
       const d = part.distance!, own = plain[x]!, share = sum > 0 ? own / sum : (part.end - part.start) / (here.end - here.start);
       if (here.distance!.source === 'map') {
-        part.distance = { ...d, value: value * share, source: 'map', map: { release: map!.release, meters: own, source: d.map?.source ?? d.source },
+        part.distance = { ...d, value: value * share, source: 'map', map: { release: map!.release, meters: own, source: d.map?.source ?? d.source, ...(ways ? { way: ways[x]! } : {}) },
           evidence: [ev('DIST-12', `this drive's share of the way on the road map (Overture Maps ${map!.release}) before the offer split it, ${distanceText(value)}; without the map ${distanceText(own)} (${d.evidence[0]!.rule})`), ...d.evidence.filter((e) => e.rule !== 'DIST-12')] };
       }
       part.reviews = here.reviews.map((r) => ({ ...r }));

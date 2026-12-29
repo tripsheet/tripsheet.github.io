@@ -26,7 +26,7 @@ function build(detail: WorkDayDetail, first: number, selected: number | null, ro
       });
       return;
     }
-    // D-19: solid is dashcam; Timeline points and straight lines are dashed. DIST-09 (issue #266): an accepted road distance draws
+    // D-19: solid is dashcam; Timeline points, straight lines and ways on the road map (DIST-12) are dashed. DIST-09 (issue #266): an accepted road distance draws
     // its matched route in green in place of the dashed pieces; its dashcam pieces stay solid.
     const road = detail.roadRoutes[seq];
     for (const r of road ?? []) lines.push({ type: 'Feature', properties: { id, selected: isSel, dashed: false, route: true }, geometry: { type: 'LineString', coordinates: r.map(([lat, lng]) => [lng, lat]) } });

@@ -291,7 +291,38 @@ export function simplify(line: readonly LatLng[], tolerance: number): LatLng[] {
   return line.filter((_, i) => keep[i] === 1);
 }
 
-export interface RoadRoute { meters: number; /** Timeline points the route had to be led past. */ via: number; /** Points farther than the radius that no road could reach. */ ignored: number; /** The way driven, simplified to 20 m. */ line: LatLng[] }
+/** A line in whole 1e-5 degrees: the first point, then the difference to each next one. Thousands of ways are held at once, and points as objects cost a phone several times the memory. */
+export type PackedLine = readonly number[];
+const E5 = 1e5;
+export function packLine(line: readonly LatLng[]): number[] {
+  let lat = 0, lng = 0;
+  return line.flatMap((p) => {
+    const y = Math.round(p.lat * E5), x = Math.round(p.lng * E5), step = [y - lat, x - lng];
+    lat = y; lng = x;
+    return step;
+  });
+}
+export function unpackLine(line: PackedLine): LatLng[] {
+  const out: LatLng[] = [];
+  let lat = 0, lng = 0;
+  for (let i = 0; i + 1 < line.length; i += 2) { lat += line[i]!; lng += line[i + 1]!; out.push({ lat: lat / E5, lng: lng / E5 }); }
+  return out;
+}
+
+/** DIST-07 h: the way a drive was measured along, for the day map: the two places it was measured between and the line on the roads between them. */
+export interface DrawnWay { from: LatLng; to: LatLng; line: PackedLine }
+export const wayPoints = (w: DrawnWay): LatLng[] => [w.from, ...unpackLine(w.line), w.to];
+/** The way cut where `share` (0 to 1) of its length is driven. */
+export function splitWay(w: DrawnWay, share: number): [DrawnWay, DrawnWay] {
+  const pts = wayPoints(w), steps = pts.slice(1).map((p, i) => flat(pts[i]!.lat, pts[i]!.lng, p.lat, p.lng));
+  let left = share * steps.reduce((a, b) => a + b, 0), i = 0;
+  while (i < steps.length - 1 && steps[i]! < left) left -= steps[i++]!;
+  const a = pts[i]!, b = pts[i + 1]!, f = steps[i]! > 0 ? Math.min(1, left / steps[i]!) : 0;
+  const cut = { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+  return [{ from: w.from, to: cut, line: packLine(pts.slice(1, i + 1)) }, { from: cut, to: w.to, line: packLine(pts.slice(i + 1, -1)) }];
+}
+
+export interface RoadRoute { meters: number; /** Timeline points the route had to be led past. */ via: number; /** Points farther than the radius that no road could reach. */ ignored: number; /** The way driven, simplified to 20 m, as `packLine` keeps it. */ line: PackedLine }
 
 /** Routes on one map; keeps its work arrays between drives. */
 export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: readonly LatLng[]) => RoadRoute | null {
@@ -459,7 +490,7 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
       else { via = through; found = next; }
     }
     const meters = found.pieces.reduce((sum, p) => sum + Math.abs(p.b - p.a) * m.meters[p.edge]!, 0);
-    return { meters, via: via.length, ignored: out.size, line: simplify(found.pieces.flatMap((p) => pieceLine(m, p)), LINE_M) };
+    return { meters, via: via.length, ignored: out.size, line: packLine(simplify(found.pieces.flatMap((p) => pieceLine(m, p)), LINE_M)) };
   };
 }
 

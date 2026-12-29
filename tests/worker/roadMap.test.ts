@@ -73,6 +73,16 @@ describe('DIST-12: the stored map in a run', () => {
     expect(results()).toBe(before);
   });
 
+  it('DIST-07 h: the drive\'s track is the way on the map, and the item does not hold it again', async () => {
+    putRoadMap(vault, map);
+    await run();
+    const items = readItems(work), i = items.findIndex((x) => x.kind === 'trip' && x.mode === 'drive');
+    const detail = readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: items.length - 1 })!;
+    expect(detail.tracks[i]!.map((p) => p.source)).toEqual(['map']);
+    expect(detail.tracks[i]![0]!.points).toContainEqual([10.025, 20.001]); // the road's bend
+    expect(Object.keys(drive()!.map!).sort()).toEqual(['meters', 'release', 'source']);
+  });
+
   it('kept routes give the same working DB, and the map is not even unpacked', async () => {
     putRoadMap(vault, map);
     await run();
