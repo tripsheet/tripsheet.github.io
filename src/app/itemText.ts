@@ -58,15 +58,20 @@ export function changedValue(value: unknown, field: 'category' | 'answer', pick:
 export const undoRequest = (a: StoredAnswer): [{ kind: StoredAnswer['kind']; value: unknown }[], { kind: StoredAnswer['kind']; key: string }[]] =>
   (a.undo ? [a.undo.put, a.undo.remove] : [[], [{ kind: a.kind, key: a.key }]]);
 
-// ---- DIST-04 (D-110, design 0073): one answer for the drives that ask only because of too few recorded points. ----
+// ---- DIST-04 (D-110, D-114; designs 0073, 0079): one answer for the drives whose distance questions a road check is not needed for. ----
+/** The offers behind the button, each drive once: a drive with two distance questions has two items. */
+export const lowOffers = (items: readonly Pick<QueueItem, 'low' | 'answered'>[]): Offer[] =>
+  [...new Map(items.flatMap((i) => (i.answered === null ? i.low : [])).map((o) => { const v = o.value as { start: number; end: number }; return [`${v.start}/${v.end}`, o] as const; })).values()];
 /** "12 drives (34.5 mi)": the count and the sum of the distances, of the items or of the saved answers. */
 export const drivesText = (values: readonly { meters?: number }[]): string =>
   `${values.length} ${values.length === 1 ? 'drive' : 'drives'} (${distanceText(values.reduce((sum, v) => sum + (v.meters ?? 0), 0))})`;
 /** The button, and its question before anything is saved. */
 export const keepLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance for ${values.length === 1 ? drivesText(values).replace('1 drive', 'this drive') : `these ${drivesText(values)}`}`;
-export const keepLowQuestion = (values: readonly { meters?: number }[]): string =>
-  `${drivesText(values)}: the app asks about the distance only because the route has too few recorded points. Where the dashcam could check such distances, they were too short, almost never too long, so keeping them may give some miles away. `
-  + 'A drive whose other questions are open stays out of the IRS log until you answer them. You can undo this, and you can still check a drive by road afterwards.';
+export const keepLowQuestion = (values: readonly { meters?: number; closes?: unknown }[]): string => (values.some((v) => v.closes !== undefined)
+  // `closes`: the distance is the road map's (DIST-12). Measured in design 0079, 5: 18 of 186 drives that ask were over by more than 20%.
+  ? `${drivesText(values)}. These distances are estimates. Those from the road map are the fastest way near your recorded points. A single one can be too long: about 1 in 10 by more than 20%. `
+  : `${drivesText(values)}: the app asks about the distance only because the route has too few recorded points. Where the dashcam could check such distances, they were too short, almost never too long, so keeping them may give some miles away. `)
+  + 'A drive whose other questions are open stays out of the IRS log until you answer them. You can undo this, and you can still check a drive by road.';
 /** Its one line under "Your answers". */
 export const keptLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance, without a road check: ${drivesText(values)}`;
 /** Whether a saved answer belongs in that line; one that is not used now has a row and an Undo of its own. */

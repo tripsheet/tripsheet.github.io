@@ -1,6 +1,9 @@
 // DIST-12, STO-03, STO-07, STO-16 (design 0079, PR 3): the stored road map in every run, its kept routes, its removal, backup and restore. Invented roads.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { mapReleaseOf, RoadMapCredit } from '../../src/app/OsmCredit';
 import { RoadMapBuilder, type MapDrive } from '../../src/core/roadMap';
 import { packRoadMap } from '../../src/core/roadMapPack';
 import type { Trip } from '../../src/core/segment';
@@ -12,10 +15,12 @@ import { readZip, writeZip } from '../../src/storage/zip';
 import { Batcher } from '../../src/worker/batch';
 import { runCleanup, checkCleanup } from '../../src/worker/cleanup';
 import { createComputer, type Computed } from '../../src/worker/compute';
-import { readItems } from '../../src/worker/days';
+import { computedAt, readItems, readWorkDay } from '../../src/worker/days';
 import { removeHistory } from '../../src/worker/history';
 import { fullTrial, mapDrives } from '../../src/worker/mapTrial';
+import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { readStatus, recompute, recomputeAfterImport, setComputer } from '../../src/worker/recompute';
+import { readReport } from '../../src/worker/report';
 import { clearServiceCache } from '../../src/worker/road';
 import { importFile } from '../../src/worker/transfer';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
@@ -108,6 +113,54 @@ describe('DIST-12: the stored map in a run', () => {
     expect(results()).toBe(plain);
     expect(Object.keys(kept()).length).toBeGreaterThan(0);
     expect(readStatus(vault, work).pending).toBe(false);
+  });
+});
+
+describe('DIST-04, DIST-12: "Keep the app\'s distance" on a map distance, and the credit (design 0079, 5)', () => {
+  const asked = () => readQueue(vault, work).items.filter((i) => i.rule === 'DIST-04');
+  const send = (value: unknown) => applyAnswer(vault, work, 2000, () => 'x', { computedAt: computedAt(work), put: [{ kind: 'kept', value }], remove: [] });
+  beforeEach(async () => {
+    // Google gave the first drive no distance and no points: DIST-04 asks.
+    const f = JSON.parse(day) as { semanticSegments: { activity?: { distanceMeters?: number }; timelinePath?: unknown }[] };
+    f.semanticSegments = f.semanticSegments.filter((s) => s.timelinePath === undefined);
+    delete f.semanticSegments.find((s) => s.activity)!.activity!.distanceMeters;
+    const bytes = enc(JSON.stringify(f));
+    vault.exec('DELETE FROM raw_source');
+    addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: await digestHex(bytes), importedAt: 1, bytes });
+    putRoadMap(vault, map);
+    await run();
+  });
+  it('one answer closes the question, the drive\'s row shows it, and without the map it comes back', async () => {
+    const [q] = asked(), value = q!.low[0]!.value as { meters: number; closes: string[] };
+    expect(value.closes).toEqual(['DIST-04']);
+    expect(value.meters).toBe((readItems(work)[q!.seq!] as Trip).distance!.value);
+    await send(value);
+    expect(asked()[0]).toMatchObject({ answered: { kind: 'kept', pending: true } });
+    await run();
+    expect(asked()).toEqual([]);
+    const detail = readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: readItems(work).length - 1 })!;
+    expect(detail.undoRows[q!.seq!]).toMatchObject([{ kind: 'kept', value: { closes: ['DIST-04'] } }]);
+    expect(readQueue(vault, work).answers.find((a) => a.kind === 'kept')).not.toHaveProperty('unused');
+    removeRoadMap(vault);
+    await run();
+    expect(asked()[0]!.question).toContain('does not measure this drive now');
+    expect(readQueue(vault, work).answers.find((a) => a.kind === 'kept')).toMatchObject({ unused: true });
+  });
+  it('an answer naming other questions than the open ones, or none, is refused (critical failure path)', async () => {
+    const { closes: _closes, ...plain } = asked()[0]!.low[0]!.value as { closes: string[] };
+    await expect(send({ ...plain, closes: ['DIST-04', 'DIST-08'] })).rejects.toThrow(/changed/);
+    await expect(send(plain)).rejects.toThrow(/changed/);
+  });
+  it('the credit names the release where a drive has a map distance, and nowhere else', async () => {
+    const releases = () => [readReport(vault, work).years.map((y) => y.mapRelease), mapReleaseOf(readItems(work))];
+    expect(releases()).toEqual([['2026-01-01.0'], '2026-01-01.0']);
+    const text = renderToStaticMarkup(createElement(RoadMapCredit, { release: '2026-01-01.0' }));
+    expect(text).toContain('Overture Maps Foundation, release 2026-01-01.0');
+    expect(text).not.toContain('noprint');
+    removeRoadMap(vault);
+    await run();
+    expect(releases()).toEqual([[null], null]);
+    expect(renderToStaticMarkup(createElement(RoadMapCredit, { release: null }))).toBe('');
   });
 });
 

@@ -8,6 +8,7 @@ import type { ServiceFailure } from '../services/client';
 import type { LogPage, ReportIndex } from '../worker/protocol';
 import { downloadText, getLog, getReport, watchStorage, type StorageState } from '../worker/client';
 import { cellPaths, lookupPlaces } from './placeNames';
+import { RoadMapCredit } from './OsmCredit';
 import { useShowsSubject } from './subject';
 import { useApplyGate } from './useApplyGate';
 import { historyNotice, localYear, mi, monthDay, noticesOf, percent, plural, usd } from './reportText';
@@ -111,6 +112,7 @@ export function Log({ year }: { year: number }) {
             </table>
           )}
           {looked ? <p className="note">Place names © <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">OpenStreetMap contributors</a></p> : null}
+          <RoadMapCredit release={y.mapRelease} />
           <section>
             <h2>Totals {year}</h2>
             <ul className="lines">

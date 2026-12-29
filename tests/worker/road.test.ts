@@ -193,8 +193,8 @@ describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () 
   it('puts the drive in the IRS log with the miles it had, low confidence and the reason; Undo takes it out again', async () => {
     const before = meters(), q = item()!;
     expect(logged()).toEqual([]);
-    expect(q).toMatchObject({ offers: [], approve: null, answered: null, low: { kind: 'kept', value: { rule: 'DIST-04', meters: before[(seq - 1) / 2] } } });
-    await send([{ kind: 'kept', value: q.low!.value }]);
+    expect(q).toMatchObject({ offers: [], approve: null, answered: null, low: [{ kind: 'kept', value: { rule: 'DIST-04', meters: before[(seq - 1) / 2] } }] });
+    await send([{ kind: 'kept', value: q.low[0]!.value }]);
     expect(item()).toMatchObject({ answered: { kind: 'kept', pending: true } }); // STO-16 (e)
     await recompute(vault, work, 3000);
     expect(item()).toBeUndefined();
@@ -215,7 +215,7 @@ describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () 
   });
 
   it('a road distance accepted later wins, and its Undo brings the kept distance back; meanwhile the kept answer is listed as not used', async () => {
-    const low = item()!.low!, kept = before();
+    const low = item()!.low[0]!, kept = before();
     await send([{ kind: 'kept', value: low.value }]);
     await recompute(vault, work, 3000);
     const answer = () => readQueue(vault, work).answers.find((a) => a.kind === 'kept');
@@ -233,7 +233,7 @@ describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () 
   });
 
   it('a kept distance that changed reopens the question, and its answer is listed as not used, with an Undo of its own', async () => {
-    const value = item()!.low!.value as { rule: 'DIST-04'; start: number; end: number; meters: number };
+    const value = item()!.low[0]!.value as { rule: 'DIST-04'; start: number; end: number; meters: number };
     putAnswer(vault, 'kept', { ...value, meters: value.meters + 500 });
     await recompute(vault, work, 3000);
     expect(item()!.question).toContain('but this drive changed since');
@@ -242,7 +242,7 @@ describe('DIST-04 "Keep the app\'s distance" for many drives (design 0073)', () 
   });
 
   it('a distance that is not the one of now, or not asked about, is refused; a new answer replaces the old one over the drive (critical failure path)', async () => {
-    const value = item()!.low!.value as { start: number; end: number; meters: number };
+    const value = item()!.low[0]!.value as { start: number; end: number; meters: number };
     await expect(send([{ kind: 'kept', value: { ...value, meters: value.meters + 500 } }])).rejects.toThrow(/changed/);
     await expect(send([{ kind: 'kept', value: { ...value, end: value.end + 1 } }])).rejects.toThrow(/changed/);
     expect(readAnswers(vault, ['kept'])).toEqual([]);
