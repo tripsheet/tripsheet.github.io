@@ -217,7 +217,7 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
 3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
    as a batched run does, then as an import does, and throws the result away.
 4. The one button and the credits.
-5. The day map draws the way, dashed (DIST-07 h).
+5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose.
 6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
 
 **Before number 6 merges: a full test run on Kirill's phone, with his own data, passes.** If it runs out of memory, back to this note.
