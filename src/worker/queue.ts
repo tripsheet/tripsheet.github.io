@@ -394,7 +394,13 @@ export function buildQueue(input: QueueInput): QueueIndex {
       if (seen.has(once)) {
         // The one answer for many drives covers the other part too, so its question does not come back after it.
         const other = r.mapOnly ? lowOffer(carrier) : null;
-        if (other !== null) queue.find((q) => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end)?.low.push(other);
+        const shown = other === null ? undefined : queue.find((q) => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end);
+        if (other === null || shown === undefined) return;
+        const saved = waiting.get(`kept/${answerKey('kept', other.value as KeptAnswer)}`);
+        if (saved !== undefined && shown.low.length === 0) shown.answered ??= { ...saved, day: day?.key ?? null };
+        // Until the next run, Undo on the one item takes back the answers of both parts.
+        else if (saved !== undefined && shown.answered?.kind === 'kept') shown.answered.undo = { put: [], remove: [shown.answered, saved].map((a) => ({ kind: a.kind, key: a.key })) };
+        shown.low.push(other);
         return;
       }
       seen.add(once); }

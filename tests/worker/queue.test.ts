@@ -1,3 +1,4 @@
+import { undoRequest } from '../../src/app/itemText';
 import type { RoadPlan } from '../../src/core/road';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -198,6 +199,9 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(asked[0]!.low.map((o) => o.value)).toEqual([8, 9].map((h) => ({ rule: 'DIST-04', start: at(5, h), end: at(5, h + 1), meters: 1000, closes: ['DIST-08'] })));
     await save(vault, work, 6000, () => 'x', { computedAt: 5000, put: asked[0]!.low.map((o) => ({ kind: o.kind, value: o.value })), remove: [] });
     expect(readAnswers(vault, ['kept'])).toHaveLength(2);
+    const [put, remove] = undoRequest(readQueue(vault, work).items.find((i) => i.rule === 'DIST-08')!.answered!);
+    await save(vault, work, 7000, () => 'x', { computedAt: 5000, put, remove });
+    expect(readAnswers(vault, ['kept']), 'Undo of the one item takes back both').toEqual([]);
   });
 
   it('DIST-09, STO-16 (design 0072): a waiting road answer shows on every distance item of its drive, and on the row of one with only SEG-03', () => {
