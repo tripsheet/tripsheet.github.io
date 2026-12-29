@@ -21,9 +21,10 @@ Five leftovers of merged PRs, known only from invented data. In each, an answer 
   drive is about a part. Once the split is gone it asks as any answer that no longer fits.
 - **Point 10 (LOC-08).** Undo of a waiting "None of these" leaves the waiting "No" on stops of another vehicle.
 - **Point 16 (DIST-09, SEG-05).** A road distance accepted before "Yes" kept the absorbed meters, and one accepted after it lacked them once the "Yes"
-  was undone. The answer now stores the carry it was accepted with (`carry`), and the accepted distance changes by what the carry has changed since.
-  The carry is compared as it is without the road map and without a road distance on the drive before: the first never changes an accepted distance
-  (design 0079), the second has its own correction (issue #507). It therefore also holds when another "Yes" on the way takes the carry over. An answer
+  was undone. The answer now stores the carry it was accepted with (`carry`). Whether the meters moved since is told by comparing the carry as it is
+  without the road map and without a road distance on the drive before: the map alone never changes an accepted distance (design 0079), and that road
+  distance has its own correction (issue #507). If they moved, the accepted distance changes by the real carry now less the stored one, so meters the
+  drive before holds by the map are not added again. It also holds when another "Yes" on the way takes the carry over. An answer
   saved before this has no `carry` and stays as it was: Kirill has only test answers so far, so nothing is converted.
 
 ## Not changed

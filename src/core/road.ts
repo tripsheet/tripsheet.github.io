@@ -413,7 +413,9 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       const before = a.counted === undefined && t.roadCounted === undefined ? 0 : (a.counted ?? 0) - (countedOf(t) ?? 0);
       // Issue #487: what the carry would be with neither of those, then and now. It changes when a "Yes" (SEG-18) or another answer moves the absorbed meters to another drive, or back.
       const moved = a.carry === undefined ? 0 : t.carryInMeters + (countedOf(t) ?? 0) - a.carry - (a.counted ?? 0);
-      const shift = a.keep || Math.abs(before + moved) < 1 ? 0 : before + moved;
+      // It only tells that they moved: the change is that of the real carry, which leaves out what the drive before holds by the road map.
+      const change = Math.abs(moved) < 1 ? before : t.carryInMeters - a.carry!;
+      const shift = a.keep || Math.abs(change) < 1 ? 0 : change;
       const ends = endsOf(t, items[hit - 1] as Stop, items[hit + 1] as Stop);
       const value = shift === 0 ? a.meters : Math.min(MAX_ROAD_METERS, Math.max(a.meters + shift, haversineMeters(ends.from, ends.to)));
       const matched = ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`);
