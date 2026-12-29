@@ -504,7 +504,7 @@ const cutOff = (s: Silence, a: TimeRange): boolean =>
 interface DashRange { start: number; end: number; period: number; first: number; last: number }
 
 /** SRC-06 (issue #449): a range without its silences (SEG-13: over 60 s with no fix, outside every run) in which another recording has fixes. */
-function cutSilences(k: DashRange, fx: readonly TimedPoint[], runs: readonly Run[], records: (s: number, e: number) => boolean): DashRange[] {
+function cutSilences(k: DashRange, fx: readonly TimedPoint[], runs: readonly Run[], records: (s: number, e: number) => boolean, cuts: TimeRange[]): DashRange[] {
   const out: DashRange[] = [];
   let first = k.first;
   const close = (last: number) => { if (fx[last]!.time > fx[first]!.time) out.push({ start: fx[first]!.time, end: fx[last]!.time, period: k.period, first, last }); };
@@ -512,6 +512,7 @@ function cutSilences(k: DashRange, fx: readonly TimedPoint[], runs: readonly Run
     const s = fx[i]!.time, e = fx[i + 1]!.time;
     if (e - s <= GAP_MS || !records(s, e) || runs.some((r) => r.period === k.period && i >= r.first && i < r.last)) continue;
     close(i);
+    cuts.push({ start: s, end: e });
     first = i + 1;
   }
   close(k.last);
@@ -519,7 +520,7 @@ function cutSilences(k: DashRange, fx: readonly TimedPoint[], runs: readonly Run
 }
 
 /** SEG-12, Q2 (D-37): usable periods from first to last fix, cut where two files are more than 60 s apart. */
-function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ranges: DashRange[]; overlaps: TimeRange[] } {
+function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ranges: DashRange[]; overlaps: TimeRange[]; still: TimeRange[] } {
   const out: DashRange[] = [];
   periods.forEach((p, pi) => {
     if (p.status === 'review' || p.fixes.length === 0) return;
@@ -539,6 +540,7 @@ function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ra
   // overlap is reviewed. In a silence of it (no fix, and no run across it) the later one's fixes are used.
   const time = (f: TimedPoint): number => f.time;
   let kept: DashRange[] = [];
+  const cuts: TimeRange[] = [];
   const overlaps: TimeRange[] = [];
   for (const r of out) {
     if (kept.length === 0 || r.start >= kept[kept.length - 1]!.end) { kept.push(r); continue; }
@@ -548,7 +550,7 @@ function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ra
       const i = Math.max(r.first, lowerBoundBy(fx, s, time)), j = Math.min(r.last, lowerBoundBy(fx, e, time) - 1);
       return j > i && fx[j]!.time > fx[i]!.time;
     };
-    kept = kept.flatMap((k) => (k.end <= r.start ? [k] : cutSilences(k, periods[k.period]!.fixes, runs, records)));
+    kept = kept.flatMap((k) => (k.end <= r.start ? [k] : cutSilences(k, periods[k.period]!.fixes, runs, records, cuts)));
     let over: TimeRange | null = null; // touching pieces make one statement
     for (const k of kept) {
       const start = Math.max(k.start, r.start), end = Math.min(k.end, r.end);
@@ -566,7 +568,12 @@ function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ra
     }
     kept = [...kept, ...pieces].sort((a, b) => a.start - b.start);
   }
-  return { ranges: kept, overlaps };
+  // SEG-13 a: what neither recorded of such a silence, where the fixes on both sides show that the car did not move.
+  const still = kept.slice(1).flatMap((b, i): TimeRange[] => {
+    const a = kept[i]!;
+    return cuts.some((c) => c.start <= a.end && c.end >= b.start) && haversineMeters(periods[a.period]!.fixes[a.last]!, periods[b.period]!.fixes[b.first]!) <= MOVED_METERS ? [{ start: a.end, end: b.start }] : [];
+  });
+  return { ranges: kept, overlaps, still };
 }
 
 /** An answer about a drive in words, as the items quote it. */
@@ -830,7 +837,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const eventTimes = events.map((e) => e.time);
   const ctx: GoogleCtx = { timeZone, facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops, drove: answers.drove ?? [], ...(input.map ? { map: input.map } : {}) };
   const runs = findRuns(periods, facts.visits, eventTimes);
-  const { ranges, overlaps } = dashRanges(periods, runs);
+  const { ranges, overlaps, still } = dashRanges(periods, runs);
   const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));
   const silences: Silence[] = [];
 
@@ -987,8 +994,11 @@ export function buildTimeline(input: BuildInput): Timeline {
   const taxis = driveActs.filter(({ a }) => { const d = answerFor(a); return d !== undefined && d.answer !== 'own_car'; });
   const besideTaxi = new Set(driveActs.filter(({ a }) => !answerFor(a)
     && taxis.some(({ a: t }) => rangesOut.some((r) => hasSay(Math.min(a.end, t.end, r.end) - Math.max(a.start, t.start, r.start), a, t, r)))).map(({ idx }) => idx));
+  // SEG-12 b (issue #449): a Google drive in such a time asks, except one that continues into a run beside it (SEG-13 b).
+  const inStill = new Set(driveActs.filter(({ a }) => still.some((s) => overlapMs(a, s) > 0 && !runs.some((r) => (r.end === s.start || r.start === s.end) && overlapMs(a, r) > 0))).map(({ idx }) => idx));
+  for (const idx of inStill) awaiting.add(idx);
   const waitsOutside = new Set<TimeRange>([...besideTaxi].map((i) => facts.activities[i]!));
-  const why = (idx: number): string => (besideTaxi.has(idx) ? whyBeside(facts.activities[idx]!) : skipped.has(idx) ? WHY_STANDING : WHY_EDGE);
+  const why = (idx: number): string => (besideTaxi.has(idx) ? whyBeside(facts.activities[idx]!) : skipped.has(idx) ? WHY_STANDING : inStill.has(idx) ? WHY_SILENCE : WHY_EDGE);
   for (const r of rangesOut) {
     const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives, besideTaxi, why }, ctx);
     for (const it of items) {

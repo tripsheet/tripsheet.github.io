@@ -478,6 +478,13 @@ describe('rule details', () => {
     expect(tl.silences).toHaveLength(1);
   });
 
+  it('SEG-12 b: a few fixes in a pause where the car did not move never let Google drives there count unasked (issue #449)', () => {
+    const google: DayScenario['google'] = [{ visit: [0, 17], at: [0, 0] }, { drive: [17, 24], from: [0, 0], to: [4000, 0] }, { visit: [24, 28], at: [4000, 0] }, { drive: [28, 36], from: [4000, 0], to: [0, 0] }, { visit: [36, 70], at: [0, 0] }];
+    const tl = build({ car: [{ stand: 15 }, { off: 45 }, { stand: 10 }], more: [{ carStart: 45, car: [{ stand: 0.1 }] }], google });
+    expect(trips(tl.items).map((t) => [t.awaiting, t.reviews.map((r) => r.rule)])).toEqual([['SEG-12', ['SEG-12']], ['SEG-12', ['SEG-12']]]);
+    expect(trips(tl.items)[0]!.reviews[0]!.question).toContain('the camera was off');
+  });
+
   it('SEG-11, SEG-12: a short pause inside a recorded drive stays part of that drive (issue #449)', () => {
     const car: DayScenario['car'] = [{ stand: 5 }, { drive: 5, east: 4000 }, { off: 1.5, east: 1000 }, { drive: 5, east: 4000 }, { stand: 5 }];
     const alone = build({ car }), both = build({ car, more: [{ carStart: 10.25, carAt: [4200, 0], car: [{ drive: 1, east: 600 }] }] });

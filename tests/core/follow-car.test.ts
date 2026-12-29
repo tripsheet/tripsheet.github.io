@@ -5,7 +5,7 @@ import { applyRoadAnswers, roadAnswer, roadPlan } from '../../src/core/road';
 import { buildTimeline, checkTimeline, type Item, type Review, type Stop, type Trip } from '../../src/core/segment';
 import type { PipelineResult } from '../../src/core/pipeline';
 import { buildTracks } from '../../src/worker/days';
-import { expandDay, type DayScenario } from '../helpers/dayScenario';
+import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 
 type Google = NonNullable<DayScenario['google']>[number];
 const visit = (s: number, e: number, x: number): Google => ({ visit: [s, e], at: [x, 0] });
@@ -158,6 +158,18 @@ describe('SEG-18: follow the car', () => {
     expect(asks(build(after)).map((x) => x.question)).toEqual([expect.stringMatching(/^Your drive that ended at 12:3\d left the car 1\.18 mi from where the camera next saw it at 13:10, and /)]);
   });
 
+  it('three files: the question names the right times and lands on the walk after the camera last saw the car (issue #463)', () => {
+    const third: DayScenario = { ...files, car: [...files.car!, { off: 10, file: true }, { stand: 10 }] };
+    expect(seen(build(third)).map((r) => r.question)).toEqual([expect.stringMatching(/^The camera last saw your car at 12:30, and it next saw it at 13:10, /)]);
+    // Gap 1: a walk of 2 km and back; gap 2: the car moves 3700 m.
+    const later: DayScenario = { car: [{ stand: 30 }, { off: 40, file: true }, { stand: 20 }, { off: 40, east: 3700, file: true }, { stand: 20 }],
+      google: [move('walk', 34, 46, 0, 2000), visit(46, 50, 2000), move('walk', 50, 64, 2000, 0), move('walk', 94, 106, 0, 1800), visit(106, 110, 1800), move('walk', 110, 128, 1800, 3700)] };
+    const [r, ...more] = seen(build(later));
+    expect(more).toEqual([]);
+    expect(r!.question).toMatch(/^The camera last saw your car at 13:30, and it next saw it at 14:10, /);
+    expect(r!.key.start).toBeGreaterThanOrEqual(at(90));
+  });
+
   it('no question when the car stands at one place in both files, or a drive between them explains the move (issue #463)', () => {
     const back = [visit(34, 40, 0), move('walk', 42, 52, 0, 1800), visit(54, 58, 1800), move('walk', 60, 68, 1800, 0)];
     expect(open(build({ car: [{ stand: 30 }, { off: 40, file: true }, { stand: 20 }], google: back }))).toEqual([]);
@@ -165,7 +177,7 @@ describe('SEG-18: follow the car', () => {
   });
 
   it('a stop beside the question keeps its own place', () => {
-    const at = (items: readonly Item[]): number[] => items.filter((i): i is Stop => i.kind === 'stop').map((s) => s.position.value.lng);
-    expect(at(build(detour, [answer(asks(build(detour))[0]!, 'car')]))).toEqual(at(build(detour)));
+    const lngs = (items: readonly Item[]): number[] => items.filter((i): i is Stop => i.kind === 'stop').map((s) => s.position.value.lng);
+    expect(lngs(build(detour, [answer(asks(build(detour))[0]!, 'car')]))).toEqual(lngs(build(detour)));
   });
 });

@@ -689,21 +689,21 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     return k ? `at ${k.kind === 'home' ? 'home' : k.label} ` : '';
   };
   const isCarDrive = (t: WItem | undefined): t is WTrip => t?.kind === 'trip' && t.mode === 'drive' && t.awaiting === null;
-  // The camera's stops beside a time between two files, with the time the camera last or next saw the car there.
-  const cam = new Map<number, number>();
+  // The camera's stops beside a time between two files, with the first and the last such time of each: a file may be one stop.
+  const cam = new Map<number, { first: number; last: number }>();
   dashcamTime.forEach((d, k) => {
     const next = dashcamTime[k + 1];
     for (const t of next ? [d.end, next.start] : []) {
       const i = items.findIndex((s) => s.kind === 'stop' && s.src === 'dash' && s.start <= t && s.end >= t);
-      if (i >= 0) cam.set(i, t);
+      if (i >= 0) cam.set(i, { first: cam.get(i)?.first ?? t, last: t });
     }
   });
   // Where the car was left: the stop's index, when, and whether a drive ended there or the camera saw the car.
   let left: { at: number; time: number; drive: boolean } | null = null;
-  /** Compares the car's place at `left` with its next one, the stop `at`; true when it asks. */
-  const check = (at: number, time: number, drive: boolean): boolean => {
+  /** Compares the car's place at `left` with its next one, the stop `at`. */
+  const check = (at: number, time: number, drive: boolean): void => {
     const p = left && items[left.at], q = items[at];
-    if (!left || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return false;
+    if (!left || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return;
     const from = leftAt(p), to = q.arrive ?? carAt(q);
     const meters = haversineMeters(from, to);
     let known = 0;
@@ -717,7 +717,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
       const off = haversineMeters(from, a.position.value) + haversineMeters(b.position.value, to);
       if (!on || off < on.off) on = { t, a, b, off };
     }
-    if (!on || meters - known <= SAME_PLACE_METERS) return false;
+    if (!on || meters - known <= SAME_PLACE_METERS) return;
     const { t, a, b } = on;
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
     const alone = { from: leftAt(a), to: b.arrive ?? carAt(b) };
@@ -737,13 +737,13 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     t.evidence.push(ev('SEG-18', left.drive && drive ? `the next drive starts ${far} from where the last one ended` : `the car was next ${far} from where it was left, with a time between two dashcam files there`));
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     asks.push({ t, a, b, r, way });
-    return true;
   };
   items.forEach((it, i) => {
     if (isCarDrive(it)) { check(i - 1, it.start, true); left = { at: i + 1, time: it.end, drive: true }; return; }
-    const time = cam.get(i);
-    if (time === undefined || isCarDrive(items[i + 1])) return; // beside a drive, the drive says it
-    if (check(i, time, false) || left === null) left = { at: i, time, drive: false };
+    const seen = cam.get(i);
+    if (!seen || isCarDrive(items[i - 1]) || isCarDrive(items[i + 1])) return; // beside a drive, the drive says it
+    check(i, seen.first, false);
+    left = { at: i, time: seen.last, drive: false }; // the car was seen here, so what lies before says nothing about its next move
   });
   // An answer to another SEG-03 item, open or closed, is never taken for one of these.
   const all = items.flatMap((t) => (t.kind === 'trip' ? [...t.reviews, ...(t.closed ?? [])].filter((r) => r.rule === 'SEG-03') : []));

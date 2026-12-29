@@ -116,7 +116,7 @@ Saved D-108 answers: on a single walk they apply as before; on one of several wa
 | #466 | asks about the last 100 m | one question about 1000 m | +1000 m: **settled** |
 | #467 | silent | the walk asks about 874 m, the gap drive keeps its own question | +874 m: **settled** |
 | #462 | already a reviewed drive of 900 m | the same | can be closed after a check on main |
-| #463 | silent | silent: there is no drive | stays open, P3 |
+| #463 | silent | silent: there is no drive | stays open, P3 (settled later, see 5.4) |
 
 ## 8. Test plan
 
