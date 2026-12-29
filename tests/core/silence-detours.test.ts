@@ -77,6 +77,12 @@ describe('SEG-13 d: where the car stood before the gap (issue #342)', () => {
     expect(items.flatMap((i) => i.reviews)).toHaveLength(1);
   });
 
+  it('raw points that show the way of the gap still measure it', () => {
+    const items = run({ car: silent(1500), google: [drive(600), walk(600, 1700), { visit: [50, 54], at: [1700, 0] }],
+      points: [[56, 1700, 0], [58, 600, 0], [60, 600, 3000], [64, 1500, 3000], [66, 1500, 0]] });
+    expect(km(items).at(-1)).toBe(8000);
+  });
+
   it('a taxi before the gap leaves it as it is: where the car stood is not known', () => {
     const sc: DayScenario = { car: silent(1500), google: [drive(1200), { drive: [40, 50], from: [1200, 0], to: [2350, 0], meters: 1150 }, { visit: [50, 58], at: [2350, 0] }], drives: [{ start: 40, end: 50, answer: 'taxi' }] };
     expect(km(run(sc))).toEqual([1200, 'taxi', 850]);
@@ -137,5 +143,9 @@ describe('EVT-02: an order event in a drive over a walk (issue #461)', () => {
     const points: [number, number, number][] = [[33, 0, 0], [40, 1500, 2000], [49, 3000, 4000], [56, 4500, 2000], [64, 6000, 0]];
     const items = run({ car: silent(6000), points, orders: [{ pickup: 10, delivery: 49 }], google: [{ walk: [68, 69.5], from: [6000, 0], to: [6050, 0] }] });
     expect(total(items)).toBe(10000);
+    // A walk to the door holds the only point near the customer.
+    const door = run({ car: silent(6000), points: [[33, 0, 0], [50, 3000, 4000], [64, 6000, 0]], orders: [{ pickup: 10, delivery: 50 }],
+      google: [{ walk: [49, 51], from: [3000, 4000], to: [3040, 4000], points: false }] });
+    expect(total(door)).toBe(10000);
   });
 });

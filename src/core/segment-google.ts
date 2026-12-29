@@ -22,11 +22,13 @@ const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
 
 /**
  * EVT-02, DIST-12 (issue #461): the times inside a drive with an unknown route and no Google drive of its own when Google shows a movement
- * of another mode, so the points recorded then are the driver's, not the car's. Not a movement without a type: the car may have made it.
+ * of another mode, so the points recorded then are the driver's, not the car's. Not a movement without a type: the car may have made it;
+ * nor one of at most 150 m: its points still show where the car is.
  */
 export const footTimes = (facts: TimelineFacts, t: Pick<WTrip, 'mode' | 'route' | 'activities' | 'start' | 'end'>): TimeRange[] =>
   t.mode !== 'drive' || t.route !== 'DIST-06' || t.activities.length > 0 ? []
-    : facts.activities.filter((a) => a.mode !== null && a.mode !== DRIVE_MODE && a.start < t.end && a.end > t.start).map((a) => ({ start: a.start, end: a.end }));
+    : facts.activities.filter((a) => a.mode !== null && a.mode !== DRIVE_MODE && a.start < t.end && a.end > t.start
+      && googleMeters(a, facts.points, a.from, a.to) > MOVED_METERS).map((a) => ({ start: a.start, end: a.end }));
 /** SEG-06 */
 const LOST_MIN_MS = 10 * MINUTE_MS;
 const LOST_MIN_METERS = 1609.344;
@@ -687,6 +689,7 @@ export function parkBeforeGap(out: readonly WItem[], cam: number): void {
   const seen = out[cam], gap = out[cam - 1], a = out[cam - 2];
   if (seen?.kind !== 'stop' || gap?.kind !== 'trip' || a?.kind !== 'stop' || a.src === 'dash' || a.carryMeters > 0) return;
   if (gap.mode !== 'drive' || gap.src === 'dash' || gap.activities.length > 0 || gap.lost || isMoveDrive(gap)) return;
+  if (gap.route === null) return; // raw points show the car's way: they measure it (SEG-03)
   const to = carAt(seen);
   let at: WStop = a, way = haversineMeters(carAt(a), to);
   for (let i = cam - 3; i > 0 && at.src !== 'dash'; i -= 2) {
