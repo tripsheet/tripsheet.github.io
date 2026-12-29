@@ -61,6 +61,8 @@ export const NO_CHANGE = ' (no drive changes)';
 export const UNDOES_SPLIT = ' (the drives count as before the split again)';
 export const DECIDES_AGAIN = ' (the app decides the drive to this stop again)';
 export const REFUELING_MAYBE = 'Refueling (a refuel between orders counts as business)';
+/** CAN-07 (h), design 0082: the drives wait because "Personal stop" would do something else now. */
+export const ENDS_WAIT = ' (the drives count again as the app works them out)';
 /** VEH-09 (D-63): the answers about an odometer interval; `explained` is one stored answer with a button for each question. */
 export const NOT_MY_MILES = 'No, someone else drove';
 export const SOMEONE_ELSE = 'Someone else drove these miles';
