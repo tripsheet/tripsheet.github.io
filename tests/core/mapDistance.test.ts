@@ -5,7 +5,7 @@ import type { DroveAnswer } from '../../src/core/drove';
 import { parseDoorDash } from '../../src/core/doordash';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
 import { NO_ANSWERS, runPipeline, type PipelineAnswers } from '../../src/core/pipeline';
-import { applyKeptDistances, applyRoadAnswers, lowDistance, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
+import { applyKeptDistances, applyRoadAnswers, keptOffer, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { createRouter, RoadMapBuilder, routesInside } from '../../src/core/roadMap';
 import { buildTimeline, checkTimeline, plainMeters, type Item, type Trip } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
@@ -81,8 +81,8 @@ describe('DIST-12: the questions', () => {
     expect(t!.distance!.confidence).toBe(0.5);
     expect(t!.reviews[0]!.question).toContain('and its route has only the 2 stops, no recorded points between them (6 route points needed). The app uses the fastest way on the road map: 2.80 mi.');
     expect(t!.reviews[0]!.question).not.toContain('instead');
-    expect(lowDistance(was!)).not.toBeNull();
-    expect(lowDistance(t!), 'D-110 is about distances without the map').toBeNull();
+    expect(keptOffer(was!), 'D-110').toEqual({ meters: was!.distance!.value });
+    expect(keptOffer(t!)).toEqual({ meters: t!.distance!.value, closes: ['DIST-04'] });
   });
   it('DIST-06: an unknown route is routed too, and its question stays', () => {
     const lost: DayScenario = { car: [{ stand: 10 }, { off: 20, east: 5000 }, { stand: 10 }] };
@@ -262,6 +262,51 @@ describe('DIST-12: saved answers', () => {
       expect(asks(now!)).toEqual(['DIST-04']);
       expect(now!.reviews[0]!.question).toContain('You kept 1.86 mi before, but the road map measures this drive now.');
     }
+  });
+});
+
+describe('DIST-12: a map distance kept without a road check (design 0079, 5)', () => {
+  const at = (route?: Route) => { const items = day(doubted, route); return { items, t: drives(items)[0]! }; };
+  const more = (items: readonly Item[], rule: string, extra: object = {}): Item[] => items.map((i) => (i.kind === 'trip' ? { ...i, reviews: [...i.reviews, { rule, question: `q ${rule}?`, key: { start: i.start, end: i.end }, ...extra }] } : i));
+  const kept = (t: Trip) => ({ rule: 'DIST-04' as const, start: t.start, end: t.end, ...keptOffer(t)! });
+  const apply = (items: readonly Item[], k: ReturnType<typeof kept>): Trip => drives(applyKeptDistances(items, [k]))[0]!;
+
+  it('one answer closes every open distance question, and leaves the miles, the confidence and the other questions', () => {
+    const items = more(more(at(times(1.5)).items, 'DIST-08'), 'CLS-06'), t = drives(items)[0]!;
+    expect(kept(t).closes).toEqual(['DIST-04', 'DIST-08']);
+    const got = apply(items, kept(t));
+    expect(asks(got)).toEqual(['CLS-06']);
+    expect(got.distance).toMatchObject({ value: t.distance!.value, source: 'map', confidence: 0.5 });
+    expect(got.distance!.evidence.at(-1)!.note).toContain('kept by you without a road check: 2.80 mi, an estimate');
+    expect(got.closed).toEqual([{ rule: 'DIST-04', key: { start: t.start, end: t.end } }]);
+  });
+  it('a question the user never saw, a newer map or no map: every question stays and one names the old distance (critical failure path)', () => {
+    const { items, t } = at(times(1.5)), k = kept(t);
+    for (const [now, rules, why] of [
+      [more(items, 'DIST-08'), ['DIST-04', 'DIST-08'], 'q DIST-08? You kept 2.80 mi before, but this question was not open then.'],
+      [at(times(1.7)).items, ['DIST-04'], 'You kept 2.80 mi before, but this drive changed since.'],
+      [at().items, ['DIST-04'], 'You kept 2.80 mi before, but that distance came from the road map, which does not measure this drive now.'],
+    ] as const) {
+      const got = apply(now, k);
+      expect(asks(got)).toEqual(rules);
+      expect(got.reviews.filter((r) => r.question.includes(why))).toHaveLength(1);
+      expect(got.closed).toBeUndefined();
+    }
+  });
+  it('the same number without the map is not the one that was kept', () => {
+    const k = kept(at(times(1)).t); // the straight line, by the map
+    expect(asks(apply(at().items, k))).toEqual(['DIST-04']);
+  });
+  it('covers no drive with an old road answer that no longer fits, or with nothing open about its distance', () => {
+    const { items } = at(times(1.5));
+    expect(keptOffer(drives(more(items, 'DIST-09', { road: { start: 0, end: 1, meters: 5 } }))[0]!)).toBeNull();
+    expect(keptOffer(drives(day(simple, times(1.5)))[0]!)).toBeNull();
+  });
+  it('each part of a split drive with the map\'s question has an answer of its own', () => {
+    const loop = parsed([visit(0, 10, 0), ...drive(10, 20, 0, 100, 3000, 1500), visit(20, 40, 100), ...drive(40, 50, 100, 3100, 3100), visit(50, 60, 3100)]);
+    const go = (answers: Partial<PipelineAnswers>) => drives(run(loop, { offer: true, route: times(1.2), answers }).items);
+    const parts = go({}).slice(0, 2);
+    expect(go({ kept: parts.map(kept) }).slice(0, 2).map(asks)).toEqual([[], []]);
   });
 });
 

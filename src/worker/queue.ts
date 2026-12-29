@@ -11,7 +11,7 @@ import { storeOf } from '../core/doordash';
 import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, keptMatches, type KeptAnswer } from '../core/pipeline';
-import { asksDistance, lowDistance } from '../core/road';
+import { asksDistance, keptOffer } from '../core/road';
 import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { distanceText } from '../core/geo';
@@ -222,12 +222,10 @@ function replacedDroves(items: readonly Item[], stored: readonly StoredRow[], pu
   });
 }
 
-/** DIST-04 (D-110, design 0073): what the one answer for many drives stores for this drive; null when its distance is doubted for any other reason. */
+/** DIST-04 (D-110, D-114): what the one answer for many drives stores for this drive; null when it is not part of it. */
 function lowOffer(it: Item | null): Offer | null {
-  const r = it === null ? null : lowDistance(it);
-  if (r === null || it?.kind !== 'trip') return null;
-  const meters = it.distance!.value;
-  return { label: keepDistance(meters), kind: 'kept', value: { rule: 'DIST-04', start: it.start, end: it.end, meters } };
+  const kept = it === null ? null : keptOffer(it);
+  return kept === null ? null : { label: keepDistance(kept.meters), kind: 'kept', value: { rule: 'DIST-04', start: it!.start, end: it!.end, ...kept } };
 }
 
 /** REV-05, REV-06: the answers of one review item, from its rule (design 0027, item table). Items whose rule defines none get none (D-52). */
@@ -274,7 +272,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     const approvable = APPROVE_RULES.has(r.rule) && !hasLostAnswer && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order';
     return { offers: [...first, ...rest], approve: approvable ? first[likely.findIndex((a) => a.category === computed)] ?? null : null };
   }
-  if (r.rule === 'DIST-04') return none; // DIST-09's road check, or `low`: one answer for many drives (design 0073)
+  if (r.rule === 'DIST-04') return none; // DIST-09's road check, or `low`: one answer for many drives (designs 0073, 0079)
   if (isDroveRule(r.rule)) return { offers: droveOffers(r), approve: null }; // design 0071: no default, so never approved in bulk (REV-06)
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
     // REV-08: "Leave as computed", on a statement "OK" (D-107 (4)), closes the item and changes nothing else.
@@ -393,7 +391,13 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}${isDroveRule(r.rule) && r.key.position ? `/${r.key.position.lat}/${r.key.position.lng}` : ''}`;
     if (ONE_PER_KEY.has(r.rule) || r.ask === 'lost' || r.mapOnly) { // EVT-08, DIST-12: both parts of a split drive carry the map's question
-      if (seen.has(once)) return; seen.add(once); }
+      if (seen.has(once)) {
+        // The one answer for many drives covers the other part too, so its question does not come back after it.
+        const other = r.mapOnly ? lowOffer(carrier) : null;
+        if (other !== null) queue.find((q) => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end)?.low.push(other);
+        return;
+      }
+      seen.add(once); }
     const covering = coveringYes(r);
     const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
     if (r.rule === 'REV-07') answers.offers = answers.offers.map((o) => keepsMark(o, input.stored));
@@ -403,7 +407,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers the road check, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && asksDistance(r) ? seq : null;
-    const low = r.rule === 'DIST-04' ? lowOffer(carrier) : null;
+    const low = asksDistance(r) ? lowOffer(carrier) : null;
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
     const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
@@ -424,7 +428,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
     const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, ...(lost === undefined ? {} : { lost: { kind: lost.kind, key: lost.key, value: lost.value, day: day?.key ?? null } }), answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
-      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, low, ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
+      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, low: low === null ? [] : [low], ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
       ...(r.odometer?.interval && !lowRatio(r.odometer.interval) && r.odometer.interval.ratio !== 0 ? { check: firstDrive(r.odometer.interval) } : {}) });
   };
   items.forEach((it, seq) => {
@@ -539,10 +543,10 @@ export async function applyAnswer(
   });
   const replacedOpposites = opposites(readAnswers(vault, ['labels', 'notHome', 'flexMarks', 'kept']), put);
   const droves = replacedDroves(put.some((p) => p.value.drove !== undefined) ? readItems(work) : [], readAnswers(vault, ['kept']), put);
-  // DIST-04 (D-110, design 0073): only a drive that asks just because of too few points can keep its distance unchecked, and only the one it has now.
+  // DIST-04 (D-110, design 0073): a drive can keep its distance unchecked only as DIST-04 offers it now: that distance, and with a road map (design 0079) those questions.
   const lows = put.filter((p) => p.kind === 'kept' && p.value.rule === 'DIST-04').map((p) => p.value as unknown as KeptAnswer);
   if (lows.length > 0) {
-    const idOf = (v: KeptAnswer): string => `${answerKey('kept', v)}/${v.meters}`;
+    const idOf = (v: KeptAnswer): string => `${answerKey('kept', v)}/${v.meters}/${v.closes?.join() ?? ''}`;
     const offered = new Set(readItems(work).map(lowOffer).flatMap((o) => (o === null ? [] : [idOf(o.value as KeptAnswer)])));
     if (lows.some((v) => !offered.has(idOf(v)))) throw new Error('A distance question changed. Reload the list.');
   }

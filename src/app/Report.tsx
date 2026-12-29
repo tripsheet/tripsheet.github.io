@@ -6,6 +6,7 @@ import type { OdometerReading } from '../core/vehicles';
 import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from '../worker/protocol';
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
 import { caseText, dateText, historyNotice, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
+import { RoadMapCredit } from './OsmCredit';
 import { PART_V } from './Setup';
 import { useShowsSubject } from './subject';
 import { useApplyGate } from './useApplyGate';
@@ -204,6 +205,7 @@ function Year({ ctx, y }: { ctx: Ctx; y: ReportYearIndex }) {
         <h2>Form 4562 Part V</h2>
         <PartV ctx={ctx} y={y} />
       </section>
+      <RoadMapCredit release={y.mapRelease} />
     </>
   );
 }

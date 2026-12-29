@@ -22,7 +22,7 @@ const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(
 export const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
-export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; drove?: Drove; meters?: number; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
+export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; drove?: Drove; meters?: number; closes?: string[]; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
 /** CAN-07 (d), VEN-06 (design 0063): the place saved with an answer, as text. */
 export const venueText = (v: unknown): string => { const name = (v as Value).venue?.name; return name === undefined ? '' : ` (${name})`; };
 /** REV-08, REV-09 (f): what each question left as computed, or statement answered "OK", was about, in plain words. */

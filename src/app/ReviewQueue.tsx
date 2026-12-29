@@ -10,7 +10,7 @@ import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { Confirm } from './Confirm';
-import { acceptText, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, undoRequest } from './itemText';
+import { acceptText, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
 import { ItemLinks, ItemWhy } from './ItemWhy';
 import { questionsSubject, useShowsSubject } from './subject';
@@ -73,8 +73,8 @@ export function ReviewQueue() {
     return shown.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
   }, [shown]);
   const approvable = shown.flatMap((i) => (i.approve !== null && i.answered === null ? [i.approve] : [])); // STO-16 (e): an item with an answer waiting is left out
-  // DIST-04 (D-110, design 0073): the drives shown that ask only because of too few points; the confirmation and the save use this same list.
-  const low = shown.flatMap((i) => (i.low !== null && i.answered === null ? [i.low] : []));
+  // DIST-04 (D-110, D-114): the drives shown whose distance can be kept without a road check; the confirmation and the save use this same list.
+  const low = lowOffers(shown);
   const lowValues = low.map((o) => o.value as Value);
   const dayKeys = [...new Set(items.map((i) => i.day).filter((d): d is string => d !== null))].sort();
   const rules = [...new Set(items.map((i) => i.rule))].sort();

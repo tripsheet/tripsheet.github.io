@@ -219,7 +219,10 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
    routes 2.9 MB, both within the limits below; the first run with the map 70 s (18 s without), 13 s with kept routes and the same working DB, byte for byte.
    The whole "Full test run" in Chromium on a server took 150 s, 63 s and 76 s of it for its two runs. The kept routes are JSON text, their ways as differences of whole 1e-5 degrees. The table has a removal and the check for a downloaded map, but no
    message to the storage worker for either: these come with the page (number 6), and so do the texts "your latest changes".
-4. The one button and the credits.
+4. The one button and the credits. **Done**; measured on the full dataset with the map: the button covers 1,313 drives, 15 of them with two distance questions. After it no
+   drive the map measures asks about its distance, and no miles or category changed. With the map removed every one of these questions comes back. Without a map no row
+   changes. Readings: `closes` is stored only with a distance from the map, so its absence says that the distance was without it, and the two are never compared across. A list
+   without such a drive keeps D-110's text. The report and the log show the credit by the drives of the year's drive total, since both show that total.
 5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose.
 6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
 

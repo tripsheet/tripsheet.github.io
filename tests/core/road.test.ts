@@ -1,6 +1,6 @@
 // DIST-09 (design 0004, section 7): the request, the reading of the answer and the accepted answers. Invented data only.
 import { describe, expect, it } from 'vitest';
-import { applyKeptDistances, applyRoadAnswers, decodePolyline6, lowDistance, matchRoutes, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
+import { applyKeptDistances, applyRoadAnswers, decodePolyline6, keptOffer, matchRoutes, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
 import type { KeptAnswer } from '../../src/core/pipeline';
 import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { TimedPoint } from '../../src/core/track';
@@ -361,9 +361,9 @@ describe('DIST-04: the distances kept without a road check (D-110, design 0073)'
       expect(rulesOf(got)).toEqual(['DIST-04']);
       expect(got!.reviews[0]!.question).toContain('You kept 4.97 mi before, but this drive changed since.');
     }
-    expect(lowDistance(doubtful)).toBeNull();
-    expect(lowDistance(asking(0, 30, 8000, ['DIST-04', 'DIST-08']))).toBeNull(); // another doubt about the distance
-    expect(lowDistance(asking(0, 30, 8000, ['DIST-04', 'CLS-06']))).not.toBeNull();
+    expect(keptOffer(doubtful)).toBeNull();
+    expect(keptOffer(asking(0, 30, 8000, ['DIST-04', 'DIST-08']))).toBeNull(); // another doubt about the distance
+    expect(keptOffer(asking(0, 30, 8000, ['DIST-04', 'CLS-06']))).not.toBeNull();
   });
 
   it('an answer is about the closest drive only, also when two short drives lie within the 2 min of its times', () => {

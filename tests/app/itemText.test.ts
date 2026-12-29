@@ -1,7 +1,7 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
+import { acceptText, drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import { dayHash } from '../../src/app/dayHash';
 import { categoryButton } from '../../src/core/answer-words';
 import { CATEGORIES, DEDUCTIBLE } from '../../src/core/golden';
@@ -115,6 +115,16 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(isKeptLow({ ...a, unused: true })).toBe(false);
     expect(waitingText({ offers: [] }, a, TZ, [])).toBe('Keep 4.97 mi');
     expect(answerText(a, TZ, [])).toMatch(/^Keep 4\.97 mi \(without a road check\): /);
+  });
+  it('design 0079: with a road map distance the question calls them estimates, and never says that they are rarely too long', () => {
+    const text = keepLowQuestion([{ meters: 1609.344, closes: ['DIST-04'] }, { meters: 1609.344 }]);
+    expect(text).toMatch(/^2 drives \(2\.00 mi\)\. These distances are estimates\..*1 in 10 by more than 20%/);
+    expect(text).not.toContain('almost never');
+  });
+  it('a drive with two distance questions is offered once, one with an answer waiting not at all', () => {
+    const o = (start: number): Offer => ({ label: 'l', kind: 'kept', value: { rule: 'DIST-04', start, end: start + 1, meters: 1 } });
+    const waiting: StoredAnswer = { kind: 'kept', key: 'k', value: {}, day: null };
+    expect(lowOffers([{ low: [o(1)], answered: null }, { low: [o(1), o(5)], answered: null }, { low: [o(9)], answered: waiting }, { low: [], answered: null }]).map((x) => (x.value as { start: number }).start)).toEqual([1, 5]);
   });
   it('a waiting answer shows its button and the place saved with it', () => {
     const offers: Offer[] = [{ label: 'Personal stop', kind: 'kept', value: { rule: 'CAN-07', ...range } }];

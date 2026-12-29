@@ -3,7 +3,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import { clearDrive } from '../../src/core/report';
-import type { Item } from '../../src/core/segment';
+import type { Item, Trip } from '../../src/core/segment';
 import { addRawSource, answerKey, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { readItems, readWorkDays, roadRows } from '../../src/worker/days';
@@ -184,6 +184,20 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(by('CLS-13')).toMatchObject({ offers: [], noAnswer: null }); // Undo only
     expect(by('CLS-13').undo).toHaveLength(1);
     for (const rule of ['FLX-03', 'SEG-08', 'CLS-07', 'SEG-03', 'SEG-09']) expect(by(rule).noAnswer, rule).toBeNull();
+  });
+
+  it('DIST-12, EVT-08 (design 0079): the map\'s one question of a split drive offers the kept distance of both parts, and both are stored', async () => {
+    const items = synthetic(), whole = { start: at(5, 8), end: at(5, 10) };
+    for (const [i, h] of [[1, 8], [3, 9]] as const) {
+      const t = trip(at(5, h), at(5, h + 1), { rules: ['DIST-08'] }) as Trip;
+      items[i] = { ...t, distance: { ...t.distance!, source: 'map', map: { release: 'r', meters: 900, source: 'points' } }, reviews: t.reviews.map((r) => ({ ...r, key: whole, mapOnly: true as const })) };
+    }
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const asked = readQueue(vault, work).items.filter((i) => i.rule === 'DIST-08');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.low.map((o) => o.value)).toEqual([8, 9].map((h) => ({ rule: 'DIST-04', start: at(5, h), end: at(5, h + 1), meters: 1000, closes: ['DIST-08'] })));
+    await save(vault, work, 6000, () => 'x', { computedAt: 5000, put: asked[0]!.low.map((o) => ({ kind: o.kind, value: o.value })), remove: [] });
+    expect(readAnswers(vault, ['kept'])).toHaveLength(2);
   });
 
   it('DIST-09, STO-16 (design 0072): a waiting road answer shows on every distance item of its drive, and on the row of one with only SEG-03', () => {

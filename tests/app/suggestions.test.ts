@@ -90,7 +90,7 @@ describe('what is said before Accept', () => {
   const saved = (kind: StoredAnswer['kind'], start: number, end: number, value: object): StoredAnswer => ({ kind, key: `${start}/${end}`, value: { start, end, ...value }, day: null });
   const A = { start: at(0), end: at(10) }, B = { start: at(20), end: at(30) };
   const NOTE: NoteDay = { first: 0, detail: { earlier: [], next: null, items: [trip(A.start, A.end), stop(A.end, B.start), trip(B.start, B.end)] } };
-  const item = (rule: string, extra: Partial<QueueItem> = {}): QueueItem => ({ day: 'd', seq: 0, rule, question: 'q', key: A, evidence: [], offers: [], approve: null, undo: [], noAnswer: null, place: null, road: null, low: null, answered: null, ...extra });
+  const item = (rule: string, extra: Partial<QueueItem> = {}): QueueItem => ({ day: 'd', seq: 0, rule, question: 'q', key: A, evidence: [], offers: [], approve: null, undo: [], noAnswer: null, place: null, road: null, low: [], answered: null, ...extra });
   const personal: Offer = { label: 'Personal', kind: 'categories', value: { ...A, category: 'personal' } };
   const lost = saved('categories', at(0), at(30), { category: 'delivery' });
 

@@ -17,6 +17,7 @@ import { ItemWhy } from './ItemWhy';
 import { nextOpen } from './nextReview';
 import { useShowsSubject } from './subject';
 import { dayText, miles, timeText, WorkDayList } from './WorkDayList';
+import { mapReleaseOf, RoadMapCredit } from './OsmCredit';
 import WorkDayMap from './WorkDayMap'; // small; MapView inside it loads lazily
 import './golden.css';
 import './days.css';
@@ -304,6 +305,7 @@ export function WorkDays() {
               <div className="map">
                 <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} routes={route?.routes ?? null}
                   {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at, moved: true })), onShown: () => setPlacing((p) => (p === null ? p : { ...p, shown: true })), onFailed: () => setPlacing(null) } } : {})} />
+                <RoadMapCredit release={mapReleaseOf(detail.data.items)} />
                 {placing ? (
                   <div className="marks placing">
                     <p>Placing {placing.store}. Drag the pin or tap the map where the store is. Every guessed pickup stop of {placing.store}, on any date, moves here.</p>

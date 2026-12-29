@@ -82,6 +82,8 @@ export interface PartVRow {
 export interface YearReport {
   year: number;
   drive: Figure; driveInReview: Figure;
+  /** DIST-12: the release of the road map that measured a drive of `drive`, for the credit; null when none did. */
+  mapRelease: string | null;
   inReview: Figure;
   business: Figure; fromCommute: Figure; byCategory: Partial<Record<Category, Figure>>;
   commuting: Figure;
@@ -127,7 +129,7 @@ interface Counted {
 }
 interface VAcc { drive: Figure; line30: Figure; fromCommute: Figure; line31: Figure; inReview: Figure; alt30: Figure; alt31: Figure; /** OUT-09: a trip of it sits in an interval still in review. */ provisional: boolean }
 interface Acc {
-  year: number; drive: Figure; driveInReview: Figure; inReview: Figure; business: Figure; fromCommute: Figure;
+  year: number; drive: Figure; driveInReview: Figure; mapRelease: string | null; inReview: Figure; business: Figure; fromCommute: Figure;
   byCategory: Partial<Record<Category, Figure>>; commuting: Figure; noRate: Figure; unassignedAdded: Figure; adjusted: Figure;
   taxi: { count: number; noVehicle: number; trips: TraceRef[] };
   veh: Map<string, VAcc>; unassigned: VAcc; hasUnassigned: boolean;
@@ -165,7 +167,7 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
     let a = accs.get(y);
     if (a === undefined) {
       a = {
-        year: y, drive: fig(`${y}/drive`), driveInReview: fig(`${y}/driveInReview`), inReview: fig(`${y}/inReview`),
+        year: y, drive: fig(`${y}/drive`), driveInReview: fig(`${y}/driveInReview`), mapRelease: null, inReview: fig(`${y}/inReview`),
         business: fig(`${y}/business`), fromCommute: fig(`${y}/fromCommute`), byCategory: {}, commuting: fig(`${y}/commuting`),
         noRate: fig(`${y}/noRate`), unassignedAdded: fig(`${y}/unassignedAdded`), adjusted: fig(`${y}/adjusted`),
         taxi: { count: 0, noVehicle: 0, trips: [] }, veh: new Map(), unassigned: vacc(`${y}/u`), hasUnassigned: false,
@@ -197,6 +199,7 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
     if (it.distance === null) return;
     const vehicle = it.vehicle !== null && known.has(it.vehicle.value) ? it.vehicle.value : null;
     counted.push({ seq, date: d, year: y, start: it.start, vehicle, miles, open: it.reviews[0]?.rule ?? null, category: it.category?.value ?? null, kind: null, rule: '', fromCommute: false, iv: null, dashcam: dashcamMiles(it.distance, miles) });
+    if (it.distance.source === 'map') acc(y).mapRelease = it.distance.map?.release ?? null; // DIST-12: one map measures every drive
     const c = counted[counted.length - 1]!;
     if (c.open !== null || c.category === null) return;
     const s = settingsOf(y), cat = c.category;
@@ -396,7 +399,7 @@ function analyze(input: ReportInput): { report: Report; pool: Counted[] } {
     const adjDollars = [...a.adjParts].reduce((s, [first, m]) => s + cents(m * a.parts.get(first)!.rate.perMile), 0);
     const s = settingsOf(y);
     return {
-      year: y, drive: a.drive, driveInReview: a.driveInReview, inReview: a.inReview, business: a.business, fromCommute: a.fromCommute,
+      year: y, drive: a.drive, driveInReview: a.driveInReview, mapRelease: a.mapRelease, inReview: a.inReview, business: a.business, fromCommute: a.fromCommute,
       byCategory: a.byCategory, commuting: a.commuting,
       deduction: { parts, dollars: parts.reduce((t, p) => t + p.dollars, 0), noRate: a.noRate },
       share: { value: denominator > 0 ? a.business.miles / denominator : null, denominator, unassignedAdded: a.unassignedAdded, gpsBased },

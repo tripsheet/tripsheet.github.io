@@ -272,8 +272,8 @@ export interface QueueItem {
   place: string | null;
   /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers the road check; else null. */
   road: number | null;
-  /** DIST-04 (D-110, design 0073): what the one answer for many drives stores for this one (its `meters` is the drive's distance now); null when the item is not part of it. */
-  low: Offer | null;
+  /** DIST-04 (D-110, D-114): what the one answer for many drives stores for the drive of this item (`meters` is its distance now); both parts' when one item stands for a split drive (EVT-08); [] when the item is not part of it. */
+  low: Offer[];
   /** VEN-06 (design 0063): only on an item that asks "What was this stop?" (CAN-07, CAN-01, CAN-02, CAN-05). */
   places?: StopPlaces;
   /** SRC-06 (e), design 0039: the clock period of this item; the page builds the typed offset answer from it. */

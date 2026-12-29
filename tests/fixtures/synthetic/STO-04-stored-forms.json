@@ -87,7 +87,8 @@
     {"schema":7,"kind":"kept","key":"EVT-02/1735839000000/1735839300000/40.7/-74","value":{"rule":"EVT-02","start":1735839000000,"end":1735839300000,"position":{"lat":40.7,"lng":-74},"suggested":true}},
     {"schema":7,"kind":"vehicles","key":"car-3","value":{"id":"car-3","name":"Invented car-3","ownership":"owned","inService":null,"line34":null,"line35":null,"line36":null,"refuelMiles":300}},
     {"schema":2,"kind":"kept","key":"SRC-06/1736500000000/1736500300000","value":{"rule":"SRC-06","start":1736500000000,"end":1736500300000}},
-    {"schema":7,"kind":"kept","key":"SEG-05/1736500600000/1736500900000","value":{"rule":"SEG-05","start":1736500600000,"end":1736500900000}}
+    {"schema":7,"kind":"kept","key":"SEG-05/1736500600000/1736500900000","value":{"rule":"SEG-05","start":1736500600000,"end":1736500900000}},
+    {"schema":8,"kind":"kept","key":"DIST-04/1735839000000/1735839300000","value":{"rule":"DIST-04","start":1735839000000,"end":1735839300000,"meters":1500,"closes":["DIST-04","DIST-08"]}}
   ],
   "settings": [
     {"schema":1,"key":"timeZone","value":"America/Chicago"},
