@@ -1,22 +1,23 @@
 // DIST-12 (design 0079): distances from the road map, on invented days along an invented plane.
 import { describe, expect, it } from 'vitest';
-import type { MapInput } from '../../src/core/distance';
+import { missingWay, type MapInput } from '../../src/core/distance';
 import type { DroveAnswer } from '../../src/core/drove';
 import { parseDoorDash } from '../../src/core/doordash';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
 import { NO_ANSWERS, runPipeline, type PipelineAnswers } from '../../src/core/pipeline';
 import { applyKeptDistances, applyRoadAnswers, keptOffer, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
-import { createRouter, RoadMapBuilder, routesInside } from '../../src/core/roadMap';
+import { createRouter, packLine, RoadMapBuilder, routesInside } from '../../src/core/roadMap';
 import { buildTimeline, checkTimeline, plainMeters, type Item, type Trip } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline } from '../../src/core/timeline';
+import { buildTracks } from '../../src/worker/days';
 import { expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 
 type Route = MapInput['route'];
 const line = haversineMeters;
 /** An invented map: every way is `k` times the straight line, whatever the points. */
-const times = (k: number): Route => (a, b, p) => ({ meters: line(a, b) * k, via: 0, ignored: p.length > 99 ? 1 : 0 });
-const meters = (m: number): Route => () => ({ meters: m, via: 1, ignored: 0 });
+const times = (k: number): Route => (a, b, p) => ({ meters: line(a, b) * k, via: 0, ignored: p.length > 99 ? 1 : 0, line: [] });
+const meters = (m: number): Route => () => ({ meters: m, via: 1, ignored: 0, line: [] });
 const mapOf = (route: Route): MapInput => ({ release: 'test.0', route });
 const drives = (items: readonly Item[]) => items.filter((i): i is Trip => i.kind === 'trip' && i.mode === 'drive');
 const seen = (items: readonly Item[]) => drives(items).map((t) => [t.distance!.source, Math.round(t.distance!.value)]);
@@ -187,7 +188,7 @@ describe('DIST-12, SEG-05: the meters of an absorbed drive count once', () => {
   it('a map that holds none of the absorbed drive: an accepted next drive changes only with its carry', () => {
     // The way to the stop is as long as the way to where the absorbed drive began, so the map holds none of its 400 m; the road distance alone would hold them.
     const end = plane(400, 0);
-    const flat: Route = (a, b) => ({ meters: line(a, line(b, end) < 5 ? plane(0, 0) : b) * 1.3, via: 0, ignored: 0 });
+    const flat: Route = (a, b) => ({ meters: line(a, line(b, end) < 5 ? plane(0, 0) : b) * 1.3, via: 0, ignored: 0, line: [] });
     const into = checked(run(shortMove), 0, 4300);
     const before = checked(run(shortMove, { answers: { roads: [into] } }), 1, 3300); // the road distance held the 400 m
     expect(seen(run(shortMove, { route: flat, answers: { roads: [into, before] } }).items)[1]).toEqual(['road', 3700]);
@@ -344,7 +345,7 @@ describe('DIST-12, SEG-18: the missing way of the car by road', () => {
     // The walk alone is 1000 m, the whole missing way 1500 m; by road the walk is the longer one.
     const input = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0] }, { visit: [20, 30], at: [3000, 0] }, { walk: [30, 40], from: [3000, 0], to: [4000, 0] }, { visit: [40, 45], at: [4000, 0] },
       { visit: [50, 60], at: [4500, 0] }, { drive: [60, 70], from: [4500, 0], to: [8000, 0] }, { visit: [70, 90], at: [8000, 0] }] });
-    const route: Route = (a, b) => ({ meters: line(a, b) * (Math.abs(line(a, b) - 1000) < 20 ? 2 : 1.05), via: 0, ignored: 0 });
+    const route: Route = (a, b) => ({ meters: line(a, b) * (Math.abs(line(a, b) - 1000) < 20 ? 2 : 1.05), via: 0, ignored: 0, line: [] });
     const go = (drove: DroveAnswer[], map: boolean) => buildTimeline({ ...input, answers: { ...input.answers, drove }, ...(map ? { map: mapOf(route) } : {}) }).items;
     const answer = (items: readonly Item[], starts: string, drove: 'car' | 'other'): DroveAnswer => { const r = items.flatMap((i) => i.reviews).find((x) => x.question.startsWith(starts))!; return { rule: 'SEG-03', start: r.key.start, end: r.key.end, position: r.key.position!, drove }; };
     const gap = answer(go([], false), 'Your timeline', 'other');
@@ -356,5 +357,44 @@ describe('DIST-12, SEG-18: the missing way of the car by road', () => {
   });
   it('no way by road: the straight line, as without the map', () => {
     expect(build([], () => null).flatMap((i) => i.reviews).map((r) => r.question)).toEqual(build([]).flatMap((i) => i.reviews).map((r) => r.question));
+  });
+});
+
+describe('DIST-07 h, DIST-12: the day map draws the way the drive was measured along', () => {
+  /** `times(k)` by a corner 500 m north of the middle. */
+  const corner = (a: LatLng, b: LatLng): LatLng => ({ lat: (a.lat + b.lat) / 2 + 500 / 111_195, lng: (a.lng + b.lng) / 2 });
+  const bent = (k: number): Route => (a, b, p) => ({ ...(times(k)(a, b, p) as { meters: number; via: number; ignored: number }), line: packLine([corner(a, b)]) });
+  const tracks = (r: Pick<Run, 'items' | 'facts' | 'dashcam'>) => r.items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [buildTracks(r as Run).get(i)!] : []));
+  const off = (p: [number, number], q: LatLng): number => line({ lat: p[0], lng: p[1] }, q);
+  const length = (pts: [number, number][]): number => pts.slice(1).reduce((sum, p, i) => sum + off(pts[i]!, { lat: p[0], lng: p[1] }), 0);
+
+  it('from the place it was measured from, along the way, to the stop; a drive the map does not measure stays as it was', () => {
+    const plainRun = run(shortMove), start = plane(-3000, 0), r = run(shortMove, { route: (a, b, p) => (line(a, start) < 5 ? 'outside' : bent(1.2)(a, b, p)) });
+    const [first, second] = tracks(r);
+    expect(first).toEqual(tracks(plainRun)[0]);
+    expect(second!.map((p) => [p.source, p.points.length])).toEqual([['map', 3]]);
+    [plane(400, 0), corner(plane(400, 0), plane(3400, 0)), plane(3400, 0)].forEach((q, i) => expect(off(second![0]!.points[i]!, q)).toBeLessThan(3));
+  });
+  it('a road distance the user accepted, or a distance kept from before the map, is not drawn along the way', () => {
+    const was = tracks(run(shortMove));
+    for (const keep of [false, true]) {
+      const r = run(shortMove, { route: bent(1.2), answers: { roads: [checked(run(shortMove), 0, 4300, keep)] } });
+      expect(tracks(r)[0]).toEqual(was[0]);
+      expect(tracks(r)[1]![0]!.source).toBe('map');
+    }
+  });
+  it('EVT-08: the parts of a split drive draw their shares of the one way', () => {
+    const whole = tracks(run(shortMove, { route: bent(1.2) }))[0]![0]!.points, r = run(shortMove, { offer: true, route: bent(1.2) });
+    const [a, b] = tracks(r).map((t) => t[0]!.points), [x, y] = drives(r.items).map((t) => t.distance!.value);
+    expect(a!.at(-1)).toEqual(b![0]);
+    expect([a![0], b!.at(-1)]).toEqual([whole[0], whole.at(-1)]);
+    expect(length(a!) / length(whole)).toBeCloseTo(x! / (x! + y!), 2);
+    expect(length(a!) + length(b!)).toBeCloseTo(length(whole), -1);
+  });
+  it('SEG-18: the one of the two ways that counts', () => {
+    const at = (x: number) => plane(x, 0), way = { from: at(0), to: at(1000), or: { from: at(0), to: at(1500) } };
+    const shorter = (m: number) => missingWay((a, b) => ({ meters: line(a, b) > 1200 ? m : 2000, via: 0, ignored: 0, line: [] }), way);
+    expect(shorter(1600)).toMatchObject({ meters: 1600, drawn: { to: at(1500) } });
+    expect(shorter(2100)).toMatchObject({ meters: 2000, drawn: { to: at(1000) } });
   });
 });

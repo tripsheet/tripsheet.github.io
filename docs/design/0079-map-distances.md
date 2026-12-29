@@ -223,7 +223,11 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
    drive the map measures asks about its distance, and no miles or category changed. With the map removed every one of these questions comes back. Without a map no row
    changes. Readings: `closes` is stored only with a distance from the map, so its absence says that the distance was without it, and the two are never compared across. A list
    without such a drive keeps D-110's text. The report and the log show the credit by the drives of the year's drive total, since both show that total.
-5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose.
+5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose. **Done**; measured on the full dataset with the
+   map: 11,177 drives are drawn along their way, and the drawn lines together are 0.3% longer than the distances; no item and no other drive's line
+   changed, and the tracks in the working DB grow from 11.4 to 14.4 MB. Readings: the line starts and ends at the places the drive was measured
+   between, so it meets the stops; the parts of a drive split by EVT-08 are cut at their share of the way, not at the offer's place, which can
+   lie off it. The way is kept once, as the drive's track: a run holds the kept routes' own packed lines, and the item in the working DB has none.
 6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
 
 **Before number 6 merges: a full test run on Kirill's phone, with his own data, passes.** If it runs out of memory, back to this note.

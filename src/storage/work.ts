@@ -4,12 +4,13 @@ import type { DashcamSummary } from '../core/dashcam';
 import { gasStops } from '../core/gas';
 import type { PipelineResult } from '../core/pipeline';
 import type { RoadPlan } from '../core/road';
+import type { Item } from '../core/segment';
 
 /** STO-01: a stored file the current parser rejected, left out of the run. */
 export interface RejectedSource { sha256: string; fileName: string; reason: string }
 
-/** STO-03 (design 0026): a trip's map track, one piece per source; points are [lat, lng]. */
-export interface TrackPiece { source: 'dashcam' | 'timeline' | 'line'; points: [number, number][] }
+/** STO-03 (design 0026): a trip's map track, one piece per source (`map`: the way on the road map, DIST-12); points are [lat, lng]. */
+export interface TrackPiece { source: 'dashcam' | 'timeline' | 'line' | 'map'; points: [number, number][] }
 
 const WORK_SCHEMA = `
   CREATE TABLE meta   (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -33,6 +34,13 @@ export interface SerializedWork {
   meta: [key: string, value: string][];
 }
 
+/** DIST-07 h: the way a drive took on the road map is its track; the item does not hold it a second time. */
+function itemJson(it: Item): string {
+  if (it.kind !== 'trip' || !it.distance?.map?.way) return JSON.stringify(it);
+  const { way: _way, ...map } = it.distance.map;
+  return JSON.stringify({ ...it, distance: { ...it.distance, map } });
+}
+
 /**
  * STO-03: the strings of every table of a run, exactly as writeRows stores them (the same bytes whichever worker builds them). `record`
  * is STO-16's record of the vault inputs the run read; without it the working DB counts as having no such record.
@@ -51,7 +59,7 @@ export function serializeWork(result: PipelineResult, rejected: readonly Rejecte
   if (record !== undefined) { out.push([APPLIED, JSON.stringify(record.applied)]); meta.push([INPUTS, record.inputs]); }
   return {
     // SEG-01: rows in timeline order, seq from 0.
-    items: items.map((it, seq) => [seq, it.kind, it.start, it.end, JSON.stringify(it)]),
+    items: items.map((it, seq) => [seq, it.kind, it.start, it.end, itemJson(it)]),
     tracks: [...tracks].map(([seq, pieces]) => [seq, JSON.stringify(pieces)]),
     roads: [...roads].map(([seq, plan]) => [seq, JSON.stringify(plan)]),
     outputs: out, meta,

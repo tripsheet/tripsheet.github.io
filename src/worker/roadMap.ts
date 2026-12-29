@@ -2,24 +2,15 @@
 // between runs, so a drive is searched for once. Pure of the browser: it runs in the pipeline worker, the storage worker and Node tests.
 import type { MapInput } from '../core/distance';
 import type { LatLng } from '../core/geo';
-import { createRouter, ROUTE_VERSION, routesInside } from '../core/roadMap';
+import { createRouter, ROUTE_VERSION, routesInside, type PackedLine, type RoadRoute } from '../core/roadMap';
 import { unpackRoadMap } from '../core/roadMapPack';
 import { Sha256 } from '../storage/sha256';
 import type { RoadMapRow } from '../storage/vault';
 
-/** A kept route: meters, points led past, points ignored, and the way (whole 1e-5 degrees: the first point, then the difference to each next one). 0: no way. */
-type Kept = [meters: number, via: number, ignored: number, line: number[]] | 0;
+/** A kept route: meters, points led past, points ignored, and the way. 0: no way. */
+type Kept = [meters: number, via: number, ignored: number, line: PackedLine] | 0;
 interface KeptFile { version: number; routes: Record<string, Kept> }
 
-const E5 = 1e5;
-function packLine(line: readonly LatLng[]): number[] {
-  let lat = 0, lng = 0;
-  return line.flatMap((p) => {
-    const y = Math.round(p.lat * E5), x = Math.round(p.lng * E5), step = [y - lat, x - lng];
-    lat = y; lng = x;
-    return step;
-  });
-}
 /** The kept routes of the row; null when another version of the router found them (or the text does not read): they are found again, and the old text never stays. */
 function readKept(text: string | null): Map<string, Kept> | null {
   if (text === null) return new Map();
@@ -49,17 +40,17 @@ export function openRoadMap(row: RoadMapRow | null): { run(): MapRun } {
   const find = (from: LatLng, to: LatLng, points: readonly LatLng[]): Kept => {
     search ??= createRouter(unpackRoadMap(row.bytes));
     const r = search(from, to, points);
-    return r === null ? 0 : [r.meters, r.via, r.ignored, packLine(r.line)];
+    return r === null ? 0 : [r.meters, r.via, r.ignored, r.line];
   };
   return {
     run: () => {
       const used = new Map<string, Kept>();
-      const route = (from: LatLng, to: LatLng, points: readonly LatLng[]): { meters: number; via: number; ignored: number } | null => {
+      const route = (from: LatLng, to: LatLng, points: readonly LatLng[]): RoadRoute | null => {
         const key = routeKey(from, to, points);
         let r = known.get(key);
         if (r === undefined) { r = find(from, to, points); known.set(key, r); }
         used.set(key, r);
-        return r === 0 ? null : { meters: r[0], via: r[1], ignored: r[2] };
+        return r === 0 ? null : { meters: r[0], via: r[1], ignored: r[2], line: r[3] };
       };
       return {
         input: { map: { release: row.release, route: routesInside(route, row.area) } },

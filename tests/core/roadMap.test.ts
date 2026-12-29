@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRouter, mapArea, RoadMapBuilder, simplify, type RoadRow } from '../../src/core/roadMap';
+import { createRouter, mapArea, RoadMapBuilder, simplify, splitWay, unpackLine, wayPoints, type DrawnWay, type RoadRow } from '../../src/core/roadMap';
 import { packRoadMap, unpackRoadMap } from '../../src/core/roadMapPack';
 
 // An invented town near 0,0: 0.01 degree is about 1,112 m. A slow street runs straight from A to B; a fast road goes round by the north.
@@ -74,11 +74,20 @@ describe('the fastest route on the road map (D-114)', () => {
 describe('the way as a line (design 0079, section 4)', () => {
   it('runs from start to end in the order driven, without points that change little', () => {
     const r = route([bypass], [], B, A)!;
-    expect(r.line.map((p) => [p.lat, p.lng])).toEqual([[0, 0.02], [0.005, 0.02], [0.005, 0], [0, 0]]);
-    const part = route([street()], [], { lat: 0, lng: 0.005 }, { lat: 0, lng: 0.015 })!.line;
+    expect(unpackLine(r.line).map((p) => [p.lat, p.lng])).toEqual([[0, 0.02], [0.005, 0.02], [0.005, 0], [0, 0]]);
+    const part = unpackLine(route([street()], [], { lat: 0, lng: 0.005 }, { lat: 0, lng: 0.015 })!.line);
     expect(part).toHaveLength(2);
     expect(part[0]!.lng).toBeCloseTo(0.005, 5);
     expect(part[1]!.lng).toBeCloseTo(0.015, 5);
+  });
+  it('is cut at a share of its length, also at an end, on a corner, and when it has no length', () => {
+    const way: DrawnWay = { from: { lat: 0, lng: 0 }, to: { lat: 0, lng: 0.02 }, line: [0, 1000] }; // 0.01 degrees, then 0.01 more
+    const cut = (w: DrawnWay, share: number) => splitWay(w, share).map((x) => wayPoints(x).map((p) => Number(p.lng.toFixed(5))));
+    expect(cut(way, 0.75)).toEqual([[0, 0.01, 0.015], [0.015, 0.02]]);
+    expect(cut(way, 0.5)).toEqual([[0, 0.01], [0.01, 0.01, 0.02]]);
+    expect(cut(way, 0)).toEqual([[0, 0], [0, 0.01, 0.02]]);
+    expect(cut(way, 1)).toEqual([[0, 0.01, 0.02], [0.02, 0.02]]);
+    expect(cut({ from: A, to: A, line: [] }, 0.5)).toEqual([[0, 0], [0, 0]]);
   });
   it('drops a corner nearer than the tolerance and keeps a farther one and a way that turns back', () => {
     const p = (lat: number, lng: number) => ({ lat, lng });

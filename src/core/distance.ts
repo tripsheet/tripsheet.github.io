@@ -2,7 +2,7 @@
 // storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is in core/road.ts.
 import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
-import type { RoadRoute } from './roadMap';
+import type { DrawnWay, RoadRoute } from './roadMap';
 import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
@@ -41,21 +41,23 @@ const MIN_POSITIONS = 3;
 const MAX_POSITION_GAP_MS = 5 * MINUTE_MS;
 
 /** DIST-12: the road map, handed in as a function so the core holds no map: the fastest way past the points, `outside` when a place or a point lies outside the map's area, null when there is no way. */
-export interface MapInput { release: string; route: (from: LatLng, to: LatLng, points: readonly LatLng[]) => Pick<RoadRoute, 'meters' | 'via' | 'ignored'> | 'outside' | null }
+export interface MapInput { release: string; route: (from: LatLng, to: LatLng, points: readonly LatLng[]) => RoadRoute | 'outside' | null }
 export interface DistCtx {
   facts: TimelineFacts; periods: readonly ClockPeriod[];
   dashcamTime: readonly TimeRange[]; silences: readonly Silence[];
   /** DIST-12; absent: no map, and every distance is as without it. `route` null: only the carried meters read it (EVT-08's parts). */
   map?: { release: string; route: MapInput['route'] | null };
 }
+/** A way on the road map and what the day map draws of it (DIST-07 h). */
+type MeasuredWay = Pick<RoadRoute, 'meters' | 'via' | 'ignored'> & { drawn: DrawnWay };
 /** DIST-12: the way between two places on the road map, never shorter than the straight line. */
-export function mapWay(route: MapInput['route'], from: LatLng, to: LatLng, points: readonly LatLng[]): ReturnType<MapInput['route']> {
+export function mapWay(route: MapInput['route'], from: LatLng, to: LatLng, points: readonly LatLng[]): MeasuredWay | 'outside' | null {
   const r = route(from, to, points);
-  return r === null || r === 'outside' ? r : { ...r, meters: Math.max(r.meters, haversineMeters(from, to)) };
+  return r === null || r === 'outside' ? r : { meters: Math.max(r.meters, haversineMeters(from, to)), via: r.via, ignored: r.ignored, drawn: { from, to, line: r.line } };
 }
 
 /** SEG-18, DIST-12: the missing way of the car by the road map: the shorter by road of the two ways it could be, so never more than the way between its places. */
-export function missingWay(route: MapInput['route'], way: MissingWay): ReturnType<MapInput['route']> {
+export function missingWay(route: MapInput['route'], way: MissingWay): ReturnType<typeof mapWay> {
   const a = mapWay(route, way.from, way.to, []), b = way.or && mapWay(route, way.or.from, way.or.to, []);
   return typeof a === 'object' && a !== null && typeof b === 'object' && b !== null && b.meters < a.meters ? { ...b, meters: Math.max(b.meters, haversineMeters(way.from, way.to)) } : a;
 }
@@ -334,7 +336,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   d.value = Math.max(total, stopLine);
   if (ctx.map !== undefined && way !== null) {
     d.evidence.unshift(ev('DIST-12', `fastest way on the road map (Overture Maps ${ctx.map.release}), ${distanceText(way.meters)}; ${plural(t.way ? 0 : inside.length, 'recorded point')}, led past ${way.via}, ${way.ignored} ignored; without the map ${distanceText(bare)} (${d.evidence[0]!.rule})`));
-    d.map = { release: ctx.map.release, meters: plain, source: d.source };
+    d.map = { release: ctx.map.release, meters: plain, source: d.source, way: way.drawn };
     d.source = 'map';
   } else if (ctx.map !== undefined && t.plainCarry !== undefined) {
     d.evidence.push(ev('DIST-12', `the drive before this one was measured on the road map (Overture Maps ${ctx.map.release}), which changes the meters carried into this one; without the map ${distanceText(plain)}`));

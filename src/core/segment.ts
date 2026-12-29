@@ -7,6 +7,7 @@ import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import { roadReaches, type RoadAnswer } from './road';
+import type { DrawnWay } from './roadMap';
 import type { Offer } from './sms';
 import { attachEvents, checkCloseEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview, type DroveAnswer } from './drove';
@@ -193,8 +194,9 @@ export type DistanceSource =
   | 'road';       // DIST-09: the road distance the user accepted
 /** `kept`: DIST-09 (design 0072): the user kept this distance after a road check; its value and source stay as computed.
  * `track`: DIST-09, VEH-09: of an accepted road distance, the meters of DIST-07 b track it kept (a partly covered trip).
- * `map`: DIST-12: the distance and source without the road map, where the map measured the drive or changed the meters carried into it (SEG-05). */
-export type Distance = Inferred<number> & { source: DistanceSource; track?: number; kept?: true; map?: { release: string; meters: number; source: DistanceSource } };
+ * `map`: DIST-12: the distance and source without the road map, where the map measured the drive or changed the meters carried into it (SEG-05);
+ * its `way`, where the map measured the drive, is what the day map draws (DIST-07 h): in a run only, the working DB keeps it as the drive's track. */
+export type Distance = Inferred<number> & { source: DistanceSource; track?: number; kept?: true; map?: { release: string; meters: number; source: DistanceSource; way?: DrawnWay } };
 /** The distance the drive has without the road map (DIST-12): what CAN-04, CAN-07 (b), CLS-03 and EVT-08 decide by. */
 export const plainMeters = (d: Distance): number => d.map?.meters ?? d.value;
 /** OUT-12: `straight`: anchors at both ends and only offer points inside; `homes`: ids of the homes (LOC-01) holding either end stop. */
