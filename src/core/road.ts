@@ -385,7 +385,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       // SEG-05 (issue #507): the drive before was checked by road, or that answer removed, after this one: its meters count here or there, never in both.
       const shift = a.keep ? 0 : (a.counted ?? 0) - (t.roadCounted ?? 0);
       const ends = endsOf(t, items[hit - 1] as Stop, items[hit + 1] as Stop);
-      const value = shift === 0 ? a.meters : Math.max(a.meters + shift, haversineMeters(ends.from, ends.to));
+      const value = shift === 0 ? a.meters : Math.min(MAX_ROAD_METERS, Math.max(a.meters + shift, haversineMeters(ends.from, ends.to)));
       const matched = ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`);
       const evidence = a.keep ? [
         ...t.distance!.evidence,
