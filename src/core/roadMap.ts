@@ -1,6 +1,9 @@
 // The road map of D-114 and D-115 and the fastest route on it (design 0077, "Second method"; design 0078, section 7). Pure: no DOM, network,
-// storage, clock or randomness. DIST-12 (core/distance.ts) measures drives with it once a run is given a map (design 0079, section 7).
+// storage, clock or randomness. DIST-12 (core/distance.ts) measures drives with it when the vault holds a map (design 0079, section 5).
 import type { LatLng } from './geo';
+
+/** Goes up with every change that can give another route on the same map: routes kept by another version are found again (design 0079, section 4). PIPELINE_VERSION goes up with it. */
+export const ROUTE_VERSION = 1;
 
 // ---- Numbers (design 0077, settings) ----
 /** D-114: a Timeline point changes the route only when it lies farther than this from it. */
@@ -471,7 +474,7 @@ const MARGIN = 0.02;
 const tileOf = (p: LatLng): string => `${Math.floor(p.lat * TILE)},${Math.floor(p.lng * TILE)}`;
 
 /** DIST-12: the routes of a map that holds the roads of these tiles. A drive with a place or a point in another tile is `outside`: its way could leave the map, so it is not measured. */
-export function routesInside(route: ReturnType<typeof createRouter>, tiles: readonly string[]): (from: LatLng, to: LatLng, points: readonly LatLng[]) => RoadRoute | 'outside' | null {
+export function routesInside<R>(route: (from: LatLng, to: LatLng, points: readonly LatLng[]) => R | null, tiles: readonly string[]): (from: LatLng, to: LatLng, points: readonly LatLng[]) => R | 'outside' | null {
   const known = new Set(tiles);
   return (from, to, points) => ([from, to, ...points].every((p) => known.has(tileOf(p))) ? route(from, to, points) : 'outside');
 }

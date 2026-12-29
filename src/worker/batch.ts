@@ -5,7 +5,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { endRun, runCutOff, startRun, writeRows } from '../storage/work';
 import type { Computed, RunJob } from './compute';
 import type { StorageStatus } from './protocol';
-import { computerOf, isPending, rawWrites, readStatus, runState, settleObsoleteRoads, snapshot } from './recompute';
+import { computerOf, isPending, keepRoutes, rawWrites, readStatus, runState, settleObsoleteRoads, snapshot } from './recompute';
 
 /** STO-16 (b): a run starts this long after the last save (a starting value, D-83). */
 export const BATCH_DELAY_MS = 3 * 60_000;
@@ -100,6 +100,7 @@ export class Batcher {
     writeRows(this.work, done.rows); // drops STO-11's mark with every other table
     this.st.applying = false;
     settleObsoleteRoads(this.vault, this.work, job, done.obsoleteRoads);
+    keepRoutes(this.vault, job.map, done.routes);
   }
 
   /** STO-16 (d): the previous working DB stays, the mark goes, the error is shown until the next run starts. */

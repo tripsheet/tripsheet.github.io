@@ -54,7 +54,7 @@ Folders appear when the first code needs them; do not create empty structure ahe
 - User answers are keyed to source facts (an order ID, a time window plus place), not to IDs of computed
   stops, so they survive recomputation (STO-02).
 - Vault export is one small JSON file of an allowlist of vault tables (STO-05); a full backup is a
-  store-only zip of that file and the raw sources' compressed bytes (STO-07). Either one imports back, checked as
+  store-only zip of that file, the raw sources' compressed bytes and the road map, when there is one (STO-07). Either one imports back, checked as
   untrusted input and applied in one transaction, then the working DB is recomputed (STO-06, STO-07;
   design 0021). API keys are stored separately, never in `/vault.sqlite3`, so they are never exported.
 - The app asks for persistent storage (`navigator.storage.persist()`, on the main thread once storage

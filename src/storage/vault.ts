@@ -96,6 +96,17 @@ export const VAULT_MIGRATIONS: readonly string[] = [
    INSERT INTO raw_source_new SELECT id, kind, file_name, sha256, imported_at, bytes, encoding, size, cut_before, cut_ranges FROM raw_source;
    DROP TABLE raw_source;
    ALTER TABLE raw_source_new RENAME TO raw_source;`,
+  // DIST-12 (design 0079): the road map, one row at most, and the routes found on it (null: none kept yet). Not exported (STO-05), no STO-08
+  // triggers: it is a download, not a user change. A full backup holds it without the routes (STO-07).
+  `CREATE TABLE road_map (
+     id      INTEGER PRIMARY KEY CHECK (id = 1),
+     sha256  TEXT    NOT NULL CHECK (length(sha256) = 64),
+     release TEXT    NOT NULL,
+     made_at INTEGER NOT NULL,
+     area    TEXT    NOT NULL,
+     bytes   BLOB    NOT NULL,
+     routes  TEXT
+   ) STRICT;`,
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -152,6 +163,36 @@ export function reserveServiceQuery(db: Database, service: string, day: string, 
 /** NET-03: add the bytes received by a reserved query. */
 export function spendServiceBytes(db: Database, service: string, day: string, bytes: number): void {
   db.exec({ sql: 'UPDATE service_budget SET bytes = bytes + ? WHERE service = ? AND day = ?', bind: [bytes, service, day] });
+}
+
+// ---- DIST-12: the road map (design 0079, section 4) ----
+/** `sha256` is of `bytes`, the packed map (core/roadMapPack.ts); `area` its 0.1 degree tiles; `routes` the kept routes as worker/roadMap.ts writes them. */
+export interface RoadMapRow { sha256: string; release: string; madeAt: number; area: string[]; bytes: Uint8Array; routes: string | null }
+
+/** Which map this is, for the inputs a run read (STO-16): its bytes, and what else of it a result shows. The kept routes change no result and do not count. */
+export const roadMapId = (m: Pick<RoadMapRow, 'sha256' | 'release' | 'area'> | null): string | null => (m === null ? null : [m.sha256, m.release, ...m.area].join(' '));
+/** The id of the stored map, without reading its bytes. */
+export function readRoadMapId(db: Database): string | null {
+  const r = db.selectObject('SELECT sha256, release, area FROM road_map');
+  return r === undefined ? null : roadMapId({ sha256: r.sha256 as string, release: r.release as string, area: JSON.parse(r.area as string) as string[] });
+}
+
+export function readRoadMap(db: Database): RoadMapRow | null {
+  const r = db.selectObject('SELECT sha256, release, made_at, area, bytes, routes FROM road_map');
+  return r === undefined ? null : { sha256: r.sha256 as string, release: r.release as string, madeAt: r.made_at as number, area: JSON.parse(r.area as string) as string[], bytes: r.bytes as Uint8Array, routes: r.routes as string | null };
+}
+
+/** Stores a checked map (storage/roadMap.ts) in place of the one before, with its routes. */
+export function putRoadMap(db: Database, m: RoadMapRow): void {
+  db.exec({ sql: 'INSERT OR REPLACE INTO road_map (id, sha256, release, made_at, area, bytes, routes) VALUES (1, ?, ?, ?, ?, ?, ?)', bind: [m.sha256, m.release, m.madeAt, JSON.stringify(m.area), m.bytes, m.routes] });
+}
+
+/** "Remove the road map": the next run gives every distance as without it. */
+export function removeRoadMap(db: Database): void { db.exec('DELETE FROM road_map'); }
+
+/** Keeps the routes a run used, only while the vault still holds the map it read. */
+export function saveRoutes(db: Database, sha256: string, routes: string): void {
+  db.exec({ sql: 'UPDATE road_map SET routes = ? WHERE sha256 = ?', bind: [routes, sha256] });
 }
 
 // ---- STO-01: raw sources ----

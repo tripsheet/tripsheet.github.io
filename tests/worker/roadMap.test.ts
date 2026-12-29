@@ -1,0 +1,264 @@
+// DIST-12, STO-03, STO-07, STO-16 (design 0079, PR 3): the stored road map in every run, its kept routes, its removal, backup and restore. Invented roads.
+import type { Database } from '@sqlite.org/sqlite-wasm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { RoadMapBuilder, type MapDrive } from '../../src/core/roadMap';
+import { packRoadMap } from '../../src/core/roadMapPack';
+import type { Trip } from '../../src/core/segment';
+import { checkBackup, digestHex, makeBackup } from '../../src/storage/backup';
+import { checkRoadMap } from '../../src/storage/roadMap';
+import { addRawSource, migrateVault, putAnswer, putRoadMap, readRawSourceById, readRoadMap, removeRoadMap, type RoadMapRow } from '../../src/storage/vault';
+import { exportVault } from '../../src/storage/vaultFile';
+import { readZip, writeZip } from '../../src/storage/zip';
+import { Batcher } from '../../src/worker/batch';
+import { runCleanup, checkCleanup } from '../../src/worker/cleanup';
+import { createComputer, type Computed } from '../../src/worker/compute';
+import { readItems } from '../../src/worker/days';
+import { removeHistory } from '../../src/worker/history';
+import { fullTrial, mapDrives } from '../../src/worker/mapTrial';
+import { readStatus, recompute, recomputeAfterImport, setComputer } from '../../src/worker/recompute';
+import { clearServiceCache } from '../../src/worker/road';
+import { importFile } from '../../src/worker/transfer';
+import { memoryDb, sqlite } from '../helpers/memoryDb';
+import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
+import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+import history from '../fixtures/synthetic/STO-13-timeline.json?raw';
+
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+const join = (parts: Uint8Array[]): Uint8Array => Uint8Array.from(parts.flatMap((p) => [...p]));
+const TL = 'a'.repeat(64);
+
+/** One road from the fixture's home past its place, bending `bend` degrees to the east on the way (under 200 m from every point). */
+async function mapWith(bend: number, area = ['100,200']): Promise<RoadMapRow> {
+  const b = new RoadMapBuilder();
+  b.add({ class: 'primary', geometry: { type: 'LineString', coordinates: [[20, 10], [20 + bend, 10.025], [20, 10.06]] }, connectors: [{ connector_id: '00000001-0000-4000-8000-000000000001', at: 0 }, { connector_id: '00000002-0000-4000-8000-000000000002', at: 1 }] });
+  const bytes = packRoadMap(b.finish()), row = await checkRoadMap({ sha256: await digestHex(bytes), release: '2026-01-01.0', madeAt: 5, area }, bytes);
+  if (row === null) throw new Error('the invented map is refused');
+  return row;
+}
+
+let vault: Database, work: Database, map: RoadMapRow;
+beforeEach(async () => {
+  vault = await memoryDb();
+  work = await memoryDb();
+  migrateVault(vault);
+  vault.exec({ sql: "INSERT INTO setting (key, json) VALUES ('timeZone', ?)", bind: [JSON.stringify('UTC')] });
+  addRawSource(vault, { kind: 'timeline', fileName: 'day.json', sha256: await digestHex(enc(day)), importedAt: 1, bytes: enc(day) });
+  addRawSource(vault, { kind: 'doordash', fileName: 'orders.csv', sha256: await digestHex(enc(orders)), importedAt: 2, bytes: enc(orders) });
+  map = await mapWith(0.001);
+});
+const results = (w = work): string => JSON.stringify(['item', 'track', 'road', 'output'].map((t) => w.selectObjects(`SELECT * FROM ${t}`)));
+const drive = (w = work): Trip['distance'] => readItems(w).find((i): i is Trip => i.kind === 'trip' && i.mode === 'drive')!.distance;
+const kept = (): Record<string, unknown> => { const r = readRoadMap(vault)?.routes; return r ? (JSON.parse(r) as { routes: Record<string, unknown> }).routes : {}; };
+const run = (): ReturnType<typeof recompute> => recompute(vault, work, 1000);
+
+describe('DIST-12: the stored map in a run', () => {
+  it('a new map makes the results out of date; the run measures by it, and after its removal everything is exactly as before', async () => {
+    await run();
+    const before = results();
+    expect(drive()!.source).not.toBe('map');
+    putRoadMap(vault, map);
+    expect(readStatus(vault, work).pending).toBe(true);
+    await run();
+    expect(readStatus(vault, work).pending).toBe(false); // the routes kept after the run do not count as a change
+    expect(drive()).toMatchObject({ source: 'map', map: { release: '2026-01-01.0' } });
+    expect(Object.keys(kept()).length).toBeGreaterThan(0);
+    removeRoadMap(vault);
+    expect(readStatus(vault, work).pending).toBe(true);
+    await run();
+    expect(results()).toBe(before);
+  });
+
+  it('kept routes give the same working DB, and the map is not even unpacked', async () => {
+    putRoadMap(vault, map);
+    await run();
+    const first = results(), routes = readRoadMap(vault)!.routes;
+    vault.exec({ sql: 'UPDATE road_map SET bytes = ?', bind: [enc('damaged')] });
+    await run();
+    expect(results()).toBe(first);
+    expect(readRoadMap(vault)!.routes).toBe(routes);
+  });
+
+  it('routes of another version of the router are found again', async () => {
+    putRoadMap(vault, map);
+    await run();
+    const first = results(), good = readRoadMap(vault)!.routes!;
+    const wrong = { version: 0, routes: Object.fromEntries(Object.keys(kept()).map((k) => [k, [99_999, 0, 0, []]])) };
+    vault.exec({ sql: 'UPDATE road_map SET routes = ?', bind: [JSON.stringify(wrong)] });
+    await run();
+    expect(results()).toBe(first);
+    expect(readRoadMap(vault)!.routes).toBe(good);
+  });
+
+  it('a drive outside the area stays as it is and keeps no route, an old version\'s neither; the area alone makes the results out of date', async () => {
+    putRoadMap(vault, map);
+    await run();
+    putRoadMap(vault, { ...map, area: ['0,0'], routes: JSON.stringify({ version: 0, routes: { old: 0 } }) });
+    expect(readStatus(vault, work).pending).toBe(true);
+    await run();
+    expect(drive()!.source).not.toBe('map');
+    expect(kept()).toEqual({});
+  });
+
+  it('the run after an import measures the same', async () => {
+    putRoadMap(vault, map);
+    await run();
+    const plain = results();
+    vault.exec('UPDATE road_map SET routes = NULL');
+    await recomputeAfterImport(vault, work, 1000);
+    expect(results()).toBe(plain);
+    expect(Object.keys(kept()).length).toBeGreaterThan(0);
+    expect(readStatus(vault, work).pending).toBe(false);
+  });
+});
+
+it('STO-16: an obsolete road answer the run deletes leaves nothing pending with a map either', async () => {
+  putRoadMap(vault, map);
+  putAnswer(vault, 'roads', { start: 1000, end: 2000 } as never);
+  const inner = createComputer(async (id) => readRawSourceById(vault, id));
+  setComputer(vault, { ...inner, run: async (job) => ({ ...(await inner.run(job)), obsoleteRoads: ['1000/2000'] }) });
+  await run();
+  expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(0);
+  expect(readStatus(vault, work).pending).toBe(false);
+});
+
+describe('STO-13, STO-15: a removal keeps the map, without the routes of the drives it removed', () => {
+  const setup = async (): Promise<number> => {
+    vault.exec('DELETE FROM raw_source');
+    // Both years drive the same ways in the fixture; the first year's first drive moves back two days (a removal keeps 12 hours before its seam),
+    // with another shop, so that its routes are its own.
+    const { semanticSegments: all } = JSON.parse(history) as { semanticSegments: { startTime: string }[] };
+    const text = JSON.stringify({ semanticSegments: all.map((s) => (s.startTime < '2024' ? JSON.parse(JSON.stringify(s).replaceAll('10.0500', '10.0400').replace(/2023-12-29T(14:|15:[02]0)/g, '2023-12-27T$1')) as unknown : s)) });
+    addRawSource(vault, { kind: 'timeline', fileName: 'timeline.json', sha256: TL, importedAt: 1, bytes: enc(text) });
+    const tiles = (d: MapDrive): string[] => [d.from, d.to, ...d.points].map((p) => `${Math.floor(p.lat * 10)},${Math.floor(p.lng * 10)}`);
+    await run();
+    putRoadMap(vault, await mapWith(0.001, [...new Set(mapDrives(work).flatMap(tiles))]));
+    await run();
+    return Object.keys(kept()).length;
+  };
+  it('removing old history', async () => {
+    const all = await setup();
+    const r = await removeHistory(vault, work, Date.UTC(2026, 11, 13), 2024);
+    expect(r).toMatchObject({ ok: true, status: { pending: false } });
+    const left = Object.keys(kept());
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.length).toBeLessThan(all);
+    const after = results();
+    await recompute(vault, work, Date.UTC(2026, 11, 13));
+    expect(results()).toBe(after);
+    expect(Object.keys(kept())).toEqual(left);
+  });
+  it('removing a file', async () => {
+    expect(await setup()).toBeGreaterThan(0);
+    const c = await checkCleanup(vault, work, 2000, { file: TL });
+    if (!c.ok) throw new Error(c.message);
+    expect(await runCleanup(vault, work, 2000, { file: TL }, c)).toMatchObject({ ok: true, status: { pending: false } });
+    expect(readRoadMap(vault)).not.toBeNull();
+    expect(kept()).toEqual({});
+  });
+});
+
+describe('STO-16: the map and a batched run', () => {
+  const batcher = (): Batcher => new Batcher(vault, work, { now: () => 5000, enqueue: (f) => f(), onStatus: () => {} });
+  it.each([['replaced', 1], ['removed', 0]])('a map %s during a run: its routes are not kept and another run follows', async (_what, second) => {
+    await run();
+    putRoadMap(vault, map);
+    const inner = createComputer(async (id) => readRawSourceById(vault, id));
+    let release!: () => void, runs = 0;
+    const gate = new Promise<void>((r) => { release = r; });
+    const other = await mapWith(0.0015);
+    setComputer(vault, { run: async (job): Promise<Computed> => {
+      if (++runs === 2) expect(readRoadMap(vault)?.routes ?? null).toBeNull();
+      const done = await inner.run(job);
+      if (runs === 1) await gate;
+      return done;
+    }, drop: () => inner.drop(), kept: () => 0 });
+    const b = batcher(), first = b.request();
+    if (second === 1) putRoadMap(vault, other); else removeRoadMap(vault);
+    const follow = b.request();
+    release();
+    await Promise.all([first, follow]);
+    expect(runs).toBe(2);
+    expect(readStatus(vault, work).pending).toBe(false);
+    if (second === 0) { expect(drive()!.source).not.toBe('map'); return; }
+    const byOther = drive()!.value;
+    putRoadMap(vault, map);
+    await run();
+    expect(byOther).toBeGreaterThan(drive()!.value);
+  });
+
+  it('a failed run keeps the old results; after the removal the saved answers apply (critical failure path)', async () => {
+    await run();
+    const before = results(), t = readItems(work).find((i): i is Trip => i.kind === 'trip' && i.mode === 'drive')!;
+    putRoadMap(vault, { ...map, bytes: enc('damaged') }); // stands for a run that dies on the map
+    putAnswer(vault, 'categories', { start: t.start, end: t.end, category: 'personal' });
+    const b = batcher();
+    await b.request();
+    expect(readStatus(vault, work).applyError).toContain('The road map is damaged.');
+    expect(results()).toBe(before);
+    removeRoadMap(vault);
+    await b.request();
+    expect(readStatus(vault, work)).toMatchObject({ pending: false, applyError: null });
+    expect(readItems(work).find((i): i is Trip => i.kind === 'trip' && i.mode === 'drive')!.category?.value).toBe('personal');
+  });
+});
+
+describe('STO-07: the map in a full backup', () => {
+  const target = async (): Promise<{ v: Database; w: Database }> => { const v = await memoryDb(); migrateVault(v); return { v, w: await memoryDb() }; };
+  it('a restore brings the map back without its routes, and the same miles', async () => {
+    putRoadMap(vault, map);
+    await run();
+    const zip = join(await makeBackup(vault, 9000)), t = await target();
+    putRoadMap(t.v, await mapWith(0.0015)); // replaced in the same step
+    const checked = await checkBackup(await sqlite(), zip);
+    checked.temp.close();
+    expect(checked.roadMap).toEqual(map); // routes: null
+    await importFile(t.v, t.w, await sqlite(), zip, 9001);
+    expect(readRoadMap(t.v)!.sha256).toBe(map.sha256);
+    expect(drive(t.w)).toEqual(drive());
+  });
+
+  it('a backup without a map, a vault import and "Clear saved map answers" leave the map here', async () => {
+    const zip = join(await makeBackup(vault, 9000)), json = enc(exportVault(vault, 9000)), t = await target();
+    putRoadMap(t.v, map);
+    await importFile(t.v, t.w, await sqlite(), zip, 9001);
+    expect(readRoadMap(t.v)!.sha256).toBe(map.sha256);
+    expect(drive(t.w)!.source).toBe('map');
+    await importFile(t.v, t.w, await sqlite(), json, 9002, true);
+    clearServiceCache(t.v);
+    expect(readRoadMap(t.v)!.sha256).toBe(map.sha256);
+    expect(exportVault(t.v, 1)).not.toContain('road_map'); // STO-05: a vault export does not hold it
+  });
+
+  it('a damaged map changes nothing, however it is damaged (critical failure path)', async () => {
+    putRoadMap(vault, map);
+    const entries = readZip(join(await makeBackup(vault, 9000)));
+    const info = { sha256: map.sha256, release: map.release, madeAt: map.madeAt, area: map.area }, cut = map.bytes.slice(0, -1);
+    const withParts = (parts: Record<string, Uint8Array | null>): Uint8Array => join(writeZip(entries.flatMap((e) => (parts[e.name] === null ? [] : [{ name: e.name, data: parts[e.name] ?? e.data }]))));
+    const bad: Record<string, Uint8Array | null>[] = [
+      { 'road-map': null }, { 'road-map.json': null }, { 'road-map': cut }, { 'road-map.json': enc('{') },
+      { 'road-map': cut, 'road-map.json': enc(JSON.stringify({ ...info, sha256: await digestHex(cut) })) }, // the hash fits, the map does not read
+      ...[{ release: '<b>' }, { madeAt: -1 }, { area: [] }, { area: ['1,1', '1,1'] }, { area: ['north'] }, { more: 1 }].map((x) => ({ 'road-map.json': enc(JSON.stringify({ ...info, ...x })) })),
+    ];
+    const t = await target();
+    putAnswer(t.v, 'notHome', { lat: 1, lng: 2 });
+    const all = (): string => JSON.stringify(['answer', 'raw_source', 'road_map', 'export_state'].map((n) => t.v.selectObjects(`SELECT * FROM ${n}`)));
+    const before = all();
+    for (const parts of bad) await expect(importFile(t.v, t.w, await sqlite(), withParts(parts), 9001, true)).rejects.toThrow(/damaged/);
+    expect(all()).toBe(before);
+    vault.exec({ sql: 'UPDATE road_map SET bytes = ?', bind: [cut] });
+    await expect(makeBackup(vault, 9000)).rejects.toThrow('The stored road map is damaged; no backup was made.');
+  });
+});
+
+it('the full test run of the trial page measures both runs and writes nothing', async () => {
+  await run();
+  const before = results(), dump = (): string => JSON.stringify(['answer', 'road_map', 'setting'].map((n) => vault.selectObjects(`SELECT * FROM ${n}`)));
+  const held = dump();
+  let half = 0, t = 0;
+  const r = await fullTrial(vault, work, 2000, { release: map.release, area: map.area, bytes: map.bytes.slice().buffer }, () => ++t, () => { half++; });
+  expect(r).toMatchObject({ same: true, mapBytes: map.bytes.length, batchMs: 1, importMs: 1 });
+  expect(r.mapped).toBeGreaterThan(0);
+  expect(half).toBe(1);
+  expect([results(), dump()]).toEqual([before, held]);
+  expect(readStatus(vault, work)).toMatchObject({ runCutOff: false, pending: false });
+});

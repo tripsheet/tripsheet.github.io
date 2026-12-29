@@ -1,9 +1,10 @@
-// Full backup and restore (design 0021; STO-07): a store-only zip of the vault export and the raw sources.
+// Full backup and restore (design 0021; STO-07): a store-only zip of the vault export, the raw sources and the road map.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { isCutRanges, type CutRanges } from '../core/cleanup';
 import { ImportError, damaged } from './importError';
 import { pack, unpackDigest } from './gzip';
-import { addRawSource, listRawSources, markExported, readRawSourceById, type SourceKind } from './vault';
+import { checkRoadMap, digestHex, type RoadMapInfo } from './roadMap';
+import { addRawSource, listRawSources, markExported, putRoadMap, readRawSourceById, readRoadMap, type RoadMapRow, type SourceKind } from './vault';
 import { loadVaultFile, needsConfirm, seamOf, replaceVault, vaultJson, type ImportConfirm } from './vaultFile';
 import { readZip, writeZip } from './zip';
 
@@ -21,12 +22,11 @@ const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 /** STO-13: `cutBefore` is present only for a row a removal cut, and the seam it was cut at. STO-15: `cutRanges` only for a row a range removal cut. */
 export interface ManifestSource { kind: SourceKind; fileName: string; sha256: string; bytesSha256: string; importedAt: number; cutBefore?: number; cutRanges?: CutRanges }
 /** `bytes` is the row's gzip bytes (STO-12), `size` the stored bytes' length uncompressed. */
-export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array; size: number })[]; temp: Database }
+export interface CheckedBackup { sources: (ManifestSource & { bytes: Uint8Array; size: number })[]; roadMap: RoadMapRow | null; temp: Database }
+/** DIST-12 (design 0079): the two parts of the road map; both or neither. The kept routes are left out: they are found again. */
+const MAP_INFO = 'road-map.json', MAP_BYTES = 'road-map';
 
-export const digestHex = async (bytes: Uint8Array): Promise<string> => {
-  const d = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-};
+export { digestHex };
 
 /**
  * STO-07, STO-12: the vault export, the manifest in import order and each source's gzip bytes (a `none` row is compressed
@@ -53,10 +53,14 @@ export async function makeBackup(vault: Database, now: number): Promise<Uint8Arr
     rows.push({ kind: info.kind, fileName: info.fileName, sha256: info.sha256, bytesSha256, importedAt: info.importedAt, ...(info.cutBefore !== null ? { cutBefore: info.cutBefore } : {}), ...(cutRanges !== null ? { cutRanges } : {}) });
     entries.push({ name: `sources/${info.sha256}`, data: gz });
   }
+  const map = readRoadMap(vault);
+  // A restore refuses a map whose bytes changed, and the raw sources with it, so no backup is made of it.
+  if (map !== null && (await digestHex(map.bytes)) !== map.sha256) throw new Error('The stored road map is damaged; no backup was made. Remove the road map, then try again.');
   const parts = writeZip([
     { name: 'vault.json', data: enc(vaultJson(vault, now)) },
     { name: 'sources.json', data: enc(JSON.stringify({ format: SOURCES_FORMAT, encoding: 'gzip', sources: rows })) },
     ...entries,
+    ...(map === null ? [] : [{ name: MAP_INFO, data: enc(JSON.stringify({ sha256: map.sha256, release: map.release, madeAt: map.madeAt, area: map.area } satisfies RoadMapInfo)) }, { name: MAP_BYTES, data: map.bytes }]),
   ]);
   markExported(vault, now);
   return parts;
@@ -100,7 +104,8 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
     if (!data) throw bad(`${at}: its bytes are missing`);
     sources.push({ kind: s.kind as SourceKind, fileName: s.fileName, sha256: s.sha256, bytesSha256: s.bytesSha256, importedAt: s.importedAt, ...(hasCut ? { cutBefore: s.cutBefore as number } : {}), ...(hasRanges ? { cutRanges: s.cutRanges as CutRanges } : {}), bytes: data, size: 0 });
   }
-  if (entries.size !== 2 + sources.length) throw bad('backup: an unexpected part');
+  const mapInfo = entries.get(MAP_INFO), mapBytes = entries.get(MAP_BYTES), hasMap = mapInfo !== undefined && mapBytes !== undefined;
+  if (entries.size !== 2 + sources.length + (hasMap ? 2 : 0)) throw bad('backup: an unexpected part');
   for (const [i, s] of sources.entries()) {
     // STO-07: a DoorDash or dashcam file is stored as the file itself, so its stored bytes' hash is its id (SRC-05), unless a
     // removal cut it (STO-13) or a range removal did (STO-15): then `cutBefore` or `cutRanges` says so.
@@ -121,6 +126,13 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
       try { s.bytes = await pack(s.bytes); } catch { throw bad(`source ${i + 1}: the stored bytes cannot be compressed`); }
     }
   }
+  let roadMap: RoadMapRow | null = null;
+  if (hasMap) {
+    let info: unknown;
+    try { info = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(mapInfo)); } catch { throw bad('road map: not JSON'); }
+    roadMap = await checkRoadMap(info, mapBytes);
+    if (roadMap === null) throw bad('road map');
+  }
   const temp = loadVaultFile(sqlite3, vaultJson);
   // STO-13: a `cutBefore` is believed only when the backup's own vault holds the facts of a removal (a file fact) and the time is not
   // after the backup was made (a row cut at import is cut at the cutoff's January 1, which can be later than the seam).
@@ -131,7 +143,7 @@ export async function checkBackup(sqlite3: Sqlite3Static, bytes: Uint8Array, cap
     // STO-15: ranges need no facts; none reaches past the backup's own time.
     if (s.cutRanges !== undefined && s.cutRanges[s.cutRanges.length - 1]![1] > madeAt) { temp.close(); throw bad(`source ${i + 1}: cut ranges`); }
   }
-  return { sources, temp };
+  return { sources, roadMap, temp };
 }
 
 /** STO-07 step 5: one vault transaction; the temp database is closed always. Returns the confirmation when one is needed. */
@@ -144,6 +156,7 @@ export function restoreBackup(vault: Database, checked: CheckedBackup, now: numb
       vault.exec('DELETE FROM raw_source');
       // STO-01: insert in manifest order with the original import times, so the import order is kept.
       for (const s of checked.sources) addRawSource(vault, { kind: s.kind, fileName: s.fileName, sha256: s.sha256, importedAt: s.importedAt, bytes: s.bytes, encoding: 'gzip', size: s.size, cutBefore: s.cutBefore ?? null, cutRanges: s.cutRanges === undefined ? null : JSON.stringify(s.cutRanges) });
+      if (checked.roadMap !== null) putRoadMap(vault, checked.roadMap); // DIST-12: a backup without a map leaves the one here
       replaceVault(vault, checked.temp, now);
       return null;
     });

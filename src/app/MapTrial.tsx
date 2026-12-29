@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { mapArea, touches, type MapDrive } from '../core/roadMap';
 import { services } from '../services';
 import { roadFiles } from '../services/overture';
-import { getMapDrives, watchStorage, type StorageState } from '../worker/client';
+import { getMapDrives, runMapTrial, watchStorage, type StorageState } from '../worker/client';
+import type { FullTrial } from '../worker/mapTrial';
 import type { FromMapWorker, ToMapWorker, TrialResult } from '../worker/mapMessages';
 
 type Phase = { kind: 'idle' } | { kind: 'working'; text: string } | { kind: 'planned'; mb: number } | { kind: 'done'; lines: string[] } | { kind: 'failed'; text: string };
@@ -28,10 +29,23 @@ function trialLines(r: TrialResult, release: string, drives: number): string[] {
   ];
 }
 
+const mb1 = (bytes: number): string => `${(bytes / 1e6).toFixed(1)} MB`;
+function fullLines(r: FullTrial, release: string, b: Extract<FromMapWorker, { type: 'built' }>): string[] {
+  return [
+    `Map version: ${release}`,
+    `Downloaded: ${mb(b.downloaded)} MB in ${seconds(b.readMs)}, built and packed in ${seconds(b.buildMs)}`,
+    `As after your answers: ${seconds(r.batchMs)}`,
+    `As after an import: ${seconds(r.importMs)}`,
+    `Drives measured on the map: ${r.mapped} of ${r.drives}`,
+    `To store: map ${mb1(r.mapBytes)}, routes ${mb1(r.routesBytes)}`,
+    r.same ? 'Both runs gave the same results.' : 'The two runs gave DIFFERENT results. Please report this.',
+  ];
+}
+
 export function MapTrial() {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const worker = useRef<Worker | null>(null);
-  const ready = useRef<{ release: string; drives: MapDrive[] } | null>(null);
+  const ready = useRef<{ release: string; drives: MapDrive[]; tiles: string[] } | null>(null);
   const awake = useRef<Promise<WakeLockSentinel | null> | null>(null);
   const stop = (): void => {
     worker.current?.terminate(); worker.current = null;
@@ -46,14 +60,14 @@ export function MapTrial() {
   const check = async (): Promise<void> => {
     setPhase({ kind: 'working', text: 'Looking up the map files...' });
     try {
-      const all = await getMapDrives(), { boxes, inside } = mapArea(all, LEAST_DRIVES);
+      const all = await getMapDrives(), { boxes, inside, tiles } = mapArea(all, LEAST_DRIVES);
       if (inside.length === 0) { fail('No drives to try. Import your data first.'); return; }
       const { release, files } = await roadFiles((r) => (gone.current ? Promise.reject(new Error('The page was left.')) : services.part(r)));
       if (gone.current) return;
       const needed = files.filter((f) => boxes.some((b) => touches(b, f.box)));
       const w = new Worker(new URL('../worker/roadMap.worker.ts', import.meta.url), { type: 'module' });
       worker.current = w;
-      ready.current = { release, drives: inside };
+      ready.current = { release, drives: inside, tiles };
       const send = (m: ToMapWorker, transfer: Transferable[] = []): void => w.postMessage(m, transfer);
       w.onerror = (e) => fail(e.message || 'The map worker stopped. The phone may be out of memory.');
       w.onmessage = (e: MessageEvent<FromMapWorker>) => {
@@ -65,16 +79,26 @@ export function MapTrial() {
         } else if (m.type === 'planned') setPhase({ kind: 'planned', mb: mb(m.bytes) });
         else if (m.type === 'progress') setPhase({ kind: 'working', text: `Downloading and unpacking: part ${m.done} of ${m.of}, ${mb(m.bytes)} MB` });
         else if (m.type === 'routing') setPhase({ kind: 'working', text: 'Trying your drives (up to a minute)...' });
+        else if (m.type === 'built') { void full(m, release, tiles); }
         else if (m.type === 'done') { stop(); setPhase({ kind: 'done', lines: trialLines(m.result, release, inside.length) }); } else fail(m.error);
       };
       send({ type: 'plan', sizes: needed.map((f) => f.size), boxes });
     } catch (e) { fail(e instanceof Error ? e.message : String(e)); }
   };
-  const run = (): void => {
+  /** Design 0079, section 7: the map's worker goes first, as its memory would in the app; the phone stays awake until both runs ended. */
+  const full = async (m: Extract<FromMapWorker, { type: 'built' }>, release: string, tiles: string[]): Promise<void> => {
+    worker.current?.terminate(); worker.current = null;
+    setPhase({ kind: 'working', text: 'Test run 1 of 2: as after your answers. This takes a few minutes; keep this page open.' });
+    try {
+      const r = await runMapTrial(release, tiles, m.bytes, () => setPhase({ kind: 'working', text: 'Test run 2 of 2: as after an import. This takes a few minutes; keep this page open.' }));
+      stop(); setPhase({ kind: 'done', lines: fullLines(r, release, m) });
+    } catch (e) { fail(e instanceof Error ? e.message : String(e)); }
+  };
+  const run = (whole: boolean): void => {
     if (!worker.current || !ready.current) return;
     setPhase({ kind: 'working', text: 'Downloading...' });
     awake.current = navigator.wakeLock?.request('screen').catch(() => null) ?? null; // without it the page still works, with the screen kept on by hand
-    worker.current.postMessage({ type: 'run', drives: ready.current.drives } satisfies ToMapWorker);
+    worker.current.postMessage((whole ? { type: 'build' } : { type: 'run', drives: ready.current.drives }) satisfies ToMapWorker);
   };
   return (
     <main className="setup" style={{ fontFamily: 'system-ui, sans-serif', margin: '1rem auto', padding: '0 1rem', lineHeight: 1.5 }}>
@@ -86,7 +110,10 @@ export function MapTrial() {
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {state.kind === 'starting' ? <p>Opening your data...</p> : null}
       {state.kind === 'ready' && (phase.kind === 'idle' || phase.kind === 'failed') ? <p><button type="button" onClick={() => { void check(); }}>{phase.kind === 'idle' ? 'Check the size' : 'Start again'}</button></p> : null}
-      {phase.kind === 'planned' ? <p><button type="button" onClick={run}>Download {phase.mb} MB and test</button> Use Wi-Fi and keep this page open.</p> : null}
+      {phase.kind === 'planned' ? <>
+        <p><button type="button" onClick={() => run(true)}>Full test run ({phase.mb} MB)</button> Computes all your days twice with the map, about 5 minutes. Use Wi-Fi and keep this page open. If the page reloads by itself, the device ran out of memory.</p>
+        <p><button type="button" onClick={() => run(false)}>Download {phase.mb} MB and test the drives only</button></p>
+      </> : null}
       {phase.kind === 'working' ? <p role="status">{phase.text}</p> : null}
       {phase.kind === 'failed' ? <p role="alert">{phase.text}</p> : null}
       {phase.kind === 'done' ? <><h2>Result</h2><ul>{phase.lines.map((t) => <li key={t}>{t}</li>)}</ul></> : null}
