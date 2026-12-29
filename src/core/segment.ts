@@ -274,6 +274,8 @@ export interface WStop extends Stop {
   split: boolean;
   /** SEG-05: where the car came to this stop, when an absorbed drive began away from `position`; absent means at `position`. */
   arrive?: LatLng;
+  /** SEG-18 (issue #487): the missing way this stop lies on holds its absorbed drives up to these meters, shared by the stops on it. */
+  inWay?: { by: WTrip; meters: number };
   /** SEG-04 a, SEG-05, DIST-05 (issues #318, #321): the absorbed pieces of split drives, with the meters each put in `carryMeters`; `finish` replaces those by the piece's share. */
   pieces?: { trip: WTrip; meters: number }[];
 }
@@ -1953,7 +1955,16 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
   items.forEach((it, i) => {
-    if (it.kind === 'stop') { if (it.carryMeters > 0) carryOn(items, i, it, dist, road); return; }
+    if (it.kind === 'stop') {
+      // SEG-18: never more than the way itself, and not while it waits for SRC-07 and counts nowhere, so "Yes" never lowers the miles.
+      if (it.inWay && it.inWay.by.awaiting === null && it.carryMeters > 0) {
+        const held = Math.min(it.carryMeters, it.inWay.meters);
+        it.inWay.meters -= held; it.carryMeters -= held;
+        it.evidence.push(evidence('SEG-05', `${distanceText(held)} of an absorbed drive is part of the missing way you confirmed (SEG-18), so the next drive does not count it too`));
+      }
+      if (it.carryMeters > 0) carryOn(items, i, it, dist, road);
+      return;
+    }
     const foot = footTimes(ctx.facts, it);
     if (foot.length > 0) it.foot = foot;
     measureInto(it, items[i - 1] as WStop, items[i + 1] as WStop, dist);

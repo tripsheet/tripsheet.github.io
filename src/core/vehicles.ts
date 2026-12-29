@@ -274,9 +274,9 @@ function yieldsTo(later: Range, earlier: Range, t: Range): boolean {
 }
 /** VEH-03 (a): the one of the valid answers (save order) that applies to a drive; the queue and the day view read it too (design 0038). */
 export function answerFor<T extends TripVehicleAnswer>(valid: readonly T[], t: Range): T | undefined {
-  let best: T | undefined;
-  for (const a of valid) if (holds(a, t) && (best === undefined || !yieldsTo(a, best, t))) best = a;
-  return best;
+  const held = valid.filter((a) => holds(a, t));
+  // Against every earlier one, not only the best so far: with three partly overlapping answers the winner would depend on the one between them (issue #487).
+  return held.filter((a, i) => !held.slice(0, i).some((b) => yieldsTo(a, b, t))).at(-1);
 }
 /**
  * VEH-03 (a) (issue #437): whether a new answer for a range that already has one takes the old one's place in the save order. It does,
@@ -362,7 +362,6 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
   const note = (rule: string, text: string): Evidence => ({ rule, note: text });
   const nameOf = (v: string): string => (v === 'taxi' ? 'no car' : v === 'other' ? 'another vehicle' : byId.get(v)?.name ?? 'a deleted vehicle');
   // VEH-03 (a): an answer naming a vehicle that no longer exists is ignored for matching.
-  const order = new Map(answers.map((a, i) => [a, i]));
   const valid = validAnswers(answers, vehicles);
   const validSet = new Set(valid);
   const ignored = answers.filter((a) => !validSet.has(a));
@@ -483,8 +482,8 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     const mine = gov.get(i);
     for (const a of ignored) {
       if (!holds(a, it)) continue;
-      // Not asked where the drive follows the valid answer whichever vehicle the ignored one names.
-      if (mine !== undefined && (order.get(mine)! > order.get(a)! ? !yieldsTo(mine, a, it) : yieldsTo(a, mine, it))) continue;
+      // Not asked where the drive follows another answer whichever vehicle the ignored one names.
+      if (mine !== undefined && answerFor(answers.filter((x) => x === a || validSet.has(x)), it) !== a) continue;
       extra.push(answerReview(a, `You answered that these drives were in ${nameOf(a.vehicle)}, which you deleted. Which vehicle was it?`));
     }
     const facts = factsOf.get(i) ?? [];

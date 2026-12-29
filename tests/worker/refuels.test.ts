@@ -127,6 +127,19 @@ describe('LOC-08 long stretch', () => {
     expect(asked()[0]!.answered).not.toBeNull();
     expect(queue().refuelNotes).toEqual([]);
   });
+  it('two cars in the same weeks: Undo of a waiting "None of these" leaves a waiting "No" on a stop of the other car (issue #487)', async () => {
+    tile([A, B]);
+    const C = { lat: 11, lng: -40 }, other = { ...drive(at(4), at(4, 10), 5), vehicle: { value: 'red-car', confidence: 1, evidence: [] } } as unknown as Item;
+    putAnswer(vault, 'vehicles', { id: 'red-car', name: 'Red car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
+    const items = [stop(at(0), at(1)), drive(at(1), at(3), 200), stop(at(3), at(3, 6), A), drive(at(3, 6), at(4), 200), stop(at(4), at(4)), other, stop(at(4, 10), at(4, 20), C),
+      drive(at(4, 20), at(5), 1), stop(at(5), at(5, 8), B), drive(at(5, 8), at(7), 200), stop(at(7), at(8))];
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] }, facts: { visits: [] }, fuelPayments: [tap(at(0, 30), 0), tap(at(7, 30), 10)] } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
+    const no = { rule: 'LOC-04', start: at(4, 10), end: at(4, 20), position: C };
+    await save([{ kind: 'kept', value: no }]);
+    await press('None of these');
+    await save(...undoRequest(asked()[0]!.answered!));
+    expect(readAnswers(vault, ['kept']).map((r) => r.value)).toEqual([no]);
+  });
   it('"None of these", applied, closes the question, the note and the stops\' own questions', async () => {
     tile([A, B]);
     await press('None of these');

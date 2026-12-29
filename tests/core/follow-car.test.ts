@@ -98,6 +98,45 @@ describe('SEG-18: follow the car', () => {
     expect(adds(short, 'car')).toBeLessThanOrEqual(1200);
   });
 
+  // Issue #487 (12): 600 m are missing; on the detour on foot a short drive of 400 m was absorbed, which the next drive counts.
+  const around: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 25, 3000), move('walk', 25, 45, 3000, 5000), visit(45, 50, 5000), move('drive', 50, 52, 5000, 5400),
+    visit(52, 57, 5400), move('walk', 57, 77, 5400, 3600), visit(77, 82, 3600), move('drive', 82, 92, 3600, 8000), visit(92, 110, 8000)] };
+
+  it('a short drive absorbed on the detour is not counted twice: "Yes" adds the missing way less its meters (issue #487)', () => {
+    const items = build(around), q = asks(items)[0]!;
+    expect(trips(items).at(-1)!.carryInMeters).toBeCloseTo(420, 0); // Google's 400 m by DIST-01
+    expect(q.question).toMatch(/left the car 0\.37 mi from .* "Yes" adds 0\.11 mi \(0\.26 mi of the way is already counted\), the other answers add nothing\.$/);
+    expect([adds(around, 'car'), adds(around, 'other'), adds(around, 'none')]).toEqual([180, 0, 0]);
+    const now = build(around, [answer(q, 'car')]);
+    expect(trips(now).find((t) => t.way)!.distance!.value).toBeCloseTo(600, 0);
+    expect(trips(now).at(-1)!.carryInMeters).toBe(0);
+  });
+
+  it('an absorbed piece of a split drive: "Yes" never lowers the miles, and the question names no net number (issue #487)', () => {
+    // Google gives the short drive 900 m, more than its path; an order's stop splits it.
+    const g = [...around.google!.slice(0, 5), { ...move('drive', 50, 54, 5000, 5300), meters: 900 } as Google, visit(54, 57, 5300), move('walk', 57, 77, 5300, 3700), visit(77, 82, 3700), move('drive', 82, 92, 3700, 8000), visit(92, 110, 8000)];
+    const sc: DayScenario = { google: g, orders: [{ pickup: 5, delivery: 52 }] };
+    expect(trips(build(sc)).at(-1)!.carryInMeters).toBeGreaterThan(700);
+    expect(asks(build(sc))[0]!.question).toContain('"Yes" adds at most 0.43 mi, less a short drive on the way that is already counted, the other');
+    expect(adds(sc, 'car')).toBe(0);
+  });
+
+  it('while the confirmed way waits for a file answer (SRC-07), the next drive keeps the absorbed meters (issue #487)', () => {
+    const sc: DayScenario = { ...around, pending: [[27, 40]] }, items = build(sc);
+    const now = build(sc, [answer(asks(items)[0]!, 'car')]);
+    expect(trips(now).find((t) => t.way)!.awaiting).toBe('SRC-07');
+    const counted = (x: readonly Item[]): number => Math.round(miles(x.filter((t) => t.kind === 'trip' && t.awaiting === null)));
+    expect(counted(now)).toBe(counted(items));
+  });
+
+  it('no drive after the absorbed one: its meters count nowhere yet, so "Yes" adds the whole way and says so (issue #487)', () => {
+    const sc: DayScenario = { ...files, google: [visit(34, 40, 0), move('walk', 41, 46, 0, 2000), visit(46, 48, 2000), move('drive', 48, 50, 2000, 2400), visit(50, 54, 2400), move('walk', 54, 68, 2400, 900)],
+      car: [{ stand: 30 }, { off: 40, east: 900, file: true }, { stand: 20 }] };
+    const [r] = seen(build(sc));
+    expect(r!.question).toContain('"Yes" adds 0.56 mi, the other');
+    expect(Math.round(miles(build(sc, [answer(r!, 'car')])) - miles(build(sc)))).toBe(900);
+  });
+
   it('silent when the car is where the drive starts, or 140 m from it, and with a gap that already asks', () => {
     expect(open(build(day(3000, [visit(20, 24, 3000), move('walk', 24, 32, 3000, 3900), visit(32, 40, 3900), move('walk', 40, 48, 3900, 3000), visit(48, 60, 3000)])))).toEqual([]);
     expect(open(build(day(3140, [visit(20, 30, 3000), move('walk', 30, 37, 3000, 3140), visit(37, 60, 3140)])))).toEqual([]);

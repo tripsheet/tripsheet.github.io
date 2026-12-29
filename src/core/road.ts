@@ -3,6 +3,7 @@
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { KeptAnswer } from './pipeline';
+import { answerMatches } from './classify';
 import { plainMeters, type Distance, type Evidence, type Item, type Review, type Stop, type Trip } from './segment';
 import { keptKeyMatches } from './segment-google';
 import type { TimeRange } from './timeline';
@@ -317,10 +318,13 @@ const ev = (note: string): Evidence => ({ rule: 'DIST-09', note });
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= MATCH_MS;
 const notUsed = (a: RoadAnswer): string => `${a.keep ? 'the distance you kept earlier' : 'an earlier accepted road distance'} is not used: the dashcam covers this trip`;
 
-/** DIST-09: whether an answer fits a trip with these stops and gaps (each boundary within 2 min, each stop within 200 m). */
+/**
+ * DIST-09: whether an answer fits a trip with these stops and gaps (each boundary within 2 min, each stop within 200 m). One that starts or ends at
+ * an offer inside the drive was accepted on a part EVT-08 cut there, so as with CLS-13 it never fits the whole drive (issue #487).
+ */
 function fits(a: RoadAnswer, t: Trip, from: Stop, to: Stop, gaps: readonly TimeRange[]): boolean {
   const ends = endsOf(t, from, to);
-  return near(a.start, t.start) && near(a.end, t.end)
+  return answerMatches(a, t)
     && haversineMeters(a.from, ends.from) <= MATCH_M && haversineMeters(a.to, ends.to) <= MATCH_M
     && a.gaps.length === gaps.length && a.gaps.every((g, k) => near(g.start, gaps[k]!.start) && near(g.end, gaps[k]!.end));
 }
@@ -330,7 +334,7 @@ function fits(a: RoadAnswer, t: Trip, from: Stop, to: Stop, gaps: readonly TimeR
  * after it. Read while the timeline is built, before EVT-08 splits a drive at an offer: an answer that starts at one is about the part after it.
  */
 export function roadReaches(answers: readonly RoadAnswer[], offerTimes: readonly number[], t: Trip, from: Stop, to: Stop): boolean {
-  const whole = answers.filter((a) => fits(a, t, from, to, [])).at(-1);
+  const whole = answers.filter((a) => fits(a, { ...t, offerTimes: [...offerTimes] }, from, to, [])).at(-1);
   if (whole) return !whole.keep;
   return answers.some((a) => !a.keep && a.gaps.length === 0 && a.start > t.start && near(a.end, t.end)
     && haversineMeters(a.to, endsOf(t, from, to).to) <= MATCH_M && offerTimes.some((o) => near(o, a.start)));
