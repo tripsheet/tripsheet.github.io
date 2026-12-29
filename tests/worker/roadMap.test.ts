@@ -3,6 +3,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ApplyBar } from '../../src/app/ApplyBar';
 import { mapReleaseOf, RoadMapCredit } from '../../src/app/OsmCredit';
 import { RoadMapBuilder, type MapDrive } from '../../src/core/roadMap';
 import { packRoadMap } from '../../src/core/roadMapPack';
@@ -17,7 +18,7 @@ import { runCleanup, checkCleanup } from '../../src/worker/cleanup';
 import { createComputer, type Computed } from '../../src/worker/compute';
 import { computedAt, readItems, readWorkDay } from '../../src/worker/days';
 import { removeHistory } from '../../src/worker/history';
-import { fullTrial, mapDrives } from '../../src/worker/mapTrial';
+import { mapDrives, readMapPage, storeRoadMap } from '../../src/worker/mapPage';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
 import { readStatus, recompute, recomputeAfterImport, setComputer } from '../../src/worker/recompute';
 import { readReport } from '../../src/worker/report';
@@ -313,15 +314,44 @@ describe('STO-07: the map in a full backup', () => {
   });
 });
 
-it('the full test run of the trial page measures both runs and writes nothing', async () => {
-  await run();
-  const before = results(), dump = (): string => JSON.stringify(['answer', 'road_map', 'setting'].map((n) => vault.selectObjects(`SELECT * FROM ${n}`)));
-  const held = dump();
-  let half = 0, t = 0;
-  const r = await fullTrial(vault, work, 2000, { release: map.release, area: map.area, bytes: map.bytes.slice().buffer }, () => ++t, () => { half++; });
-  expect(r).toMatchObject({ same: true, mapBytes: map.bytes.length, batchMs: 1, importMs: 1 });
-  expect(r.mapped).toBeGreaterThan(0);
-  expect(half).toBe(1);
-  expect([results(), dump()]).toEqual([before, held]);
-  expect(readStatus(vault, work)).toMatchObject({ runCutOff: false, pending: false });
+describe('the Road map page (design 0079, 5)', () => {
+  const store = (m: RoadMapRow) => storeRoadMap(vault, m.madeAt, { release: m.release, area: m.area, bytes: m.bytes.slice().buffer });
+  it('says what the stored map measures, which drives leave its area, and whether it covers the area of now', async () => {
+    expect(readMapPage(vault, work)).toEqual({ stored: null, area: { tiles: [], boxes: [], inside: 0 }, drives: 0 }); // never computed
+    await store(map);
+    await run();
+    const { stored, drives } = readMapPage(vault, work);
+    expect(drives).toBeGreaterThan(0);
+    expect(stored).toEqual({ release: '2026-01-01.0', madeAt: 5, measured: drives, outside: 0, covers: true });
+    expect(readStatus(vault, work)).toMatchObject({ roadMap: '2026-01-01.0', pending: false });
+    await store({ ...map, area: ['0,0'] });
+    await run();
+    expect(readMapPage(vault, work).stored).toMatchObject({ measured: 0, outside: drives });
+  });
+  it('a newer map takes the place of the old one with its routes; the same map again keeps them', async () => {
+    await store(map);
+    await run();
+    const routes = readRoadMap(vault)!.routes;
+    expect(routes).not.toBeNull();
+    await store(map);
+    expect(readRoadMap(vault)!.routes).toBe(routes);
+    expect(readStatus(vault, work).pending).toBe(false);
+    await store({ ...(await mapWith(0.0015)), release: '2026-02-01.0' });
+    expect(readRoadMap(vault)).toMatchObject({ release: '2026-02-01.0', routes: null });
+    expect(readStatus(vault, work).pending).toBe(true);
+  });
+  it('a download that does not read changes nothing (critical failure path)', async () => {
+    await store(map);
+    for (const bad of [{ bytes: map.bytes.slice(0, -1).buffer }, { bytes: 'x' }, { release: '<b>' }, { area: [] }]) {
+      await expect(storeRoadMap(vault, 9, { release: map.release, area: map.area, bytes: map.bytes.slice().buffer, ...bad })).rejects.toThrow('nothing was changed');
+    }
+    expect(readRoadMap(vault)).toEqual(map);
+  });
+  it('the notice of a run that failed offers the removal only with a stored map', async () => {
+    const shown = (applyError: string | null): string => renderToStaticMarkup(createElement(ApplyBar, { state: { kind: 'ready', status: { ...readStatus(vault, work), applyError, pending: true } } }));
+    expect(shown('It failed.')).not.toContain('Remove the road map');
+    await store(map);
+    expect(shown('It failed.')).toContain('Remove the road map');
+    expect(shown(null)).not.toContain('Remove the road map');
+  });
 });

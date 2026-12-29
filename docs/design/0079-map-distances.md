@@ -228,7 +228,10 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
    changed, and the tracks in the working DB grow from 11.4 to 14.4 MB. Readings: the line starts and ends at the places the drive was measured
    between, which is the stops but for a drive SEG-17 (6) cut or one after an absorbed drive (SEG-05); the parts of a drive split by EVT-08 are cut at their share of the way, not at the offer's place, which can
    lie off it. The way is kept once, as the drive's track: a run holds the kept routes' own packed lines, and the item in the working DB has none.
-6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
+6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on. **Done.** Readings: the
+   notices always say "your latest changes", since an answer is one too, instead of telling the two apart. Storing or removing the map is the user's own press, so its run
+   starts even after a cut-off run's mark (STO-16 b). The size is known only after the files' indexes are read, so the page has two presses: the first looks up the size, the
+   second, under the notes and the backup button, downloads. Counts of drives on the page leave out drives that wait for an answer.
 
 **Before number 6 merges: a full test run on Kirill's phone, with his own data, passes.** If it runs out of memory, back to this note.
 

@@ -37,7 +37,7 @@ export function QuestionText({ packed, pending }: { packed: PackedText; pending:
   const copy = (): void => { void copyText(packed.text, box.current!, navigator.clipboard).then((h) => setDone({ text: packed.text, how: h })); };
   return (
     <>
-      {pending ? <p className="warn">Your latest answers are not applied to this text yet. The text says so.</p> : null}
+      {pending ? <p className="warn">Your latest changes are not applied to this text yet. The text says so.</p> : null}
       {packed.rows.shown < packed.rows.total ? <p className="warn">This day is long: the text has {packed.rows.shown} of its {packed.rows.total} stops and trips.</p> : null}
       <label>The whole text that you copy
         <textarea ref={box} readOnly rows={10} value={packed.text} />

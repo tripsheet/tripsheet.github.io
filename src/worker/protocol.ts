@@ -8,7 +8,6 @@ import type { Category } from '../core/golden';
 import type { LatLng } from '../core/geo';
 import type { Log } from '../core/log';
 import type { Figure, Interval, YearReport } from '../core/report';
-import type { MapDrive } from '../core/roadMap';
 import type { RoadPlan } from '../core/road';
 import type { Evidence, Item, Review, Stop } from '../core/segment';
 import type { OdometerReading, OverlapDefault, OverlapRange, Vehicle, VehiclePeriod } from '../core/vehicles';
@@ -17,7 +16,7 @@ import type { AnswerKind, HistoryCutoff, HomeOfficeSetting, SourceKind } from '.
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
-import type { FullTrial } from './mapTrial';
+import type { MapPage } from './mapPage';
 import type { ReplacedSource } from './recompute';
 import type { ServiceCall, ServiceReply } from './service';
 
@@ -45,6 +44,8 @@ export interface StorageStatus {
   applying: boolean;
   /** STO-16 (d): why the last batched run did not finish (a failure, or a page closed during one); cleared when the next run starts. */
   applyError: string | null;
+  /** DIST-12: the release of the stored road map; null: none. */
+  roadMap: string | null;
 }
 
 export type WorkerEvent =
@@ -89,10 +90,8 @@ export type StorageRequest = { id: number } & (
   | { type: 'cleanupMenu' } | { type: 'checkCleanup'; action: CleanupAction } | { type: 'runCleanup'; action: CleanupAction; checked: CheckedCleanup }
   /** Design 0004 (DIST-09): a trip's road request plan; accepting its routed distance, or keeping its current one (`keep`, design 0072); D-78: clearing the saved map answers. */
   | { type: 'roadPlan'; computedAt: number; seq: number } | { type: 'acceptRoad'; computedAt: number; seq: number; keep: boolean } | { type: 'clearServiceCache' }
-  /** Design 0078, section 7: the drives the road map would measure, for the trial page. Read only. */
-  | { type: 'mapDrives' }
-  /** Design 0079, section 7: runs the whole pipeline twice with this map and writes nothing, for the trial page. `bytes` transferred. */
-  | { type: 'mapTrial'; release: string; area: string[]; bytes: ArrayBuffer }
+  /** Design 0079, section 5: what the Road map page shows; storing a downloaded map (`bytes` transferred) and removing the stored one, each followed by a batched run. */
+  | { type: 'mapPage' } | { type: 'storeRoadMap'; release: string; area: string[]; bytes: ArrayBuffer } | { type: 'removeRoadMap' }
   /** Design 0055 (NET-03, NET-04): the shared service client's cache and budget in the vault. */
   | ServiceCall);
 
@@ -247,7 +246,7 @@ export interface DayText {
 /** The refusal of an answer made on an old `computedAt`; the screens show their own wording for it. */
 export const MSG_CHANGED = 'The results changed; the list was reloaded.';
 /** STO-16 (d): `applyError` after a page closed during a batched run (not STO-11's memory notice); the pages offer "Apply now" with it. */
-export const MSG_BATCH_CUT = 'Applying your answers did not finish last time.';
+export const MSG_BATCH_CUT = 'Applying your latest changes did not finish last time.';
 /** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
 export interface Offer { label: string; kind: AnswerKind; value: unknown; /** D-107 (3): shown under "Something else". */ more?: true; /** FLX-02 (D-106): the stored answers this one deletes in the same request. */ remove?: { kind: AnswerKind; key: string }[]; /** Design 0071: further answers stored in the same request. */ also?: { kind: AnswerKind; value: unknown }[] }
 export interface QueueItem {
@@ -368,8 +367,7 @@ export type StorageReply =
   | { id: number; ok: true; status: StorageStatus; road: RoadPlan | null }
   /** D-78: how many saved map answers were cleared. */
   | { id: number; ok: true; status: StorageStatus; cleared: number }
-  | { id: number; ok: true; status: StorageStatus; drives: MapDrive[] }
-  | { id: number; ok: true; status: StorageStatus; trial: FullTrial }
+  | { id: number; ok: true; status: StorageStatus; mapPage: MapPage }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

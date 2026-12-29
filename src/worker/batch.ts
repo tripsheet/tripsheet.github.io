@@ -44,7 +44,7 @@ export class Batcher {
   request(explicit = false): Promise<void> {
     if (this.st.inflight !== null) { this.again = true; return this.st.inflight; }
     // STO-11 (D-56): a mark of a cut-off run stops every run that starts on its own (the timer, leaving the day, a page opening, startup);
-    // only a press of Apply now or Try again starts one.
+    // only a press of Apply now or Try again, or of the road map's download or removal, starts one.
     if (!explicit && runCutOff(this.work)) return Promise.resolve();
     if (this.queued || !isPending(this.vault, this.work)) return Promise.resolve();
     this.queued = true;
@@ -108,6 +108,6 @@ export class Batcher {
     try { endRun(this.work); } catch { /* the mark stays: the next start runs nothing on its own (STO-11) */ }
     this.st.applying = false;
     this.again = false;
-    this.st.applyError = `Your answers are saved, but applying them failed: ${e instanceof Error ? e.message : String(e)}`;
+    this.st.applyError = `Your latest changes are saved, but applying them failed: ${e instanceof Error ? e.message : String(e)}`;
   }
 }

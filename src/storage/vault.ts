@@ -171,10 +171,13 @@ export interface RoadMapRow { sha256: string; release: string; madeAt: number; a
 
 /** Which map this is, for the inputs a run read (STO-16): its bytes, and what else of it a result shows. The kept routes change no result and do not count. */
 export const roadMapId = (m: Pick<RoadMapRow, 'sha256' | 'release' | 'area'> | null): string | null => (m === null ? null : [m.sha256, m.release, ...m.area].join(' '));
-/** The id of the stored map, without reading its bytes. */
+/** The stored map without its bytes and routes, which are large. */
+export function readRoadMapInfo(db: Database): Omit<RoadMapRow, 'bytes' | 'routes'> | null {
+  const r = db.selectObject('SELECT sha256, release, made_at, area FROM road_map');
+  return r === undefined ? null : { sha256: r.sha256 as string, release: r.release as string, madeAt: r.made_at as number, area: JSON.parse(r.area as string) as string[] };
+}
 export function readRoadMapId(db: Database): string | null {
-  const r = db.selectObject('SELECT sha256, release, area FROM road_map');
-  return r === undefined ? null : roadMapId({ sha256: r.sha256 as string, release: r.release as string, area: JSON.parse(r.area as string) as string[] });
+  return roadMapId(readRoadMapInfo(db));
 }
 
 export function readRoadMap(db: Database): RoadMapRow | null {

@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { importSources, type ImportOutcome } from '../worker/client';
+import { importSources, type ImportOutcome, type StorageState } from '../worker/client';
 import type { ImportSummary, SourceResult } from '../worker/protocol';
+import { MapWayOut } from './RemoveRoadMap';
 
 const KIND_NAME = { timeline: 'Timeline', doordash: 'DoorDash', dashcam: 'dashcam', sms: 'texts', card: 'card statement', gpay: 'Google Pay' } as const;
 
@@ -53,7 +54,7 @@ function summaryLines(s: ImportSummary): string[] {
 }
 
 /** Import files (design 0025): any number of files at once, recognized by content. */
-export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunning: (running: boolean) => void }) {
+export function ImportPanel({ state, disabled, onRunning }: { state: StorageState; disabled: boolean; onRunning: (running: boolean) => void }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -87,7 +88,10 @@ export function ImportPanel({ disabled, onRunning }: { disabled: boolean; onRunn
         <>
           <ul>{outcome.files.flatMap(fileLines).map((l, i) => <li key={i}>{l}</li>)}</ul>
           {outcome.computeError !== null && (
-            <p role="alert">Your files are stored, but computing failed: {outcome.computeError}. The earlier results are kept.</p>
+            <>
+              <p role="alert">Your files are stored, but computing failed: {outcome.computeError}. The earlier results are kept.</p>
+              <MapWayOut state={state} />
+            </>
           )}
           {outcome.summary !== null && <ul>{summaryLines(outcome.summary).map((l, i) => <li key={i}>{l}</li>)}</ul>}
         </>

@@ -1,10 +1,10 @@
 // STO-16 (g): the report and the IRS log show no figures while answers are pending. They ask for a run once, show "Applying your latest
-// answers..." until it ends, and after a failure show the previous figures marked out of date, with the error and "Try again".
+// changes..." until it ends, and after a failure show the previous figures marked out of date, with the error and "Try again".
 import { useEffect, useState } from 'react';
 import { applyNow, type StorageState } from '../worker/client';
 
 /** D-56: a cut-off run's mark stops runs that start on their own, so the page does not wait for one. */
-const CUT_OFF = 'The last run did not finish, so your answers were not applied on their own.';
+const CUT_OFF = 'The last run did not finish, so your latest changes were not applied on their own.';
 
 export interface ApplyGate {
   /** Answers are pending. */

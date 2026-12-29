@@ -3,9 +3,9 @@ import { Assistant } from './Assistant';
 import { ExportBanner } from './ExportBanner';
 import { GoldenReview } from './GoldenReview';
 import { Log, logYearOf } from './Log';
-import { MapTrial } from './MapTrial';
 import { Report } from './Report';
 import { ReviewQueue } from './ReviewQueue';
+import { RoadMapPage } from './RoadMapPage';
 import { Setup } from './Setup';
 import { StoragePanel } from './StoragePanel';
 import type { Page } from './subject';
@@ -18,10 +18,10 @@ export function App() {
   const [review, setReview] = useState(() => window.location.hash === '#review');
   const [setup, setSetup] = useState(() => window.location.hash === '#setup');
   const [report, setReport] = useState(() => window.location.hash === '#report');
-  const [mapTrial, setMapTrial] = useState(() => window.location.hash === '#map-trial'); // design 0078, section 7: no link leads there
+  const [roadMap, setRoadMap] = useState(() => window.location.hash === '#road-map');
   const [logYear, setLogYear] = useState(() => logYearOf(window.location.hash));
   useEffect(() => {
-    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); setLogYear(logYearOf(window.location.hash)); setMapTrial(window.location.hash === '#map-trial'); };
+    const on = () => { setGolden(window.location.hash === '#golden'); setDays(window.location.hash.startsWith('#days')); setReview(window.location.hash === '#review'); setSetup(window.location.hash === '#setup'); setReport(window.location.hash === '#report'); setLogYear(logYearOf(window.location.hash)); setRoadMap(window.location.hash === '#road-map'); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -29,7 +29,7 @@ export function App() {
   return (
     <>
       <div className={golden ? undefined : 'withbubble'}>
-        {golden ? <GoldenReview /> : days ? <WorkDays /> : review ? <ReviewQueue /> : setup ? <Setup /> : report ? <Report /> : logYear !== null ? <Log key={logYear} year={logYear} /> : mapTrial ? <MapTrial /> : <Home />}
+        {golden ? <GoldenReview /> : days ? <WorkDays /> : review ? <ReviewQueue /> : setup ? <Setup /> : report ? <Report /> : logYear !== null ? <Log key={logYear} year={logYear} /> : roadMap ? <RoadMapPage /> : <Home />}
       </div>
       <Assistant page={page} />
     </>
@@ -69,6 +69,11 @@ function Home() {
       <p>
         <a href="#report" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
           Your tax year report
+        </a>
+      </p>
+      <p>
+        <a href="#road-map" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
+          Road map for distances
         </a>
       </p>
       <StoragePanel />
