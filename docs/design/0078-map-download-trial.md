@@ -2,7 +2,7 @@
 
 Issue #503, step 1. Builds on design 0077 and D-114.
 
-**Status: waiting for Kirill** (section 6). #503 names Overpass, which does not fit; another source is his choice (D-114).
+**Status: decided.** On 2026-12-29 Kirill chose option (a), Overture Maps (D-115). #503 names Overpass, which does not fit.
 No code, rule or decision changes here.
 
 ## 1. Answer in short
@@ -49,8 +49,10 @@ leave the tiles its points are in, so the real map needs a margin.
   a policy and a CSP host, and either a change to the client (NET-01, NET-02, NET-04) or an agreed exception like D-14's. The 41 s was
   measured outside the client, with 16 requests at once (42 s with 6).
 - Kept on the device it is about 6 MB (design 0077, section 7).
-- **Not known:** time and memory to unpack it on a phone, the reader (a new dependency, D-08), how long a release stays online, and the
-  exact credit line. Overture's documentation could not be opened from the session.
+- Terms, read in the source of Overture's documentation (GitHub, OvertureMaps/docs) on 2026-12-29: the files are meant to be read in place,
+  no limit on reading is named; the credit is "© OpenStreetMap contributors, Overture Maps Foundation" (ODbL); **a release stays online
+  60 days at most**, so an old map cannot be downloaded again and must be kept on the device to explain a distance later.
+- **Not known:** time and memory to unpack it on a phone, and the reader (a new dependency, D-08).
 
 ### What the server learns, with either source
 
