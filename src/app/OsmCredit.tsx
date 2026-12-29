@@ -11,6 +11,6 @@ export const mapReleaseOf = (items: readonly Item[]): string | null => {
   for (const it of items) if (it.kind === 'trip' && it.distance?.source === 'map') return it.distance.map?.release ?? null;
   return null;
 };
-/** DIST-12: the road map's credit, on the report, the IRS log (printed too) and the day map when a drive there has a distance from it. */
+/** DIST-12: the road map's credit, on the report, the IRS log (printed too) and under the day's rows and map when a drive there has a distance from it. */
 export const RoadMapCredit = ({ release }: { release: string | null }) => (release === null ? null
   : <p className="note">Distances of drives without the dashcam: road data © <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">OpenStreetMap contributors</a>, Overture Maps Foundation, release {release}</p>);

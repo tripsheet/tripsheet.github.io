@@ -155,7 +155,7 @@ distance question (DIST-04, 06, 08, SEG-13 d), 1,314 on the dataset, and those w
 longer fits. "Did you drive?" stays open.
 
 Before saving: "These distances are estimates. Those from the road map are the fastest way near your recorded points. A single one can be too long: about
-1 in 10 by more than 20%. You can undo this, and you can still check a drive by road."
+1 in 10 by more than 20%. A drive measured on the road map can be checked by road only while it asks about its distance, so check it before you keep it. You can undo this." (D-117)
 
 The 1 in 10 is measured for this method: 186 drives that ask and that the camera also saw, times within 3 min; 18 are over by more than 20%, all their miles
 together 0.9% under (16% under without the map). Nearly all of them ask under DIST-04; for the other rules there are too few to say.
@@ -175,7 +175,7 @@ one is in `closes`. A question the user never saw stays open.
 ### Credit
 
 "Distances of drives without the dashcam: road data © OpenStreetMap contributors, Overture Maps Foundation, release ..." on the Road map page, and on the report, the day
-map and the log, printed too, when a drive there has a map distance. The CSV holds only rows and gets none, as with place names today.
+map (under it and the rows) and the log, printed too, when a drive there has a map distance. The CSV holds only rows and gets none, as with place names today.
 
 ### Open points of design 0078, section 7
 
@@ -190,6 +190,8 @@ map and the log, printed too, when a drive there has a map distance. The CSV hol
 - A loop with no far point: the way is almost 0 m, and DIST-08 asks. None on the dataset fell from over a mile to under a tenth.
 - A point outside the area: the whole drive stays as now, else a long trip would be cut short.
 - A drive waiting for an answer is routed and still counts nowhere.
+- The map knows no buildings, so a way can end on the road behind a store while the car stood in front. The last straight piece to the stop is drawn but not
+  counted. In the one real case looked at, ways through the parking lot in front were within 0.05 mi of the one drawn. Left as is.
 - The map is replaced or removed during a run: its routes are not saved, and another run follows.
 
 ## 7. Tests and PRs

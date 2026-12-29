@@ -120,6 +120,8 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     const text = keepLowQuestion([{ meters: 1609.344, closes: ['DIST-04'] }, { meters: 1609.344 }]);
     expect(text).toMatch(/^2 drives \(2\.00 mi\)\. These distances are estimates\..*1 in 10 by more than 20%/);
     expect(text).not.toContain('almost never');
+    expect(text).toContain('check it before you keep it'); // D-117: a drive with no open distance question has no button
+    expect(text).not.toContain('afterwards');
   });
   it('a drive with two distance questions is offered once, one with an answer waiting not at all', () => {
     const o = (start: number): Offer => ({ label: 'l', kind: 'kept', value: { rule: 'DIST-04', start, end: start + 1, meters: 1 } });
