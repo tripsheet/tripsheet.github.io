@@ -15,6 +15,9 @@
 .golden:has(.map) { padding-top: calc(40vh + 0.75rem); }
 .golden:has(.map > p.warn) { padding-top: 0.75rem; }
 .golden .map > div { height: 100%; }
+/* The panel under the map while a store is placed (VEN-07) lies over the rows, so it needs its own ground (issue #515). */
+.golden .map > .placing { height: auto; background: #fff; margin: 0; padding: 0.5rem 0.75rem; border-bottom: 1px solid #ccc; }
+.golden .map > .placing p { margin: 0 0 0.5rem; }
 /* A map that failed to load leaves only its warning: no pinned grey box, no margin for it. */
 .golden .map:has(> p.warn) { position: static; height: auto; }
 .golden .layout:has(.map > p.warn) li.row { scroll-margin-top: 0; }

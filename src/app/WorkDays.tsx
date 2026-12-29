@@ -305,7 +305,6 @@ export function WorkDays() {
               <div className="map">
                 <WorkDayMap detail={detail.data} first={detail.first} scope={detail.key} selected={selected} onSelect={select} routes={route?.routes ?? null}
                   {...(placing ? { pick: { at: placing.at, onMove: (at: { lat: number; lng: number }) => setPlacing((p) => (p === null ? p : { ...p, at, moved: true })), onShown: () => setPlacing((p) => (p === null ? p : { ...p, shown: true })), onFailed: () => setPlacing(null) } } : {})} />
-                <RoadMapCredit release={mapReleaseOf(detail.data.items)} />
                 {placing ? (
                   <div className="marks placing">
                     <p>Placing {placing.store}. Drag the pin or tap the map where the store is. Every guessed pickup stop of {placing.store}, on any date, moves here.</p>
@@ -316,6 +315,8 @@ export function WorkDays() {
               </div>
             </div>
           ) : <p>Loading the day...</p>}
+          {/* DIST-12: in the page's flow, not in `.map`: that box is as high as the map alone and pinned on a phone, so the text would lie over the rows. */}
+          {detail ? <RoadMapCredit release={mapReleaseOf(detail.data.items)} /> : null}
         </>
       ) : null}
     </div>

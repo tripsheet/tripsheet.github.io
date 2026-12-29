@@ -192,11 +192,11 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
               );
             }) : null}
             {it.kind === 'trip' && detail.vehicleRows[seq] ? <TripAnswer row={detail.vehicleRows[seq]} trip={it} timeZone={timeZone} onOffer={onOffer} onRemove={onRemove} busy={busy} summary="Which car was this?" yours="Your answer" wider {...controlHidden(rowItems, 'tripVehicles', detail.vehicleRows[seq].answer?.stored.key)} /> : null}
-            {/* DIST-09 (design 0004): the answer after a road check with Undo, or the button when no item on the row carries it. */}
+            {/* DIST-09 (design 0004): the answer after a road check with Undo, or the button when no item on the row carries it. A drive the road map measured (DIST-12) has it only in an item that asks about its distance. */}
             {it.kind === 'trip' && detail.roadRows[seq]?.answer && !onItem(detail.roadRows[seq].answer) ? (
               <p className="reviewitem">{describe(detail.roadRows[seq].answer, timeZone, vehicles)}{pendingNote(detail.roadRows[seq].answer)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(detail.roadRows[seq]!.answer!)}>Undo</button></p>
             ) : null}
-            {it.kind === 'trip' && detail.roadRows[seq]?.plan && !rowItems.some((q) => q.road !== null) ? (
+            {it.kind === 'trip' && it.distance?.source !== 'map' && detail.roadRows[seq]?.plan && !rowItems.some((q) => q.road !== null) ? (
               <RoadDistance computedAt={road.computedAt} seq={seq} busy={busy} onRoutes={road.onRoutes} onChanged={road.onChanged} />
             ) : null}
             {/* CLS-13 (design 0045): the category control; a category item on the row already has these buttons and its own Undo. */}
