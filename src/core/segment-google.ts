@@ -717,7 +717,7 @@ export function parkBeforeGap(out: readonly WItem[], cam: number): void {
  * dashcam time SEG-13 decides.
  */
 export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: readonly TimeRange[]): void {
-  const asks: { t: WTrip; a: WStop; b: WStop; r: Review; way: NonNullable<Trip['way']>; within: { stops: WStop[]; next: WTrip | undefined; meters: number } }[] = [];
+  const asks: { t: WTrip; a: WStop; b: WStop; r: Review; way: NonNullable<Trip['way']>; meters: number; within: WStop[] }[] = [];
   const zone = ctx.timeZone;
   const leftAt = (s: WStop): LatLng => s.leave ?? carAt(s);
   /** What "Yes" adds: the way by the road map (DIST-12), as the drive is measured then, else the straight line. */
@@ -767,9 +767,13 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     const alone = { from: leftAt(a), to: b.arrive ?? carAt(b) };
     const whole = { from, to }, less = known > 0 && haversineMeters(alone.from, alone.to) < meters;
     const way = { ...(less ? alone : whole), ...(ctx.map && known > 0 ? { or: less ? whole : alone } : {}) }, yes = adds(way);
-    // Issue #487: the whole way holds the short drives absorbed on it (SEG-05), so "Yes" takes their meters off the next drive.
-    const stops = same(yes.from, from) && same(yes.to, to) ? items.slice(left.at + 1, at).filter((x): x is WStop => x.kind === 'stop' && x.carryMeters > 0) : [];
-    const within = { stops, next: items.slice(at + 1).find(isCarDrive), meters: stops.reduce((n, x) => n + x.carryMeters, 0) };
+    // Issue #487: the whole way holds the short drives absorbed on it (SEG-05), so "Yes" takes their meters off the drive that carries them.
+    const within = same(yes.from, from) && same(yes.to, to) ? items.slice(left.at + 1, at).filter((x): x is WStop => x.kind === 'stop' && x.carryMeters > 0) : [];
+    // With no drive after them they count nowhere yet, so "Yes" adds the whole way. A piece of a split drive gets its share of the distance only in `finish`.
+    const counted = items.slice(at + 1).some(isCarDrive) ? within.reduce((n, x) => n + x.carryMeters, 0) : 0;
+    const unsure = counted > 0 && within.some((x) => x.pieces !== undefined), road = yes.road ? ' by road' : '';
+    const what = unsure ? `adds at most ${distanceText(yes.meters)}${road}, less a short drive on the way that is already counted`
+      : `adds ${distanceText(yes.meters - counted)}${road}${counted > 0 ? ` (${distanceText(counted)} of the way is already counted)` : ''}`;
     const key = { start: t.start, end: t.end, position: { lat: t.from.lat, lng: t.from.lng } };
     const s = ctx.movedAt?.(key);
     const seen = s ? ` Your car moved ${distanceText(s.meters ?? 0)} between ${timeIn(s.start, zone, t.start)} and ${timeIn(s.end, zone, t.start)} while the camera was off.` : '';
@@ -779,11 +783,11 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
       : `The camera last saw your car ${nameOf(p)}at ${when(left.time)}, and ${start}, ${far} away. The app knows no drive of your car in between.`;
     // The camera saw the car in both places, or a silence it moved across: "I did not go anywhere" cannot be right.
     const r: Review = { rule: 'SEG-03', key, ...(s || (!left.drive && !drive) ? { moved: true as const } : {}),
-      question: `${said}${seen} Did you drive it there? "Yes" adds ${distanceText(yes.meters - within.meters)}${yes.road ? ' by road' : ''}${stops.length > 0 ? ` (${distanceText(within.meters)} of the way is already counted)` : ''}, the other answers add nothing.` };
+      question: `${said}${seen} Did you drive it there? "Yes" ${what}, the other answers add nothing.` };
     t.reviews = [...t.reviews.filter((x) => x.rule !== 'SEG-09'), r]; // one question about one movement
     t.evidence.push(ev('SEG-18', left.drive && drive ? `the next drive starts ${far} from where the last one ended` : `the car was next ${far} from where it was left, with a time between two dashcam files there`));
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
-    asks.push({ t, a, b, r, way, within });
+    asks.push({ t, a, b, r, way, meters: yes.meters, within });
     return true;
   };
   items.forEach((it, i) => {
@@ -800,18 +804,14 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
   });
   // An answer to another SEG-03 item, open or closed, is never taken for one of these.
   const all = items.flatMap((t) => (t.kind === 'trip' ? [...t.reviews, ...(t.closed ?? [])].filter((r) => r.rule === 'SEG-03') : []));
-  for (const { t, a, b, r, way, within } of asks) {
+  for (const { t, a, b, r, way, meters, within } of asks) {
     const given = applies(ctx.drove, r, all);
     if (!given) continue;
     if (given.drove === 'car') {
       if (!confirmGap(ctx, t, a, b)) { noTime(r, given, t); continue; }
       t.way = way;
-      if (within.stops.length > 0) {
-        for (const s of within.stops) { s.carryMeters = 0; delete s.pieces; }
-        t.evidence.push(ev('SEG-05', `${distanceText(within.meters)} of a short drive on this way is part of it, so the next drive does not count it too`));
-        // DIST-09: a road distance accepted on the next drive while it still carried them gives them back.
-        if (within.next) within.next.roadCounted = (within.next.roadCounted ?? 0) + within.meters;
-      }
+      const inWay = { meters };
+      for (const s of within) s.inWay = inWay; // `finish` takes them off, once the shares are final
     }
     settle(t, r, given, { start: t.start, end: t.end });
   }

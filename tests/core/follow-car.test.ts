@@ -112,12 +112,21 @@ describe('SEG-18: follow the car', () => {
     expect(trips(now).at(-1)!.carryInMeters).toBe(0);
   });
 
-  it('a road distance accepted on the next drive before that "Yes" gives the absorbed meters back too, and takes them again after Undo (issue #487)', () => {
-    const { facts, periods } = expandDay(around);
-    const accept = (items: readonly Item[]) => roadAnswer(roadPlan(items.at(-2)!, items.at(-3), items.at(-1), facts, periods)!, { ok: true, meters: 5000, confidence: 1, sent: 2, ignored: 0, empty: 1, routes: [] }, 'k', 0);
-    const last = (items: readonly Item[], a: ReturnType<typeof accept>): number => Math.round((applyRoadAnswers(items, [a], facts, periods).items.at(-2) as Trip).distance!.value);
-    const was = build(around), now = build(around, [answer(asks(was)[0]!, 'car')]);
-    expect([last(was, accept(was)), last(now, accept(was)), last(now, accept(now)), last(was, accept(now))]).toEqual([5000, 4580, 5000, 5420]);
+  it('an absorbed piece of a split drive: "Yes" never lowers the miles, and the question names no net number (issue #487)', () => {
+    // Google gives the short drive 900 m, more than its path; an order's stop splits it.
+    const g = [...around.google!.slice(0, 5), { ...move('drive', 50, 54, 5000, 5300), meters: 900 } as Google, visit(54, 57, 5300), move('walk', 57, 77, 5300, 3700), visit(77, 82, 3700), move('drive', 82, 92, 3700, 8000), visit(92, 110, 8000)];
+    const sc: DayScenario = { google: g, orders: [{ pickup: 5, delivery: 52 }] };
+    expect(trips(build(sc)).at(-1)!.carryInMeters).toBeGreaterThan(700);
+    expect(asks(build(sc))[0]!.question).toContain('"Yes" adds at most 0.43 mi, less a short drive on the way that is already counted, the other');
+    expect(adds(sc, 'car')).toBe(0);
+  });
+
+  it('no drive after the absorbed one: its meters count nowhere yet, so "Yes" adds the whole way and says so (issue #487)', () => {
+    const sc: DayScenario = { ...files, google: [visit(34, 40, 0), move('walk', 41, 46, 0, 2000), visit(46, 48, 2000), move('drive', 48, 50, 2000, 2400), visit(50, 54, 2400), move('walk', 54, 68, 2400, 900)],
+      car: [{ stand: 30 }, { off: 40, east: 900, file: true }, { stand: 20 }] };
+    const [r] = seen(build(sc));
+    expect(r!.question).toContain('"Yes" adds 0.56 mi, the other');
+    expect(Math.round(miles(build(sc, [answer(r!, 'car')])) - miles(build(sc)))).toBe(900);
   });
 
   it('silent when the car is where the drive starts, or 140 m from it, and with a gap that already asks', () => {
