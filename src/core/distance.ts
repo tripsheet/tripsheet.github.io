@@ -152,11 +152,16 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
  * SEG-05 (issue #314): the meters of a measured drive `t` that lie past `arrive`, where the absorbed drive in the stop
  * `to` began: a drive measured to the stop's position already counts them. Negative when that position lies back along
  * the way in, so the drive was measured short of where it ended. Google's own distance (DIST-01) holds only what a
- * floor at the straight line added, never less than 0.
+ * floor at the straight line added, never less than 0; an accepted road distance in its place (`byRoad`, issue #507) runs
+ * from its last point to the stop's position, so it holds what that way is longer than the one to `arrive`.
  */
-export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx): number {
+export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx, byRoad = false): number {
   if (t.distance === null) return 0;
   const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
+  if (google && byRoad) {
+    const last = pointsIn(ctx.facts.points, t.start, t.end - 1).at(-1) ?? from.leave ?? from.position.value;
+    return haversineMeters(last, to.position.value) - haversineMeters(last, arrive);
+  }
   const short = measureTrip(t, from, { ...to, position: { ...to.position, value: arrive } }, ctx).distance.value;
   const past = t.distance.value - short;
   return google ? Math.max(0, past) : past;

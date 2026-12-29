@@ -3,6 +3,7 @@ import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
 import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
+import { roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';
 import type { VehiclePeriod } from '../../src/core/vehicles';
@@ -351,6 +352,40 @@ describe('SEG-05 "OK" through runPipeline (REV-08, D-107 (4), design 0069)', () 
   it('failure path: an answer without the position never closes the item that has one', () => {
     const last = asked(plain)[1]!;
     expect(asked(go([{ rule: 'SEG-05', start: last.key.start, end: last.key.end }]))).toEqual(asked(plain));
+  });
+});
+
+describe('SEG-05, DIST-09 through runPipeline: a road distance accepted before a short move at the stop (issue #507)', () => {
+  // Minutes from 08:00 UTC: a winding 3600 m drive over 3 km, 400 m more to the pickup at 24 to 40, then 3.1 km on.
+  const ll = (x: number): string => `10.000000°, ${(20 + x / (111_195 * Math.cos((10 * Math.PI) / 180))).toFixed(6)}°`;
+  const ms = (m: number): number => Date.UTC(2026, 2, 2, 8) + m * 60_000, time = (m: number): string => new Date(ms(m)).toISOString();
+  const visit = (a: number, b: number, x: number) => ({ startTime: time(a), endTime: time(b), visit: { topCandidate: { placeId: `p${a}`, semanticType: 'UNKNOWN', placeLocation: { latLng: ll(x) } } } });
+  const drive = (a: number, b: number, from: number, to: number, meters: number) =>
+    [{ startTime: time(a), endTime: time(b), activity: { start: { latLng: ll(from) }, end: { latLng: ll(to) }, distanceMeters: meters, topCandidate: { type: 'IN_PASSENGER_VEHICLE' } } },
+      { startTime: time(a), endTime: time(b), timelinePath: Array.from({ length: (b - a) * 2 + 1 }, (_, k) => ({ point: ll(from + (to - from) * k / ((b - a) * 2)), time: time(a + k / 2) })) }];
+  const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
+    visit(0, 10, -3000), ...drive(10, 20, -3000, 0, 3600), ...drive(22, 24, 0, 400, 400), visit(24, 40, 400), ...drive(40, 50, 400, 3400, 3100), visit(50, 60, 3400),
+  ] }));
+  const d = parseDoorDash('in2', 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
+    + '2026-03-02 08:14:00,2026-03-02 08:30:00,2026-03-02 08:55:00,Sample Tacos,1,900,Order Delivered\n');
+  const text = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: ms(15), type: 1 }] }), 'in3');
+  if (!t.ok || !d.ok || !text.ok) throw new Error('fixture does not parse');
+  const go = (offer: boolean, roads: readonly RoadAnswer[] = []) => runPipeline({ ...base, timeline: [t.file], doordash: [d.file], sms: offer ? [text.file] : [], answers: { ...NO_ANSWERS, roads } });
+  const drives = (r: ReturnType<typeof go>) => r.items.filter((i): i is Trip => i.kind === 'trip' && i.mode === 'drive');
+  const seen = (r: ReturnType<typeof go>) => drives(r).map((x) => [x.distance!.source, Math.round(x.distance!.value)]);
+  /** The road distance `meters` accepted for the last drive before the pickup. */
+  const accept = (r: ReturnType<typeof go>, meters: number): RoadAnswer => {
+    const i = r.items.indexOf(drives(r).at(-2)!);
+    return roadAnswer(roadPlan(r.items[i]!, r.items[i - 1], r.items[i + 1], r.facts, r.dashcam.periods)!, { ok: true, meters, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, '0'.repeat(64), 0);
+  };
+
+  it('counts it once, for a whole drive and for the part after an offer point', () => {
+    const whole = go(false), split = go(true);
+    expect(seen(whole)).toEqual([['activity', 3600], ['activity', 3500]]);
+    expect(seen(go(false, [accept(whole, 4100)]))).toEqual([['road', 4100], ['activity', 3100]]);
+    expect(seen(split).map(([, m]) => m).at(-1)).toBe(3500);
+    expect(drives(split)).toHaveLength(3);
+    expect(seen(go(true, [accept(split, 2300)])).slice(1)).toEqual([['road', 2300], ['activity', 3100]]);
   });
 });
 

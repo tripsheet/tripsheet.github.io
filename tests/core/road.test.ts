@@ -4,8 +4,9 @@ import { applyKeptDistances, applyRoadAnswers, decodePolyline6, lowDistance, mat
 import type { KeptAnswer } from '../../src/core/pipeline';
 import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
 import type { TimedPoint } from '../../src/core/track';
-import { expandDay, plane } from '../helpers/dayScenario';
+import { expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 import * as partly from '../fixtures/synthetic/DIST-07-partly-covered.json';
+import shortMoves from '../fixtures/synthetic/SEG-05-short-movement.json';
 
 const T0 = Date.UTC(2026, 0, 5, 12, 0, 0);
 const MIN = 60_000;
@@ -277,6 +278,49 @@ describe('DIST-09 after an absorbed drive (SEG-05, issue #314)', () => {
       const r = readMatch(plan, answer(plan, routed / last));
       expect(r.ok && r.meters).toBeCloseTo(total, -1);
     }
+  });
+});
+
+describe('DIST-09, SEG-05: the short move at the stop counts once after an accepted road distance (issue #507)', () => {
+  // Google measures a winding 3600 m to where the car first came; 400 m on to the stop are absorbed and carried into the next 3000 m drive.
+  const measured = (shortMoves as unknown as { cases: DayScenario[] }).cases.find((c) => c.name === 'the drive before is measured to the stop by raw positions (issue #314)')!;
+  const sc: DayScenario = { ...measured, positions: [], google: measured.google!.map((g, i) => (i === 1 ? { ...g, meters: 3600 } : g)) };
+  const input = expandDay(sc);
+  const items = (roads: readonly RoadAnswer[] = [], offerTimes: readonly number[] = []): Item[] =>
+    applyRoadAnswers(buildTimeline({ ...input, offerTimes, answers: { ...input.answers, roads } }).items, roads, input.facts, input.periods).items;
+  const drives = (l: readonly Item[]): Trip[] => l.filter((i): i is Trip => i.kind === 'trip' && i.mode === 'drive');
+  const meters = (l: readonly Item[]): number[] => drives(l).map((t) => Math.round(t.distance!.value));
+  /** The answer to a road check of drive `k`, whose road is `routed` meters without the carried ones. */
+  const check = (l: readonly Item[], k: number, routed: number, keep = false): RoadAnswer => {
+    const i = l.indexOf(drives(l)[k]!), plan = roadPlan(l[i]!, l[i - 1], l[i + 1], input.facts, input.periods)!;
+    const r = readMatch(plan, answer(plan, routed / (plan.coordinates - 1)));
+    if (!r.ok) throw new Error(r.reason);
+    return roadAnswer(plan, r, '0'.repeat(64), 0, keep);
+  };
+  const into = check(items(), 0, 4000), next = check(items(), 1, 3100);
+
+  it('the next drive no longer carries what the road distance holds, and says so', () => {
+    expect(meters(items())).toEqual([3600, 3400]);
+    const l = items([into]);
+    expect(meters(l)).toEqual([4000, 3000]);
+    expect(l.flatMap((i) => i.evidence.map((e) => e.note)).join()).toContain('0.25 mi of an absorbed drive is already in the distance of the drive before this stop');
+  });
+  it('"Keep the app\'s distance" and an answer that no longer fits change nothing', () => {
+    expect(meters(items([check(items(), 0, 4000, true)]))).toEqual([3600, 3400]);
+    expect(meters(items([{ ...into, start: into.start - 10 * MIN }]))).toEqual([3600, 3400]);
+  });
+  it('both drives checked, in either order, and one answer removed again', () => {
+    expect(meters(items([next]))).toEqual([3600, 3500]);
+    expect(meters(items([into, next]))).toEqual([4000, 3100]);
+    const later = check(items([into]), 1, 3100);
+    expect(Math.round(later.meters)).toBe(3100);
+    expect(meters(items([into, later]))).toEqual([4000, 3100]);
+    expect(meters(items([later]))).toEqual([3600, 3500]);
+  });
+  it('an answer about the part after an offer point reaches the stop too (EVT-08)', () => {
+    const part = { ...into, start: into.start + 5 * MIN };
+    const carried = (offerTimes: number[]): number => Math.round(drives(buildTimeline({ ...input, offerTimes, answers: { ...input.answers, roads: [part] } }).items)[1]!.carryInMeters);
+    expect([carried([part.start]), carried([])]).toEqual([0, 400]);
   });
 });
 

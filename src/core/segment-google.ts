@@ -240,7 +240,7 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
     const cut = clipTrip(t, s, e) as Trip & Partial<WTrip>;
     if (to === 'to' && cut.to) cut.to = stop.position.value;
     if (to === 'from' && cut.from) cut.from = stop.position.value;
-    if (to === 'from') cut.carryInMeters = 0;
+    if (to === 'from') { cut.carryInMeters = 0; delete cut.roadCounted; }
     // SEG-17 (6): only the piece at the move keeps the cut.
     if (cut.cut) { cut.cut = { ...cut.cut }; delete cut.cut[to === 'to' ? 'end' : 'start']; }
     if (whole) cut.whole = whole;
