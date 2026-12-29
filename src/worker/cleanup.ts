@@ -12,7 +12,8 @@ import { invalidateComputed, writeWork, type InputsRecord } from '../storage/wor
 import { buildRoadPlans, buildTracks, readItems, reportInputOf } from './days';
 import { cutAll, isCurrent, MSG_CHANGED_SINCE_CHECK, MSG_NEEDS_RECOMPUTE, removeHistory, seamOf, withCuts } from './history';
 import type { StorageStatus } from './protocol';
-import { guarded, hashRun, load, needsVacuum, waitForBatch, parseSource, readStatus, sourceRecord, type ParsedFile } from './recompute';
+import { guarded, hashRun, keepRoutes, load, needsVacuum, waitForBatch, parseSource, readStatus, sourceRecord, type ParsedFile } from './recompute';
+import { openRoadMap } from './roadMap';
 
 /**
  * STO-15 (d) to (h). A range is picked as local dates, first and last, both included; `kinds` is one kind or `all`; `readings` adds the
@@ -93,7 +94,7 @@ export interface CleanupHooks { afterCleanupRun?: (r: ReturnType<typeof runPipel
 type Run = ReturnType<typeof runPipeline>;
 interface CutRow { sha256: string; gz: Uint8Array; size: number; ranges: string }
 interface Evaluated {
-  summary: CleanupSummary; after: Run; record: InputsRecord; loaded: Awaited<ReturnType<typeof load>>;
+  summary: CleanupSummary; after: Run; /** DIST-12: the routes of `after`, to keep. */ routes: string | null; record: InputsRecord; loaded: Awaited<ReturnType<typeof load>>;
   gone: string[]; cuts: CutRow[]; readingIds: string[]; intervalKeys: string[];
   /** (g) The rows whose `cut_before` becomes a cut range, with their new `cut_ranges`; null when the facts stay. */
   factRanges: { sha256: string; ranges: string | null }[] | null;
@@ -114,7 +115,9 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
   const l = await load(vault);
   const inputs = readVaultInputs(vault);
   const timeZone = l.given.timeZone;
-  const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
+  const roads = openRoadMap(l.map);
+  let map = roads.run(); // DIST-12: the routes of the run that is written, so none of a removed drive stays
+  const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers, ...map.input };
   const full = runPipeline(input);
   const preserved = inputs.preserved;
   const sources = [...l.stored.values()].map((s) => ({ id: s.id, sha256: s.sha256, kind: s.kind, fileName: s.fileName }));
@@ -186,7 +189,8 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
 
   let after: Run = full;
   if (cuts.size > 0 || withoutFacts) {
-    after = runPipeline({ ...input, ...withCuts(l.files as unknown as PipelineInput, cuts), given: { ...l.given, preserved: withoutFacts ? null : l.given.preserved } });
+    map = roads.run();
+    after = runPipeline({ ...input, ...map.input, ...withCuts(l.files as unknown as PipelineInput, cuts), given: { ...l.given, preserved: withoutFacts ? null : l.given.preserved } });
   }
   if (hooks.afterCleanupRun !== undefined) after = hooks.afterCleanupRun(after);
   const goneIds = new Set(readingsGone.map((r) => r.id)), goneKeys = new Set(answersGone.map((a) => a.key));
@@ -205,7 +209,7 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
       mode, removed, cut, held, readings: readingsGone.length, facts, frees, timeZone, date: null, changes,
       answers: answersGone.map(({ value: a }) => ({ vehicle: names.get(a.vehicle) ?? a.vehicle, from: a.from, to: a.to, answer: a.answer })),
     },
-    after, record: { inputs: hashRun({ given: { ...l.given, preserved: withoutFacts ? null : l.given.preserved }, answers: l.answers }), applied: l.record.applied }, loaded: l, gone, cuts: rows, readingIds: [...goneIds], intervalKeys: [...goneKeys], factRanges,
+    after, routes: map.routes(), record: { inputs: hashRun({ given: { ...l.given, preserved: withoutFacts ? null : l.given.preserved }, answers: l.answers, mapId: l.map?.sha256 ?? null }), applied: l.record.applied }, loaded: l, gone, cuts: rows, readingIds: [...goneIds], intervalKeys: [...goneKeys], factRanges,
   };
 }
 
@@ -276,6 +280,7 @@ export async function runCleanup(vault: Database, work: Database, now: number, a
     const gone = new Set(e.gone), sizes = new Map(e.cuts.map((c) => [c.sha256, c.size]));
     const records = [...e.loaded.stored.values()].filter((s) => !gone.has(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
     writeWork(work, e.after, e.loaded.rejected, PIPELINE_VERSION, now, records, buildTracks(e.after), buildRoadPlans(e.after), e.record);
+    keepRoutes(vault, e.loaded.map, e.routes);
     try {
       commitCleanup(vault, {
         removed: e.gone, cut: e.cuts.map((c) => ({ sha256: c.sha256, bytes: c.gz, size: c.size, ranges: c.ranges })),

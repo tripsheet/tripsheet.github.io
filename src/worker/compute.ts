@@ -10,9 +10,10 @@ import { readSmsFile, type SmsFile } from '../core/sms';
 import type { SourceFiles } from '../core/supersede';
 import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { unpackText, type Packed } from '../storage/gzip';
-import { answerKey, type RawSourceInfo, type SourceKind } from '../storage/vault';
+import { answerKey, type RawSourceInfo, type RoadMapRow, type SourceKind } from '../storage/vault';
 import { serializeWork, type InputsRecord, type RejectedSource, type SerializedWork } from '../storage/work';
 import { buildRoadPlans, buildTracks } from './days';
+import { openRoadMap } from './roadMap';
 
 /** One parsed raw source, tagged by kind. */
 export type ParsedFile =
@@ -106,12 +107,14 @@ export interface RunJob {
   counter: number;
   sources: StoredSource[];
   given: PipelineInput['given']; answers: PipelineAnswers;
+  /** DIST-12: the stored road map with its kept routes; null: none. */
+  map: RoadMapRow | null;
   record: InputsRecord;
   /** STO-03: the working DB's `computed_at`, `pipeline_version` and `sources` record. */
   now: number; version: number; records: string[];
 }
-/** What a run gives back: the rows to write, and the keys of the DIST-09 road answers that became obsolete. */
-export interface Computed { rows: SerializedWork; obsoleteRoads: string[] }
+/** What a run gives back: the rows to write, the keys of the DIST-09 road answers that became obsolete, and DIST-12's routes to keep (null: nothing new). */
+export interface Computed { rows: SerializedWork; obsoleteRoads: string[]; routes: string | null }
 
 /** STO-16 (c): runs a job. `drop` empties the kept parse results. */
 export interface Computer { run(job: RunJob): Promise<Computed>; drop(): void; /** Rows kept (tests). */ kept(): number }
@@ -120,9 +123,10 @@ export interface Computer { run(job: RunJob): Promise<Computed>; drop(): void; /
 export async function computeRun(job: RunJob, pull: Pull, cache: ParseCache | null): Promise<Computed> {
   if (cache !== null && cache.counter !== job.counter) { cache.byId.clear(); cache.counter = job.counter; } // before any new parse, so memory never holds old and new results together
   const { files, rejected } = await parseAll(job.sources, pull, cache);
-  const result = runPipeline({ ...files, given: job.given, answers: job.answers });
+  const map = openRoadMap(job.map).run();
+  const result = runPipeline({ ...files, given: job.given, answers: job.answers, ...map.input });
   const rows = serializeWork(result, rejected, job.version, job.now, job.records, buildTracks(result), buildRoadPlans(result), job.record);
-  return { rows, obsoleteRoads: result.obsoleteRoads.map((a) => answerKey('roads', a)) };
+  return { rows, obsoleteRoads: result.obsoleteRoads.map((a) => answerKey('roads', a)), routes: map.routes() };
 }
 
 /** The in-process computer: used where a worker cannot start a worker, and by Node tests. */

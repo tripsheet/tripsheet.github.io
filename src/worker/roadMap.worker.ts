@@ -2,11 +2,12 @@
 // for each part of a file, and the page reads it through the shared client (NET-06).
 import { decompress } from 'fzstd';
 import { parquetMetadataAsync, parquetReadObjects, type AsyncBuffer, type FileMetaData } from 'hyparquet';
-import { createRouter, RoadMapBuilder, touches, type Box, type RoadRow } from '../core/roadMap';
+import { createRouter, RoadMapBuilder, touches, type Box, type RoadMap, type RoadRow } from '../core/roadMap';
+import { packRoadMap } from '../core/roadMapPack';
 import type { FromMapWorker, ToMapWorker } from './mapMessages';
 
 // The DOM lib stays in tsconfig, so name the members of the worker scope this file uses.
-const scope = self as unknown as { postMessage(m: FromMapWorker): void; onmessage: ((e: MessageEvent<ToMapWorker>) => void) | null };
+const scope = self as unknown as { postMessage(m: FromMapWorker, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<ToMapWorker>) => void) | null };
 const COLUMNS = ['class', 'subclass', 'geometry', 'connectors', 'access_restrictions', 'speed_limits', 'road_flags'];
 /** Blocks read at once: more is faster on a good line but holds more memory. */
 const AT_ONCE = 2;
@@ -59,7 +60,8 @@ async function plan(m: Extract<ToMapWorker, { type: 'plan' }>): Promise<void> {
   scope.postMessage({ type: 'planned', bytes: blocks.reduce((n, b) => n + b.bytes, 0), blocks: blocks.length });
 }
 
-async function run(m: Extract<ToMapWorker, { type: 'run' }>): Promise<void> {
+/** Reads the planned blocks and builds the map. */
+async function read(): Promise<{ map: RoadMap; roads: number; readMs: number; unpackMs: number; buildMs: number }> {
   if (job === null) throw new Error('The map was not planned.');
   const { blocks, boxes } = job, builder = new RoadMapBuilder(), t0 = performance.now();
   let next = 0, done = 0, roads = 0, unpackMs = 0;
@@ -74,7 +76,17 @@ async function run(m: Extract<ToMapWorker, { type: 'run' }>): Promise<void> {
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, lane));
-  const t1 = performance.now(), map = builder.finish(), t2 = performance.now();
+  const t1 = performance.now(), map = builder.finish();
+  return { map, roads, readMs: t1 - t0, unpackMs, buildMs: performance.now() - t1 };
+}
+
+async function build(): Promise<void> {
+  const { map, readMs, buildMs } = await read(), t = performance.now(), packed = packRoadMap(map), bytes = packed.slice().buffer as ArrayBuffer;
+  scope.postMessage({ type: 'built', bytes, downloaded: received, readMs, buildMs: buildMs + performance.now() - t }, [bytes]);
+}
+
+async function run(m: Extract<ToMapWorker, { type: 'run' }>): Promise<void> {
+  const { map, roads, readMs, unpackMs, buildMs } = await read(), t2 = performance.now();
   scope.postMessage({ type: 'routing' });
   const route = createRouter(map), times: number[] = [];
   let before = 0, after = 0, failed = 0;
@@ -90,7 +102,7 @@ async function run(m: Extract<ToMapWorker, { type: 'run' }>): Promise<void> {
   }
   times.sort((a, b) => a - b);
   scope.postMessage({ type: 'done', result: {
-    bytes: received, roads, readMs: t1 - t0, unpackMs, buildMs: t2 - t1,
+    bytes: received, roads, readMs, unpackMs, buildMs,
     mapBytes: Object.values(map).reduce((n: number, v) => n + (ArrayBuffer.isView(v) ? v.byteLength : 0), 0),
     routed: times.length, failed, routeMs: times.reduce((a, b) => a + b, 0), slowMs: times[Math.floor(times.length * 0.95)] ?? 0,
     change: before > 0 ? after / before - 1 : null,
@@ -105,5 +117,5 @@ scope.onmessage = (e) => {
     if (m.bytes === null) w?.reject(new Error(m.error)); else { received += m.bytes.byteLength; w?.resolve(m.bytes); }
     return;
   }
-  (m.type === 'plan' ? plan(m) : run(m)).catch((err: unknown) => scope.postMessage({ type: 'failed', error: err instanceof Error ? err.message : String(err) }));
+  (m.type === 'plan' ? plan(m) : m.type === 'build' ? build() : run(m)).catch((err: unknown) => scope.postMessage({ type: 'failed', error: err instanceof Error ? err.message : String(err) }));
 };

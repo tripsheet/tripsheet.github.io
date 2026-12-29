@@ -15,7 +15,7 @@ describe('vault schema (STO-04)', () => {
   it('STO-04 from empty: migrates to the latest version, and a second run changes nothing', () => {
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
-    expect(tables(db)).toEqual(['answer', 'export_state', 'history_fact', 'raw_source', 'service_budget', 'service_cache', 'setting']);
+    expect(tables(db)).toEqual(['answer', 'export_state', 'history_fact', 'raw_source', 'road_map', 'service_budget', 'service_cache', 'setting']);
     migrateVault(db);
     expect(version(db)).toBe(VAULT_MIGRATIONS.length);
   });
@@ -47,7 +47,7 @@ describe('service cache and budget (NET-03, NET-04, design 0055)', () => {
   beforeEach(() => migrateVault(db));
 
   it('migration 6 adds the two tables with no STO-08 triggers, and a cache row does not make the vault changed', () => {
-    expect(VAULT_MIGRATIONS.length).toBe(7);
+    expect(VAULT_MIGRATIONS.length).toBe(8);
     expect(db.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name LIKE '%cache%' OR name LIKE '%budget%')")).toEqual([]);
     db.exec({ sql: "INSERT INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, 'osrm', '/r', 1, 'x')", bind: ['a'.repeat(64)] });
     expect(db.selectValue('SELECT changed FROM export_state')).toBe(0);

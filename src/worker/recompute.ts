@@ -8,11 +8,12 @@ import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
-import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, refillRawSource, supersedeRawSources, readVaultInputs, type SourceKind } from '../storage/vault';
+import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, readRoadMap, readRoadMapId, refillRawSource, saveRoutes, supersedeRawSources, readVaultInputs, type RoadMapRow, type SourceKind } from '../storage/vault';
 import { batchMark, endRun, readComputedInputs, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeInputsRecord, writeRows, writeWork, type InputsRecord, type RejectedSource } from '../storage/work';
 import { createComputer, MSG_DAMAGED, parseAll, parseSource, type Computer, type ParsedFile, type RunJob, type SourceParse, type StoredSource } from './compute';
 import { buildRoadPlans, buildTracks } from './days';
 import { MSG_BATCH_CUT, type StorageStatus } from './protocol';
+import { openRoadMap } from './roadMap';
 
 export { MSG_BATCH_CUT };
 
@@ -46,21 +47,21 @@ export function computerOf(vault: Database): Computer {
 }
 
 /** STO-16: what the vault gives the pipeline, as `load` builds it; the one function behind the run, the snapshot and the pending check. */
-export interface VaultRun { given: PipelineInput['given']; answers: PipelineAnswers }
+export interface VaultRun { given: PipelineInput['given']; answers: PipelineAnswers; /** DIST-12: the SHA-256 of the road map; null: none. Its kept routes change no result and do not count. */ mapId: string | null }
 export function vaultRun(vault: Database): VaultRun {
   const { answers, labels, flexMarks, timeZone, vehicles, preserved } = readVaultInputs(vault);
-  return { given: { timeZone, labels, flexMarks, vehicles, preserved }, answers };
+  return { given: { timeZone, labels, flexMarks, vehicles, preserved }, answers, mapId: readRoadMapId(vault) };
 }
 /** STO-03, STO-16: the SHA-256 (hex) of the JSON of a run's vault inputs. */
 export function hashRun(run: VaultRun): string {
   const h = new Sha256();
-  h.update(new TextEncoder().encode(JSON.stringify({ given: run.given, answers: run.answers })));
+  h.update(new TextEncoder().encode(JSON.stringify({ given: run.given, answers: run.answers, ...(run.mapId === null ? {} : { map: run.mapId }) })));
   return h.hex();
 }
 const recordOf = (run: VaultRun, vault: Database): InputsRecord => ({ inputs: hashRun(run), applied: readPipelineRows(vault) });
 
-/** STO-16: TEMP triggers add 1 to a counter at every write of an answer, a setting or a history fact, so the fingerprint is hashed once per write, not once per request. */
-const INPUT_TABLES = ['answer', 'setting', 'history_fact'] as const;
+/** STO-16: TEMP triggers add 1 to a counter at every write of an answer, a setting, a history fact or the road map, so the fingerprint is hashed once per write, not once per request. */
+const INPUT_TABLES = ['answer', 'setting', 'history_fact', 'road_map'] as const;
 const memo = new WeakMap<Database, { generation: number; fingerprint: string }>();
 export function vaultFingerprint(vault: Database): string {
   const have = vault.selectValue("SELECT count(*) FROM sqlite_temp_master WHERE name GLOB 'inputs_gen*'") as number;
@@ -101,6 +102,8 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
 export interface Loaded {
   files: SourceFiles; rejected: RejectedSource[]; stored: Map<string, StoredSource>; sources: string[];
   given: PipelineInput['given']; answers: PipelineAnswers;
+  /** DIST-12: the stored road map with its kept routes; null: none. */
+  map: RoadMapRow | null;
   /** STO-03, STO-16: the vault inputs this load read, for the working DB that is written from the run. */
   record: InputsRecord;
 }
@@ -143,7 +146,7 @@ export async function load(vault: Database): Promise<Loaded> {
   const { files, rejected } = await parseAll(listed, async (id) => readRawSourceById(vault, id), null);
   // STO-02: answers in save order. Read in one step with their record, so the record names exactly what the run got.
   const run = vaultRun(vault);
-  return { files, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: run.given, answers: run.answers, record: recordOf(run, vault) };
+  return { files, rejected, stored, sources: [...stored.values()].map(sourceRecord), given: run.given, answers: run.answers, map: readRoadMap(vault), record: recordOf(run, vault) };
 }
 
 /** STO-03, STO-12: the vault's raw sources in import order, as the working DB records them (`size` is uncompressed). */
@@ -164,7 +167,7 @@ export function recompute(vault: Database, work: Database, now: number): Promise
 export function snapshot(vault: Database, now: number): RunJob {
   const sources = listRawSources(vault);
   const run = vaultRun(vault);
-  return { counter: rawWrites(vault), sources, given: run.given, answers: run.answers, record: recordOf(run, vault), now, version: PIPELINE_VERSION, records: sources.map(sourceRecord) };
+  return { counter: rawWrites(vault), sources, given: run.given, answers: run.answers, map: readRoadMap(vault), record: recordOf(run, vault), now, version: PIPELINE_VERSION, records: sources.map(sourceRecord) };
 }
 
 /** STO-11: every run is marked before it starts and unmarked when it ends, by writeRows or by a throw. A storage-side run first waits for a batched one (STO-16). */
@@ -181,6 +184,7 @@ async function runRecompute(vault: Database, work: Database, now: number): Promi
   const done = await computerOf(vault).run(job);
   writeRows(work, done.rows);
   settleObsoleteRoads(vault, work, job, done.obsoleteRoads);
+  keepRoutes(vault, job.map, done.routes);
   return readStatus(vault, work);
 }
 
@@ -188,7 +192,7 @@ async function runRecompute(vault: Database, work: Database, now: number): Promi
  * DIST-09, D-47 (4): delete the road answers whose every overlapping drive trip the dashcam now covers. They already change
  * nothing; a failed delete is retried by the next run. STO-16 (c): the working DB's record leaves them out, so the deletion leaves nothing pending.
  */
-export function settleObsoleteRoads(vault: Database, work: Database, job: Pick<RunJob, 'given' | 'answers' | 'record'>, keys: readonly string[]): void {
+export function settleObsoleteRoads(vault: Database, work: Database, job: Pick<RunJob, 'given' | 'answers' | 'record' | 'map'>, keys: readonly string[]): void {
   if (keys.length === 0) return;
   // STO-16 (c): only while the vault still holds what the run read; otherwise the next run settles them.
   if (vaultFingerprint(vault) !== job.record.inputs) return;
@@ -196,8 +200,14 @@ export function settleObsoleteRoads(vault: Database, work: Database, job: Pick<R
   const gone = new Set(keys);
   const answers = { ...job.answers, roads: job.answers.roads.filter((a) => !gone.has(answerKey('roads', a))) };
   try {
-    writeInputsRecord(work, { inputs: hashRun({ given: job.given, answers }), applied: job.record.applied.filter(([kind, key]) => !(kind === 'roads' && gone.has(key))) });
+    writeInputsRecord(work, { inputs: hashRun({ given: job.given, answers, mapId: job.map?.sha256 ?? null }), applied: job.record.applied.filter(([kind, key]) => !(kind === 'roads' && gone.has(key))) });
   } catch { /* the record stays: the answers read as pending until the next run */ }
+}
+
+/** DIST-12: keep the routes of a run whose working DB was written, so the next run finds only new ones. They change no result: a failed write costs only time. */
+export function keepRoutes(vault: Database, map: RoadMapRow | null, routes: string | null): void {
+  if (map === null || routes === null) return;
+  try { saveRoutes(vault, map.sha256, routes); } catch { /* the next run finds them again */ }
 }
 
 export interface ReplacedSource { kind: SourceKind; fileName: string; importedAt: number }
@@ -214,7 +224,9 @@ export function recomputeAfterImport(vault: Database, work: Database, now: numbe
 
 async function runAfterImport(vault: Database, work: Database, now: number): Promise<AfterImport> {
   const l = await load(vault);
-  let input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
+  const roads = openRoadMap(l.map); // DIST-12: each run below notes its own routes; those of the run that is written are kept
+  let map = roads.run();
+  let input: PipelineInput = { ...l.files, given: l.given, answers: l.answers, ...map.input };
   let full = runPipeline(input);
   // STO-13 (f): with a history cutoff, a dashcam file new in this import (its corrected time is known only now) is cut at it, and the run
   // repeats once before STO-09 picks its candidates. The vault rows change only together with STO-09's writes, after the runs succeeded.
@@ -248,7 +260,8 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
     }
     if (cutoffCuts.size + cutoffGone.size > 0) {
       l.files.dashcam = l.files.dashcam.filter((f) => !cutoffGone.has(f.fileId)).map((f) => cutoffCuts.get(f.fileId)?.file ?? f);
-      input = { ...l.files, given: l.given, answers: l.answers };
+      map = roads.run();
+      input = { ...l.files, given: l.given, answers: l.answers, ...map.input };
       full = runPipeline(input);
     }
   }
@@ -274,22 +287,25 @@ async function runAfterImport(vault: Database, work: Database, now: number): Pro
     } catch { /* STO-09: a file that cannot be read or packed stays whole */ }
   }
   let proof: PipelineResult | null = null;
+  const proofMap = roads.run();
   if (remove.size > 0 || cut.size > 0) {
     try {
       const keep = <T extends { fileId: string }>(fs: readonly T[]): T[] => fs.filter((f) => !remove.has(f.fileId));
       const { timeline, doordash, dashcam, sms, card = [], gpay = [] } = l.files;
-      const r = runPipeline({ ...input, timeline: keep(timeline).map((f) => cut.get(f.fileId)?.file ?? f), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms), card: keep(card), gpay: keep(gpay) });
+      const r = runPipeline({ ...input, ...proofMap.input, timeline: keep(timeline).map((f) => cut.get(f.fileId)?.file ?? f), doordash: keep(doordash), dashcam: keep(dashcam), sms: keep(sms), card: keep(card), gpay: keep(gpay) });
       if (sameOutcome(full, r)) proof = r;
     } catch { /* STO-09: a failed proof run keeps every file */ }
   }
   if (proof === null) {
     writeWork(work, full, l.rejected, PIPELINE_VERSION, now, recordsOf(new Set(), new Map()), buildTracks(full), buildRoadPlans(full), l.record);
+    keepRoutes(vault, l.map, map.routes());
     try { supersedeRawSources(vault, [], [], atCutoff); } catch { return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff: { cut: [], removed: [] } }; }
     return { status: readStatus(vault, work), replaced: [], trimmed: [], cutAtCutoff };
   }
   // STO-03: without the removed files and with the trimmed files' new byte lengths.
   const records = recordsOf(remove, cut);
   writeWork(work, proof, l.rejected, PIPELINE_VERSION, now, records, buildTracks(proof), buildRoadPlans(proof), l.record);
+  keepRoutes(vault, l.map, proofMap.routes());
   const byTime = (ids: Iterable<string>): StoredSource[] => [...ids].map((id) => l.stored.get(id)!).sort((a, b) => a.importedAt - b.importedAt || a.id - b.id);
   const summary = (r: StoredSource): ReplacedSource => ({ kind: r.kind, fileName: r.fileName, importedAt: r.importedAt });
   const replaced = byTime(remove), trimmed = byTime(cut.keys());

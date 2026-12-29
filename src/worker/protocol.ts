@@ -17,6 +17,7 @@ import type { AnswerKind, HistoryCutoff, HomeOfficeSetting, SourceKind } from '.
 import type { RejectedSource, TrackPiece } from '../storage/work';
 import type { ImportConfirm } from '../storage/vaultFile';
 import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
+import type { FullTrial } from './mapTrial';
 import type { ReplacedSource } from './recompute';
 import type { ServiceCall, ServiceReply } from './service';
 
@@ -90,6 +91,8 @@ export type StorageRequest = { id: number } & (
   | { type: 'roadPlan'; computedAt: number; seq: number } | { type: 'acceptRoad'; computedAt: number; seq: number; keep: boolean } | { type: 'clearServiceCache' }
   /** Design 0078, section 7: the drives the road map would measure, for the trial page. Read only. */
   | { type: 'mapDrives' }
+  /** Design 0079, section 7: runs the whole pipeline twice with this map and writes nothing, for the trial page. `bytes` transferred. */
+  | { type: 'mapTrial'; release: string; area: string[]; bytes: ArrayBuffer }
   /** Design 0055 (NET-03, NET-04): the shared service client's cache and budget in the vault. */
   | ServiceCall);
 
@@ -366,6 +369,7 @@ export type StorageReply =
   /** D-78: how many saved map answers were cleared. */
   | { id: number; ok: true; status: StorageStatus; cleared: number }
   | { id: number; ok: true; status: StorageStatus; drives: MapDrive[] }
+  | { id: number; ok: true; status: StorageStatus; trial: FullTrial }
   /** A period overlaps another vehicle's: nothing was written; the page asks for the defaults (VEH-02). */
   | { id: number; ok: true; status: StorageStatus; overlap: OverlapRange[] }
   /** A second vehicle while the only one has no period: nothing was written; the page asks for the first car's dates (VEH-01). */

@@ -1,9 +1,46 @@
-// The drives the road map would measure (D-114), for the trial page (design 0078, section 7). Reads only; Node tests run it.
+// The trial page of the road map (design 0078, section 7; design 0079, section 7, number 3): the drives it would measure (D-114), and the whole
+// pipeline run with a map that is not stored. Writes nothing; Node tests run it. Goes away with the page.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import { PIPELINE_VERSION, runPipeline, type PipelineInput } from '../core/pipeline';
 import { roadEligible } from '../core/road';
 import type { MapDrive } from '../core/roadMap';
+import { sameOutcome, supersededCandidates } from '../core/supersede';
 import { pointsIn, type TimedPoint } from '../core/track';
-import { outputOf, readItems } from './days';
+import { checkRoadMap, digestHex } from '../storage/roadMap';
+import { serializeWork, type SerializedWork } from '../storage/work';
+import { buildRoadPlans, buildTracks, outputOf, readItems } from './days';
+import { computerOf, load, snapshot, waitForBatch } from './recompute';
+import { openRoadMap } from './roadMap';
+
+/** What the full test run measured. `same`: both runs gave the same rows. */
+export interface FullTrial { batchMs: number; importMs: number; drives: number; mapped: number; mapBytes: number; routesBytes: number; same: boolean }
+
+/**
+ * Runs the whole pipeline with this map as a batched run does (in the pipeline worker), then as an import does (every file and two results held in the
+ * storage worker). Both find every route themselves, so each is the longest and largest run of its kind. Nothing is written, STO-11's mark neither: a
+ * tab killed here must not stop the next start.
+ */
+export async function fullTrial(vault: Database, work: Database, now: number, req: { release: unknown; area: unknown; bytes: unknown }, clock: () => number, onHalf: () => void): Promise<FullTrial> {
+  if (!(req.bytes instanceof ArrayBuffer)) throw new Error('This is not a road map.');
+  const bytes = new Uint8Array(req.bytes), map = await checkRoadMap({ sha256: await digestHex(bytes), release: req.release, madeAt: now, area: req.area }, bytes);
+  if (map === null) throw new Error('This is not a road map.');
+  await waitForBatch(work);
+  const t0 = clock(), first = await computerOf(vault).run({ ...snapshot(vault, now), map }), t1 = clock();
+  onHalf();
+  const l = await load(vault), roads = openRoadMap(map);
+  const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
+  const full = runPipeline({ ...input, ...roads.run().input });
+  supersededCandidates(l.files, full);
+  const again = runPipeline({ ...input, ...roads.run().input }); // the run of STO-09's proof, held beside the first
+  const same = sameOutcome(full, again);
+  const rows = serializeWork(full, l.rejected, PIPELINE_VERSION, now, l.sources, buildTracks(full), buildRoadPlans(full), l.record);
+  const t2 = clock(), data = (r: SerializedWork): string => JSON.stringify([r.items, r.tracks, r.roads]);
+  const drives = full.items.filter((i) => i.kind === 'trip' && i.mode === 'drive' && i.distance !== null);
+  return {
+    batchMs: t1 - t0, importMs: t2 - t1, drives: drives.length, mapped: drives.filter((d) => d.kind === 'trip' && d.distance?.source === 'map').length,
+    mapBytes: bytes.length, routesBytes: first.routes?.length ?? 0, same: same && data(rows) === data(first.rows),
+  };
+}
 
 /** Counted drives with a distance the camera had no part in, whole or partly (D-114: partly covered drives stay as they are). */
 export function mapDrives(work: Database): MapDrive[] {

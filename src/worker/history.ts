@@ -13,7 +13,8 @@ import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, res
 import { batchMark, readComputedSources, readComputedVersion, runCutOff, writeWork } from '../storage/work';
 import { buildRoadPlans, buildTracks, computedAt, outputOf, readItems, reportInputOf, workDays } from './days';
 import type { HistoryChoice, HistoryPlan, HistoryResult, StorageStatus } from './protocol';
-import { guarded, hashRun, runState, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, waitForBatch, type ParsedFile } from './recompute';
+import { guarded, hashRun, keepRoutes, runState, isStale, load, needsVacuum, parseSource, readStatus, recompute, sourceRecord, waitForBatch, type ParsedFile } from './recompute';
+import { openRoadMap } from './roadMap';
 
 export const MSG_NEEDS_RECOMPUTE = 'Recompute from scratch first.';
 export const MSG_WOULD_CHANGE = 'Removing this history would change results in the years you keep, so nothing was removed. Please report this.';
@@ -133,7 +134,8 @@ export async function removeHistory(vault: Database, work: Database, now: number
 
     // 1. The full run, as recompute does.
     const l = await load(vault);
-    const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers };
+    const roads = openRoadMap(l.map), cutMap = roads.run(); // DIST-12: only the cut run's routes are kept, so none of a removed drive stays
+    const input: PipelineInput = { ...l.files, given: l.given, answers: l.answers, ...roads.run().input };
     const full = runPipeline(input);
     const previous = inputs.preserved;
     const at = Math.max(seamOf(full.items, full.home.homes.length > 0, inputs.timeZone, k.ms), 0);
@@ -170,7 +172,7 @@ export async function removeHistory(vault: Database, work: Database, now: number
     const facts: PreservedFacts = previous !== null && at <= previous.at ? { ...previous, files: taken.files } : taken;
 
     // 4. A run on the cut files with the facts, and 5. the safety check.
-    let cut = runPipeline({ ...input, ...withCuts(l.files as unknown as PipelineInput, cuts), given: { ...l.given, preserved: facts } });
+    let cut = runPipeline({ ...input, ...cutMap.input, ...withCuts(l.files as unknown as PipelineInput, cuts), given: { ...l.given, preserved: facts } });
     if (hooks.afterCutRun !== undefined) cut = hooks.afterCutRun(cut);
     const reports = { full: buildReport(fullReport), cut: buildReport(reportInputOf(vault, cut.items, cut.home.homes, facts)), fromYear: year };
     const why = keptDifference(full, cut, facts.at, reports);
@@ -183,7 +185,8 @@ export async function removeHistory(vault: Database, work: Database, now: number
     // 6. The working DB first, then one vault transaction (a failed one leaves the vault as it was; the next start recomputes, STO-03).
     const sizes = new Map(rows.map((r) => [r.sha256, r.size]));
     const records = [...l.stored.values()].filter((s) => !removed.includes(s.sha256)).map((s) => sourceRecord(sizes.has(s.sha256) ? { sha256: s.sha256, size: sizes.get(s.sha256)! } : s));
-    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut), { inputs: hashRun({ given: { ...l.given, preserved: facts }, answers: l.answers }), applied: l.record.applied }); // STO-16: the cut run's own inputs, with the new preserved facts
+    writeWork(work, cut, l.rejected, PIPELINE_VERSION, now, records, buildTracks(cut), buildRoadPlans(cut), { inputs: hashRun({ given: { ...l.given, preserved: facts }, answers: l.answers, mapId: l.map?.sha256 ?? null }), applied: l.record.applied }); // STO-16: the cut run's own inputs, with the new preserved facts
+    keepRoutes(vault, l.map, cutMap.routes());
     commitHistoryRemoval(vault, { removed, cut: rows.map((r) => ({ ...r, cutBefore: at })), cutoff: { date: k.date, at, removedAt: now }, facts });
     return { ok: true, status: readStatus(vault, work), freed: Math.max(0, freed), cut: names.cut, removed: names.removed, date: k.date, changes };
   });

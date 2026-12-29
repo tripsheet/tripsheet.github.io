@@ -215,7 +215,10 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
    drive and no distance without the map changed. Without a map no row changes. CLS-03's test of a detour home reads the distance without the map too, for the same
    reason as CAN-04. A road check now also records the meters its carry leaves out because the map holds them. `closes` comes with number 4.
 3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
-   as a batched run does, then as an import does, and throws the result away.
+   as a batched run does, then as an import does, and throws the result away. **Done**; measured on the full dataset on a server: the map 8.3 MB, 11,145 kept
+   routes 2.9 MB, both within the limits below; the first run with the map 70 s (18 s without), 13 s with kept routes and the same working DB, byte for byte.
+   The kept routes are JSON text, their ways as differences of whole 1e-5 degrees. The table has a removal and the check for a downloaded map, but no
+   message to the storage worker for either: these come with the page (number 6), and so do the texts "your latest changes".
 4. The one button and the credits.
 5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose.
 6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
