@@ -1,6 +1,6 @@
 // Which stored answers a new one replaces, so the save (src/worker/queue.ts) and the assistant's panel, which names them first, agree. Pure.
 import { answerMatches, answerTargets } from './classify';
-import type { Item } from './segment';
+import type { Item, Stop } from './segment';
 import { holds } from './vehicles';
 
 /** A stored answer of one kind; `value` holds its range. */
@@ -12,6 +12,18 @@ export function lostAnswers<T extends Row>(stored: readonly T[], items: readonly
   const drives = items.filter((it) => it.kind === 'trip' && it.mode === 'drive');
   const targets = answerTargets(stored.map((s) => s.value as Range), drives);
   return stored.filter((_, k) => targets[k]! < 0);
+}
+
+/**
+ * CAN-07 (d), issue #487: where "Personal stop" let an offer point cut a drive, the times of the whole drive one of its parts (item `i`)
+ * belongs to (`Stop.cancels` of the stop it leads to); else null. Once an answer is stored for these times, it is the parts' one answer until the next run.
+ */
+export function wholeDrive(items: readonly Item[], i: number): Range | null {
+  let j = i + 1;
+  while (items[j]?.kind === 'stop' && (items[j] as Stop).offerPoint) j += 2;
+  const part = items[i], to = items[j];
+  const whole = to?.kind === 'stop' ? to.cancels : undefined;
+  return whole !== undefined && part !== undefined && whole.start <= part.start && part.end <= whole.end ? whole : null;
 }
 
 /**

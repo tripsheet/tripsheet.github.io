@@ -2,7 +2,7 @@
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
-import { replacedCategories, supersededVehicles } from '../core/replaced';
+import { replacedCategories, supersededVehicles, wholeDrive } from '../core/replaced';
 import { DROVE_BUTTONS, DROVE_RULES, isDroveRule, itemOf, type DroveAnswer } from '../core/drove';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
 import { datedRangeIn } from '../core/time';
@@ -360,6 +360,11 @@ export function buildQueue(input: QueueInput): QueueIndex {
       return a.kind === 'flexMarks' && suggested.has(a.key) && v.start <= r.key.start && v.end >= r.key.end;
     }) ?? null;
   };
+  // CAN-07 (d), issue #487: once an answer about the whole drive waits for the next run, a category question on one of its parts shows it, and another category there replaces it.
+  const aboutWhole = (r: Review, seq: number | null): Review => {
+    const whole = seq === null || !CATEGORY_RULES.has(r.rule) ? null : wholeDrive(items, seq);
+    return whole !== null && waiting.has(`categories/${answerKey('categories', whole as AnswerTypes['categories'])}`) ? { ...r, key: { ...r.key, start: whole.start, end: whole.end } } : r;
+  };
   const trips = items.filter((it): it is Trip => it.kind === 'trip');
   const vehicleAnswers = input.stored.filter((s) => s.kind === 'tripVehicles').map((s) => s.value as TripVehicleAnswer).reverse(); // save order
   /** VEH-09: the first drive an interval counts, for the item's link to the days; null when none is on a day (history kept from before the cutoff). */
@@ -405,7 +410,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
       }
       seen.add(once); }
     const covering = coveringYes(r);
-    const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
+    const answers = covering !== null ? { offers: [], approve: null } : offersOf(aboutWhole(r, seq), carrier, input, seq); // its Undo reopens both questions
     if (r.rule === 'REV-07') answers.offers = answers.offers.map((o) => keepsMark(o, input.stored));
     // A saved "Yes" has the denial's key; it is the item's `answered`, not the denial.
     const lost = r.ask === 'lost' && about !== null ? input.stored.find((s) => s.kind === about.kind && s.key === about.key && (s.value as KeptAnswer).drove !== 'car') : undefined;

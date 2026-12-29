@@ -27,6 +27,7 @@ import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInput
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import { fuelQuestions, gasCarrier, readGas } from './gas';
 import type { FuelPayment } from '../core/fuel';
+import { wholeDrive } from '../core/replaced';
 import { isStopAnswer, stopFinder } from './replaced';
 import { isUnapplied, markDay, readAppliedSet, type AppliedSet } from './pending';
 import type { DayText, Offer, StopAnswers, StopPlaces, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
@@ -306,9 +307,10 @@ function vehicleRows(vault: Database, items: readonly Item[], first: number, tim
 
 /**
  * CLS-13 (design 0045): for each drive trip not awaiting SEG-12 or SRC-07, keyed by seq: the category answers and the stored answer
- * it follows: the latest that matches the trip and no other drive of the day more closely (as the pass in core/classify.ts).
+ * it follows: the latest that matches the trip and no other drive of the day more closely (as the pass in core/classify.ts), or the one
+ * about the whole drive it is a part of (issue #487). `after`: the items after the day up to the stop its last drive leads to.
  */
-function categoryRows(vault: Database, items: readonly Item[], first: number, timeZone: string): Record<number, TripAnswers> {
+function categoryRows(vault: Database, items: readonly Item[], after: readonly Item[], first: number, timeZone: string): Record<number, TripAnswers> {
   const stored = readAnswers(vault, ['categories']).reverse(); // save order, latest last
   const drives = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' ? [{ it, seq: first + i }] : []));
   const follower = new Map<number, (typeof stored)[number]>(); // the latest answer whose nearest drive is the key
@@ -316,10 +318,12 @@ function categoryRows(vault: Database, items: readonly Item[], first: number, ti
   const out: Record<number, TripAnswers> = {};
   for (const { it, seq } of drives) {
     if (it.kind !== 'trip' || it.awaiting !== null) continue;
-    const a = follower.get(seq);
+    const whole = wholeDrive([...items, ...after], seq - first);
+    const ofWhole = whole === null ? undefined : stored.find((s) => { const r = s.value as { start: number; end: number }; return r.start === whole.start && r.end === whole.end; });
+    const a = ofWhole ?? follower.get(seq);
     const v = a?.value as { category: Category } | undefined;
     out[seq] = {
-      offers: categoryOffers(it),
+      offers: categoryOffers(ofWhole === undefined ? it : whole!),
       answer: a === undefined ? null : { stored: { kind: a.kind, key: a.key, value: a.value, day: localDate((a.value as { start: number }).start, timeZone) }, text: categoryButton(v!.category) },
     };
   }
@@ -541,6 +545,13 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
     if (json === undefined) break;
     earlier.unshift(JSON.parse(json as string) as Item);
   }
+  // Issue #487: an offer point can open the next day; the drive it cut goes on to the first stop that is none.
+  const ahead: Item[] = next === null ? [] : [next];
+  for (let last = ahead.at(-1); last !== undefined && (last.kind === 'trip' || last.offerPoint); last = ahead.at(-1)) {
+    const json = work.selectValue('SELECT json FROM item WHERE seq = ?', [req.last + 1 + ahead.length]);
+    if (json === undefined) break;
+    ahead.push(JSON.parse(json as string) as Item);
+  }
   const tracks: Record<number, TrackPiece[]> = {};
   for (const r of work.selectObjects('SELECT seq, json FROM track WHERE seq BETWEEN ? AND ?', [req.first, req.last])) {
     tracks[r.seq as number] = JSON.parse(r.json as string) as TrackPiece[];
@@ -572,7 +583,7 @@ export function readWorkDay(vault: Database, work: Database, req: { computedAt: 
   // REV-05 (design 0045): the day's review items and their answers come from the queue, not from here.
   // STO-16 (e): the answers the working DB's run did not read are marked.
   return markDay({ items, earlier, next, tracks, names, stores, unattached, marks, texts: dayTexts(work, items, req.first, inDay),
-    vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, req.first, timeZone),
+    vehicleRows: vehicleRows(vault, items, req.first, timeZone), categoryRows: categoryRows(vault, items, ahead, req.first, timeZone),
     undoRows: undoRows(readAnswers(vault, ['kept', 'gas', 'drives', 'stretches']).reverse(), items, req.first, timeZone, outputOf<AnswerRow[]>(work, 'answerRows') ?? [], readSourceNames(vault)), placeRows: placeRows(readAnswers(vault, ['venues']), items, req.first),
     // With the drive that leads into the day's first stop: "Cancelled order" is an answer about it.
     stopAnswerRows: stopAnswerRows(readAnswers(vault, ['kept', 'gas', 'categories']), before === null ? items : [before, ...items], before === null ? req.first : req.first - 1, timeZone, registryOf(work)),

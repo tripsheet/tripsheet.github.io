@@ -3,7 +3,7 @@
 import { answerRows, type AnswerRow } from './answer-rows';
 import type { PickedVenue } from './candidates';
 import { mergeCard, type CardFile } from './card';
-import { classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
+import { lowerBound, upperBound, classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
 import type { MapInput } from './distance';
@@ -26,7 +26,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 72;
+export const PIPELINE_VERSION = 73;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -133,7 +133,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   // 6a. DoorDash's texts: pair offers with orders.
   const { offers, info } = pairOffers(orders, mergeSms(input.sms));
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
-  const { items: timelineItems, ...rest } = buildTimeline({
+  const { items: builtItems, ...rest } = buildTimeline({
     timeZone: given.timeZone,
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     // LOC-07 step 10: the gas station stops the user added at a fuel payment inside a drive.
@@ -141,6 +141,12 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
     preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
     ...(input.map ? { map: input.map } : {}),
+  });
+  // EVT-08, CLS-13 (issue #487): each drive names the offers inside it, paired or not, so an answer about a part is told from one about the whole drive.
+  const offered = [...offers.map((o) => o.text), ...info.filter((x) => x.kind === 'offer')].map((x) => x.time).sort((a, b) => a - b);
+  const timelineItems = builtItems.map((it): Item => {
+    const inside = it.kind === 'trip' && it.mode === 'drive' ? offered.slice(upperBound(offered, it.start), lowerBound(offered, it.end)) : [];
+    return inside.length === 0 ? it : { ...it, offerTimes: inside } as Item;
   });
   // 8. Flex blocks and the full sessions (SES-02 to SES-04).
   const blocks = flexBlocks(timelineItems, given.flexMarks);

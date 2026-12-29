@@ -46,8 +46,12 @@ const ANSWER_MS = 2 * MINUTE_MS;
 const ANSWER_M = 200;
 /** CAN-06: a cancel or removed text is evidence on a review overlapping this long before it. */
 export const CANCEL_EVIDENCE_MS = 60 * MINUTE_MS;
-/** CLS-13: an answer matches a drive when its start and end each lie within 2 min of the drive's (SEG-12 uses the same tolerance). */
-export const answerMatches = (a: TimeRange, t: TimeRange): boolean => Math.abs(t.start - a.start) <= ANSWER_MS && Math.abs(t.end - a.end) <= ANSWER_MS;
+/**
+ * CLS-13: an answer matches a drive when its start and end each lie within 2 min of the drive's (SEG-12 uses the same tolerance). An answer that
+ * starts or ends exactly at an offer inside the drive was given on a part EVT-08 cut there, so it never matches the whole drive (issue #487).
+ */
+export const answerMatches = (a: TimeRange, t: TimeRange & { offerTimes?: readonly number[] }): boolean => Math.abs(t.start - a.start) <= ANSWER_MS && Math.abs(t.end - a.end) <= ANSWER_MS
+  && t.offerTimes?.some((o) => t.start < o && o < t.end && (o === a.start || o === a.end)) !== true;
 /**
  * CLS-13: for each answer, the index in `drives` (sorted by start) of the drive it applies to: of the drives it matches, the one with the
  * smallest total offset (the first on a tie); -1 when it matches none. Pass 5, the day view and the queue's lost answers all use this.
@@ -109,12 +113,12 @@ const ev = (rule: string, note: string): Evidence => ({ rule, note });
 /** REV-07 (a): answers that an order in hand contradicts (D-26). */
 const NOT_BUSINESS: readonly Category[] = ['personal', 'commute_to_dash', 'commute_from_dash', 'commute_to_flex', 'commute_from_flex', 'commute_accepted'];
 
-function lowerBound(xs: readonly number[], t: number): number {
+export function lowerBound(xs: readonly number[], t: number): number {
   let lo = 0, hi = xs.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid]! < t) lo = mid + 1; else hi = mid; }
   return lo;
 }
-function upperBound(xs: readonly number[], t: number): number {
+export function upperBound(xs: readonly number[], t: number): number {
   let lo = 0, hi = xs.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid]! <= t) lo = mid + 1; else hi = mid; }
   return lo;
@@ -310,7 +314,7 @@ export interface PersonalSplits {
    * drive in lies inside the session, so the stop is CAN-07 (a)'s unless FLX-03 names that drive; `classify`, which knows its category, tells.
    */
   outside: ReadonlyMap<number, { rule: AskRule; own: boolean }>;
-  /** CAN-07 (d), issue #458: by arrival, the drive into each breaking stop as it is without that break; none where another break of its window keeps the split. */
+  /** CAN-07 (d), issue #458: by arrival, the drive into each breaking stop as it is without the breaks. */
   into: ReadonlyMap<number, TimeRange>;
 }
 
@@ -331,7 +335,7 @@ export function personalBreaks(a: {
   const ctx: WinCtx = { items, evs, times: evs.map((e) => e.time), hasEv: flags.hasEv, orders };
   const asks: AskCtx = { items, times: ctx.times, flags, places, registry: a.registry, sessions };
   const breaks: number[] = [];
-  const broken: { w: StopWindow; into: Item | undefined }[] = [];
+  const drivesIn = new Map<number, TimeRange>();
   const windows = new Map<number, StopWindow>();
   const outside = new Map<number, { rule: AskRule; own: boolean }>();
   items.forEach((it, i) => {
@@ -350,12 +354,9 @@ export function personalBreaks(a: {
     if (!given || gasAnswerAt(gas, it) !== null) return;
     if (into?.kind === 'trip' && into.mode === 'drive' && categories.some((c) => c.category === 'cancelled_order' && answerMatches(c, into))) return;
     breaks.push(it.start);
-    broken.push({ w, into });
+    if (into?.kind === 'trip' && into.mode === 'drive') drivesIn.set(it.start, { start: into.start, end: into.end });
   });
-  // EVT-08 b: an offer point sits on the chain between A and B, so each break of one window makes the same split.
-  const into = new Map(broken.flatMap(({ w, into: t }): [number, TimeRange][] =>
-    (t?.kind === 'trip' && t.mode === 'drive' && broken.filter((x) => x.w.a === w.a).length === 1 ? [[items[w.stop]!.start, { start: t.start, end: t.end }]] : [])));
-  return { breaks, windows, outside, into };
+  return { breaks, windows, outside, into: drivesIn };
 }
 
 /** A category before it is written into the trip: `rule` is the rule that gave it. */
@@ -947,7 +948,7 @@ export function classify(input: ClassifyInput): Item[] {
     }
   }
 
-  // CAN-07 (d), issue #458: "Cancelled order" takes the "Personal stop" split back, and the drive in is whole again.
+  // CAN-07 (d), issue #458: "Cancelled order" is about the whole drive in. An answer about it also keeps EVT-08 from cutting it (issue #487).
   const cancels = (i: number): TimeRange | null => {
     const t = personal.get(i) === 'long' ? splits.into.get(items[i]!.start) : undefined;
     return t !== undefined && t.start !== items[i - 1]!.start ? t : null;
