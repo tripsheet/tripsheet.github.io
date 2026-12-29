@@ -3,7 +3,7 @@
 import { categoryWords } from '../core/answer-words';
 import { storeOf } from '../core/doordash';
 import { isDroveRule } from '../core/drove';
-import { haversineMeters, METERS_PER_MILE } from '../core/geo';
+import { carAt, haversineMeters, METERS_PER_MILE } from '../core/geo';
 import type { Category } from '../core/golden';
 import { plainMeters, type Item, type StopKind, type Trip } from '../core/segment';
 import { ASSUMED_CAR, dateOf } from '../core/vehicles';
@@ -90,7 +90,7 @@ function isLine(t: Trip, from: Item | null | undefined, to: Item | null | undefi
   if (t.distance === null) return false;
   if ((t.distance.map?.source ?? t.distance.source) === 'line') return true; // DIST-12: also with the road map's miles, which could tell as much
   if (from?.kind !== 'stop' || to?.kind !== 'stop') return false;
-  const end = to.position.value, line = Math.max(haversineMeters(from.position.value, end), from.leave ? haversineMeters(from.leave, end) : 0);
+  const end = carAt(to), line = Math.max(haversineMeters(carAt(from), end), from.leave ? haversineMeters(from.leave, end) : 0);
   // DIST-12: the way on the road map can be raised to that line too.
   return Math.min(t.distance.value - t.carryInMeters, plainMeters(t.distance) - (t.plainCarry ?? t.carryInMeters)) <= line + 1;
 }

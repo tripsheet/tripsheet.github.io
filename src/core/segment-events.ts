@@ -3,7 +3,7 @@
 // LOC-07 (design 0065): a gas station stop the user added at a fuel payment splits its drive here too, in the same pass.
 import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
-import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
+import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
 import { addStanding, addVia, clipTrip, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { listed, timeIn } from './time';
@@ -96,6 +96,10 @@ function groupClose(evs: readonly OrderEvent[], storeOf: ReadonlyMap<string, str
   }
   return groups;
 }
+
+/** SEG-05 (issue #417): where a trip left the stop before it and came to the stop after it: a drive at the car's place, a walk at the stop's position. */
+const leftFrom = (t: WTrip, s: WStop): LatLng => s.leave ?? (t.mode === 'drive' ? carAt(s) : s.position.value);
+const cameTo = (t: WTrip, s: WStop): LatLng => s.arrive ?? (t.mode === 'drive' ? carAt(s) : s.position.value);
 
 interface SplitResult { stop: WStop; rule: 'EVT-02' | 'EVT-07' }
 
@@ -287,7 +291,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
 
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
   function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
-    const p = interpolate(waypoints, t, before.leave ?? before.position.value, after.arrive ?? after.position.value, trip.start, trip.end);
+    const p = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
     const about = eventsText(evs, ctx.timeZone, t);
     return splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,
@@ -348,7 +352,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     local.forEach((p, k) => {
       if (p.kind !== 'trip') return;
       const s = (k === 0 ? before : local[k - 1]) as WStop, e = (k === local.length - 1 ? after : local[k + 1]) as WStop;
-      p.meters = pathMeters([s.leave ?? s.position.value, ...pointsIn(ctx.facts.points, p.start, p.end), e.arrive ?? e.position.value]);
+      p.meters = pathMeters([leftFrom(p, s), ...pointsIn(ctx.facts.points, p.start, p.end), cameTo(p, e)]);
     });
     const join = (s: WStop): void => {
       // LOC-07: a stop the user added is never absorbed as short movement, nor does it absorb.

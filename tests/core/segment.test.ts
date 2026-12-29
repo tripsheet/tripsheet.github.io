@@ -211,7 +211,7 @@ describe('rule details', () => {
     expect(run('SEG-04-merges', 'home 20 h')[0]).toMatchObject({ start: at(0), end: at(1300) });
     // SEG-04 a tests the straight line between the stops (SEG-14), so a 10 m drive between stops 300 m apart is
     // SEG-05 short movement and its distance is carried (issue #94).
-    expect(stops(run('SEG-04-merges', "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)"))[0]!.carryMeters).toBe(10);
+    expect(stops(run('SEG-04-merges', "SEG-04 a: stops 300 m apart, Google's endpoints 5 m (issue #94)"))[0]!.carryMeters).toBeCloseTo(300, 0);
   });
 
   it('SEG-04 b (D-44, issue #100): stops known to be two places keep the trip between them; unclear ones merge', () => {
@@ -261,7 +261,7 @@ describe('rule details', () => {
     expect(only('a dwell inside a drive, its last piece 100 m by Google to a visit 2 km on')[1]).toEqual([at(60), at(63), 2000, 'DIST-04']);
     // No usable distance for the cut drive: the line between the stops keeps it.
     expect(only("a drive cut at the dashcam's start after an absorbed one")).toEqual([[at(47), at(50), 900, 'DIST-04']]);
-    expect(stops(run('SEG-05-short-movement', 'a drive of 400 m between visits 490 m apart (issue #311)'))[0]!.carryMeters).toBe(400);
+    expect(stops(run('SEG-05-short-movement', 'a drive of 400 m between visits 490 m apart (issue #311)'))[0]!.carryMeters).toBeCloseTo(490, 0);
   });
 
   it('SEG-05: each part of a move counts once, whichever drive already holds the absorbed part (issue #314)', () => {

@@ -4,7 +4,7 @@
 import { anchorFlags, answerMatches, chainsOf, type CategoryAnswer, type Chain, type FlexBlock } from './classify';
 import { measureInto, type DistCtx } from './distance';
 import type { Order } from './doordash';
-import { distanceText, type LatLng } from './geo';
+import { carAt, distanceText, type LatLng } from './geo';
 import { splitWay } from './roadMap';
 import { interpolate } from './segment-events';
 import { splitTrip } from './segment-google';
@@ -325,7 +325,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       const dS = T - here.start, dE = here.end - T;
       if (dS <= EDGE_MS && dS <= dE) { mark(k - 1); continue; } // within 60 s of the start: the trip's start
       if (dE <= EDGE_MS) { after(); continue; }
-      const p = interpolate(waypointsOf(here, ctx), T, before.position.value, next.position.value, here.start, here.end);
+      const p = interpolate(waypointsOf(here, ctx), T, carAt(before), carAt(next), here.start, here.end);
       if (p.why !== null) continue; // EVT-02 would ask here: evidence only, no T'
       pos = p.pos; source = 'interpolated'; confidence = INTERPOLATED_POINT_CONFIDENCE; note = `${p.note}, as EVT-02 places an event`;
     }
@@ -340,7 +340,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       offer, offerPoint: true, personal: null, events: [], confidence,
       evidence: [ev('EVT-08', `an offer point: the offer of order ${offer.order} (text at ${iso(T)}); the effective point is here`)], reviews: [],
     };
-    const wide: WTrip = { ...here, src: 'dash', from: before.leave ?? before.position.value, to: next.position.value, noMode: false, lost: false, meters: null };
+    const wide: WTrip = { ...here, src: 'dash', from: before.leave ?? carAt(before), to: carAt(next), noMode: false, lost: false, meters: null };
     // EVT-08 b, DIST-05 (issue #252): a trip whose Google activity reaches outside it (a part of an earlier split or a trimmed
     // edge) is the parent here; when it took a share of Google's distance, that share is the total its two parts divide.
     const reaches = here.activities.some((i) => { const a = ctx.facts.activities[i]!; return a.start < here.start - EDGE_MS || a.end > here.end + EDGE_MS; });
@@ -392,7 +392,8 @@ function positionAt(items: readonly Item[], t: number, ctx: DistCtx): LatLng | n
   if (here.kind === 'stop') return here.position.value;
   const near = nearestFix(here, t, ctx);
   if (near && near.diff <= EDGE_MS) return { lat: near.fix.lat, lng: near.fix.lng };
-  return interpolate(waypointsOf(here, ctx), t, (items[k - 1] as Stop).position.value, (items[k + 1] as Stop).position.value, here.start, here.end).pos;
+  const endAt = (s: Stop): LatLng => (here.mode === 'drive' ? carAt(s) : s.position.value); // SEG-05 (issue #417)
+  return interpolate(waypointsOf(here, ctx), t, endAt(items[k - 1] as Stop), endAt(items[k + 1] as Stop), here.start, here.end).pos;
 }
 
 /** EVT-08 d: a marker for each paired offer; CAN-06: one for each other text with a store. Texts outside the data get none (D-39). */

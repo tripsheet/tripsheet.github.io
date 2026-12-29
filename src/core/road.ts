@@ -1,7 +1,7 @@
 // DIST-09: road distance on request (design 0004; D-22, D-32). Pure: no DOM, network, storage, clock or randomness.
 // Builds the map-matching request of one drive trip, reads the routing service's answer, and applies the answers
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
-import { distanceText, haversineMeters, type LatLng } from './geo';
+import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { KeptAnswer } from './pipeline';
 import { plainMeters, type Distance, type Evidence, type Item, type Review, type Stop, type Trip } from './segment';
 import { keptKeyMatches } from './segment-google';
@@ -102,12 +102,12 @@ export const roadEligible = (it: Item): it is Trip & { distance: Distance } =>
 export interface RoadPoints { points: readonly TimedPoint[]; track: readonly TimedPoint[] }
 
 /** The two places a drive runs between: its stops, or the missing way of the car (SEG-18). */
-const endsOf = (t: Trip, from: Stop, to: Stop): { from: LatLng; to: LatLng } => t.way ?? { from: from.position.value, to: to.position.value };
+const endsOf = (t: Trip, from: Stop, to: Stop): { from: LatLng; to: LatLng } => t.way ?? { from: carAt(from), to: carAt(to) };
 
 /** DIST-09, DIST-07 d: the pieces to route of one trip, and the meters kept as measured. */
 function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: RoadPoints, periods: readonly { fixes: readonly TimedPoint[] }[]): { pieces: RawPiece[]; kept: number; track: number } {
   // SEG-05: like DIST-01 to DIST-08, from where an absorbed drive ended; its own meters are added on top (`carry`).
-  const A: Vertex = { p: t.way?.from ?? from.leave ?? from.position.value, time: t.start, kind: 'stop' };
+  const A: Vertex = { p: t.way?.from ?? from.leave ?? carAt(from), time: t.start, kind: 'stop' };
   const B: Vertex = { p: endsOf(t, from, to).to, time: t.end, kind: 'stop' };
   // SEG-18: the points in the time of the missing way are the walk's, not the car's.
   if (t.way) return { pieces: [{ a: A, b: B, points: [], meters: haversineMeters(A.p, B.p) }], kept: 0, track: 0 };
@@ -151,7 +151,7 @@ export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, 
   const ends = endsOf(t, from, to);
   const stopLine = haversineMeters(ends.from, ends.to);
   // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
-  const line = from.leave && !t.way ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
+  const line = from.leave && !t.way ? Math.max(haversineMeters(from.leave, carAt(to)), stopLine - t.carryInMeters) : stopLine;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
   const base = { start: t.start, end: t.end, ...ends, kept, track: trackLen, line, carry: t.carryInMeters, ...(countedOf(t) !== undefined ? { counted: countedOf(t)! } : {}), current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
