@@ -91,6 +91,8 @@ up to a minute and shows the times. Nothing is saved. It goes away when the map 
   memory (the index's table is not counted), 11,146 drives of all years in 52 s, 4 without a route, +9.3% miles.
 - **Before the map measures miles:** a check that the built map worker holds no network call. The test of the network ban reads `src` only, and
   `hyparquet` has a `fetch` helper that the build leaves out today.
+- **On Kirill's phone, 2026-12-29: passed.** 86 MB downloaded and unpacked in 15 s, the map built in 0.4 s, 7.1 ms a drive (the slow ones 33 ms),
+  so about 80 s for all 11,174 drives; 8,442 of them were tried in the minute the page allows, 4 had no route, +9.3% miles. The condition of D-114 is met.
 - **To settle in the design of step 3:** turning back at the next junction costs nothing extra, only at the point itself (30 s); a speed limit or an
   opening meant for some vehicles or one direction is read as if for all; the route may come out shorter than the straight line between the stops,
   which 0077's first method did not allow. How often real roads or drives have these is not counted yet.
