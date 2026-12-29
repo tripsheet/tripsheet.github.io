@@ -74,10 +74,10 @@ absorbed drive less what the drive in already holds past the place where the abs
 
 The next drive, **also one the camera measured**, gets that carry. The stop hands on a second carry, computed without the map, for the next drive's distance without
 the map; one number would be wrong for 9 drives. On the dataset 24 stops are affected and no camera-measured drive changes. A road distance already accepted on the
-next drive keeps the carry it was accepted with, as today.
+next drive keeps the carry it was accepted with, less what a road distance accepted on the drive in holds (issue #507).
 
-One flaw exists today and stays without a map: after a drive in by Google's distance the whole absorbed drive is carried, and a road check accepted on that
-drive counts part of it again. That needs its own issue.
+One flaw existed before the map: after a drive in by Google's distance the whole absorbed drive was carried, and a road check accepted on that
+drive counted part of it again. Fixed in issue #507: the next drive's carry is less what the accepted road distance holds.
 
 ### Evidence and confidence
 

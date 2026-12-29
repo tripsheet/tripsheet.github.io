@@ -59,6 +59,8 @@ export interface RoadPlan {
   track: number;
   /** The straight line between the stops (the floor) and SEG-05's carried meters (added on top). */
   line: number; carry: number;
+  /** SEG-05 (issue #507): the trip's `roadCounted`: meters `carry` leaves out because the drive before holds them by its accepted road distance. */
+  counted?: number;
   /** The path and query to send; null when the trip has too many gaps to route in one request. */
   path: string | null;
   /** Coordinates in the request. */
@@ -78,6 +80,8 @@ export interface RoadAnswer extends TimeRange {
   cacheKey: string; fetchedAt: number;
   confidence: number; sent: number; ignored: number;
   keep?: true;
+  /** SEG-05 (issue #507): the plan's `counted` when the user accepted; absent when none. */
+  counted?: number;
 }
 
 /** DIST-09, D-19: a drive trip with a distance that the dashcam does not cover whole. */
@@ -139,7 +143,7 @@ export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, 
   // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
   const line = from.leave && !t.way ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
-  const base = { start: t.start, end: t.end, ...ends, kept, track: trackLen, line, carry: t.carryInMeters, current };
+  const base = { start: t.start, end: t.end, ...ends, kept, track: trackLen, line, carry: t.carryInMeters, ...(t.roadCounted !== undefined ? { counted: t.roadCounted } : {}), current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
   // Anchors, each once: two gaps that share a fix share its index.
   let anchors = 0;
@@ -294,7 +298,7 @@ export function readMatch(plan: RoadPlan, text: string): RoadResult {
 export function roadAnswer(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>, cacheKey: string, fetchedAt: number, keep = false): RoadAnswer {
   return {
     start: plan.start, end: plan.end, from: plan.from, to: plan.to, gaps: plan.gaps, meters: r.meters,
-    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored, ...(keep ? { keep: true as const } : {}),
+    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored, ...(keep ? { keep: true as const } : {}), ...(plan.counted !== undefined ? { counted: plan.counted } : {}),
   };
 }
 
@@ -309,6 +313,17 @@ function fits(a: RoadAnswer, t: Trip, from: Stop, to: Stop, gaps: readonly TimeR
   return near(a.start, t.start) && near(a.end, t.end)
     && haversineMeters(a.from, ends.from) <= MATCH_M && haversineMeters(a.to, ends.to) <= MATCH_M
     && a.gaps.length === gaps.length && a.gaps.every((g, k) => near(g.start, gaps[k]!.start) && near(g.end, gaps[k]!.end));
+}
+
+/**
+ * SEG-05, DIST-09 (issue #507): whether a drive measured without the dashcam takes an accepted road distance, which runs to the position of the stop
+ * after it. Read while the timeline is built, before EVT-08 splits a drive at an offer: an answer that starts at one is about the part after it.
+ */
+export function roadReaches(answers: readonly RoadAnswer[], offerTimes: readonly number[], t: Trip, from: Stop, to: Stop): boolean {
+  const whole = answers.filter((a) => fits(a, t, from, to, [])).at(-1);
+  if (whole) return !whole.keep;
+  return answers.some((a) => !a.keep && a.gaps.length === 0 && a.start > t.start && near(a.end, t.end)
+    && haversineMeters(a.to, endsOf(t, from, to).to) <= MATCH_M && offerTimes.some((o) => near(o, a.start)));
 }
 
 export interface RoadApplied {
@@ -367,6 +382,10 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       const pct = a.replaced.meters > 0 ? ` (${((a.meters - a.replaced.meters) / a.replaced.meters * 100).toFixed(1)}%)` : '';
       // Design 0072: only the distance the user saw is kept; a new one is asked about again, and no older answer applies in its place.
       if (a.keep && distanceText(t.distance!.value) !== distanceText(a.replaced.meters)) { markStale(hit, a, changed(hit)); continue; }
+      // SEG-05 (issue #507): the drive before was checked by road, or that answer removed, after this one: its meters count here or there, never in both.
+      const shift = a.keep ? 0 : (a.counted ?? 0) - (t.roadCounted ?? 0);
+      const ends = endsOf(t, items[hit - 1] as Stop, items[hit + 1] as Stop);
+      const value = shift === 0 ? a.meters : Math.min(MAX_ROAD_METERS, Math.max(a.meters + shift, haversineMeters(ends.from, ends.to)));
       const matched = ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`);
       const evidence = a.keep ? [
         ...t.distance!.evidence,
@@ -374,11 +393,12 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       ] : [
         ev(`routed through recorded points, accepted by you: ${distanceText(a.meters)}; it was ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}${pct}`),
         matched,
+        ...(value !== a.meters ? [{ rule: 'SEG-05', note: `${distanceText(value)} now: the part of the absorbed drive that the drive before this one holds has changed` }] : []),
       ];
       const gone = t.reviews.filter((r) => (ROAD_RESOLVES as readonly string[]).includes(r.rule));
       const track = shape(hit).track;
       out[hit] = {
-        ...t, distance: a.keep ? { ...t.distance!, confidence: 1, evidence, kept: true } : { value: a.meters, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
+        ...t, distance: a.keep ? { ...t.distance!, confidence: 1, evidence, kept: true } : { value, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
         reviews: t.reviews.filter((r) => !gone.includes(r)),
         evidence: [...t.evidence, ...gone.map((r) => ev(`resolved by ${a.keep ? 'the distance you kept' : 'your accepted road distance'} (${r.rule})`))],
       };

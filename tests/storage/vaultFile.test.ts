@@ -48,6 +48,8 @@ describe('DIST-09 the roads answer shape (STO-06)', () => {
   it('accepts a bounded answer and refuses one out of bounds', () => {
     expect(SHAPES.roads(ok)).toBe(true);
     expect(SHAPES.roads({ ...ok, keep: true })).toBe(true); // design 0072
+    expect(SHAPES.roads({ ...ok, counted: -120.5 })).toBe(true); // issue #507
+    expect(SHAPES.roads({ ...ok, counted: 'x' })).toBe(false);
     expect(SHAPES.roads({ ...ok, keep: false })).toBe(false);
     expect(SHAPES.roads({ ...ok, meters: 2_000_001 })).toBe(false);
     expect(SHAPES.roads({ ...ok, cacheKey: 'xyz' })).toBe(false);

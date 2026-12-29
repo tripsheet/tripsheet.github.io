@@ -25,7 +25,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 68;
+export const PIPELINE_VERSION = 69;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -127,12 +127,14 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const places = knownPlaces(home.homes, given.labels);
   // 6. SES-01 spans, which SEG-05 reads.
   const spans = buildSessions(orders, [], places, []).map((s) => ({ start: s.start, end: s.end }));
+  // 6a. DoorDash's texts: pair offers with orders.
+  const { offers, info } = pairOffers(orders, mergeSms(input.sms));
   // 7. The timeline (SEG-01 to SEG-14, EVT, VEN, DIST).
   const { items: timelineItems, ...rest } = buildTimeline({
     timeZone: given.timeZone,
     periods: dashcam.periods, facts, orders, sessions: spans, places,
     // LOC-07 step 10: the gas station stops the user added at a fuel payment inside a drive.
-    answers: { drives: answers.drives, halts: answers.halts, noStops, drove, taps: answers.gas.flatMap((g) => (g.tap ? [{ time: g.start, position: g.position }] : [])) }, venues: answers.venues,
+    answers: { drives: answers.drives, halts: answers.halts, noStops, drove, taps: answers.gas.flatMap((g) => (g.tap ? [{ time: g.start, position: g.position }] : [])), roads: answers.roads }, venues: answers.venues, offerTimes: offers.map((o) => o.text.time),
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
     preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
   });
@@ -142,8 +144,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   const vehiclesFor = (on: Item[], tripAnswers: readonly TripVehicleAnswer[]) =>
     assignVehicles(on, given.vehicles, { timeZone: given.timeZone, orderTimes: eventTimes, blocks, dashcam: dashcam.periods }, tripAnswers);
   const whole = vehiclesFor(timelineItems, answers.tripVehicles);
-  // 8b. DoorDash's texts: pair offers with orders and place the offer points (EVT-08); sessions never read them.
-  const { offers, info } = pairOffers(orders, mergeSms(input.sms));
+  // 8b. The offer points of the paired offers (EVT-08); sessions never read them.
   const dist = { facts, periods: dashcam.periods, dashcamTime: rest.dashcamTime, silences: rest.silences };
   // The offer points, the vehicles of split drives and the accepted road distances: the final drives of a run with these sessions.
   const finish = (sessions: Session[]) => {
