@@ -911,7 +911,7 @@ export function classify(input: ClassifyInput): Item[] {
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), review]);
     for (const k of w.trips) cat.get(k)!.reviews.push(review);
   }
-  const undoes = new Map<number, NonNullable<Stop['undoes']>>();
+  const undoes = new Map<number, NonNullable<Stop['undoes']>>([...changed.keys()].map((i) => [i, 'wait'])); // (h): any answer ends the wait of the drives
   // CAN-07 (g): the evidence and the button's effect on the stops outside (a); the evidence is what the day view finds them by.
   for (const i of outside.keys()) {
     const it = stopOf(i), w = splitWindow.get(i), long = personal.get(i) === 'long', again = changed.get(i);
@@ -921,8 +921,7 @@ export function classify(input: ClassifyInput): Item[] {
     ifPersonal.set(i, { splits: splits.would.has(it.start), drives: turned.length, meters: lengths.includes(null) ? null : lengths.reduce<number>((sum, m) => sum + m!, 0), business: again !== null && again !== undefined && allBusiness(again.trips) });
     // REV-09: another answer gives the drives back only where no other split holds them all.
     const held = (k: number): boolean => [...personal].some(([j, kind]) => j !== i && kind === 'long' && (unexplained.get(j) ?? splitWindow.get(j))!.trips.includes(k));
-    if (changed.has(i)) undoes.set(i, 'wait'); // (h): any answer ends the wait of the drives
-    else if (long) { if (!w!.trips.every(held)) undoes.set(i, 'split'); } else if (isDrive(i - 1) && (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order'))) undoes.set(i, 'drive');
+    if (long) { if (!w!.trips.every(held)) undoes.set(i, 'split'); } else if (isDrive(i - 1) && (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order'))) undoes.set(i, 'drive');
     const venues = nearVenue(it.position.value).map((c) => c.store), ans = answerOf(kept, it);
     const note = long ? `personal stop by your answer; ${span(w!)}; ${figures(w!)}; long: ${reason(w!)}: the dash session is split here, trips personal`
       : changed.has(i) ? `your Personal stop answer would now do something else than when it was given, so it is not used${again ? `; ${span(again)}; ${figures(again)}` : ''}`

@@ -29,6 +29,8 @@ the limit, and the next run changed the drives around the stop between business 
 
 They have no `split`, so a change cannot be seen: they follow the window as before (STO-04: the field is optional, no migration). Saving "Personal
 stop" again adds it. Asking about all of them once was not chosen: most did not change, and Kirill has only test answers so far.
+One exception: at a labeled place with orders within 15 min on both sides such an answer did nothing, and now it splits a long window as it says,
+so those drives become personal (never the reverse).
 
 ## Edge cases
 

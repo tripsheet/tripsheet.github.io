@@ -548,6 +548,7 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     const r = go(meters, { kept: [given], roads, categories: [{ start: ms(28), end: ms(36), category: 'personal' }] });
     expect(stopOf(r).reviews[0]!.question).toContain('would now count 1 drive (');
     expect(held(r).map((t) => t.start)).toEqual([ms(14)]); // and it does not wait
+    expect(stopOffers(stopOf(r), r.items[r.items.indexOf(stopOf(r)) - 1])[3]!.label).toBe('Personal stop (the drives count again as the app works them out)'); // not "no drive changes"
     expect(asked(go(meters, { kept: [{ ...old, waiting: true }], roads }))).toBe(false); // the other answers never ask again
   });
 
