@@ -7,8 +7,8 @@ export type Pos = [number, number]; // lng, lat
 interface Feature { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }
 export interface Collection { type: 'FeatureCollection'; features: Feature[] }
 /**
- * Lines carry `id`, `selected`, `dashed`, and `route` for DIST-09's matched road route (green, drawn under the tracks); stop points carry `id`, `selected`, and optionally `home` (darker circle), `grey` (the next work day's opening stop) or
- * `dot` ('pickup' | 'delivery': a small dot that has no label), or `text` ('offered' | 'info': a DoorDash text marker, filled or hollow,
+ * Lines carry `id`, `selected`, `dashed`, and `route` for DIST-09's matched road route (green, drawn under the tracks), `google` for DIST-07 h's Google route (pink, over them); stop points carry `id`, `selected`, and optionally `home` (darker circle), `grey` (the next work day's opening stop) or
+ * `dot` ('pickup' | 'delivery' | 'google': a small dot that has no label), or `text` ('offered' | 'info': a DoorDash text marker, filled or hollow,
  * design 0037) with its own `label` shown in place of the id.
  */
 export interface MapData { lines: Collection; stops: Collection }
@@ -59,10 +59,11 @@ export default function MapView({ data, scope, onSelect, pick, failedText = 'The
           m.addSource('tracks', { type: 'geojson', data: EMPTY as never });
           m.addSource('stops', { type: 'geojson', data: EMPTY as never });
           const sel = ['case', ['get', 'selected'], '#e65100', '#1565c0'] as never;
-          const dot = ['case', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'grey'], true], '#9e9e9e', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
+          const dot = ['case', ['==', ['get', 'dot'], 'google'], '#d81b60', ['get', 'selected'], '#e65100', ['==', ['get', 'dot'], 'pickup'], '#2e7d32', ['==', ['get', 'dot'], 'delivery'], '#6a1b9a', ['==', ['get', 'grey'], true], '#9e9e9e', ['==', ['get', 'home'], true], '#0d2b57', '#1565c0'] as never;
           m.addLayer({ id: 'routes', type: 'line', source: 'tracks', filter: ['==', ['get', 'route'], true], paint: { 'line-color': '#2e7d32', 'line-width': ['case', ['get', 'selected'], 8, 5], 'line-opacity': 0.8 } }); // DIST-09
-          m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['all', ['!', ['get', 'dashed']], ['!=', ['get', 'route'], true]], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
+          m.addLayer({ id: 'lines', type: 'line', source: 'tracks', filter: ['all', ['!', ['get', 'dashed']], ['!=', ['get', 'route'], true], ['!=', ['get', 'google'], true]], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3] } });
           m.addLayer({ id: 'lines-dashed', type: 'line', source: 'tracks', filter: ['get', 'dashed'], paint: { 'line-color': sel, 'line-width': ['case', ['get', 'selected'], 6, 3], 'line-dasharray': [2, 2] } });
+          m.addLayer({ id: 'google', type: 'line', source: 'tracks', filter: ['==', ['get', 'google'], true], paint: { 'line-color': '#d81b60', 'line-width': 3 } }); // DIST-07 h
           const isText = ['has', 'text'] as never;
           m.addLayer({ id: 'stops', type: 'circle', source: 'stops', paint: {
             'circle-radius': ['case', ['has', 'dot'], 4, isText, 5, ['get', 'selected'], 10, 7], 'circle-color': ['case', isText, '#f9a825', dot] as never,
@@ -106,6 +107,7 @@ export default function MapView({ data, scope, onSelect, pick, failedText = 'The
   useEffect(() => { if (failed) pickRef.current?.onFailed(); }, [failed, picking]);
 
   const prevScope = useRef<string>('');
+  const fitted = useRef<string>('');
   useEffect(() => {
     const m = map.current;
     if (!m || !ready.current) return;
@@ -118,7 +120,10 @@ export default function MapView({ data, scope, onSelect, pick, failedText = 'The
     const target = at ? [...sel, ...pin] : scope !== prevScope.current || sel.length === 0 ? all : sel;
     prevScope.current = scope;
     const b = bounds(target);
-    if (b) m.fitBounds(b, { padding: 40, maxZoom: 16, duration: 300 });
+    // The same day and selection again (a Google route shown or hidden, issue #518): the map stays where the user moved it.
+    const now = JSON.stringify([scope, tick, picking, bounds(sel.length > 0 || at ? [...sel, ...pin] : all)]);
+    if (b && now !== fitted.current) m.fitBounds(b, { padding: 40, maxZoom: 16, duration: 300 });
+    fitted.current = now;
   }, [data, scope, tick, picking]);
 
   return failed ? <p className="warn">{failedText}</p> : <div ref={el} />;

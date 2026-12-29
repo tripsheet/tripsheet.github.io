@@ -9,8 +9,9 @@ import type { Item } from '../core/segment';
 /** STO-01: a stored file the current parser rejected, left out of the run. */
 export interface RejectedSource { sha256: string; fileName: string; reason: string }
 
-/** STO-03 (design 0026): a trip's map track, one piece per source (`map`: the way on the road map, DIST-12); points are [lat, lng]. */
-export interface TrackPiece { source: 'dashcam' | 'timeline' | 'line' | 'map'; points: [number, number][] }
+/** STO-03 (design 0026): a trip's map track, one piece per source (`map`: the way on the road map, DIST-12); points are [lat, lng].
+ *  `google` stands beside a `map` piece and is drawn only when asked for (DIST-07 h): the line without the road map, and in `dots` every recorded point. */
+export interface TrackPiece { source: 'dashcam' | 'timeline' | 'line' | 'map' | 'google'; points: [number, number][]; dots?: [number, number][] }
 
 const WORK_SCHEMA = `
   CREATE TABLE meta   (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
