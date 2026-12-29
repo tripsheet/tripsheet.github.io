@@ -449,47 +449,14 @@ describe('rule details', () => {
     expect(asked([{ car: car(40), carStart: 10 }, { car: car(40), carStart: 20 }])).toEqual([text('12:10 - 12:30'), text('12:20 - 12:50')]);
   });
 
-  // Issue #449: B records 0-15 and 40-50 (minutes), with a pause inside its one file; C records in that pause.
-  const paused: DayScenario = { car: [{ stand: 15 }, { off: 25 }, { stand: 10 }] };
-  const minutes = (tl: { dashcamTime: readonly { start: number; end: number }[] }) => tl.dashcamTime.map((r) => [r.start, r.end].map((t) => Math.round((t - at(0)) / 6000) / 10));
-  const overlapItems = (items: readonly Item[]) => items.flatMap((i) => i.reviews.filter((r) => r.rule === 'SRC-06').map((r) => r.question));
-
-  it('SRC-06, SEG-12: a recording inside a pause of another one is used there, and nothing overlaps (issue #449)', () => {
-    // C drives 2 km out and back while B is silent.
-    const tl = build({ ...paused, more: [{ carStart: 20, car: [{ stand: 2 }, { drive: 3, east: 2000 }, { stand: 7 }, { drive: 3, east: -2000 }, { stand: 2 }] }] });
-    expect(minutes(tl)).toEqual([[0, 15], [20, 37], [40, 50]]);
-    expect(pattern(tl.items)).toBe('S T S T S');
-    expect(trips(tl.items).map((t) => [t.distance!.source, Math.round(t.distance!.value / 100)])).toEqual([['track', 20], ['track', 20]]);
-    expect(overlapItems(tl.items)).toEqual([]);
-  });
-
-  it('SRC-06: a recording that reaches out of the pause gives way only where the other one has fixes (issue #449)', () => {
-    const tl = build({ ...paused, more: [{ carStart: 10, car: [{ stand: 50 }] }] });
-    // The later recording fills the pause and goes on after the first one ends.
-    expect(minutes(tl)).toEqual([[0, 15], [15, 40], [40, 50], [50, 60]]);
-    const text = (range: string) => `More than one dashcam recording covers ${range}. Where they overlap, the app uses the one that started first.`;
-    expect(overlapItems(tl.items)).toEqual([text('12:10 - 12:15'), text('12:40 - 12:50')]);
-    expect(pattern(tl.items)).toBe('S');
-  });
-
-  it('SEG-12, SEG-13: a recording with no fixes in the pause leaves the silence as it is (issue #449)', () => {
-    const tl = build({ ...paused, more: [{ carStart: 5, car: [{ stand: 5 }, { off: 32 }, { stand: 5 }] }] });
-    expect(minutes(tl)).toEqual([[0, 50]]);
-    expect(tl.silences).toHaveLength(1);
-  });
-
-  it('SEG-12 b: a few fixes in a pause where the car did not move never let Google drives there count unasked (issue #449)', () => {
-    const google: DayScenario['google'] = [{ visit: [0, 17], at: [0, 0] }, { drive: [17, 24], from: [0, 0], to: [4000, 0] }, { visit: [24, 28], at: [4000, 0] }, { drive: [28, 36], from: [4000, 0], to: [0, 0] }, { visit: [36, 70], at: [0, 0] }];
-    const tl = build({ car: [{ stand: 15 }, { off: 45 }, { stand: 10 }], more: [{ carStart: 45, car: [{ stand: 0.1 }] }], google });
-    expect(trips(tl.items).map((t) => [t.awaiting, t.reviews.map((r) => r.rule)])).toEqual([['SEG-12', ['SEG-12']], ['SEG-12', ['SEG-12']]]);
-    expect(trips(tl.items)[0]!.reviews[0]!.question).toContain('the camera was off');
-  });
-
-  it('SEG-11, SEG-12: a short pause inside a recorded drive stays part of that drive (issue #449)', () => {
-    const car: DayScenario['car'] = [{ stand: 5 }, { drive: 5, east: 4000 }, { off: 1.5, east: 1000 }, { drive: 5, east: 4000 }, { stand: 5 }];
-    const alone = build({ car }), both = build({ car, more: [{ carStart: 10.25, carAt: [4200, 0], car: [{ drive: 1, east: 600 }] }] });
-    expect(minutes(both)).toEqual(minutes(alone));
-    expect(trips(both.items).map((t) => t.distance!.value)).toEqual(trips(alone.items).map((t) => t.distance!.value));
+  it('SRC-06: the statement says when a recording in a pause of the other one is not used (issue #449)', () => {
+    const paused: DayScenario = { car: [{ stand: 15 }, { off: 25 }, { stand: 10 }] };
+    const said = (more: DayScenario) => build({ ...paused, more: [more] }).items.flatMap((i) => i.reviews.filter((r) => r.rule === 'SRC-06').map((r) => r.question));
+    const text = (range: string) => `Two dashcam recordings overlap at ${range}. The app uses only the one that started first. That one has a pause then, and what the other one recorded in the pause is not used.`;
+    expect(said({ carStart: 20, car: [{ stand: 10 }] })).toEqual([text('12:20 - 12:30')]);
+    expect(said({ carStart: 10, car: [{ stand: 50 }] })).toEqual([text('12:10 - 12:50')]);
+    // The other one has no fix in the pause: nothing is lost there.
+    expect(said({ carStart: 5, car: [{ stand: 5 }, { off: 32 }, { stand: 3 }] })[0]).toMatch(/^More than one dashcam recording covers /);
   });
 
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {

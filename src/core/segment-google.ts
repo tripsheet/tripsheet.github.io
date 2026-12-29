@@ -699,11 +699,13 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     }
   });
   // Where the car was left: the stop's index, when, and whether a drive ended there or the camera saw the car.
-  let left: { at: number; time: number; drive: boolean } | null = null;
-  /** Compares the car's place at `left` with its next one, the stop `at`. */
-  const check = (at: number, time: number, drive: boolean): void => {
+  interface Left { at: number; time: number; drive: boolean }
+  let left: Left | null = null;
+  let drove: Left | null = null; // the last drive, while nothing after it has asked
+  /** Compares the car's place at `left` with its next one, the stop `at`; true when it asks. */
+  const check = (at: number, time: number, drive: boolean): boolean => {
     const p = left && items[left.at], q = items[at];
-    if (!left || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return;
+    if (!left || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return false;
     const from = leftAt(p), to = q.arrive ?? carAt(q);
     const meters = haversineMeters(from, to);
     let known = 0;
@@ -717,7 +719,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
       const off = haversineMeters(from, a.position.value) + haversineMeters(b.position.value, to);
       if (!on || off < on.off) on = { t, a, b, off };
     }
-    if (!on || meters - known <= SAME_PLACE_METERS) return;
+    if (!on || meters - known <= SAME_PLACE_METERS) return false;
     const { t, a, b } = on;
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
     const alone = { from: leftAt(a), to: b.arrive ?? carAt(b) };
@@ -737,12 +739,18 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     t.evidence.push(ev('SEG-18', left.drive && drive ? `the next drive starts ${far} from where the last one ended` : `the car was next ${far} from where it was left, with a time between two dashcam files there`));
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     asks.push({ t, a, b, r, way });
+    return true;
   };
   items.forEach((it, i) => {
-    if (isCarDrive(it)) { check(i - 1, it.start, true); left = { at: i + 1, time: it.end, drive: true }; return; }
+    if (isCarDrive(it)) {
+      // D-111: two drives are compared whole when no camera stop between them led to a question (each step may be under 150 m).
+      if (!check(i - 1, it.start, true) && drove && drove !== left) { left = drove; check(i - 1, it.start, true); }
+      left = drove = { at: i + 1, time: it.end, drive: true };
+      return;
+    }
     const seen = cam.get(i);
     if (!seen || isCarDrive(items[i - 1]) || isCarDrive(items[i + 1])) return; // beside a drive, the drive says it
-    check(i, seen.first, false);
+    if (check(i, seen.first, false)) drove = null;
     left = { at: i, time: seen.last, drive: false }; // the car was seen here, so what lies before says nothing about its next move
   });
   // An answer to another SEG-03 item, open or closed, is never taken for one of these.

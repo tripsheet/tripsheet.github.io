@@ -501,26 +501,12 @@ const cutOff = (s: Silence, a: TimeRange): boolean =>
   (!s.open[0] && a.start < s.start && a.end <= s.start + CUT_MS) || (!s.open[1] && a.end > s.end && a.start >= s.end - CUT_MS);
 
 // ---- Build ----
+/** SRC-06: `paused`: the later recording has fixes in a pause of the first one, and they are not used (issue #449). */
+interface Overlap extends TimeRange { paused: boolean }
 interface DashRange { start: number; end: number; period: number; first: number; last: number }
 
-/** SRC-06 (issue #449): a range without its silences (SEG-13: over 60 s with no fix, outside every run) in which another recording has fixes. */
-function cutSilences(k: DashRange, fx: readonly TimedPoint[], runs: readonly Run[], records: (s: number, e: number) => boolean, cuts: TimeRange[]): DashRange[] {
-  const out: DashRange[] = [];
-  let first = k.first;
-  const close = (last: number) => { if (fx[last]!.time > fx[first]!.time) out.push({ start: fx[first]!.time, end: fx[last]!.time, period: k.period, first, last }); };
-  for (let i = k.first; i < k.last; i++) {
-    const s = fx[i]!.time, e = fx[i + 1]!.time;
-    if (e - s <= GAP_MS || !records(s, e) || runs.some((r) => r.period === k.period && i >= r.first && i < r.last)) continue;
-    close(i);
-    cuts.push({ start: s, end: e });
-    first = i + 1;
-  }
-  close(k.last);
-  return out;
-}
-
 /** SEG-12, Q2 (D-37): usable periods from first to last fix, cut where two files are more than 60 s apart. */
-function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ranges: DashRange[]; overlaps: TimeRange[]; still: TimeRange[] } {
+function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; overlaps: Overlap[] } {
   const out: DashRange[] = [];
   periods.forEach((p, pi) => {
     if (p.status === 'review' || p.fixes.length === 0) return;
@@ -536,44 +522,26 @@ function dashRanges(periods: readonly ClockPeriod[], runs: readonly Run[]): { ra
     close(p.fixes.length - 1);
   });
   out.sort((a, b) => a.start - b.start);
-  // SRC-06 (design 0011, issue #449): where two settled periods overlap in corrected time, the range that started first is used and the
-  // overlap is reviewed. In a silence of it (no fix, and no run across it) the later one's fixes are used.
-  const time = (f: TimedPoint): number => f.time;
-  let kept: DashRange[] = [];
-  const cuts: TimeRange[] = [];
-  const overlaps: TimeRange[] = [];
+  // Two settled periods that overlap in corrected time are an SRC-06 problem: the later range starts where the
+  // earlier one ends, and the overlap is reviewed (design 0011).
+  const kept: DashRange[] = [];
+  const overlaps: Overlap[] = [];
   for (const r of out) {
-    if (kept.length === 0 || r.start >= kept[kept.length - 1]!.end) { kept.push(r); continue; }
-    const fx = periods[r.period]!.fixes;
-    /** The range has fixes at two times in [s, e). */
-    const records = (s: number, e: number): boolean => {
-      const i = Math.max(r.first, lowerBoundBy(fx, s, time)), j = Math.min(r.last, lowerBoundBy(fx, e, time) - 1);
-      return j > i && fx[j]!.time > fx[i]!.time;
-    };
-    kept = kept.flatMap((k) => (k.end <= r.start ? [k] : cutSilences(k, periods[k.period]!.fixes, runs, records, cuts)));
-    let over: TimeRange | null = null; // touching pieces make one statement
-    for (const k of kept) {
-      const start = Math.max(k.start, r.start), end = Math.min(k.end, r.end);
-      if (end <= start || !records(start, end)) continue;
-      if (over && start - over.end <= GAP_MS) over.end = end;
-      else overlaps.push(over = { start, end });
-    }
-    // The fixes outside every kept range, one piece for each hole between them.
-    const pieces: DashRange[] = [];
+    const prev = kept[kept.length - 1];
+    if (!prev || r.start >= prev.end) { kept.push(r); continue; }
+    const fx = periods[r.period]!.fixes, used = periods[prev.period]!.fixes;
+    const paused = used.slice(prev.first, prev.last).some((a, i) => {
+      const b = used[prev.first + i + 1]!;
+      if (b.time - a.time <= GAP_MS || b.time <= r.start) return false;
+      const k = Math.max(r.first, lowerBoundBy(fx, a.time + 1, (f) => f.time));
+      return k <= r.last && fx[k]!.time < b.time;
+    });
+    overlaps.push({ start: r.start, end: Math.min(r.end, prev.end), paused });
     let first = r.first;
-    for (let n = 0; n <= kept.length; n++) {
-      const until = n < kept.length ? lowerBoundBy(fx, kept[n]!.start, time) - 1 : r.last, last = Math.min(r.last, until);
-      if (last > first && fx[last]!.time > fx[first]!.time) pieces.push({ start: fx[first]!.time, end: fx[last]!.time, period: r.period, first, last });
-      if (n < kept.length) first = Math.max(first, lowerBoundBy(fx, kept[n]!.end, time));
-    }
-    kept = [...kept, ...pieces].sort((a, b) => a.start - b.start);
+    while (first < r.last && fx[first]!.time < prev.end) first++;
+    if (first < r.last) kept.push({ ...r, start: fx[first]!.time, first });
   }
-  // SEG-13 a: what neither recorded of such a silence, where the fixes on both sides show that the car did not move.
-  const still = kept.slice(1).flatMap((b, i): TimeRange[] => {
-    const a = kept[i]!;
-    return cuts.some((c) => c.start <= a.end && c.end >= b.start) && haversineMeters(periods[a.period]!.fixes[a.last]!, periods[b.period]!.fixes[b.first]!) <= MOVED_METERS ? [{ start: a.end, end: b.start }] : [];
-  });
-  return { ranges: kept, overlaps, still };
+  return { ranges: kept, overlaps };
 }
 
 /** An answer about a drive in words, as the items quote it. */
@@ -837,7 +805,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   const eventTimes = events.map((e) => e.time);
   const ctx: GoogleCtx = { timeZone, facts, events, eventTimes, sessions, places, drives: answers.drives, noStops: answers.noStops, drove: answers.drove ?? [], ...(input.map ? { map: input.map } : {}) };
   const runs = findRuns(periods, facts.visits, eventTimes);
-  const { ranges, overlaps, still } = dashRanges(periods, runs);
+  const { ranges, overlaps } = dashRanges(periods);
   const dashcamTime: TimeRange[] = ranges.map((r) => ({ start: r.start, end: r.end }));
   const silences: Silence[] = [];
 
@@ -869,7 +837,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     const fx = periods[D.period]!.fixes;
     // A run that straddles the trim point of an overlapping range is clipped to the range, starting at its fix.
     // SEG-11 (issue #80): a clipped run is checked again against the run minimum; a shorter piece stays in the halt.
-    // A clipped run is no edge run: its start may be cut off, and the run minimum holds for it again.
+    // Ranges are trimmed only at their start, so a clipped run no longer starts after a silence (not an edge run).
     const myRuns = runs.filter((r) => r.period === D.period && r.last > D.first && r.first < D.last).flatMap((r) => {
       const first = Math.max(r.first, D.first), last = Math.min(r.last, D.last);
       if (last <= first) return [];
@@ -994,11 +962,8 @@ export function buildTimeline(input: BuildInput): Timeline {
   const taxis = driveActs.filter(({ a }) => { const d = answerFor(a); return d !== undefined && d.answer !== 'own_car'; });
   const besideTaxi = new Set(driveActs.filter(({ a }) => !answerFor(a)
     && taxis.some(({ a: t }) => rangesOut.some((r) => hasSay(Math.min(a.end, t.end, r.end) - Math.max(a.start, t.start, r.start), a, t, r)))).map(({ idx }) => idx));
-  // SEG-12 b (issue #449): a Google drive in such a time asks, except one that continues into a run beside it (SEG-13 b).
-  const inStill = new Set(driveActs.filter(({ a }) => still.some((s) => overlapMs(a, s) > 0 && !runs.some((r) => (r.end === s.start || r.start === s.end) && overlapMs(a, r) > 0))).map(({ idx }) => idx));
-  for (const idx of inStill) awaiting.add(idx);
   const waitsOutside = new Set<TimeRange>([...besideTaxi].map((i) => facts.activities[i]!));
-  const why = (idx: number): string => (besideTaxi.has(idx) ? whyBeside(facts.activities[idx]!) : skipped.has(idx) ? WHY_STANDING : inStill.has(idx) ? WHY_SILENCE : WHY_EDGE);
+  const why = (idx: number): string => (besideTaxi.has(idx) ? whyBeside(facts.activities[idx]!) : skipped.has(idx) ? WHY_STANDING : WHY_EDGE);
   for (const r of rangesOut) {
     const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed: disputedDrives, besideTaxi, why }, ctx);
     for (const it of items) {
@@ -1824,12 +1789,13 @@ function cutUntyped(items: WItem[], u: Untyped, r: Review, a: DroveAnswer): void
 }
 
 // ---- Final pass: carry, types, positions, plain output ----
-function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, road: RoadInto, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
+function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, road: RoadInto, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
   for (const o of overlaps) {
     const at = items.find((i) => i.kind === 'stop' && i.start <= o.end && i.end >= o.end) ?? items.find((i) => i.start <= o.end && i.end >= o.end);
     if (!at) continue;
     at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
-    at.reviews.push({ rule: 'SRC-06', question: `More than one dashcam recording covers ${rangeIn(o, ctx.timeZone, o.start)}. Where they overlap, the app uses the one that started first.`, key: { start: o.start, end: o.end } });
+    at.reviews.push({ rule: 'SRC-06', question: o.paused ? `Two dashcam recordings overlap at ${rangeIn(o, ctx.timeZone, o.start)}. The app uses only the one that started first. That one has a pause then, and what the other one recorded in the pause is not used.`
+      : `More than one dashcam recording covers ${rangeIn(o, ctx.timeZone, o.start)}. Where they overlap, the app uses the one that started first.`, key: { start: o.start, end: o.end } });
   }
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks; an answer about it applies
   // also when no event is near now. Before SRC-07, so a drive the user confirms waits for a file question like any other.

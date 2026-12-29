@@ -170,6 +170,12 @@ describe('SEG-18: follow the car', () => {
     expect(r!.key.start).toBeGreaterThanOrEqual(at(90));
   });
 
+  it('two steps under 150 m with a camera stop between them still ask about the whole way (D-111, issue #463)', () => {
+    const sc: DayScenario = { carStart: 40, carAt: [4140, 0], car: [{ stand: 5 }, { off: 5, file: true }, { stand: 10 }],
+      google: [visit(0, 10, 0), move('drive', 10, 20, 0, 4000), visit(20, 28, 4000), move('walk', 28, 36, 4000, 4140), visit(36, 58, 4140), move('walk', 58, 66, 4140, 4280), visit(66, 70, 4280), move('drive', 70, 80, 4280, 9000), visit(80, 90, 9000)] };
+    expect(asks(build(sc)).map((r) => r.question)).toEqual([expect.stringMatching(/left the car 0\.17 mi from where your next drive starts/)]);
+  });
+
   it('no question when the car stands at one place in both files, or a drive between them explains the move (issue #463)', () => {
     const back = [visit(34, 40, 0), move('walk', 42, 52, 0, 1800), visit(54, 58, 1800), move('walk', 60, 68, 1800, 0)];
     expect(open(build({ car: [{ stand: 30 }, { off: 40, file: true }, { stand: 20 }], google: back }))).toEqual([]);
