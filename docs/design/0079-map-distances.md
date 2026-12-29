@@ -211,7 +211,7 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
 1. The packed map, the line, the price for turning back, the check of the built workers. **Done**; measured on the real area (33 tiles, 454,490 road
    pieces): 8.3 MB packed, unpacked in 0.4 s on a server; 4.6% of 11,179 routes change by over 50 m with the price, their miles together by 0.01%.
 2. DIST-12 in the core with every row of section 3, texts, saved answers, `compare` with a map. **Done**; measured on the full dataset with a map (33 tiles): 11,177 drives
-   take the map's distance and 59 stay as now (55 outside the area, 4 without a way); drive miles +7.3%; 23 new questions, all DIST-08; no category, no camera-measured
+   take the map's distance and 61 stay as now (57 outside the area, 4 without a way); drive miles +7.3%; 23 new questions, all DIST-08; no category, no camera-measured
    drive and no distance without the map changed. Without a map no row changes. CLS-03's test of a detour home reads the distance without the map too, for the same
    reason as CAN-04. A road check now also records the meters its carry leaves out because the map holds them. `closes` comes with number 4.
 3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
