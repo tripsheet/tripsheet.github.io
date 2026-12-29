@@ -121,6 +121,14 @@ describe('SEG-18: follow the car', () => {
     expect(adds(sc, 'car')).toBe(0);
   });
 
+  it('while the confirmed way waits for a file answer (SRC-07), the next drive keeps the absorbed meters (issue #487)', () => {
+    const sc: DayScenario = { ...around, pending: [[27, 40]] }, items = build(sc);
+    const now = build(sc, [answer(asks(items)[0]!, 'car')]);
+    expect(trips(now).find((t) => t.way)!.awaiting).toBe('SRC-07');
+    const counted = (x: readonly Item[]): number => Math.round(miles(x.filter((t) => t.kind === 'trip' && t.awaiting === null)));
+    expect(counted(now)).toBe(counted(items));
+  });
+
   it('no drive after the absorbed one: its meters count nowhere yet, so "Yes" adds the whole way and says so (issue #487)', () => {
     const sc: DayScenario = { ...files, google: [visit(34, 40, 0), move('walk', 41, 46, 0, 2000), visit(46, 48, 2000), move('drive', 48, 50, 2000, 2400), visit(50, 54, 2400), move('walk', 54, 68, 2400, 900)],
       car: [{ stand: 30 }, { off: 40, east: 900, file: true }, { stand: 20 }] };

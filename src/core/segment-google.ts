@@ -810,7 +810,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     if (given.drove === 'car') {
       if (!confirmGap(ctx, t, a, b)) { noTime(r, given, t); continue; }
       t.way = way;
-      const inWay = { meters };
+      const inWay = { by: t, meters };
       for (const s of within) s.inWay = inWay; // `finish` takes them off, once the shares are final
     }
     settle(t, r, given, { start: t.start, end: t.end });
