@@ -1,7 +1,7 @@
 // SEG-18 (design 0074): the next drive starts where the last one ended. Synthetic days only; times in minutes, places in meters east.
 import { describe, expect, it } from 'vitest';
 import type { DroveAnswer } from '../../src/core/drove';
-import { applyRoadAnswers, roadAnswer, roadPlan } from '../../src/core/road';
+import { applyRoadAnswers, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { buildTimeline, checkTimeline, type Item, type Review, type Stop, type Trip } from '../../src/core/segment';
 import type { PipelineResult } from '../../src/core/pipeline';
 import { buildTracks } from '../../src/worker/days';
@@ -110,6 +110,30 @@ describe('SEG-18: follow the car', () => {
     const now = build(around, [answer(q, 'car')]);
     expect(trips(now).find((t) => t.way)!.distance!.value).toBeCloseTo(600, 0);
     expect(trips(now).at(-1)!.carryInMeters).toBe(0);
+  });
+
+  /** A road distance of `meters` accepted on the last drive, applied to `now`; its meters there. */
+  const roadOn = (sc: DayScenario, seen: Item[], now: Item[], more: Partial<RoadAnswer> = {}): number => {
+    const { facts, periods } = expandDay(sc), i = seen.indexOf(trips(seen).at(-1)!);
+    const plan = roadPlan(seen[i]!, seen[i - 1], seen[i + 1], facts, periods)!;
+    const a = { ...roadAnswer(plan, { ok: true, meters: 5000 + plan.carry, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, 'k', 0), ...more };
+    const got = applyRoadAnswers(now, [a], facts, periods);
+    expect(got.reviews).toEqual([]);
+    expect(trips(got.items).at(-1)!.distance!.source).toBe('road');
+    return Math.round(trips(got.items).at(-1)!.distance!.value);
+  };
+
+  it('a road distance on the next drive gives up the absorbed meters at "Yes" and gets them back when it is undone (issue #487)', () => {
+    const no = build(around), yes = build(around, [answer(asks(no)[0]!, 'car')]);
+    expect([roadOn(around, no, no), roadOn(around, no, yes), roadOn(around, yes, yes), roadOn(around, yes, no)]).toEqual([5420, 5000, 5000, 5420]);
+    // "Yes" about the last walk alone: that drive comes first now, so it carries the 420 m.
+    const beside: DayScenario = { google: [visit(0, 10, 0), move('drive', 10, 20, 0, 3000), visit(20, 23, 3000), move('walk', 23, 29, 3000, 3200), visit(29, 34, 3200), move('drive', 34, 36, 3200, 3600),
+      visit(36, 41, 3600), move('walk', 41, 50, 3600, 4200), visit(50, 60, 4200), move('drive', 60, 70, 4200, 8000), visit(70, 90, 8000)] };
+    const open1 = build(beside), yes1 = build(beside, [answer(asks(open1)[0]!, 'car')]);
+    expect([open1, yes1].map((x) => trips(x).filter((t) => t.mode === 'drive').map((t) => Math.round(t.carryInMeters)))).toEqual([[0, 420], [0, 420, 0]]);
+    expect([roadOn(beside, open1, yes1), roadOn(beside, yes1, open1)]).toEqual([5000, 5420]);
+    // Saved before the carry was stored: as accepted.
+    expect(roadOn(around, no, yes, { carry: undefined })).toBe(5420);
   });
 
   it('an absorbed piece of a split drive: "Yes" never lowers the miles, and the question names no net number (issue #487)', () => {

@@ -168,6 +168,22 @@ describe('DIST-12, SEG-05: the meters of an absorbed drive count once', () => {
     const r = run(shortMove, { route: (a, b, p) => (line(a, start) < 5 ? 'outside' : x(a, b, p)) });
     expect(seen(r.items)).toEqual([['activity', 3600], ['map', 4000]]);
   });
+  it('a road distance accepted under a SEG-18 "Yes": undoing it gives back only the absorbed meters the map does not hold in the drive before (issue #487)', () => {
+    const walk = { startTime: time(40), endTime: time(50), activity: { start: { latLng: ll(3400) }, end: { latLng: ll(4000) }, distanceMeters: 600, topCandidate: { type: 'WALKING' } } };
+    const file = parsed([visit(0, 10, 0), ...drive(10, 20, 0, 3000, 3600), ...drive(22, 24, 3000, 3400, 400), visit(24, 40, 3400), walk, visit(50, 60, 4000), ...drive(60, 70, 4000, 8000, 4100), visit(70, 90, 8000)]);
+    const go = (route: Route | undefined, yes: boolean, roads: RoadAnswer[] = []) => {
+      const of = (kept: PipelineAnswers['kept']) => run(file, { orders: false, ...(route ? { route } : {}), answers: { kept, roads } });
+      const q = of([]).items.flatMap((i) => i.reviews).find((r) => r.rule === 'SEG-03')!;
+      return of(yes ? [{ rule: 'SEG-03', start: q.key.start, end: q.key.end, position: q.key.position!, drove: 'car' }] : []);
+    };
+    // The map's way to the stop is 480 m longer than the one to where the absorbed drive began (it holds all 400 m), or only 260 m.
+    const near = plane(3000, 0), partly: Route = (a, b, p) => times(line(b, near) < 5 ? 1.2 + 220 / 3000 : 1.2)(a, b, p);
+    for (const [route, back] of [[undefined, 5400], [x, 5000], [partly, 5140]] as const) for (const accepted of [undefined, route]) {
+      const yes = go(accepted, true), a = checked(yes, drives(yes.items).length - 1, 5000);
+      expect(seen(go(route, true, [a]).items).at(-1)).toEqual(['road', 5000]);
+      expect(seen(go(route, false, [a]).items).at(-1)).toEqual(['road', back]);
+    }
+  });
   it('a road distance on the drive in, accepted before or after the map, holds as much as the map', () => {
     for (const from of [run(shortMove), run(shortMove, { route: x })]) {
       expect(seen(run(shortMove, { route: x, answers: { roads: [checked(from, 0, 4300)] } }).items)).toEqual([['road', 4300], ['map', 3600]]);

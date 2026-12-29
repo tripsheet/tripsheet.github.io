@@ -93,6 +93,8 @@ export interface RoadAnswer extends TimeRange {
   keep?: true;
   /** SEG-05 (issue #507): the plan's `counted` when the user accepted; absent when none. */
   counted?: number;
+  /** SEG-05 (issue #487): the plan's `carry`, which `meters` holds; absent on answers saved before it was stored, whose carry is unknown. */
+  carry?: number;
 }
 
 /** DIST-09, D-19: a drive trip with a distance that the dashcam does not cover whole. */
@@ -309,7 +311,7 @@ export function readMatch(plan: RoadPlan, text: string): RoadResult {
 export function roadAnswer(plan: RoadPlan, r: Extract<RoadResult, { ok: true }>, cacheKey: string, fetchedAt: number, keep = false): RoadAnswer {
   return {
     start: plan.start, end: plan.end, from: plan.from, to: plan.to, gaps: plan.gaps, meters: r.meters,
-    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored, ...(keep ? { keep: true as const } : {}), ...(plan.counted !== undefined ? { counted: plan.counted } : {}),
+    replaced: plan.current, cacheKey, fetchedAt, confidence: r.confidence, sent: r.sent, ignored: r.ignored, ...(keep ? { keep: true as const } : {}), ...(plan.counted !== undefined ? { counted: plan.counted } : {}), carry: plan.carry,
   };
 }
 
@@ -408,7 +410,12 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       const kept: Distance = map === undefined || fromMap(a) ? d : { ...own, value: map.meters, source: map.source, evidence: d.evidence.filter((e) => e.rule !== 'DIST-12') };
       // SEG-05 (issue #507): the drive before was checked by road, or that answer removed, after this one: its meters count here or there, never in both.
       // The road map alone does not change an accepted distance: it keeps the carry it was accepted with (DIST-12).
-      const shift = a.keep || (a.counted === undefined && t.roadCounted === undefined) ? 0 : (a.counted ?? 0) - (countedOf(t) ?? 0);
+      const before = a.counted === undefined && t.roadCounted === undefined ? 0 : (a.counted ?? 0) - (countedOf(t) ?? 0);
+      // Issue #487: what the carry would be with neither of those, then and now. It changes when a "Yes" (SEG-18) or another answer moves the absorbed meters to another drive, or back.
+      const moved = a.carry === undefined ? 0 : t.carryInMeters + (countedOf(t) ?? 0) - a.carry - (a.counted ?? 0);
+      // It only tells that they moved: the change is that of the real carry, which leaves out what the drive before holds by the road map.
+      const change = Math.abs(moved) < 1 ? before : t.carryInMeters - a.carry!;
+      const shift = a.keep || Math.abs(change) < 1 ? 0 : change;
       const ends = endsOf(t, items[hit - 1] as Stop, items[hit + 1] as Stop);
       const value = shift === 0 ? a.meters : Math.min(MAX_ROAD_METERS, Math.max(a.meters + shift, haversineMeters(ends.from, ends.to)));
       const matched = ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`);
@@ -418,7 +425,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       ] : [
         ev(`routed through recorded points, accepted by you: ${distanceText(a.meters)}; it was ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}${pct}`),
         matched,
-        ...(value !== a.meters ? [{ rule: 'SEG-05', note: `${distanceText(value)} now: the part of the absorbed drive that the drive before this one holds has changed` }] : []),
+        ...(value !== a.meters ? [{ rule: 'SEG-05', note: `${distanceText(value)} now: the meters of a short absorbed drive that this drive counts have changed` }] : []),
       ];
       const gone = t.reviews.filter((r) => (ROAD_RESOLVES as readonly string[]).includes(r.rule));
       const track = shape(hit).track;
