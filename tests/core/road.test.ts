@@ -317,6 +317,19 @@ describe('DIST-09, SEG-05: the short move at the stop counts once after an accep
     expect(meters(items([into, later]))).toEqual([4000, 3100]);
     expect(meters(items([later]))).toEqual([3600, 3500]);
   });
+  it('a drive in with a DIST-02 round trip before its last Google drive', () => {
+    const g = sc.google!;
+    const two = expandDay({ ...sc, google: [{ visit: [0, 2], at: [-3000, 0] }, { drive: [2, 10], from: [-3000, 0], to: [-3000, 0], meters: 0, points: false }, ...g.slice(1)] });
+    two.facts.points.push(...[[2, -3000], [6, -4000], [10, -3000]].map(([m, x], k) => ({ ...plane(x!, 0), time: T0 + m! * MIN, origin: { fileId: 'g', segment: 1, point: 900 + k } })));
+    two.facts.points.sort((p, q) => p.time - q.time);
+    const day = { ...two, facts: { ...two.facts, track: [...two.facts.points] } };
+    const plain = buildTimeline(day).items, first = drives(plain)[0]!, i = plain.indexOf(first);
+    expect(drives(plain)).toHaveLength(2);
+    expect(first.distance!.evidence.map((e) => e.rule)).toContain('DIST-02');
+    expect(drives(plain).at(-1)!.carryInMeters).toBeCloseTo(400, 0);
+    const a = roadAnswer(roadPlan(first, plain[i - 1], plain[i + 1], day.facts, day.periods)!, { ok: true, meters: 6500, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, '0'.repeat(64), 0);
+    expect(drives(buildTimeline({ ...day, answers: { ...day.answers, roads: [a] } }).items).at(-1)!.carryInMeters).toBe(0);
+  });
   it('an answer about the part after an offer point reaches the stop too (EVT-08)', () => {
     const part = { ...into, start: into.start + 5 * MIN };
     const carried = (offerTimes: number[]): number => Math.round(drives(buildTimeline({ ...input, offerTimes, answers: { ...input.answers, roads: [part] } }).items)[1]!.carryInMeters);

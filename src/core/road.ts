@@ -393,7 +393,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       ] : [
         ev(`routed through recorded points, accepted by you: ${distanceText(a.meters)}; it was ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}${pct}`),
         matched,
-        ...(value !== a.meters ? [{ rule: 'SEG-05', note: `${distanceText(value)} now: the drive before this one ${value < a.meters ? 'already holds' : 'no longer holds'} a part of the absorbed drive` }] : []),
+        ...(value !== a.meters ? [{ rule: 'SEG-05', note: `${distanceText(value)} now: the part of the absorbed drive that the drive before this one holds has changed` }] : []),
       ];
       const gone = t.reviews.filter((r) => (ROAD_RESOLVES as readonly string[]).includes(r.rule));
       const track = shape(hit).track;

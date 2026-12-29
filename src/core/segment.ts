@@ -1724,7 +1724,7 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx,
       : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting === null);
-  if (next && counted !== measured) next.roadCounted = (next.roadCounted ?? 0) + counted - measured;
+  if (next && Math.abs(counted - measured) >= 1) next.roadCounted = (next.roadCounted ?? 0) + counted - measured;
   if (stop.carryMeters < 1) { stop.carryMeters = 0; return; }
   if (next) { next.carryInMeters += stop.carryMeters; stop.carryMeters = 0; return; }
   stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);

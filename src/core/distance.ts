@@ -158,7 +158,7 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
 export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx, byRoad = false): number {
   if (t.distance === null) return 0;
   const google = t.distance.source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
-  if (google && byRoad) {
+  if (byRoad && t.distance.source === 'activity') {
     const last = pointsIn(ctx.facts.points, t.start, t.end - 1).at(-1) ?? from.leave ?? from.position.value;
     return haversineMeters(last, to.position.value) - haversineMeters(last, arrive);
   }
