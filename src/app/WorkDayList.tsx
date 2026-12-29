@@ -205,7 +205,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'trip' && it.distance?.source === 'map' && it.distance.map && detail.tracks[seq]?.some((p) => p.source === 'google') ? (
               <div className="vehicleanswer">
                 <button type="button" aria-pressed={google === seq} disabled={marking !== null || placing !== null} onClick={() => { if (google === seq) onGoogle(null); else { onSelect(seq); onGoogle(seq); } }}>{google === seq ? "Hide Google's route" : "Show Google's route"}</button>
-                {google === seq ? <p>Pink on the map: the route and the recorded points without the road map, {miles(it.distance.map.meters)} mi ({SOURCE_WORDS[it.distance.map.source]}).</p> : null}
+                {google === seq ? <p>Pink on the map: {it.way ? 'the straight line' : 'the route and the recorded points'} without the road map, {miles(it.distance.map.meters)} mi ({SOURCE_WORDS[it.distance.map.source]}).</p> : null}
               </div>
             ) : null}
             {/* CLS-13 (design 0045): the category control; a category item on the row already has these buttons and its own Undo. */}

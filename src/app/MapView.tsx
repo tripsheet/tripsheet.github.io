@@ -121,7 +121,7 @@ export default function MapView({ data, scope, onSelect, pick, failedText = 'The
     prevScope.current = scope;
     const b = bounds(target);
     // The same day and selection again (a Google route shown or hidden, issue #518): the map stays where the user moved it.
-    const now = JSON.stringify([scope, tick, picking, bounds([...sel, ...pin])]);
+    const now = JSON.stringify([scope, tick, picking, bounds(sel.length > 0 || at ? [...sel, ...pin] : all)]);
     if (b && now !== fitted.current) m.fitBounds(b, { padding: 40, maxZoom: 16, duration: 300 });
     fitted.current = now;
   }, [data, scope, tick, picking]);
