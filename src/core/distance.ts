@@ -198,7 +198,7 @@ export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ct
   const past = plainMeters(t.distance) - plainMeters(measureTrip(t, from, there, noMap).distance);
   if (source !== 'activity' || t.distance.evidence.some((e) => e.rule === 'DIST-02')) return past;
   // DIST-03 may take the path through the recorded points for the way to `arrive`, which needs DIST-04's question: only the straight line is sure.
-  return Math.max(past, Math.min(0, plainMeters(t.distance) - haversineMeters(startOf(t, from, ctx), arrive)));
+  return Math.max(past, Math.min(0, plainMeters(t.distance) - (t.plainCarry ?? t.carryInMeters) - haversineMeters(startOf(t, from, ctx), arrive)));
 }
 
 /**

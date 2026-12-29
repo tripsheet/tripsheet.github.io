@@ -91,6 +91,16 @@ describe('SEG-05, DIST-03: an absorbed drive beside a raised one (issue #415)', 
     ], points: [[12, 500, 2500], [14, 1500, 2500], [16, 2500, 2500], [18, 3300, 1500]] });
     expect(meters(items)).toEqual([3100, 5700]); // 400 m back, and 300 m to the straight line of the way out
   });
+  it('the same after a drive that itself took the meters of an absorbed one', () => {
+    const chain = (google: number): number[] => meters(build({ google: [
+      { visit: [-20, -10], at: [-400, 0] }, { drive: [-10, -7], from: [-400, 0], to: [0, 0], meters: 400, points: false }, { visit: [-7, 10], at: [0, 0] },
+      { drive: [10, 20], from: [0, 0], to: [3400, 0], meters: google, points: false },
+      { drive: [21, 24], from: [3400, 0], to: [3000, 0], meters: 400, points: false }, { visit: [24, 60], at: [3000, 0] },
+      { drive: [60, 70], from: [3000, 0], to: [8000, 0], meters: 5000, points: false }, { visit: [70, 90], at: [8000, 0] },
+    ] }));
+    expect(chain(2900)).toEqual([3400, 5800]);
+    expect(chain(3100)).toEqual([3500, 5700]);
+  });
   it("the absorbed drive's own meters are no part of the raise DIST-04 asks about", () => {
     const on = (google: number): Item[] => build({ google: [
       { visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0], meters: google, points: false }, { visit: [20, 30], at: [3000, 0] },
