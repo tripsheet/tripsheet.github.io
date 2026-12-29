@@ -1,9 +1,9 @@
 // Trip distances (design 0014; rules DIST-01 to DIST-08, DIST-12 and DIST-10's trip evidence). Pure: no DOM, network,
 // storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is in core/road.ts.
 import type { ClockPeriod } from './dashcam';
-import { distanceText, haversineMeters, type LatLng } from './geo';
+import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { DrawnWay, RoadRoute } from './roadMap';
-import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WTrip } from './segment';
+import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WStop, type WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 
@@ -150,8 +150,11 @@ const unknownReason = (source: Distance['source'], way: boolean, mapped: boolean
   : source === 'activity' ? `the app does not know exactly when or where it began or ended${mapped ? '' : ", so the distance is a share of Google's distance for a longer movement"}`
   : `part of its route is unknown${mapped ? '' : ', and that part is measured through Timeline points or along straight lines'}`);
 
+/** The stop a drive leads into; while the timeline is built it knows where an absorbed drive began (SEG-05). */
+type Into = Stop & Pick<WStop, 'arrive'>;
+
 /** DIST-10, then DIST-01 to DIST-08 and DIST-12 written into the trip (a drive only); a review caps its confidence at 0.5. */
-export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void {
+export function measureInto(t: WTrip, from: Stop, to: Into, ctx: DistCtx): void {
   const n = droppedIn(ctx, t.start, t.end);
   if (n > 0) t.evidence.push(ev('DIST-10', `${n} outlier point${n === 1 ? '' : 's'} dropped inside this trip`));
   if (t.mode !== 'drive') return;
@@ -173,28 +176,26 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
 /**
  * SEG-05 (issue #314): the meters of a measured drive `t` that lie past `arrive`, where the absorbed drive in the stop
  * `to` began: a drive measured to the stop's position already counts them. Negative when that position lies back along
- * the way in, so the drive was measured short of where it ended. Google's own distance (DIST-01) holds only what a
- * floor at the straight line added, never less than 0; an accepted road distance in its place (`byRoad`, issue #507) runs
+ * the way in, so the drive was measured short of where it ended. Google's own distance (DIST-01) does not depend on the
+ * position: only a floor at one of the two straight lines makes a difference (issue #415); an accepted road distance in its place (`byRoad`, issue #507) runs
  * from its last point to the stop's position, so it holds what that way is longer than the one to `arrive`. With `map`
  * (DIST-12) a drive the road map measures, or one with an accepted road distance, holds what the way on the map is longer than the map's way
  * to `arrive`; with no way to `arrive`, or without `map`, both distances are those without the map.
  */
 export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ctx: DistCtx, byRoad = false, map = false): number {
   if (t.distance === null) return 0;
-  const there = { ...to, position: { ...to.position, value: arrive } };
+  const there = { ...to, car: arrive };
   if (map && t.distance.source === 'map') {
     const { distance } = measureTrip(t, from, there, ctx);
     if (distance.source === 'map') return t.distance.value - distance.value;
   }
   const source = t.distance.map?.source ?? t.distance.source;
-  const google = source === 'activity' && !t.distance.evidence.some((e) => e.rule === 'DIST-02');
   if (byRoad && source === 'activity') {
-    const last = pointsIn(ctx.facts.points, t.start, t.end - 1).at(-1) ?? from.leave ?? from.position.value;
-    return haversineMeters(last, to.position.value) - haversineMeters(last, arrive);
+    const last = pointsIn(ctx.facts.points, t.start, t.end - 1).at(-1) ?? from.leave ?? carAt(from);
+    return haversineMeters(last, carAt(to)) - haversineMeters(last, arrive);
   }
   const { map: _map, ...noMap } = ctx;
-  const past = plainMeters(t.distance) - plainMeters(measureTrip(t, from, there, noMap).distance);
-  return google ? Math.max(0, past) : past;
+  return plainMeters(t.distance) - plainMeters(measureTrip(t, from, there, noMap).distance);
 }
 
 /**
@@ -239,13 +240,13 @@ export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews'
 const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
 
 /** DIST-01 to DIST-08 and DIST-12 for one finished drive trip between its two stops. `noWay`: why the road map did not measure a drive it could have. */
-export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { distance: Distance; reviews: Review[]; noWay?: string } {
+export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { distance: Distance; reviews: Review[]; noWay?: string } {
   // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
   // where that one ended, so its carried meters are not part of this path too.
   // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
   const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
   // SEG-18: the missing way of the car runs between its own places, not the stops of the walk that carried the question.
-  const A = t.way?.from ?? (t.cut?.start ? own[0] ?? t.from : from.leave ?? from.position.value), B = t.way?.to ?? (t.cut?.end ? own.at(-1) ?? t.to : to.position.value);
+  const A = t.way?.from ?? (t.cut?.start ? own[0] ?? t.from : from.leave ?? carAt(from)), B = t.way?.to ?? (t.cut?.end ? own.at(-1) ?? t.to : carAt(to));
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = []; // `question` holds the reason alone until the distance is final (`unsure`, at the end)
@@ -323,14 +324,14 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
   } else if (t.activities.length > 0) {
     // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
     // EVT-08 b (issue #252): a parent bringing its own Google share keeps it; positions did not measure it.
-    d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, inside, padded, ctx, key, reviews, mapped);
+    d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, to.arrive && !t.cut?.end ? Math.min(line, haversineMeters(A, to.arrive)) : line, inside, padded, ctx, key, reviews, mapped);
   } else {
     // SEG-03: a gap drive shown by raw points.
     d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };
   }
 
   // SEG-05: absorbed drives carry their meters into this one.
-  const stopLine = from.leave && !t.way ? haversineMeters(from.position.value, B) : 0;
+  const stopLine = from.leave && !t.way ? haversineMeters(carAt(from), B) : 0;
   const bare = d.value, plain = Math.max(bare + plainCarry, stopLine), total = (way?.meters ?? bare) + t.carryInMeters;
   if (t.carryInMeters > 0 || plainCarry > 0) d.evidence.push(ev('SEG-05', `${distanceText(t.carryInMeters)} of an absorbed drive added${t.plainCarry === undefined ? '' : ` (${distanceText(plainCarry)} without the road map)`}`));
   if (total < stopLine) d.evidence.push(ev('SEG-05', `raised to the straight line between the stops, ${distanceText(stopLine)}`));
@@ -424,9 +425,9 @@ function trustedShare(t: WTrip, w: NonNullable<WTrip['whole']>, legs: readonly L
   return { total, f: t.whole === undefined ? 1 : pathFraction(t, w, points, standing), standing };
 }
 
-/** DIST-01 to DIST-05 for a trip made of Google activities. */
+/** DIST-01 to DIST-05 for a trip made of Google activities. `ownLine`: the part of `line` this drive covered itself; the rest is the absorbed drive's in the stop after it (SEG-05). */
 function fromActivities(
-  t: WTrip, A: LatLng, B: LatLng, line: number, inside: readonly TimedPoint[], padded: number, ctx: DistCtx, key: Review['key'], reviews: Review[], mapped: boolean,
+  t: WTrip, A: LatLng, B: LatLng, line: number, ownLine: number, inside: readonly TimedPoint[], padded: number, ctx: DistCtx, key: Review['key'], reviews: Review[], mapped: boolean,
 ): Distance {
   const points = ctx.facts.points;
   // DIST-02, DIST-05 (issue #269): the parent's ends are the trip's stops, not the activity's displaced points.
@@ -468,9 +469,9 @@ function fromActivities(
     // DIST-03: never shorter than the straight line between the stops.
     // With no recorded points the padded path is that line, and only a raise over RAISE_REVIEW_M needs DIST-04 (D-104, issue #330).
     if (value < line && line >= DIST03_MIN_LINE_M) {
-      smallRaise = !substituted && inside.length === 0 && line - value <= RAISE_REVIEW_M;
+      smallRaise = !substituted && inside.length === 0 && ownLine - value <= RAISE_REVIEW_M;
       evidence.push(ev('DIST-03', `${distanceText(value)} is under the straight line ${distanceText(line)}; ${inside.length > 0 ? 'the waypoint path padded with the stops' : 'that line'} is used, ${distanceText(padded)}`
-        + (smallRaise ? `; raised by ${distanceText(line - value)}, a small change, so not reviewed` : '')));
+        + (smallRaise ? `; raised by ${distanceText(line - value)}${ownLine < line ? `, ${distanceText(line - Math.max(ownLine, value))} of it the short drive absorbed after this one (SEG-05)` : ''}, a small change, so not reviewed` : '')));
       const whose = substituted ? (t.whole === undefined ? 'The path through the recorded points' : bothKinds ? 'This part\'s share of the drive\'s distance' : 'This part\'s share of the path through the recorded points') : t.whole === undefined ? 'Google\'s distance' : 'This part\'s share of Google\'s distance';
       rejected = `${whose} (${distanceText(value)}) is shorter than the straight line between the drive's stops (${distanceText(line)})`;
       value = padded; source = 'points'; substituted = true; ratioChecked = true;

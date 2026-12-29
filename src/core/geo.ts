@@ -18,6 +18,9 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** SEG-05 (D-105, issue #417): where the car stands at a stop: its position, or the place where the drive ended when a walk led from there to it. */
+export const carAt = (stop: { position: { value: LatLng }; car?: LatLng }): LatLng => stop.car ?? stop.position.value;
+
 /**
  * LOC-01 (issue #85): whether a place covers a position during a time range: within its reach, and its
  * optional validity window [from, until] (a home after a move) overlaps the range. No window: always.

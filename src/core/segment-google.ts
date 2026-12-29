@@ -1,7 +1,7 @@
 // SEG-02 to SEG-10 over one Google range (design 0011, section 5). Pure.
 import type { OrderEvent } from './doordash';
 import { ONE_DRIVE } from './answer-words';
-import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
+import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import { rangeIn, timeIn } from './time';
 import { applies, gapReview, settle, type DroveAnswer } from './drove';
 import type { MoveResult, DriveAnswer, Silence, Evidence, Item, KnownPlace, Review, Stop, Trip, Untyped, WItem, WStop, WTrip } from './segment';
@@ -9,7 +9,7 @@ import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
 import { missingWay, routeUnknownOf, type MapInput } from './distance';
-import { dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
+import { DIST03_MIN_LINE_M, dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -252,25 +252,29 @@ export function splitTrip(items: readonly Item[], trip: number, stop: Stop): Ite
 }
 
 // ---- Merging ----
-/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. `absorbed`: SEG-05's meters of the drive between them. */
-export function mergeStops(a: WStop, b: WStop, absorbed = 0): void {
+/** SEG-05, DIST-03 (issue #415): the meters an absorbed drive carries: Google's, never under the straight line when that is at least 100 m; the line without Google's. */
+const flooredMeters = (meters: number | null, line: number): number => (meters === null || (line >= DIST03_MIN_LINE_M && meters < line) ? line : meters);
+
+/** SEG-04, SEG-13 c: one stop from two; the dashcam side's position and halt win, the earlier arrival is kept. `absorbed`: SEG-05's meters of the drive between them; `parked`: a walk led from `a` to `b`, so the car stands at `a` whichever position is kept (issue #417). */
+export function mergeStops(a: WStop, b: WStop, absorbed = 0, parked = false): void {
   const dash = a.src === 'dash' ? a : b.src === 'dash' ? b : null;
   // EVT-02 with SEG-05: a split stop never wins its position over a real stop (design 0013).
   const real = a.split && !b.split ? b : b.split && !a.split ? a : null;
   const keep = real ?? dash ?? (a.synthetic && !b.synthetic ? b : a);
-  const other = keep === a ? b : a;
+  const other = keep === a ? b : a, car = parked ? a : keep;
   // SEG-05 (issue #314): with an absorbed drive on either side, remember where the car came in and went out when that is
   // not the kept position, so the drives around the stop count the absorbed part once.
   const ca = absorbed > 0 || a.carryMeters > 0, cb = absorbed > 0 || b.carryMeters > 0;
   if (ca || cb) {
-    const arrive = ca ? a.arrive ?? (keep === b ? a.position.value : undefined) : keep === a ? undefined : b.arrive;
-    const leave = cb ? b.leave ?? (keep === a ? b.position.value : undefined) : keep === b ? undefined : a.leave;
+    const arrive = ca ? a.arrive ?? (car === b ? carAt(a) : undefined) : car === a ? undefined : b.arrive;
+    const leave = cb ? b.leave ?? (car === a ? carAt(b) : undefined) : car === b ? undefined : a.leave;
     if (arrive) a.arrive = arrive; else delete a.arrive;
     if (leave) a.leave = leave; else delete a.leave;
   }
   const keepPos = keep.position, keepVisit = keep.visit ?? other.visit, keepHalt = keep.halt ?? other.halt;
   a.start = Math.min(a.start, b.start);
   a.end = Math.max(a.end, b.end);
+  if (parked) a.car = carAt(a); else if (keep.car) a.car = keep.car; else delete a.car;
   a.position = keepPos; a.visit = keepVisit; a.halt = keepHalt;
   a.src = dash ? 'dash' : a.src;
   a.synthetic = a.synthetic && b.synthetic;
@@ -372,7 +376,7 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return null;
   if (t.mode !== 'drive' && dur < SHORT_MS && ctx.sessions.some((s) => s.start <= t.start && t.end <= s.end)) return 'SEG-05';
   // SEG-05 (issue #311): a drive is never shorter than the line from where the car left the one stop to where it came to the other (DIST-03), whatever Google's distance.
-  const line = haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value);
+  const line = haversineMeters(a.leave ?? carAt(a), b.arrive ?? carAt(b));
   const meters = t.mode === 'drive' && !ctx.byGoogleDistance ? Math.max(t.meters ?? straight, line) : t.meters ?? straight;
   return dur < SHORT_MS && meters < SHORT_METERS ? 'SEG-05' : null;
 }
@@ -605,14 +609,14 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
       if (it.activities.length > 0 || it.lost) { if (near(driveEnd(ctx, it, dir === 1 ? 'from' : 'to'))) return; break; }
       const p = out[i - 1], q = out[i + 1];
       if (p?.kind !== 'stop' || q?.kind !== 'stop') continue;
-      gaps += haversineMeters(p.position.value, q.position.value);
+      gaps += haversineMeters(carAt(p), carAt(q));
       continue;
     }
     const a = out[i - 1], b = out[i + 1];
-    if (a?.kind === 'stop' && b?.kind === 'stop') legs.push({ t: it, a, b, line: haversineMeters(a.position.value, b.position.value) });
+    if (a?.kind === 'stop' && b?.kind === 'stop') legs.push({ t: it, a, b, line: haversineMeters(carAt(a), carAt(b)) });
   }
-  if (near(car.position.value) || near((any ?? car).position.value)) return;
-  const missing = haversineMeters(car.position.value, seen.position.value);
+  if (near(carAt(car)) || near(carAt(any ?? car))) return;
+  const missing = haversineMeters(carAt(car), seen.position.value);
   const isWalk = (t: WTrip): boolean => t.activities.length > 0;
   // Both sides may ask about one walk (issue #341): one question.
   const ask = (t: WTrip, meters: number): void => { if (!t.reviews.some((r) => r.rule === 'SEG-03')) t.reviews.push(gapReview(ctx, 'SEG-03', { start: t.start, end: t.end, position: t.from }, meters)); };
@@ -622,7 +626,7 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
     // A detour on foot: only a leg that covers the missing way by itself, or the gap into the camera's stop after the silence (issue #332).
     const covers = (l: { a: WStop; b: WStop }): boolean => {
       const [at, far] = dir === 1 ? [l.a, l.b] : [l.b, l.a];
-      return near(at.position.value) && haversineMeters(far.position.value, car.position.value) <= SAME_PLACE_METERS;
+      return near(carAt(at)) && haversineMeters(carAt(far), carAt(car)) <= SAME_PLACE_METERS;
     };
     const one = over?.long ? undefined : legs.find((l) => l.line > SAME_PLACE_METERS && ((gaps === 0 && covers(l)) || (dir === -1 && l === legs[0] && !isWalk(l.t))));
     drives = one ? [one] : [];
@@ -654,7 +658,7 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
     // SEG-03: raw points that show the move measure it; without them the route is unknown. A walk's points are not the car's.
     const shown = !walk && pointsMove(ctx, a, b) !== null;
     t.route = shown ? null : 'DIST-06';
-    t.from = a.position.value; t.to = b.position.value;
+    t.from = carAt(a); t.to = carAt(b);
     t.evidence = walk ? [] : t.evidence.filter((e) => e.rule !== 'SEG-03');
     t.evidence.push(ev('SEG-03', walk ? `Google shows only a movement without the car between two stops ${distanceText(line)} apart`
       : shown ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`));
@@ -672,7 +676,7 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
 export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
   const asks: { t: WTrip; a: WStop; b: WStop; r: Review; way: NonNullable<Trip['way']> }[] = [];
   const zone = ctx.timeZone;
-  const leftAt = (s: WStop): LatLng => s.leave ?? s.position.value;
+  const leftAt = (s: WStop): LatLng => s.leave ?? carAt(s);
   /** What "Yes" adds: the way by the road map (DIST-12), as the drive is measured then, else the straight line. */
   const adds = (w: NonNullable<Trip['way']>): { meters: number; road: boolean } => {
     const r = ctx.map && missingWay(ctx.map.route, w);
@@ -689,7 +693,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     last = i;
     const p = items[before + 1], q = items[i - 1];
     if (before < 0 || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return;
-    const from = leftAt(p), to = q.arrive ?? q.position.value;
+    const from = leftAt(p), to = q.arrive ?? carAt(q);
     const meters = haversineMeters(from, to);
     let known = 0;
     let on: { t: WTrip; a: WStop; b: WStop; off: number } | null = null;
@@ -705,7 +709,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     if (!on || meters - known <= SAME_PLACE_METERS) return;
     const { t, a, b } = on;
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
-    const alone = { from: leftAt(a), to: b.arrive ?? b.position.value };
+    const alone = { from: leftAt(a), to: b.arrive ?? carAt(b) };
     const whole = { from, to }, less = known > 0 && haversineMeters(alone.from, alone.to) < meters;
     const way = { ...(less ? alone : whole), ...(ctx.map && known > 0 ? { or: less ? whole : alone } : {}) }, yes = adds(way);
     const key = { start: t.start, end: t.end, position: { lat: t.from.lat, lng: t.from.lng } };
@@ -731,6 +735,12 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
   }
 }
 
+/** SEG-05 (issue #417): did a drive of the car end where Google says? Not one that waits for an answer, nor a DIST-02 drive, whose end Google displaces. */
+function endKnown(ctx: GoogleCtx, t: WItem | undefined): boolean {
+  if (t?.kind !== 'trip' || t.mode !== 'drive' || t.awaiting !== null || t.denied || inPending(ctx, t)) return false;
+  return !t.activities.some((i) => dist02Applies(ctx.facts.activities[i]!, ctx.facts.points));
+}
+
 /**
  * Appends a stop to `out`: after a stop, SEG-04 b or c merges them, else SEG-03 puts a gap trip between; after a
  * trip, SEG-04 a or SEG-05 may make stop, trip, stop one stop.
@@ -749,17 +759,22 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
       const rule = absorbs(ctx, before, last, s);
       if (rule !== null) {
         out.pop();
-        const from = before.leave ?? before.position.value;
+        const from = before.leave ?? carAt(before), to = s.arrive ?? carAt(s);
         // A piece of a split drive carries its own path until `finish` knows its share: `meters` may still be the whole drive's (a SEG-07 dwell).
         const absorbed = last.mode !== 'drive' || rule !== 'SEG-05' ? 0
-          : last.whole ? pathMeters([from, ...pointsIn(ctx.facts.points, last.start, last.end), s.arrive ?? s.position.value]) : last.meters ?? haversineMeters(from, s.position.value);
+          : last.whole ? pathMeters([from, ...pointsIn(ctx.facts.points, last.start, last.end), to]) : flooredMeters(last.meters, haversineMeters(from, to));
         // DIST-05 (issue #316): the earliest absorbed piece keeps the parent's start, the latest its end. By time: stitching absorbs pieces before the event pass does.
         if (last.whole) {
-          if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: before.leave ?? before.position.value };
-          if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: s.arrive ?? s.position.value };
+          if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: from };
+          if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: to };
         }
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
-        mergeStops(before, s, absorbed);
+        if (!last.whole && absorbed > (last.meters ?? absorbed)) before.evidence.push(ev('DIST-03', `Google's distance for that movement, ${distanceText(last.meters!)}, is under the straight line ${distanceText(absorbed)}; that line is carried`));
+        // SEG-05 (D-105, issue #417): the drive ended where Google saw no visit, and the way from there to this visit was without the car.
+        const parked = last.mode !== 'drive' && before.synthetic && !s.synthetic && before.src !== 'dash' && s.src !== 'dash' && !before.split
+          && haversineMeters(carAt(before), s.position.value) < SHORT_METERS && endKnown(ctx, out[out.length - 2]);
+        if (parked) before.evidence.push(ev('SEG-05', `the car stayed where the drive ended, ${distanceText(haversineMeters(carAt(before), s.position.value))} from the visit; the drives around this stop are measured to and from there`));
+        mergeStops(before, s, absorbed, parked);
         // DIST-05 (issues #318, #321): a piece of a split drive, merged by SEG-04 a too, carries its share of the parent, known once every position is final.
         if (last.whole && last.mode === 'drive') before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];
         return;

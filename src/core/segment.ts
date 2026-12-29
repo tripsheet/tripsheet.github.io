@@ -4,7 +4,7 @@ import type { PickedVenue } from './candidates';
 import type { ClockPeriod, ClockQuestion } from './dashcam';
 import { absorbedGoogle, absorbedShare, countedBefore, measureInto, SILENCE_REASON, unsure, type DistCtx, type MapInput } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
-import { distanceText, haversineMeters, type LatLng } from './geo';
+import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import { roadReaches, type RoadAnswer } from './road';
 import type { DrawnWay } from './roadMap';
@@ -159,6 +159,8 @@ export interface Stop {
   carryMeters: number;
   /** SEG-05: where the car left this stop, when an absorbed drive ended away from `position`; absent means at `position`. The next drive is measured from here (issue #314). */
   leave?: LatLng;
+  /** SEG-05 (issue #417): where the car stands, when an absorbed walk led from there to `position`; absent means at `position`. The drives around the stop are measured to and from here. */
+  car?: LatLng;
   /** EVT-08: the paired offer whose effective point T' is the end of this stop (an offer point or the stop holding the offer). */
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
@@ -1482,7 +1484,7 @@ function onlyShortDrives(items: readonly WItem[], block: Block, prev: WItem | un
   if (drives.some((t) => t.activities.length === 0)) return [];
   const between = items.some((t, i) => {
     const a = items[i - 1], b = items[i + 1];
-    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? a.position.value, b.arrive ?? b.position.value) >= SHORT_METERS;
+    return isDriveTrip(t) && a?.kind === 'stop' && b?.kind === 'stop' && haversineMeters(a.leave ?? carAt(a), b.arrive ?? carAt(b)) >= SHORT_METERS;
   });
   const out: WItem[] = [structuredClone(prev)];
   // The join still decides: a Google stop that merges into the dashcam stop may leave even such a drive short.
@@ -1614,7 +1616,7 @@ function stitch(blocks: Block[], ctx: EventCtx): WItem[] {
       if (bare) {
         made = items.some(isDriveTrip);
         // The drive measures the whole move, so a short drive absorbed inside the stretch adds nothing to it (issue #307).
-        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; }
+        if (s.meters !== null && s.meters > MOVED_METERS && made) for (const it of items) if (it.kind === 'stop') { it.carryMeters = 0; delete it.pieces; delete it.arrive; delete it.leave; delete it.car; }
       }
       // SRC-07 (issue #322): the settled reading only tells whether SEG-13 d makes its drive. Without that drive the stretch keeps the drives that wait.
       if (block.settled && !made && block.items.some(isDriveTrip)) items = block.items;
@@ -1909,11 +1911,11 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
       anchored.add(t.whole);
       const s = items[i - 1] as WStop;
       // SEG-05: from where an absorbed drive ended, or, when this parent's own first piece was absorbed, from where that piece began (issue #316).
-      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : s.leave ?? s.position.value;
+      t.whole.from = t.whole.head && t.whole.head.time < t.start ? t.whole.head.p : s.leave ?? carAt(s);
     }
     const e = items[i + 1] as WStop;
     // SEG-05: likewise to where an absorbed drive began, or to where this parent's own absorbed last piece ended, or to where its last piece joined a run (issue #318). The last part's value stays.
-    t.whole.to = t.whole.tail && (t.whole.tail.time > t.end || t.end > t.whole.end) ? t.whole.tail.p : e.arrive ?? e.position.value;
+    t.whole.to = t.whole.tail && (t.whole.tail.time > t.end || t.end > t.whole.end) ? t.whole.tail.p : e.arrive ?? carAt(e);
   });
   // DIST-05, SEG-04 a, SEG-05 (issues #318, #321): an absorbed piece of a split drive carries its share of the parent's distance, so the parts add up to it.
   const uncounted = new Map<object, { stop: WStop; several: boolean; meters: number; start: number; end: number }>();
@@ -1945,7 +1947,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.car ? { car: it.car } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.way ? { way: it.way } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };

@@ -7,7 +7,7 @@ import { itemOf, type DroveAnswer } from '../core/drove';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
 import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
-import { distanceText, haversineMeters, type LatLng } from '../core/geo';
+import { carAt, distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { wayPoints } from '../core/roadMap';
 import { pointsIn } from '../core/track';
@@ -168,7 +168,7 @@ const pair = (p: LatLng): [number, number] => [round5(p.lat), round5(p.lng)];
 function googlePiece(result: PipelineResult, it: Extract<Item, { kind: 'trip' }>, seq: number): TrackPiece {
   if (it.way) return { source: 'google', points: [pair(it.way.from), pair(it.way.to)], dots: [] }; // SEG-18: the points are the walk's, not the car's
   const track = pointsIn(result.facts.track, it.start, it.end), known = new Set<LatLng>(track);
-  const ends = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [s.position.value] : []; };
+  const ends = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [carAt(s)] : []; };
   return { source: 'google', points: [...ends(seq - 1), ...track, ...ends(seq + 1)].map(pair), dots: [...track, ...pointsIn(result.facts.points, it.start, it.end).filter((p) => !known.has(p))].map(pair) };
 }
 
@@ -185,7 +185,9 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
     const pieces: TrackPiece[] = [];
     const fixesOf = (part: Extract<Item & { kind: 'trip' }, { kind: 'trip' }>['parts'][number]): readonly LatLng[] =>
       part.source === 'dashcam' ? (result.dashcam.periods[part.period]?.fixes.slice(part.first, part.last + 1) ?? []) : [];
-    const stopPos = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [s.position.value] : []; };
+    // SEG-05 (issue #417): a drive runs from and to the car's place, a walk from and to the stop.
+    const endAt = (s: Extract<Item, { kind: 'stop' }>): LatLng => (it.mode === 'drive' ? carAt(s) : s.position.value);
+    const stopPos = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [endAt(s)] : []; };
     it.parts.forEach((part, k) => {
       if (part.source === 'dashcam') {
         pieces.push({ source: 'dashcam', points: downsample(fixesOf(part), TRACK_STEP_METERS) });
@@ -202,7 +204,7 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
     if (usable.length === 0) { // DIST-06 look: a straight line between the two stops, or over the missing way (SEG-18)
       const a = result.items[seq - 1], b = result.items[seq + 1];
       if (a?.kind === 'stop' && b?.kind === 'stop') {
-        const { from, to } = it.way ?? { from: a.position.value, to: b.position.value };
+        const { from, to } = it.way ?? { from: endAt(a), to: endAt(b) };
         usable.push({ source: 'line', points: [[round5(from.lat), round5(from.lng)], [round5(to.lat), round5(to.lng)]] });
       }
     }
