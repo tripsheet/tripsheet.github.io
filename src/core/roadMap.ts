@@ -192,13 +192,22 @@ export function indexRoads(roads: Roads): RoadMap {
     top = Math.max(top, speed[e]!);
   }
   // The index: twice over every line, first to count, then to fill.
-  let entries = 0, steps = 0;
+  let entries = 0;
   const cells = new Map<number, number>(), count: number[] = [], last: number[] = [];
+  const cellOf = (v: number): number => Math.floor(v / E6 / CELL);
+  /** The cells of the box around the piece of a line from point `i` to the next. */
+  const box = (i: number): [number, number, number, number] => [cellOf(Math.min(lat[i]!, lat[i + 1]!)), cellOf(Math.max(lat[i]!, lat[i + 1]!)), cellOf(Math.min(lng[i]!, lng[i + 1]!)), cellOf(Math.max(lng[i]!, lng[i + 1]!))];
+  // Counted before the first step, so a damaged map is refused at once and not after millions of them.
+  let steps = 0;
+  for (let e = 0; e < edges; e++) for (let i = pointStart[e]!; i + 1 < pointStart[e + 1]!; i++) {
+    const [y0, y1, x0, x1] = box(i);
+    steps += (y1 - y0 + 1) * (x1 - x0 + 1);
+    if (steps > MAX_STEPS) throw new Error('The road map is damaged.');
+  }
   const visit = (use: (cell: number, e: number) => void): void => {
     for (let e = 0; e < edges; e++) for (let i = pointStart[e]!; i + 1 < pointStart[e + 1]!; i++) {
-      const y0 = Math.min(lat[i]!, lat[i + 1]!) / E6, y1 = Math.max(lat[i]!, lat[i + 1]!) / E6, x0 = Math.min(lng[i]!, lng[i + 1]!) / E6, x1 = Math.max(lng[i]!, lng[i + 1]!) / E6;
-      for (let y = Math.floor(y0 / CELL); y <= Math.floor(y1 / CELL); y++) for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) {
-        if (++steps > 2 * MAX_STEPS) throw new Error('The road map is damaged.'); // both passes
+      const [y0, y1, x0, x1] = box(i);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const key = (y + 50_000) * 200_000 + x + 100_000;
         let c = cells.get(key);
         if (c === undefined) { c = cells.size; cells.set(key, c); count.push(0); last.push(-1); }
