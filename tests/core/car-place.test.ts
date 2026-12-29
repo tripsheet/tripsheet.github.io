@@ -51,6 +51,20 @@ describe('SEG-05: a walk from the parked car to a visit (issue #417)', () => {
     expect(items.some((i) => i.kind === 'stop' && i.car !== undefined)).toBe(false);
     expect(meters(items)).toEqual([3000]);
   });
+  it('a short drive before the walk: the car stands where that drive ended', () => {
+    const items = build({ google: [
+      { visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3000, 0], meters: 3000, points: false },
+      { drive: [21, 23], from: [3000, 0], to: [3100, 0], meters: 100, points: false }, { walk: [23, 27], from: [3100, 0], to: [3550, 0], meters: 450, points: false },
+      { visit: [27, 50], at: [3550, 0] }, { drive: [50, 60], from: [3100, 0], to: [-2000, 0], meters: 5100, points: false }, { visit: [60, 90], at: [-2000, 0] },
+    ] });
+    expect(meters(items)).toEqual([3000, 5200]); // the 100 m go to the next drive
+    expect(asked(items)).toEqual([]);
+  });
+  it('a movement Google gave no mode may be the car: the drives still run to the visit', () => {
+    const items = build({ google: walked.map(({ walk, ...g }) => (walk ? { ...g, nomode: walk } : g)) });
+    expect(items.some((i) => i.kind === 'stop' && i.car !== undefined)).toBe(false);
+    expect(meters(items)).toEqual([3280, 5280]);
+  });
   it('the camera decides where the car is: a dashcam stop after the walk keeps its own place', () => {
     // The car really stands at 3280 m, so the way there is a drive's.
     const items = build({ google: walked.slice(0, 4), carStart: 30, carAt: [3280, 0], car: [{ stand: 20 }] });
@@ -68,6 +82,14 @@ describe('SEG-05, DIST-03: an absorbed drive beside a raised one (issue #415)', 
   it("a longer distance by Google never gives a shorter total", () => {
     const total = (google: number): number => { const items = back(google); return Math.round(drives(items)[0]!.distance!.value + (items.at(-1) as Stop).carryMeters); };
     expect([2900, 3100, 3400, 3600].map(total)).toEqual([3800, 3800, 3800, 4000]);
+  });
+  it('recorded points far off the line never add their path to the next drive without a question', () => {
+    const items = build({ google: [
+      { visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [3400, 0], meters: 3100 },
+      { drive: [21, 24], from: [3400, 0], to: [3000, 0], meters: 400 }, { visit: [24, 60], at: [3000, 0] },
+      { drive: [60, 70], from: [3000, 0], to: [8000, 0], meters: 5000 }, { visit: [70, 90], at: [8000, 0] },
+    ], points: [[12, 500, 2500], [14, 1500, 2500], [16, 2500, 2500], [18, 3300, 1500]] });
+    expect(meters(items)).toEqual([3100, 5700]); // 400 m back, and 300 m to the straight line of the way out
   });
   it("the absorbed drive's own meters are no part of the raise DIST-04 asks about", () => {
     const on = (google: number): Item[] => build({ google: [

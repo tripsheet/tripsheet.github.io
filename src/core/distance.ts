@@ -195,7 +195,10 @@ export function countedBefore(t: WTrip, from: Stop, to: Stop, arrive: LatLng, ct
     return haversineMeters(last, carAt(to)) - haversineMeters(last, arrive);
   }
   const { map: _map, ...noMap } = ctx;
-  return plainMeters(t.distance) - plainMeters(measureTrip(t, from, there, noMap).distance);
+  const past = plainMeters(t.distance) - plainMeters(measureTrip(t, from, there, noMap).distance);
+  if (source !== 'activity' || t.distance.evidence.some((e) => e.rule === 'DIST-02')) return past;
+  // DIST-03 may take the path through the recorded points for the way to `arrive`, which needs DIST-04's question: only the straight line is sure.
+  return Math.max(past, Math.min(0, plainMeters(t.distance) - haversineMeters(startOf(t, from, ctx), arrive)));
 }
 
 /**
@@ -239,6 +242,10 @@ export function absorbedGoogle(t: WTrip, ctx: DistCtx): number {
 export const routeUnknownOf = (t: Pick<WTrip, 'route' | 'activities' | 'reviews' | 'guessed'>): boolean => t.route === 'DIST-06' || (t.activities.length > 0 && ((t.guessed?.length ?? 0) > 0 || t.reviews.some((r) => r.rule === 'SEG-06')));
 const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.some((r) => r.start < t.end && r.end > t.start);
 
+/** Where a drive is measured from: SEG-18's own place, SEG-17's cut, or where the car left the stop (SEG-05). */
+const startOf = (t: WTrip, from: Stop, ctx: DistCtx): LatLng =>
+  t.way?.from ?? (t.cut?.start ? pointsIn(ctx.facts.track, t.start, t.end)[0] ?? t.from : from.leave ?? carAt(from));
+
 /** DIST-01 to DIST-08 and DIST-12 for one finished drive trip between its two stops. `noWay`: why the road map did not measure a drive it could have. */
 export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { distance: Distance; reviews: Review[]; noWay?: string } {
   // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
@@ -246,7 +253,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
   // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
   const own = t.cut ? pointsIn(ctx.facts.track, t.start, t.end) : [];
   // SEG-18: the missing way of the car runs between its own places, not the stops of the walk that carried the question.
-  const A = t.way?.from ?? (t.cut?.start ? own[0] ?? t.from : from.leave ?? carAt(from)), B = t.way?.to ?? (t.cut?.end ? own.at(-1) ?? t.to : carAt(to));
+  const A = startOf(t, from, ctx), B = t.way?.to ?? (t.cut?.end ? own.at(-1) ?? t.to : carAt(to));
   const line = haversineMeters(A, B);
   const key = { start: t.start, end: t.end };
   const reviews: Review[] = []; // `question` holds the reason alone until the distance is final (`unsure`, at the end)
@@ -324,7 +331,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
   } else if (t.activities.length > 0) {
     // DIST-11: a drive whose parent raw positions cover it is measured through the Timeline track, not by Google's distance.
     // EVT-08 b (issue #252): a parent bringing its own Google share keeps it; positions did not measure it.
-    d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, to.arrive && !t.cut?.end ? Math.min(line, haversineMeters(A, to.arrive)) : line, inside, padded, ctx, key, reviews, mapped);
+    d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, to.arrive && !t.cut?.end ? Math.min(line, Math.max(haversineMeters(A, to.arrive), line - to.carryMeters)) : line, inside, padded, ctx, key, reviews, mapped);
   } else {
     // SEG-03: a gap drive shown by raw points.
     d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev('SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };

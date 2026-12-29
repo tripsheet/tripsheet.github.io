@@ -771,9 +771,9 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
         before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
         if (!last.whole && absorbed > (last.meters ?? absorbed)) before.evidence.push(ev('DIST-03', `Google's distance for that movement, ${distanceText(last.meters!)}, is under the straight line ${distanceText(absorbed)}; that line is carried`));
         // SEG-05 (D-105, issue #417): the drive ended where Google saw no visit, and the way from there to this visit was without the car.
-        const parked = last.mode !== 'drive' && before.synthetic && !s.synthetic && before.src !== 'dash' && s.src !== 'dash' && !before.split
-          && haversineMeters(carAt(before), s.position.value) < SHORT_METERS && endKnown(ctx, out[out.length - 2]);
-        if (parked) before.evidence.push(ev('SEG-05', `the car stayed where the drive ended, ${distanceText(haversineMeters(carAt(before), s.position.value))} from the visit; the drives around this stop are measured to and from there`));
+        const parked = last.mode !== 'drive' && !last.noMode && !last.untyped && before.synthetic && !s.synthetic && before.src !== 'dash' && s.src !== 'dash' && !before.split
+          && haversineMeters(from, s.position.value) < SHORT_METERS && endKnown(ctx, out[out.length - 2]);
+        if (parked) before.evidence.push(ev('SEG-05', `the car stayed where the drive ended, ${distanceText(haversineMeters(from, s.position.value))} from the visit; the drives around this stop are measured to and from there`));
         mergeStops(before, s, absorbed, parked);
         // DIST-05 (issues #318, #321): a piece of a split drive, merged by SEG-04 a too, carries its share of the parent, known once every position is final.
         if (last.whole && last.mode === 'drive') before.pieces = [...(before.pieces ?? []), { trip: last, meters: absorbed }];

@@ -392,7 +392,8 @@ function positionAt(items: readonly Item[], t: number, ctx: DistCtx): LatLng | n
   if (here.kind === 'stop') return here.position.value;
   const near = nearestFix(here, t, ctx);
   if (near && near.diff <= EDGE_MS) return { lat: near.fix.lat, lng: near.fix.lng };
-  return interpolate(waypointsOf(here, ctx), t, (items[k - 1] as Stop).position.value, (items[k + 1] as Stop).position.value, here.start, here.end).pos;
+  const endAt = (s: Stop): LatLng => (here.mode === 'drive' ? carAt(s) : s.position.value); // SEG-05 (issue #417)
+  return interpolate(waypointsOf(here, ctx), t, endAt(items[k - 1] as Stop), endAt(items[k + 1] as Stop), here.start, here.end).pos;
 }
 
 /** EVT-08 d: a marker for each paired offer; CAN-06: one for each other text with a store. Texts outside the data get none (D-39). */
