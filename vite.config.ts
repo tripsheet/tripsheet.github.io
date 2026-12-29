@@ -22,7 +22,8 @@ const csp = [
   // Overpass (LOC-04 c, design 0062): the gas stations of a map tile, while the Review page is open, through the shared client.
   // OSRM demo server (DIST-09, issue #19): one map-matching request per press of Road distance, through the
   // shared client (src/services/policies.ts); its usage policy is in docs/ARCHITECTURE.md.
-  "connect-src 'self' https://tiles.openfreemap.org https://router.project-osrm.org https://nominatim.openstreetmap.org https://overpass-api.de",
+  // Overture Maps (D-115, design 0078): the road map's catalog and files, read in parts when the user presses the button (NET-06).
+  "connect-src 'self' https://tiles.openfreemap.org https://router.project-osrm.org https://nominatim.openstreetmap.org https://overpass-api.de https://stac.overturemaps.org https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com",
   // A page's meta CSP does not bind workers and Pages sends no headers, so this is advisory ('self' also covers the pipeline
   // worker that the storage worker starts, design 0060). The storage
   // worker must never do network I/O. If SQLite moves to the main thread or a blob: worker, script-src
