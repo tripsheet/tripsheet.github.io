@@ -346,7 +346,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
     if (reaches && (here.distance.map?.source ?? here.distance.source) === 'activity') {
       wide.whole = { start: here.start, end: here.end, from: wide.from, to: wide.to, total: plainMeters(here.distance) - (here.plainCarry ?? here.carryInMeters) };
     }
-    wide.evidence = wide.evidence.filter((e) => e.rule !== 'DIST-10' && e.rule !== 'DIST-12');
+    wide.evidence = wide.evidence.filter((e) => e.rule !== 'DIST-10');
     const cutItems = splitTrip([...cur.slice(0, k), wide, ...cur.slice(k + 1)], k, point);
     const parts = [k, k + 2].map((x): WTrip => cutItems[x] as WTrip);
     const stops = [before, point, next];

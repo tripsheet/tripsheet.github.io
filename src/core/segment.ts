@@ -138,6 +138,9 @@ export interface Silence {
   verdict: 'moved' | 'not_moved' | 'one_sided';
 }
 
+/** SEG-18: the missing way of the car. `or`, only with a road map: the other way it could be, the whole one or the movement's own; by road the shorter of the two counts (DIST-12). */
+export interface MissingWay { from: LatLng; to: LatLng; or?: { from: LatLng; to: LatLng } }
+
 export type StopKind = 'home' | 'venue' | 'customer' | 'venue+customer' | 'place' | 'stop';
 export type PositionSource = 'dashcam_arrival' | 'dashcam_fix' | 'timeline_visit'
   | 'timeline_activity' | 'timeline_point' | 'event_fix' | 'interpolated' | 'fuel_tap';
@@ -212,7 +215,7 @@ export interface Trip {
   /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
   offerAt: number | null;
   /** SEG-18: the missing way of the car, set by "Yes"; the drive is measured and routed between these places, not its stops. Absent on every other trip. */
-  way?: { from: LatLng; to: LatLng };
+  way?: MissingWay;
   /** DIST-01 to DIST-08: null for a trip that is not a drive; set once, as the last step of the build (design 0014). */
   distance: Distance | null;
   /** CLS-01 to CLS-14: null from the builder; classify sets it on drive trips (design 0015). */
@@ -1737,7 +1740,8 @@ function carryOn(items: readonly WItem[], i: number, stop: WStop, dist: DistCtx,
       : `the drive before this stop was measured ${distanceText(-counted)} short of where it ended; added to the absorbed drive`));
   }
   const next = items.slice(i + 1).find((x): x is WTrip => x.kind === 'trip' && x.mode === 'drive' && x.awaiting === null);
-  if (next && byRoad && Math.abs(counted - measured) >= 1) next.roadCounted = (next.roadCounted ?? 0) + counted - measured;
+  // Kept at 0 too where the road distance holds more than the drive does without it, but the map holds as little: `plainCarry` alone would tell another amount.
+  if (next && byRoad && (Math.abs(counted - measured) >= 1 || Math.abs(counted - plain) >= 1)) next.roadCounted = (next.roadCounted ?? 0) + counted - measured;
   if (stop.carryMeters < 1) stop.carryMeters = 0;
   if (next && Math.abs(plainCarry - stop.carryMeters) >= 1) next.plainCarry = (next.plainCarry ?? next.carryInMeters) + plainCarry;
   else if (next?.plainCarry !== undefined) next.plainCarry += plainCarry;

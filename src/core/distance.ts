@@ -3,7 +3,7 @@
 import type { ClockPeriod } from './dashcam';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { RoadRoute } from './roadMap';
-import { plainMeters, type Distance, type Evidence, type Review, type Silence, type Stop, type WTrip } from './segment';
+import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
 
@@ -52,6 +52,12 @@ export interface DistCtx {
 export function mapWay(route: MapInput['route'], from: LatLng, to: LatLng, points: readonly LatLng[]): ReturnType<MapInput['route']> {
   const r = route(from, to, points);
   return r === null || r === 'outside' ? r : { ...r, meters: Math.max(r.meters, haversineMeters(from, to)) };
+}
+
+/** SEG-18, DIST-12: the missing way of the car by the road map: the shorter by road of the two ways it could be, so never more than the way between its places. */
+export function missingWay(route: MapInput['route'], way: MissingWay): ReturnType<MapInput['route']> {
+  const a = mapWay(route, way.from, way.to, []), b = way.or && mapWay(route, way.or.from, way.or.to, []);
+  return typeof a === 'object' && a !== null && typeof b === 'object' && b !== null && b.meters < a.meters ? { ...b, meters: Math.max(b.meters, haversineMeters(way.from, way.to)) } : a;
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -154,8 +160,9 @@ export function measureInto(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): void 
   for (const r of t.reviews) if (r.rule === 'DIST-06') r.question = unsure(SILENCE_REASON, distance.value, mapped);
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
   if (t.guessed?.length || t.estimated) {
-    const asked = (r: Review): boolean => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-');
-    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.push({ rule: 'DIST-06', question: unsure(unknownReason(distance.map?.source ?? distance.source, t.way !== undefined, mapped), distance.value, mapped), key: { start: t.start, end: t.end } });
+    // A question only the map raises (DIST-08) never takes the place of this one: DIST-06 is the one question about such a distance.
+    const asked = (r: Review): boolean => r.mapOnly !== true && (r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-'));
+    if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.splice(0, reviews.length, { rule: 'DIST-06', question: unsure(unknownReason(distance.map?.source ?? distance.source, t.way !== undefined, mapped), distance.value, mapped), key: { start: t.start, end: t.end } });
   }
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }
 }
@@ -256,7 +263,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Stop, ctx: DistCtx): { dis
 
   const hasDash = t.parts.some((p) => p.source === 'dashcam');
   // DIST-12: every drive with no dashcam part. What follows measures it without the map too: that decides the questions and the confidence.
-  const route = !ctx.map?.route || hasDash ? undefined : mapWay(ctx.map.route, A, B, t.way ? [] : inside);
+  const route = !ctx.map?.route || hasDash ? undefined : t.way ? missingWay(ctx.map.route, t.way) : mapWay(ctx.map.route, A, B, inside);
   const way = typeof route === 'object' && route !== null ? route : null, mapped = way !== null;
   const overlapsDash = overlapsDashcam(t, ctx);
   const onlyActivity = t.whole === undefined && t.activities.length === 1 && wholeIn(ctx.facts.activities[t.activities[0]!]!, t.start, t.end)

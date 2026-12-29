@@ -8,7 +8,7 @@ import type { MoveResult, DriveAnswer, Silence, Evidence, Item, KnownPlace, Revi
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
-import { mapWay, routeUnknownOf, type MapInput } from './distance';
+import { missingWay, routeUnknownOf, type MapInput } from './distance';
 import { dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
 const MINUTE_MS = 60_000;
@@ -675,7 +675,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
   const leftAt = (s: WStop): LatLng => s.leave ?? s.position.value;
   /** What "Yes" adds: the way by the road map (DIST-12), as the drive is measured then, else the straight line. */
   const adds = (w: NonNullable<Trip['way']>): { meters: number; road: boolean } => {
-    const r = ctx.map && mapWay(ctx.map.route, w.from, w.to, []);
+    const r = ctx.map && missingWay(ctx.map.route, w);
     return typeof r === 'object' && r !== null ? { meters: r.meters, road: true } : { meters: haversineMeters(w.from, w.to), road: false };
   };
   const nameOf = (s: WStop): string => {
@@ -706,8 +706,8 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     const { t, a, b } = on;
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
     const alone = { from: leftAt(a), to: b.arrive ?? b.position.value };
-    const all = adds({ from, to }), part = known > 0 ? adds(alone) : all, less = part.meters < all.meters;
-    const way = less ? alone : { from, to }, yes = less ? part : all;
+    const whole = { from, to }, less = known > 0 && haversineMeters(alone.from, alone.to) < meters;
+    const way = { ...(less ? alone : whole), ...(ctx.map && known > 0 ? { or: less ? whole : alone } : {}) }, yes = adds(way);
     const key = { start: t.start, end: t.end, position: { lat: t.from.lat, lng: t.from.lng } };
     const s = ctx.movedAt?.(key);
     const seen = s ? ` Your car moved ${distanceText(s.meters ?? 0)} between ${timeIn(s.start, zone, t.start)} and ${timeIn(s.end, zone, t.start)} while the camera was off.` : '';
