@@ -24,6 +24,7 @@ describe('NET-06 parts of a file', () => {
     expect(await short.part({ service: 'overture', path, range })).toMatchObject({ ok: false, failure: { kind: 'bad-answer' } });
     const none = vi.fn(async () => new Response(''));
     expect(await clientOf(none).part({ service: 'overture', path: '/../other/x', range })).toMatchObject({ ok: false, failure: { kind: 'refused' } });
+    expect(await clientOf(none).part({ service: 'overture', path: '/../releasefoo/x', range })).toMatchObject({ ok: false, failure: { kind: 'refused' } });
     expect(await clientOf(none).part({ service: 'osrm', path: '/x', range })).toMatchObject({ ok: false, failure: { kind: 'refused' } });
     expect(await clientOf(none).request({ service: 'overture', path, valid: () => true })).toMatchObject({ ok: false, failure: { kind: 'refused' } });
     expect(none).not.toHaveBeenCalled();

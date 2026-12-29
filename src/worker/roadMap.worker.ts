@@ -11,6 +11,8 @@ const COLUMNS = ['class', 'subclass', 'geometry', 'connectors', 'access_restrict
 /** Blocks read at once: more is faster on a good line but holds more memory. */
 const AT_ONCE = 2;
 const ROUTE_MS = 60_000;
+/** The files of release 2026-12-16 stay under it; a broken header must not claim the phone's memory. */
+const MAX_PAGE_BYTES = 128 * 1024 * 1024;
 
 const waiting = new Map<number, { resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void }>();
 let asked = 0, received = 0;
@@ -65,7 +67,7 @@ async function run(m: Extract<ToMapWorker, { type: 'run' }>): Promise<void> {
   const lane = async (): Promise<void> => {
     while (next < blocks.length) {
       const b = blocks[next++]!;
-      const compressors = { ZSTD: (input: Uint8Array, length: number): Uint8Array => { const s = performance.now(), out = decompress(input, new Uint8Array(length)); unpackMs += performance.now() - s; return out; } };
+      const compressors = { ZSTD: (input: Uint8Array, length: number): Uint8Array => { if (!(length <= MAX_PAGE_BYTES)) throw new Error('The map file is damaged.'); const s = performance.now(), out = decompress(input, new Uint8Array(length)); unpackMs += performance.now() - s; return out; } };
       const rows = await parquetReadObjects({ file: b.file, metadata: b.metadata, compressors, rowStart: b.rowStart, rowEnd: b.rowEnd, columns: COLUMNS }) as unknown as RoadRow[];
       for (const r of rows) if (r.geometry?.type === 'LineString' && inArea(r, boxes) && builder.add(r)) roads++;
       scope.postMessage({ type: 'progress', done: ++done, of: blocks.length, bytes: received });

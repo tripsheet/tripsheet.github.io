@@ -83,7 +83,7 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
   /** NET-01: the URL to send, or null when the request is refused. The same URL is the one fetched. */
   function allowed(p: ServicePolicy, r: ServiceRequest): string | null {
     if (p.parts !== undefined) return null; // NET-06: read with `part` only
-    return urlOf(p, r) === null || !shaped(p, r) ? null : urlOf(p, r);
+    return shaped(p, r) ? urlOf(p, r) : null;
   }
 
   function urlOf(p: ServicePolicy, r: { path: string }): string | null {
@@ -92,7 +92,7 @@ export function createServiceClient(deps: ServiceClientDeps): { request(r: Servi
     try {
       const base = new URL(p.base);
       const u = new URL(p.base + r.path);
-      if (u.origin !== base.origin || !u.pathname.startsWith(base.pathname)) return null;
+      if (u.origin !== base.origin || !u.pathname.startsWith(base.pathname.replace(/\/*$/, '/'))) return null;
       href = u.href;
     } catch { return null; }
     return href;

@@ -14,13 +14,13 @@ const LEAST_DRIVES = 10;
 const mb = (bytes: number): number => Math.round(bytes / 1e6);
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
-export function trialLines(r: TrialResult, release: string, drives: number): string[] {
+function trialLines(r: TrialResult, release: string, drives: number): string[] {
   const each = r.routed > 0 ? r.routeMs / r.routed : 0;
   return [
     `Map version: ${release}`,
     `Downloaded: ${mb(r.bytes)} MB, ${r.roads} roads`,
     `Download and unpacking: ${seconds(r.readMs)} (unpacking alone ${seconds(r.unpackMs)})`,
-    `Building the map: ${seconds(r.buildMs)}, ${mb(r.mapBytes)} MB in memory`,
+    `Building the map: ${seconds(r.buildMs)}, ${mb(r.mapBytes)} MB in memory at least`,
     `Drives tried: ${r.routed} of ${drives}, no route for ${r.failed}`,
     `One drive: ${each.toFixed(1)} ms on average, the slow ones ${r.slowMs.toFixed(0)} ms`,
     `All ${drives} drives would take about ${seconds(each * drives)}`,
@@ -39,7 +39,8 @@ export function MapTrial() {
   };
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   useEffect(() => watchStorage(setState), []);
-  useEffect(() => stop, []);
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; stop(); }; }, []);
   const fail = (text: string): void => { stop(); setPhase({ kind: 'failed', text }); };
 
   const check = async (): Promise<void> => {
@@ -47,7 +48,8 @@ export function MapTrial() {
     try {
       const all = await getMapDrives(), { boxes, inside } = mapArea(all, LEAST_DRIVES);
       if (inside.length === 0) { fail('No drives to try. Import your data first.'); return; }
-      const { release, files } = await roadFiles(services.part);
+      const { release, files } = await roadFiles((r) => (gone.current ? Promise.reject(new Error('The page was left.')) : services.part(r)));
+      if (gone.current) return;
       const needed = files.filter((f) => boxes.some((b) => touches(b, f.box)));
       const w = new Worker(new URL('../worker/roadMap.worker.ts', import.meta.url), { type: 'module' });
       worker.current = w;

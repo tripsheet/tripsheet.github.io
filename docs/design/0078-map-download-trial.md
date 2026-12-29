@@ -85,9 +85,14 @@ up to a minute and shows the times. Nothing is saved. It goes away when the map 
   the client's parts (NET-06), and `src/worker/roadMap.worker.ts`'s reading of the files. The worker has no network: it asks the page for each part.
 - **Area:** the 0.1 degree tiles that 10 drives or more touch, each 0.02 degrees wider.
 - **Dependencies** (D-08): `hyparquet` 1.35.3 reads Parquet, `fzstd` 0.1.1 unpacks it; both MIT, without dependencies of their own.
-- **Check against design 0077**, every 8th of the 2026 drives on the full area: +8.9% miles (0077: about 9%), 52% of the drives keep the plain fastest
-  route (54%). 4.6 ms a drive instead of 75, because the search heads for the goal.
-- **The whole page** in Chromium on a server, full real dataset: 86 MB downloaded and unpacked in 8 s, the map built in 0.2 s and 37 MB in memory,
-  11,146 drives of all years in 55 s, 4 without a route, +9.2% miles.
+- **Check against design 0077**, every 8th of the 2026 drives on the full area: +9.1% miles (0077: about 9%), 51% of the drives keep the plain fastest
+  route (54%). 4.4 ms a drive instead of 75, because the search heads for the goal.
+- **The whole page** in Chromium on a server, full real dataset: 86 MB downloaded and unpacked in 10 s, the map built in 0.2 s and at least 37 MB in
+  memory (the index's table is not counted), 11,146 drives of all years in 52 s, 4 without a route, +9.3% miles.
+- **Before the map measures miles:** a check that the built map worker holds no network call. The test of the network ban reads `src` only, and
+  `hyparquet` has a `fetch` helper that the build leaves out today.
+- **To settle in the design of step 3:** turning back at the next junction costs nothing extra, only at the point itself (30 s); a speed limit or an
+  opening meant for some vehicles or one direction is read as if for all; the route may come out shorter than the straight line between the stops,
+  which 0077's first method did not allow. How often real roads or drives have these is not counted yet.
 - **What would send the choice back to Kirill:** the page fails for lack of memory, or the drives would take more than a few minutes. Each drive is
   computed once, as long as its points and the map stay the same.

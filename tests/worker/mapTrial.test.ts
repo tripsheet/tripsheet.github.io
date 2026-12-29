@@ -16,5 +16,5 @@ it('gives every counted drive with a distance, its ends and today\'s meters', as
   await recompute(vault, work, 1000);
   const trips = readItems(work).filter((i): i is Trip => i.kind === 'trip' && i.mode === 'drive' && i.awaiting === null && i.distance !== null);
   expect(trips.length).toBeGreaterThan(0);
-  expect(mapDrives(work).map((d) => d.meters)).toEqual(trips.map((t) => t.distance!.value));
+  expect(mapDrives(work).map((d) => d.meters)).toEqual(trips.map((t) => t.distance!.value - t.carryInMeters));
 });

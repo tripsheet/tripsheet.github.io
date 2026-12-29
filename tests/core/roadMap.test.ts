@@ -27,6 +27,11 @@ describe('the fastest route on the road map (D-114)', () => {
     expect(led).toMatchObject({ via: 1, ignored: 0 });
     expect(led.meters).toBeCloseTo(2224, -1);
   });
+  it('a point beside the undriven part of a road is not passed', () => {
+    const r = route([street()], [{ lat: 0, lng: 0.001 }], { lat: 0, lng: 0.01 }, { lat: 0, lng: 0.015 })!;
+    expect(r.via).toBe(1);
+    expect(r.meters).toBeGreaterThan(556 + 2 * 800);
+  });
   it('ignores a point no road can reach', () => {
     expect(route([street()], [{ lat: 0.05, lng: 0.01 }])).toMatchObject({ via: 0, ignored: 1 });
   });
@@ -41,6 +46,10 @@ describe('the fastest route on the road map (D-114)', () => {
     const cross = { ...street(), connectors: [{ connector_id: id(1), at: 0 }, { connector_id: id(3), at: 0.5 }, { connector_id: id(2), at: 1 }] };
     const side = road('residential', [[0.01, 0], [0.01, 0.01]], [3, 4]);
     expect(route([cross, side], [], A, { lat: 0.01, lng: 0.01 })!.meters).toBeCloseTo(1112 * 2, -1);
+  });
+  it('skips a broken row instead of spoiling the map', () => {
+    const odd = [road('constructor', [[0, 0], [0.02, 0]], [1, 2]), road('primary', [[-180, -80], [180, 80]], [5, 6]), road('primary', [[0, NaN], [0.02, 0]], [1, 2])];
+    expect(route([...odd, street()])!.meters).toBeCloseTo(2224, -1);
   });
   it('has no route when a stop has no road within 200 m', () => {
     expect(route([street()], [], A, { lat: 0.01, lng: 0.02 })).toBeNull();

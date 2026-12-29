@@ -75,13 +75,19 @@ function waysAt(r: RoadRow, at: number): number {
 }
 
 function speedAt(r: RoadRow, at: number): number | null {
-  const base = CLASS_KMH[r.class ?? ''];
-  if (base === undefined) return null;
+  if (!Object.hasOwn(CLASS_KMH, r.class ?? '')) return null;
+  const base = CLASS_KMH[r.class!]!;
   const link = r.subclass === 'link' || (r.road_flags ?? []).some((f) => covers(f.between, at) && (f.values ?? []).includes('is_link'));
   if (link) return (base * LINK_SHARE) / 3.6;
   const s = (r.speed_limits ?? []).find((x) => covers(x.between, at) && x.max_speed && x.max_speed.value > 0)?.max_speed;
   if (s) return (s.value * (s.unit === 'mph' ? 1.609344 : 1) * LIMIT_SHARE) / 3.6;
   return (r.subclass === 'driveway' || r.subclass === 'parking_aisle' ? YARD_KMH : base) / 3.6;
+}
+
+/** A road no wider than a degree with real coordinates; anything else is a broken row, and one could fill the search index. */
+function sane(line: readonly (readonly [number, number])[]): boolean {
+  const [x0, y0] = line[0]!;
+  return line.every(([x, y]) => Math.abs(x) <= 180 && Math.abs(y) <= 90 && Math.abs(x - x0) <= 1 && Math.abs(y - y0) <= 1);
 }
 
 /** Growing typed array: plain arrays of millions of numbers cost a phone several times the memory. */
@@ -112,7 +118,7 @@ export class RoadMapBuilder {
   /** Adds one road, cut where other roads meet it; false when it is not for cars or not a usable line. */
   add(r: RoadRow): boolean {
     const line = r.geometry.type === 'LineString' ? r.geometry.coordinates as [number, number][] : null;
-    if (line === null || line.length < 2 || CLASS_KMH[r.class ?? ''] === undefined) return false;
+    if (line === null || line.length < 2 || !Object.hasOwn(CLASS_KMH, r.class ?? '') || !sane(line)) return false;
     const along = [0];
     for (let i = 1; i < line.length; i++) along.push(along[i - 1]! + flat(line[i - 1]![1], line[i - 1]![0], line[i]![1], line[i]![0]));
     const total = along[along.length - 1]!;
@@ -191,14 +197,16 @@ interface State { spot: Spot; dir: 1 | 2; cost: number; before: State | null; pi
 /** Part of an edge the route drives, from share `a` to share `b`. */
 interface Piece { edge: number; a: number; b: number }
 
-/** Nearest place of a line to a point; `f` by length along the line. */
-function nearestOnEdge(m: RoadMap, e: number, p: LatLng): { off: number; f: number } {
+/** Nearest place to a point on the part of a line between the shares `lo` and `hi`; `f` by length along the line. */
+function nearestOnEdge(m: RoadMap, e: number, p: LatLng, lo = 0, hi = 1): { off: number; f: number } {
   const k = Math.cos(p.lat * (Math.PI / 180)) * M_PER_DEG;
   let best = Infinity, bestAt = 0, along = 0;
   for (let i = m.pointStart[e]!; i + 1 < m.pointStart[e + 1]!; i++) {
     const ax = (m.lng[i]! / E6 - p.lng) * k, ay = (m.lat[i]! / E6 - p.lat) * M_PER_DEG, bx = (m.lng[i + 1]! / E6 - p.lng) * k, by = (m.lat[i + 1]! / E6 - p.lat) * M_PER_DEG;
     const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
-    const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    const t0 = lo > 0 && len > 0 ? Math.max(0, (lo * m.meters[e]! - along) / len) : 0, t1 = hi < 1 && len > 0 ? Math.min(1, (hi * m.meters[e]! - along) / len) : 1;
+    if (t0 > 1 || t1 < 0) { along += len; continue; }
+    const t = len2 > 0 ? Math.max(t0, Math.min(t1, -(ax * dx + ay * dy) / len2)) : 0;
     const d = Math.hypot(ax + dx * t, ay + dy * t);
     if (d < best) { best = d; bestAt = along + len * t; }
     along += len;
@@ -343,12 +351,12 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
     found = solve([]);
     if (found === null) return null;
     for (;;) {
-      const edges = [...new Set(found.pieces.map((p) => p.edge))];
+      const pieces: Piece[] = found.pieces;
       let worst = -1, far = RADIUS_M;
       points.forEach((p, i) => {
         if (out.has(i) || via.includes(i)) return;
         let d = Infinity;
-        for (const e of edges) { d = Math.min(d, nearestOnEdge(m, e, p).off); if (d <= far) return; }
+        for (const s of pieces) { d = Math.min(d, nearestOnEdge(m, s.edge, p, Math.min(s.a, s.b), Math.max(s.a, s.b)).off); if (d <= far) return; } // the part driven, not the whole road
         worst = i; far = d;
       });
       if (worst < 0) break;
