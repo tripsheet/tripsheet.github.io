@@ -1,5 +1,5 @@
 // The road map of D-114 and D-115 and the fastest route on it (design 0077, "Second method"; design 0078, section 7). Pure: no DOM, network,
-// storage, clock or randomness. For now only the trial page uses it; no distance in the log comes from here.
+// storage, clock or randomness. For now only the trial page uses it; no distance in the log comes from here (design 0079, section 7).
 import type { LatLng } from './geo';
 
 // ---- Numbers (design 0077, settings) ----
@@ -16,6 +16,12 @@ const CLASS_KMH: Readonly<Record<string, number>> = {
   motorway: 105, trunk: 80, primary: 62, secondary: 55, tertiary: 48, unclassified: 42, residential: 36, unknown: 30, service: 20, living_street: 15,
 };
 const YARD_KMH = 12;
+/** The highest limit the source allows, in either unit; anything above is a broken value. */
+const MAX_LIMIT = 350;
+/** The way kept with a drive leaves out corners that lie no farther than this from it (design 0079, section 4). */
+const LINE_M = 20;
+/** Entries of the search index. A real map of 33 tiles has 0.64 million; a broken one must not fill the memory. */
+const MAX_INDEX = 5_000_000;
 /** Cell of the search index, degrees (about 220 m north to south). */
 const CELL = 0.002;
 /** Coordinates are kept as whole millionths of a degree (about 0.1 m). */
@@ -34,14 +40,19 @@ export interface RoadRow {
   road_flags?: readonly { values?: readonly string[] | null; between?: readonly number[] | null }[] | null;
 }
 
-export interface RoadMap {
-  nodes: number; edges: number;
-  nodeLat: Int32Array; nodeLng: Int32Array; /** 1 where three or more roads meet. */ junction: Uint8Array;
-  from: Int32Array; to: Int32Array; seconds: Float32Array; meters: Float32Array;
+/** The roads themselves: everything else in a map follows from these, so only these are packed (roadMapPack.ts). */
+export interface Roads {
+  nodeLat: Int32Array; nodeLng: Int32Array;
+  from: Int32Array; to: Int32Array; /** m/s */ speed: Float32Array;
   /** 1: may be driven from `from` to `to`; 2: the other way; 3: both. */
   ways: Uint8Array;
   /** The line of edge e: points pointStart[e] to pointStart[e + 1] - 1. */
   pointStart: Uint32Array; lat: Int32Array; lng: Int32Array;
+}
+export interface RoadMap extends Roads {
+  nodes: number; edges: number;
+  /** 1 where three or more roads meet. */ junction: Uint8Array;
+  /** Length of each edge's line. */ meters: Float32Array; seconds: Float32Array;
   /** Edges at a node: adjacent[adjStart[n]] to adjacent[adjStart[n + 1] - 1]. */
   adjStart: Uint32Array; adjacent: Uint32Array;
   /** The search index: the edges that pass a cell. */
@@ -79,7 +90,7 @@ function speedAt(r: RoadRow, at: number): number | null {
   const base = CLASS_KMH[r.class!]!;
   const link = r.subclass === 'link' || (r.road_flags ?? []).some((f) => covers(f.between, at) && (f.values ?? []).includes('is_link'));
   if (link) return (base * LINK_SHARE) / 3.6;
-  const s = (r.speed_limits ?? []).find((x) => covers(x.between, at) && x.max_speed && x.max_speed.value > 0)?.max_speed;
+  const s = (r.speed_limits ?? []).find((x) => covers(x.between, at) && x.max_speed && x.max_speed.value > 0 && x.max_speed.value <= MAX_LIMIT)?.max_speed;
   if (s) return (s.value * (s.unit === 'mph' ? 1.609344 : 1) * LIMIT_SHARE) / 3.6;
   return (r.subclass === 'driveway' || r.subclass === 'parking_aisle' ? YARD_KMH : base) / 3.6;
 }
@@ -91,7 +102,7 @@ function sane(line: readonly (readonly [number, number])[]): boolean {
 }
 
 /** Growing typed array: plain arrays of millions of numbers cost a phone several times the memory. */
-class Grow<T extends Int32Array | Float32Array | Uint32Array | Uint8Array> {
+export class Grow<T extends Int32Array | Float32Array | Uint32Array | Uint8Array> {
   length = 0;
   private a: T;
   constructor(private readonly make: (n: number) => T) { this.a = make(1 << 16); }
@@ -110,10 +121,9 @@ export class RoadMapBuilder {
   private readonly nodeOf = new Map<number, number>();
   private readonly nodeLat = new Grow((n) => new Int32Array(n)); private readonly nodeLng = new Grow((n) => new Int32Array(n));
   private readonly from = new Grow((n) => new Int32Array(n)); private readonly to = new Grow((n) => new Int32Array(n));
-  private readonly seconds = new Grow((n) => new Float32Array(n)); private readonly meters = new Grow((n) => new Float32Array(n));
+  private readonly speed = new Grow((n) => new Float32Array(n));
   private readonly ways = new Grow((n) => new Uint8Array(n)); private readonly pointStart = new Grow((n) => new Uint32Array(n));
   private readonly lat = new Grow((n) => new Int32Array(n)); private readonly lng = new Grow((n) => new Int32Array(n));
-  private top = 1;
 
   /** Adds one road, cut where other roads meet it; false when it is not for cars or not a usable line. */
   add(r: RoadRow): boolean {
@@ -139,8 +149,7 @@ export class RoadMapBuilder {
       this.pointStart.push(this.lat.length);
       for (const p of pts) { this.lat.push(Math.round(p[1] * E6)); this.lng.push(Math.round(p[0] * E6)); }
       this.from.push(this.node(a.connector_id, pts[0]!)); this.to.push(this.node(b.connector_id, pts[pts.length - 1]!));
-      this.meters.push(e - s); this.seconds.push((e - s) / speed); this.ways.push(ways);
-      this.top = Math.max(this.top, speed);
+      this.speed.push(speed); this.ways.push(ways);
       added = true;
     }
     return added;
@@ -156,38 +165,51 @@ export class RoadMapBuilder {
   finish(): RoadMap {
     this.nodeOf.clear();
     this.pointStart.push(this.lat.length);
-    const [from, to, pointStart, lat, lng] = [this.from.done(), this.to.done(), this.pointStart.done(), this.lat.done(), this.lng.done()];
-    const nodes = this.nodeLat.length, edges = from.length;
-    const adjStart = new Uint32Array(nodes + 1);
-    for (let e = 0; e < edges; e++) { adjStart[from[e]! + 1]!++; adjStart[to[e]! + 1]!++; }
-    const junction = Uint8Array.from({ length: nodes }, (_, n) => (adjStart[n + 1]! >= 3 ? 1 : 0));
-    for (let n = 0; n < nodes; n++) adjStart[n + 1]! += adjStart[n]!;
-    const at = adjStart.slice(), adjacent = new Uint32Array(edges * 2);
-    for (let e = 0; e < edges; e++) { adjacent[at[from[e]!]!++] = e; adjacent[at[to[e]!]!++] = e; }
-    // The index: twice over every line, first to count, then to fill.
-    const cells = new Map<number, number>(), count: number[] = [], last: number[] = [];
-    const visit = (use: (cell: number, e: number) => void): void => {
-      for (let e = 0; e < edges; e++) for (let i = pointStart[e]!; i + 1 < pointStart[e + 1]!; i++) {
-        const y0 = Math.min(lat[i]!, lat[i + 1]!) / E6, y1 = Math.max(lat[i]!, lat[i + 1]!) / E6, x0 = Math.min(lng[i]!, lng[i + 1]!) / E6, x1 = Math.max(lng[i]!, lng[i + 1]!) / E6;
-        for (let y = Math.floor(y0 / CELL); y <= Math.floor(y1 / CELL); y++) for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) {
-          const key = (y + 50_000) * 200_000 + x + 100_000;
-          let c = cells.get(key);
-          if (c === undefined) { c = cells.size; cells.set(key, c); count.push(0); last.push(-1); }
-          if (last[c] !== e) { last[c] = e; use(c, e); }
-        }
-      }
-    };
-    visit((c) => { count[c]!++; });
-    const cellStart = new Uint32Array(count.length + 1);
-    count.forEach((n, c) => { cellStart[c + 1] = cellStart[c]! + n; });
-    const fill = cellStart.slice(), cellEdges = new Uint32Array(cellStart[count.length]!);
-    last.fill(-1);
-    visit((c, e) => { cellEdges[fill[c]!++] = e; });
-    return {
-      nodes, edges, nodeLat: this.nodeLat.done(), nodeLng: this.nodeLng.done(), junction, from, to, seconds: this.seconds.done(), meters: this.meters.done(),
-      ways: this.ways.done(), pointStart, lat, lng, adjStart, adjacent, cells, cellStart, cellEdges, top: this.top,
-    };
+    return indexRoads({
+      nodeLat: this.nodeLat.done(), nodeLng: this.nodeLng.done(), from: this.from.done(), to: this.to.done(), speed: this.speed.done(), ways: this.ways.done(),
+      pointStart: this.pointStart.done(), lat: this.lat.done(), lng: this.lng.done(),
+    });
   }
+}
+
+/** The map a route is searched on: the roads with their lengths, junctions and search index. */
+export function indexRoads(roads: Roads): RoadMap {
+  const { from, to, speed, pointStart, lat, lng } = roads, nodes = roads.nodeLat.length, edges = from.length;
+  const adjStart = new Uint32Array(nodes + 1);
+  for (let e = 0; e < edges; e++) { adjStart[from[e]! + 1]!++; adjStart[to[e]! + 1]!++; }
+  const junction = Uint8Array.from({ length: nodes }, (_, n) => (adjStart[n + 1]! >= 3 ? 1 : 0));
+  for (let n = 0; n < nodes; n++) adjStart[n + 1]! += adjStart[n]!;
+  const at = adjStart.slice(), adjacent = new Uint32Array(edges * 2);
+  for (let e = 0; e < edges; e++) { adjacent[at[from[e]!]!++] = e; adjacent[at[to[e]!]!++] = e; }
+  const meters = new Float32Array(edges), seconds = new Float32Array(edges);
+  let top = 1;
+  for (let e = 0; e < edges; e++) {
+    let sum = 0;
+    for (let i = pointStart[e]! + 1; i < pointStart[e + 1]!; i++) sum += flat(lat[i - 1]! / E6, lng[i - 1]! / E6, lat[i]! / E6, lng[i]! / E6);
+    meters[e] = sum; seconds[e] = sum / speed[e]!;
+    top = Math.max(top, speed[e]!);
+  }
+  // The index: twice over every line, first to count, then to fill.
+  let entries = 0;
+  const cells = new Map<number, number>(), count: number[] = [], last: number[] = [];
+  const visit = (use: (cell: number, e: number) => void): void => {
+    for (let e = 0; e < edges; e++) for (let i = pointStart[e]!; i + 1 < pointStart[e + 1]!; i++) {
+      const y0 = Math.min(lat[i]!, lat[i + 1]!) / E6, y1 = Math.max(lat[i]!, lat[i + 1]!) / E6, x0 = Math.min(lng[i]!, lng[i + 1]!) / E6, x1 = Math.max(lng[i]!, lng[i + 1]!) / E6;
+      for (let y = Math.floor(y0 / CELL); y <= Math.floor(y1 / CELL); y++) for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) {
+        const key = (y + 50_000) * 200_000 + x + 100_000;
+        let c = cells.get(key);
+        if (c === undefined) { c = cells.size; cells.set(key, c); count.push(0); last.push(-1); }
+        if (last[c] !== e) { last[c] = e; use(c, e); }
+      }
+    }
+  };
+  visit((c) => { if (++entries > MAX_INDEX) throw new Error('The road map is damaged.'); count[c]!++; });
+  const cellStart = new Uint32Array(count.length + 1);
+  count.forEach((n, c) => { cellStart[c + 1] = cellStart[c]! + n; });
+  const fill = cellStart.slice(), cellEdges = new Uint32Array(cellStart[count.length]!);
+  last.fill(-1);
+  visit((c, e) => { cellEdges[fill[c]!++] = e; });
+  return { ...roads, nodes, edges, junction, meters, seconds, adjStart, adjacent, cells, cellStart, cellEdges, top };
 }
 
 /** A place on an edge: `f` is the share of its length from its start, `off` the meters from the point asked about. */
@@ -196,6 +218,11 @@ interface Spot { edge: number; f: number; off: number }
 interface State { spot: Spot; dir: 1 | 2; cost: number; before: State | null; pieces: Piece[] }
 /** Part of an edge the route drives, from share `a` to share `b`. */
 interface Piece { edge: number; a: number; b: number }
+/** One way to reach a node: `by` is the edge times 2, plus 1 when driven backward. `start` is set when the leg began on that edge. */
+interface Arrival { by: number; cost: number; start: { state: State; piece: Piece } | null }
+/** The end of an edge a leg starts on. No route leaves a node back along the edge it came by: turning at the start itself (TURN_BACK_S) is the same
+ *  turn, sooner. Here a way round the block can come back and take that edge, so the best arrival opens every other edge, and the next best opens that one. */
+interface Gate { waiting: Arrival[]; used: Arrival[] }
 
 /** Nearest place to a point on the part of a line between the shares `lo` and `hi`; `f` by length along the line. */
 function nearestOnEdge(m: RoadMap, e: number, p: LatLng, lo = 0, hi = 1): { off: number; f: number } {
@@ -214,7 +241,41 @@ function nearestOnEdge(m: RoadMap, e: number, p: LatLng, lo = 0, hi = 1): { off:
   return { off: best, f: along > 0 ? Math.min(1, bestAt / along) : 0 };
 }
 
-export interface RoadRoute { meters: number; /** Timeline points the route had to be led past. */ via: number; /** Points farther than the radius that no road could reach. */ ignored: number }
+/** The points of a piece, in the order it is driven. */
+function pieceLine(m: RoadMap, p: Piece): LatLng[] {
+  const s = m.pointStart[p.edge]!, t = m.pointStart[p.edge + 1]!, lo = Math.min(p.a, p.b) * m.meters[p.edge]!, hi = Math.max(p.a, p.b) * m.meters[p.edge]!;
+  const point = (i: number): LatLng => ({ lat: m.lat[i]! / E6, lng: m.lng[i]! / E6 }), out: LatLng[] = [];
+  let along = 0;
+  for (let i = s; i + 1 < t; i++) {
+    const a = point(i), b = point(i + 1), len = flat(a.lat, a.lng, b.lat, b.lng), last = i + 2 === t;
+    const at = (d: number): LatLng => { const f = len > 0 ? Math.max(0, Math.min(1, (d - along) / len)) : 0; return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f }; };
+    if (out.length === 0 && (lo <= along + len || last)) out.push(at(lo));
+    if (out.length > 0) { if (hi <= along + len || last) { out.push(at(hi)); break; } out.push(b); }
+    along += len;
+  }
+  return p.a <= p.b ? out : out.reverse();
+}
+
+/** Douglas-Peucker: drops points that lie within `tolerance` meters of the line left without them. Keeps both ends. */
+export function simplify(line: readonly LatLng[], tolerance: number): LatLng[] {
+  if (line.length < 3) return [...line];
+  const keep = new Uint8Array(line.length), open: [number, number][] = [[0, line.length - 1]];
+  keep[0] = keep[line.length - 1] = 1;
+  while (open.length > 0) {
+    const [i, j] = open.pop()!, a = line[i]!, b = line[j]!, k = Math.cos(a.lat * (Math.PI / 180)) * M_PER_DEG;
+    const dx = (b.lng - a.lng) * k, dy = (b.lat - a.lat) * M_PER_DEG, len2 = dx * dx + dy * dy;
+    let far = tolerance, at = -1;
+    for (let n = i + 1; n < j; n++) {
+      const x = (line[n]!.lng - a.lng) * k, y = (line[n]!.lat - a.lat) * M_PER_DEG, t = len2 > 0 ? Math.max(0, Math.min(1, (x * dx + y * dy) / len2)) : 0;
+      const d = Math.hypot(x - dx * t, y - dy * t);
+      if (d > far) { far = d; at = n; }
+    }
+    if (at >= 0) { keep[at] = 1; open.push([i, at], [at, j]); }
+  }
+  return line.filter((_, i) => keep[i] === 1);
+}
+
+export interface RoadRoute { meters: number; /** Timeline points the route had to be led past. */ via: number; /** Points farther than the radius that no road could reach. */ ignored: number; /** The way driven, simplified to 20 m. */ line: LatLng[] }
 
 /** Routes on one map; keeps its work arrays between drives. */
 export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: readonly LatLng[]) => RoadRoute | null {
@@ -240,7 +301,7 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
   /** The fastest way from any of `starts` to each spot near `goal`. */
   const leg = (starts: readonly State[], spots: readonly Spot[], goal: LatLng, slack: number): State[] => {
     run++;
-    const heapNode: number[] = [], heapKey: number[] = [], origin = new Map<number, { state: State; piece: Piece }>();
+    const heapNode: number[] = [], heapKey: number[] = [], gates = new Map<number, Gate>();
     const push = (node: number, key: number): void => {
       let i = heapNode.length;
       heapNode.push(node); heapKey.push(key);
@@ -267,11 +328,16 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
       return top;
     };
     const ahead = (n: number): number => Math.max(0, flat(m.nodeLat[n]! / E6, m.nodeLng[n]! / E6, goal.lat, goal.lng) - RADIUS_M) / m.top;
-    const reach = (n: number, c: number, by: number): boolean => {
-      if (closed[n] === run || (seen[n] === run && cost[n]! <= c)) return false;
-      seen[n] = run; cost[n] = c; cameBy[n] = by;
+    const reach = (n: number, c: number, by: number, start: Arrival['start'] = null): void => {
+      const gate = gates.get(n);
+      if (gate !== undefined) {
+        if (gate.used.length === 2 || gate.used[0]?.by === by) return;
+        gate.waiting.push({ by, cost: c, start });
+      } else {
+        if (closed[n] === run || (seen[n] === run && cost[n]! <= c)) return;
+        seen[n] = run; cost[n] = c; cameBy[n] = by;
+      }
       push(n, c + ahead(n));
-      return true;
     };
     let best = Infinity;
     const ends = new Map<number, State>(); // by spot and direction
@@ -290,20 +356,20 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
         if (t.edge === e && share >= 0) end(i, dir, c + share * m.seconds[e]!, () => ({ before: s, pieces: [{ edge: e, a: s.spot.f, b: t.f }] }));
       });
       const n = dir === 1 ? m.to[e]! : m.from[e]!;
-      if (reach(n, c + (dir === 1 ? 1 - s.spot.f : s.spot.f) * m.seconds[e]!, -1)) origin.set(n, { state: s, piece: { edge: e, a: s.spot.f, b: dir === 1 ? 1 : 0 } });
+      if (!gates.has(n)) gates.set(n, { waiting: [], used: [] });
+      reach(n, c + (dir === 1 ? 1 - s.spot.f : s.spot.f) * m.seconds[e]!, e * 2 + dir - 1, { state: s, piece: { edge: e, a: s.spot.f, b: dir === 1 ? 1 : 0 } });
     }
-    /** The pieces from the start to a node. */
-    const back = (node: number): { before: State; pieces: Piece[] } => {
+    /** The pieces from the start to a node that the route leaves by `out`. */
+    const back = (node: number, out: number): { before: State; pieces: Piece[] } => {
       const pieces: Piece[] = [];
-      let n = node;
-      while (cameBy[n]! >= 0) {
-        const e = cameBy[n]! >> 1, forward = (cameBy[n]! & 1) === 0;
+      for (let n = node, next = out; ;) {
+        const gate = gates.get(n), a = gate?.used.find((x) => x.by !== (next ^ 1));
+        if (a?.start) { pieces.push(a.start.piece); return { before: a.start.state, pieces: pieces.reverse() }; }
+        next = a?.by ?? cameBy[n]!;
+        const e = next >> 1, forward = (next & 1) === 0;
         pieces.push(forward ? { edge: e, a: 0, b: 1 } : { edge: e, a: 1, b: 0 });
         n = forward ? m.from[e]! : m.to[e]!;
       }
-      const o = origin.get(n)!;
-      pieces.push(o.piece);
-      return { before: o.state, pieces: pieces.reverse() };
     };
     const byNode = new Map<number, { i: number; dir: 1 | 2 }[]>();
     spots.forEach((t, i) => {
@@ -314,18 +380,29 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
       }
     });
     while (heapNode.length > 0 && heapKey[0]! <= best + slack) {
-      const n = pop();
-      if (closed[n] === run) continue;
-      closed[n] = run;
-      const c = cost[n]! + (m.junction[n] === 1 ? JUNCTION_S : 0);
+      const n = pop(), gate = gates.get(n);
+      let opens = (out: number): boolean => out !== (cameBy[n]! ^ 1), base: number;
+      if (gate !== undefined) {
+        const a = gate.waiting.reduce<Arrival | null>((x, y) => (x === null || y.cost < x.cost ? y : x), null), first = gate.used[0];
+        if (a === null || gate.used.length === 2) continue;
+        gate.waiting.splice(gate.waiting.indexOf(a), 1);
+        if (first?.by === a.by) continue;
+        gate.used.push(a);
+        opens = (out) => (out === (first === undefined ? a.by ^ 1 : first.by ^ 1)) === (first !== undefined);
+        base = a.cost;
+      } else {
+        if (closed[n] === run) continue;
+        closed[n] = run; base = cost[n]!;
+      }
+      const c = base + (m.junction[n] === 1 ? JUNCTION_S : 0);
       for (const { i, dir } of byNode.get(n) ?? []) {
-        const t = spots[i]!;
-        end(i, dir, c + (dir === 1 ? t.f : 1 - t.f) * m.seconds[t.edge]!, () => { const b = back(n); b.pieces.push({ edge: t.edge, a: dir === 1 ? 0 : 1, b: t.f }); return b; });
+        const t = spots[i]!, out = t.edge * 2 + dir - 1;
+        if (opens(out)) end(i, dir, c + (dir === 1 ? t.f : 1 - t.f) * m.seconds[t.edge]!, () => { const b = back(n, out); b.pieces.push({ edge: t.edge, a: dir === 1 ? 0 : 1, b: t.f }); return b; });
       }
       for (let i = m.adjStart[n]!; i < m.adjStart[n + 1]!; i++) {
         const e = m.adjacent[i]!;
-        if (m.from[e] === n && (m.ways[e]! & 1) !== 0) reach(m.to[e]!, c + m.seconds[e]!, e * 2);
-        if (m.to[e] === n && (m.ways[e]! & 2) !== 0) reach(m.from[e]!, c + m.seconds[e]!, e * 2 + 1);
+        if (m.from[e] === n && (m.ways[e]! & 1) !== 0 && opens(e * 2)) reach(m.to[e]!, c + m.seconds[e]!, e * 2);
+        if (m.to[e] === n && (m.ways[e]! & 2) !== 0 && opens(e * 2 + 1)) reach(m.from[e]!, c + m.seconds[e]!, e * 2 + 1);
       }
     }
     return [...ends.values()].filter((s) => s.cost <= best + slack);
@@ -366,7 +443,7 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
       else { via = through; found = next; }
     }
     const meters = found.pieces.reduce((sum, p) => sum + Math.abs(p.b - p.a) * m.meters[p.edge]!, 0);
-    return { meters, via: via.length, ignored: out.size };
+    return { meters, via: via.length, ignored: out.size, line: simplify(found.pieces.flatMap((p) => pieceLine(m, p)), LINE_M) };
   };
 }
 

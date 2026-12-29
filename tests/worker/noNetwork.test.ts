@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { networkCalls } from '../../scripts/worker-network';
 
 // The storage worker is outside the page's CSP (meta tags do not bind workers), so it must never do
 // network I/O: all network stays on the main thread through the shared client (docs/ARCHITECTURE.md, Security).
@@ -31,5 +32,13 @@ describe('NET-01 network API names', () => {
       for (const word of FORBIDDEN) if (text.includes(word)) hits.push(`${file}: ${word}`);
     }
     expect(hits).toEqual([]);
+  });
+});
+
+describe('the check of the built workers (design 0079, section 5)', () => {
+  it('finds network calls however they are written, and imports of other files', () => {
+    expect(networkCalls('const f=globalThis.fetch;f(u);new WebSocket(u)')).toEqual(['WebSocket', 'fetch']);
+    expect(networkCalls('import{a}from"./a.js";')).toEqual(['import']);
+    expect(networkCalls('postMessage({prefetched:1});import.meta.url')).toEqual([]);
   });
 });
