@@ -3,9 +3,9 @@
 import { categoryWords } from '../core/answer-words';
 import { storeOf } from '../core/doordash';
 import { isDroveRule } from '../core/drove';
-import { METERS_PER_MILE } from '../core/geo';
+import { haversineMeters, METERS_PER_MILE } from '../core/geo';
 import type { Category } from '../core/golden';
-import type { Item, StopKind } from '../core/segment';
+import type { Item, StopKind, Trip } from '../core/segment';
 import { ASSUMED_CAR, dateOf } from '../core/vehicles';
 import { cleanLine, cleanName } from '../services/text';
 import { Sha256 } from '../storage/sha256';
@@ -26,8 +26,9 @@ export interface AskedQuestion {
   id: string; item: QueueItem; line: string; answers: { key: string; offer: Offer }[];
   rows: Row[]; names: Neutral[];
 }
+type DayRows = Pick<WorkDayDetail, 'items' | 'next'>;
 /** The days a text needs, by work-day key: the page reads them with `workDay` at the queue's `computedAt`. */
-export type Days = ReadonlyMap<string, Pick<WorkDayDetail, 'items'>>;
+export type Days = ReadonlyMap<string, DayRows>;
 export interface PackedText {
   text: string; legend: LegendLine[];
   /** Questions in the text, and all that are open; of those, `askedQuestions` leaves out two with one id. */
@@ -48,6 +49,8 @@ const coarse = (s: string): string => s.replace(/\b(\d+(?:\.\d+)?) (mi|ft)\b/g, 
   const miles = Math.round(Number(n) / (unit === 'ft' ? 5280 : 1) * 10) / 10;
   return miles === 0 ? 'under 0.1 mi' : `${miles} mi`;
 });
+/** AI-01: the miles a "Personal stop" button names are the sum of its drives, which can be one straight line; the rows hold what may be sent. */
+const withoutSum = (s: string): string => s.replace(/, [\d.]+ (?:mi|ft)(?=, becomes? personal\))/, '');
 const valid = (ms: number): boolean => Number.isFinite(new Date(ms).getTime());
 
 type Stamp = (r: { start: number; end: number }, withTimes: boolean) => { date: string; toDate?: string; from?: string; to?: string };
@@ -78,7 +81,19 @@ function fileNames(offers: readonly Offer[]): Neutral[] {
 
 // ---- Rows ----
 const PLACES: Readonly<Record<StopKind, string>> = { home: 'home', venue: 'store', customer: 'customer', 'venue+customer': 'store and customer', place: 'place', stop: 'other' };
-function rowOf(it: Item, seq: number, stamp: Stamp, vehicles: Vehicles): Row {
+/**
+ * AI-01: a drive measured by the straight line between its ends, whose miles could tell where home is: an unknown route (DIST-06), or a
+ * distance raised to that line or built on it without a point between (DIST-03, DIST-04, DIST-07). SEG-05: the drive can be
+ * measured from where the car left the stop (`leave`), and holds carried meters on top.
+ */
+function isLine(t: Trip, from: Item | null | undefined, to: Item | null | undefined): boolean {
+  if (t.distance === null) return false;
+  if (t.distance.source === 'line') return true;
+  if (from?.kind !== 'stop' || to?.kind !== 'stop') return false;
+  const end = to.position.value, line = Math.max(haversineMeters(from.position.value, end), from.leave ? haversineMeters(from.leave, end) : 0);
+  return t.distance.value - t.carryInMeters <= line + 1;
+}
+function rowOf(it: Item, seq: number, line: boolean, stamp: Stamp, vehicles: Vehicles): Row {
   const base = { seq, start: it.start, end: it.end };
   const time = (ms: number): string => stamp({ start: ms, end: ms }, true).from!;
   if (it.kind === 'stop') {
@@ -88,13 +103,13 @@ function rowOf(it: Item, seq: number, stamp: Stamp, vehicles: Vehicles): Row {
   }
   const vehicle = vehicles.several && it.vehicle !== null ? vehicles.of(it.vehicle.value) : null;
   return { ...base, names: vehicle === null ? [] : [vehicle], line: json({
-    kind: 'trip', ...stamp(it, true), mode: it.mode, ...(it.distance === null ? {} : { miles: milesOf(it.distance.value) }),
+    kind: 'trip', ...stamp(it, true), mode: it.mode, ...(it.distance === null || line ? {} : { miles: milesOf(it.distance.value) }),
     ...(it.category === null ? {} : { category: it.category.value }), review: it.awaiting !== null || it.reviews.length > 0, ...(vehicle === null ? {} : { vehicle: vehicle.name }),
   }) };
 }
 /** A day's rows. An offer point (EVT-08 c) is no stop the user made, so it is left out; the drives on both sides keep their own times. */
-const rowsOf = (day: Pick<WorkDayDetail, 'items'>, stamp: Stamp, vehicles: Vehicles): Row[] =>
-  day.items.flatMap((it, i) => (it.kind === 'stop' && it.offerPoint ? [] : [rowOf(it, i, stamp, vehicles)]));
+const rowsOf = (day: DayRows, stamp: Stamp, vehicles: Vehicles): Row[] =>
+  day.items.flatMap((it, i) => (it.kind === 'stop' && it.offerPoint ? [] : [rowOf(it, i, it.kind === 'trip' && isLine(it, day.items[i - 1], day.items[i + 1] ?? day.next), stamp, vehicles)]));
 const inOrder = (a: Row, b: Row): number => a.seq - b.seq;
 /** AI-02 step 3: the rows within 2 h of the range, the nearest (then the earliest) 12, in time order. */
 function nearRows(rows: readonly Row[], r: { start: number; end: number }): Row[] {
@@ -128,7 +143,7 @@ function answersOf(item: QueueItem, vehicles: Vehicles): { offer: Offer; words: 
     if (offer.kind === 'stretches') { const at = files.findIndex((f) => f.id === v.fileId); return named(files[at]!, at); }
     if (offer.kind === 'clock') return { offer, words: clockWords(v.offsetMs), name: null, rank: 0 };
     // The "No" of SEG-03, SEG-06 and SEG-09 stores a vehicle answer, but its button names no vehicle.
-    if (offer.kind !== 'tripVehicles' || isDroveRule(item.rule)) return { offer, words: coarse(cleanLine(offer.label, LIMITS.label) ?? ''), name: null, rank: 0 };
+    if (offer.kind !== 'tripVehicles' || isDroveRule(item.rule)) return { offer, words: coarse(withoutSum(cleanLine(offer.label, LIMITS.label) ?? '')), name: null, rank: 0 };
     if (v.vehicle === 'taxi') return { offer, words: 'No car (taxi or ride-share)', name: null, rank: 1 };
     if (v.vehicle === 'other') return { offer, words: 'Another vehicle, or on foot', name: null, rank: 2 };
     return named(vehicles.of(String(v.vehicle)), 0);
@@ -146,7 +161,7 @@ function questionOf(item: QueueItem, rows: Row[], stamp: Stamp, vehicles: Vehicl
     .flatMap((s) => { const name = cleanName(s.store); return name === null ? [] : [{ name, miles: milesOf(s.meters) }]; }).slice(0, LIMITS.stores);
   const body = {
     rule: item.rule, ...stamp(item.key, !datesOnly(item)), ...(about === null ? {} : { vehicle: about.name }),
-    question: rule.question?.(item) ?? coarse(cleanLine(item.question, LIMITS.question) ?? ''),
+    question: coarse(cleanLine(rule.question?.(item) ?? item.question, LIMITS.question) ?? ''),
     answers: Object.fromEntries(answers.map((a) => [a.key, a.words])), ...(stores.length > 0 ? { stores } : {}),
   };
   const names = [...(about === null ? [] : [about]), ...answers.flatMap((a) => (a.name === null ? [] : [a.name]))];
@@ -179,7 +194,7 @@ const FORMAT = 'Reply with one JSON object and nothing else. Its keys are "forma
 const WITH_QUESTIONS = `${FORMAT} with at most one entry for each question). Each entry has the keys "question" (the id of the question), "answer" (the key of one of its answers, such as a1, or the word unsure) and "reason" (one or two sentences, at most 300 characters).`;
 const NO_QUESTIONS = `${FORMAT}, which must be empty here).`;
 
-const ROWS_NOTE = 'A trip with "review": true still waits for an answer: it is not in the business miles, the deduction or the IRS log yet.';
+const ROWS_NOTE = 'A trip with "review": true still waits for an answer: it is not in the business miles, the deduction or the IRS log yet. A drive without "miles" has an unknown distance.';
 /** OUT-05: the drive total includes the drives in review; the business miles and the deduction do not. */
 const YEAR_NOTE = '"miles" are all drive miles of the year so far, those of drives that still wait for an answer too. The deduction leaves those drives out.';
 

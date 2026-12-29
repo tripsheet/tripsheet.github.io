@@ -97,12 +97,12 @@ policy pages were not read again for this check.
 
 Started 2026-12-27 (Kirill). In this order:
 
-- [x] Fewer questions: measured and decided (#488, #495; D-113)
+- [x] Fewer questions: measured and decided (#488, #495; D-114)
 - [ ] Distances from a downloaded road map for drives without the camera (#503)
 - [x] From here on, user data is preserved with migrations (#489)
 - [x] Security audit of the whole app after the assistant (#490): no P0 or P1; three small findings
       about the assistant's text (#497, #498, #499)
-- [ ] The assistant's text sends no straight-line distance, the app never asks about a stay at home (Kirill 2026-12-28),
+- [x] The assistant's text sends no straight-line distance, the app never asks about a stay at home (Kirill 2026-12-28),
       and the panel names the store distances (#497, #498, #499)
 - [ ] Final mileage log for the tax year (#491); needs exports that hold all of December, so not before 2027-01-01
 

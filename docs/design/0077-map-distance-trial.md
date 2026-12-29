@@ -2,7 +2,7 @@
 
 Issue #495 (Q1 of #488). Builds on designs 0004, 0057, 0076. Decisions it would touch: D-22, D-32, D-79, D-81, D-107 (7), D-110.
 
-**Status: decided.** On 2026-12-28 Kirill chose option (a) with R = 200 m (D-113). The app changes with #503.
+**Status: decided.** On 2026-12-28 Kirill chose option (a) with R = 200 m (D-114). The app changes with #503.
 
 ## 1. Context
 
@@ -130,7 +130,7 @@ Tested after Kirill's answer: 12 of every 47 minutes were cut out of the camera'
 | app now | -6.0% | -1.9% | +2.5% | 5.9% | 2.0% | -1.3% |
 | map in the gaps | -2.2% | +0.2% | +7.5% | 15.4% | 4.7% | +1.8% |
 
-The 498 drives within 3 min say the same. Gaps much longer than 12 minutes were not tested; most real ones are shorter. Today's distances are already good here, and the map makes more drives too long. **Recommended: partly covered drives stay as now.** This narrows what Kirill approved, so he is asked (#503); it is still one rule, by what the camera recorded and not by miles.
+The 498 drives within 3 min say the same. Gaps much longer than 12 minutes were not tested; most real ones are shorter. Today's distances are already good here, and the map makes more drives too long. **Partly covered drives stay as now** (Kirill agreed on 2026-12-29). It is still one rule, by what the camera recorded and not by miles.
 
 ## 8. Options for Kirill
 
