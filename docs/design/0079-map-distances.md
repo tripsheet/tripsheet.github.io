@@ -92,7 +92,8 @@ drive counted part of it again. Fixed in issue #507: the next drive's carry is l
 `map: { release, route }`. `route` is a function handed in, so src/core stays pure and golden runs have none.
 
 **Vault: table `road_map`** (migration 8), one row: `sha256` of `bytes`; `release`; `made_at`; `area` (its 0.1 degree tiles); `bytes` (the built map, packed,
-about 6 MB by design 0077); `routes` (kept routes, or null). It is in the vault so that a restore replaces files, answers and map in one step. The vault export does not
+8.3 MB measured, not the 6 MB of design 0077); `routes` (kept routes, or null).
+It is in the vault so that a restore replaces files, answers and map in one step. The vault export does not
 hold it.
 
 **Kept routes.** Key: SHA-256 of start, end and points. Value: meters, points led past and ignored, and the way as a line simplified to 20 m; or "no way".
@@ -207,7 +208,8 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
 
 **PRs, in order.** None waits for an answer. Distances change only with number 6.
 
-1. The packed map, the line, the price for turning back, the check of the built workers.
+1. The packed map, the line, the price for turning back, the check of the built workers. **Done**; measured on the real area (33 tiles, 454,490 road
+   pieces): 8.3 MB packed, unpacked in 0.4 s on a server; 4.6% of 11,179 routes change by over 50 m with the price, their miles together by 0.01%.
 2. DIST-12 in the core with every row of section 3, texts, saved answers, `compare` with a map.
 3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
    as a batched run does, then as an import does, and throws the result away.

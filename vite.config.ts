@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { networkCalls } from './scripts/worker-network';
 import { cacheUrls, serviceWorkerSource } from './src/pwa/serviceWorker';
 
 // Content Security Policy for the built site. GitHub Pages cannot send HTTP headers,
@@ -66,10 +67,30 @@ const serviceWorker = (): Plugin => {
   };
 };
 
+// Design 0079, section 5: the build fails when the map or pipeline worker could reach the network. The test on src does not see what a
+// dependency brings in. The storage worker cannot be checked so: SQLite's own loader names `fetch`.
+const workersWithoutNetwork = (): Plugin => {
+  let outDir = '';
+  return {
+    name: 'workers-without-network',
+    apply: 'build',
+    configResolved: (config) => { outDir = resolve(config.root, config.build.outDir); },
+    closeBundle() {
+      const files = readdirSync(join(outDir, 'assets'));
+      for (const name of ['roadMap.worker', 'pipeline.worker']) {
+        const built = files.filter((f) => f.startsWith(`${name}-`) && f.endsWith('.js'));
+        if (built.length !== 1) throw new Error(`workers-without-network: expected one built ${name}, found ${built.length}`);
+        const calls = networkCalls(readFileSync(join(outDir, 'assets', built[0]!), 'utf8'));
+        if (calls.length > 0) throw new Error(`workers-without-network: ${built[0]} names ${calls.join(', ')}`);
+      }
+    },
+  };
+};
+
 export default defineConfig({
   // tripsheet.github.io is an organization Pages site, served from the domain root.
   base: '/',
-  plugins: [react(), cspMeta(), serviceWorker()],
+  plugins: [react(), cspMeta(), workersWithoutNetwork(), serviceWorker()],
   // D-13: the official SQLite WASM build loads its own .wasm and worker files, so Vite must not pre-bundle it.
   optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   // The storage worker is an ES module worker (it imports the app's modules).
