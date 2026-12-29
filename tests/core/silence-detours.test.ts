@@ -1,7 +1,9 @@
 // SEG-13 (d), EVT-02: detours on foot around the drives of a dashcam silence (issues #338, #342, #461). All places are invented.
 import { describe, expect, it } from 'vitest';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
-import { haversineMeters } from '../../src/core/geo';
+import { haversineMeters, type LatLng } from '../../src/core/geo';
+import { roadPlan } from '../../src/core/road';
+import { pathMeters } from '../../src/core/track';
 import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 
 const run = (sc: DayScenario): Item[] => {
@@ -53,6 +55,34 @@ describe('SEG-13 d: the gap into the camera\'s stop after a detour on foot (issu
   });
 });
 
+describe('SEG-13 d: where the car stood before the gap (issue #342)', () => {
+  const drive = (to: number, meters = to) => ({ drive: [32, 38] as [number, number], from: [0, 0] as [number, number], to: [to, 0] as [number, number], meters });
+  const walk = (from: number, to: number) => ({ walk: [38, 50] as [number, number], from: [from, 0] as [number, number], to: [to, 0] as [number, number] });
+
+  it('a gap over 800 m, a drive by SEG-03 alone, is measured the same way', () => {
+    const items = run({ car: [...silent(1500)!, ...later!], google: [drive(1200), walk(1200, 2350), { visit: [50, 58], at: [2350, 0] }] });
+    expect(km(items)).toEqual([1200, 'walk', 300, 3000]);
+    expect(items.flatMap((i) => i.reviews)).toHaveLength(1);
+  });
+
+  it("home 1.1 km from the camera's place is no car parked near home (D-89)", () => {
+    const items = run({ car: silent(1500), places: [{ kind: 'home', id: 'h', at: [2600, 0] }], google: [drive(900), walk(900, 2600), { visit: [50, 58], at: [2600, 0] }] });
+    expect(km(items)).toEqual([900, 'walk', 600]);
+  });
+
+  it('a drive absorbed where the car stood counts once (SEG-05)', () => {
+    const items = run({ car: [...silent(2500)!, ...later!], google: [{ drive: [32, 36], from: [0, 0], to: [1000, 0], meters: 1000 }, { visit: [36, 41], at: [1000, 0] },
+      { drive: [41, 43], from: [1000, 0], to: [1400, 0], meters: 400 }, { walk: [43, 55], from: [1400, 0], to: [3200, 0] }, { visit: [55, 58], at: [3200, 0] }] });
+    expect(trips(items).reduce((sum, t) => sum + (t.distance?.value ?? 0), 0)).toBeCloseTo(2500 + 3000, -1);
+    expect(items.flatMap((i) => i.reviews)).toHaveLength(1);
+  });
+
+  it('a taxi before the gap leaves it as it is: where the car stood is not known', () => {
+    const sc: DayScenario = { car: silent(1500), google: [drive(1200), { drive: [40, 50], from: [1200, 0], to: [2350, 0], meters: 1150 }, { visit: [50, 58], at: [2350, 0] }], drives: [{ start: 40, end: 50, answer: 'taxi' }] };
+    expect(km(run(sc))).toEqual([1200, 'taxi', 850]);
+  });
+});
+
 describe('SEG-13 d: lost movement after a Google drive already ended at the camera\'s place (issue #338)', () => {
   it('makes no extra drive', () => {
     const items = run({ car: silent(2800), google: [{ drive: [32, 38], from: [0, 0], to: [1000, 0], meters: 1050, points: false }, { visit: [50, 57], at: [3100, 0] }],
@@ -84,5 +114,28 @@ describe('EVT-02: an order event in a drive over a walk (issue #461)', () => {
     const items = run({ car: silent(1500), orders: [{ pickup: 10, delivery: 60 }],
       google: [{ drive: [40, 50], from: [0, 0], to: [600, 0], meters: 600 }, { walk: [55, 66], from: [600, 0], to: [2600, 0] }] });
     expect(total(items)).toBe(1500);
+  });
+
+  const issue: DayScenario = { car: silent(2000), google: [{ walk: [35, 45], from: [0, 0], to: [3000, 0] }, { walk: [45, 60], from: [3000, 0], to: [0, 0] }] };
+  const order = { orders: [{ pickup: 10, delivery: 45 }] };
+
+  it('the road map, the road check and the day map leave out the points of the walk too (DIST-12, DIST-09, DIST-07 h)', () => {
+    const through = (a: LatLng, b: LatLng, pts: readonly LatLng[]) => ({ meters: pathMeters([a, ...pts, b]), via: pts.length, ignored: 0, line: [] });
+    for (const sc of [issue, { ...issue, ...order }]) {
+      const input = expandDay(sc);
+      const { items } = buildTimeline({ ...input, map: { release: 'test.0', route: through } });
+      expect(total(items)).toBe(2000);
+      items.forEach((t, i) => {
+        if (t.kind !== 'trip') return;
+        const plan = roadPlan(t, items[i - 1], items[i + 1], { points: input.facts.points, track: input.facts.points }, input.periods);
+        expect(plan!.coordinates).toBe(2);
+      });
+    }
+  });
+
+  it("the car's own points still lead the drive beside a short walk", () => {
+    const points: [number, number, number][] = [[33, 0, 0], [40, 1500, 2000], [49, 3000, 4000], [56, 4500, 2000], [64, 6000, 0]];
+    const items = run({ car: silent(6000), points, orders: [{ pickup: 10, delivery: 49 }], google: [{ walk: [68, 69.5], from: [6000, 0], to: [6050, 0] }] });
+    expect(total(items)).toBe(10000);
   });
 });

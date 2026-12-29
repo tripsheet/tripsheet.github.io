@@ -18,7 +18,15 @@ const CUT_MS = 3 * MINUTE_MS;
 /** SEG-13 a: farther than this from the dashcam fix at a side of a silence is another place. */
 const MOVED_METERS = 150;
 /** SEG-09: Google's mode for a drive. */
-export const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
+const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
+
+/**
+ * EVT-02, DIST-12 (issue #461): the times inside a drive with an unknown route and no Google drive of its own when Google shows a movement
+ * of another mode, so the points recorded then are the driver's, not the car's. Not a movement without a type: the car may have made it.
+ */
+export const footTimes = (facts: TimelineFacts, t: Pick<WTrip, 'mode' | 'route' | 'activities' | 'start' | 'end'>): TimeRange[] =>
+  t.mode !== 'drive' || t.route !== 'DIST-06' || t.activities.length > 0 ? []
+    : facts.activities.filter((a) => a.mode !== null && a.mode !== DRIVE_MODE && a.start < t.end && a.end > t.start).map((a) => ({ start: a.start, end: a.end }));
 /** SEG-06 */
 const LOST_MIN_MS = 10 * MINUTE_MS;
 const LOST_MIN_METERS = 1609.344;
@@ -597,8 +605,7 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
   if (seen?.kind !== 'stop') return;
   const near = (p: LatLng): boolean => haversineMeters(p, seen.position.value) <= SAME_PLACE_METERS;
   // The trips on the way, from the camera's side; the stop next to Google's nearest drive, and the one next to any nearest drive.
-  // `parked`: the leg starts where the last drive left the car, not at its stop.
-  const legs: { t: WTrip; a: WStop; b: WStop; line: number; parked?: LatLng }[] = [];
+  const legs: { t: WTrip; a: WStop; b: WStop; line: number }[] = [];
   let car = seen, any: WStop | null = null, gaps = 0, made = false;
   for (let i = cam + dir; i >= 0 && i < out.length; i += dir) {
     const it = out[i]!;
@@ -633,18 +640,13 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
     };
     const one = over?.long ? undefined : legs.find((l) => l.line > SAME_PLACE_METERS && ((gaps === 0 && covers(l)) || (dir === -1 && l === legs[0] && !isWalk(l.t))));
     drives = one ? [one] : [];
-    // Issue #342: that gap's stop may be where the driver walked. The car went from where the last drive left it.
-    const left = carAt(any ?? car);
-    if (one && !isWalk(one.t) && !covers(one) && one.a.carryMeters === 0 && haversineMeters(left, carAt(one.a)) > SAME_PLACE_METERS) {
-      drives = [{ ...one, line: haversineMeters(left, carAt(one.b)), parked: left }];
-    }
     const walks = legs.filter((l) => isWalk(l.t) && l.t.activities.every((i) => ctx.facts.activities[i]!.mode !== DRIVE_MODE));
     if (!one && walks.length > 0 && (over?.long ? over.short : gaps < missing - SAME_PLACE_METERS)) {
       ask(walks.reduce((x, y) => (y.line > x.line ? y : x)).t, missing);
     }
   }
   for (const leg of drives) {
-    const { t, a, b, line, parked } = leg;
+    const { t, a, b, line } = leg;
     const walk = isWalk(t);
     // A drive the user answered "taxi" or "other" about keeps the answer (SEG-12).
     if (walk ? t.activities.some((i) => ctx.facts.activities[i]!.mode === DRIVE_MODE) : t.evidence.every((e) => e.rule !== 'SEG-03')) continue;
@@ -663,21 +665,45 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
     if (atRight) t.end = b.start = Math.max(t.end, eventsIn(ctx.events, t.end - EVENT_EDGE_MS, right.time)[0]?.time ?? right.time);
     if (atLeft || atRight) t.parts = [{ source: 'timeline', start: t.start, end: t.end }];
     t.mode = 'drive'; t.activities = []; t.meters = null; t.noMode = false; t.confidence = REVIEW_CONFIDENCE;
-    if (parked) {
-      a.car = parked;
-      a.evidence.push(ev('SEG-13', `the car stood ${distanceText(haversineMeters(parked, a.position.value))} away, where the last drive left it: the way from there to this stop shows no drive`));
-    }
     // SEG-03: raw points that show the move measure it; without them the route is unknown. A walk's points are not the car's.
-    const shown = !walk && !parked && pointsMove(ctx, a, b) !== null;
+    const shown = !walk && pointsMove(ctx, a, b) !== null;
     t.route = shown ? null : 'DIST-06';
     t.from = carAt(a); t.to = carAt(b);
     t.evidence = walk ? [] : t.evidence.filter((e) => e.rule !== 'SEG-03');
     t.evidence.push(ev('SEG-03', walk ? `Google shows only a movement without the car between two stops ${distanceText(line)} apart`
-      : shown ? 'a gap between two stops, the move shown by raw points' : parked ? `a gap after a way without the car; the car's own way is ${distanceText(line)}` : `a gap between two stops ${distanceText(line)} apart`));
+      : shown ? 'a gap between two stops, the move shown by raw points' : `a gap between two stops ${distanceText(line)} apart`));
     const fromCam = (a.src === 'dash') === (b.src === 'dash') ? dir === 1 : a.src === 'dash';
     t.evidence.push(ev('SEG-13', `the car moved while the dashcam was silent, and this is on the way ${fromCam ? 'from where the dashcam last saw it' : 'to where the dashcam next saw it'}`));
     if (walk) ask(t, line);
   }
+}
+
+/**
+ * SEG-13 d (issue #342): the gap drive into the camera's stop `out[cam]` after a silence starts at a stop the driver may have reached
+ * on foot. When the walks to it and the gap are a detour, over 150 m longer than the straight way, the car stood where the last drive
+ * left it, so the gap drive runs from there. The stop keeps its position.
+ */
+export function parkBeforeGap(out: readonly WItem[], cam: number): void {
+  const seen = out[cam], gap = out[cam - 1], a = out[cam - 2];
+  if (seen?.kind !== 'stop' || gap?.kind !== 'trip' || a?.kind !== 'stop' || a.src === 'dash' || a.carryMeters > 0) return;
+  if (gap.mode !== 'drive' || gap.src === 'dash' || gap.activities.length > 0 || gap.lost || isMoveDrive(gap)) return;
+  const to = carAt(seen);
+  let at: WStop = a, way = haversineMeters(carAt(a), to);
+  for (let i = cam - 3; i > 0 && at.src !== 'dash'; i -= 2) {
+    const t = out[i] as WTrip, s = out[i - 1] as WStop;
+    if (t.mode === 'taxi' || t.awaiting !== null || t.denied) return;
+    if (t.mode === 'drive') break;
+    if (t.activities.length === 0 || t.noMode || t.untyped) return; // maybe the car: such a way is asked or answered on its own
+    way += haversineMeters(s.position.value, at.position.value);
+    at = s;
+  }
+  const left = at.leave ?? carAt(at);
+  if (haversineMeters(left, carAt(a)) <= SAME_PLACE_METERS || way <= haversineMeters(left, to) + SAME_PLACE_METERS) return;
+  a.car = left;
+  a.evidence.push(ev('SEG-13', `the car stood ${distanceText(haversineMeters(left, a.position.value))} away, where the last drive left it: Google shows no drive from there to this stop`));
+  gap.route = 'DIST-06';
+  gap.from = left;
+  gap.evidence.push(ev('SEG-13', `measured from where the last drive left the car, ${distanceText(haversineMeters(left, to))}: the driver came to the stop before it without the car`));
 }
 
 /**
@@ -727,7 +753,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
       if (b !== q) known += b.carryMeters; // SEG-05: a drive absorbed on the way counts already, in the next drive
       const free = t.awaiting === null && t.activities.length > 0 && t.activities.every((x) => ctx.facts.activities[x]!.mode !== DRIVE_MODE)
         && !t.closed?.length && !t.reviews.some((r) => r.rule === 'SEG-03');
-      if (!free) { known += haversineMeters(carAt(a), carAt(b)); continue; } // as "Yes" would measure it
+      if (!free) { known += haversineMeters(carAt(a), carAt(b)); continue; }
       const off = haversineMeters(from, a.position.value) + haversineMeters(b.position.value, to);
       if (!on || off < on.off) on = { t, a, b, off };
     }
