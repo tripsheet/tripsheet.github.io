@@ -243,11 +243,11 @@ Joining is done only in the log, on rows.
 - Passed-through stop, but the next trip is still in review: no join yet; the row is named by the
   next point. It joins when that item closes.
 - A join across New Year: each year's log holds its own trips; no join, named by the next point.
-- The window changes after an import (a new order event, better distances): short and long are
-  recomputed; the evidence shows the numbers used. The answer itself never changes (D-47). A long
-  "Personal stop" that no longer breaks the session is asked again.
-- A road distance accepted (or undone) after a "Personal stop" answer can make the window short or
-  long: the next run decides again, as for any better distance.
+- The window changes after an import (a new order event, better distances), or a road distance is
+  accepted or undone after a "Personal stop" answer: short and long are recomputed, and when the
+  answer would now do something else than when it was given, the stop asks again (CAN-07 h, D-118,
+  design 0082). The answer itself never changes (D-47). A long "Personal stop" that no longer breaks
+  the session is asked again.
 - The stop moves more than 2 min or 200 m: the answer no longer matches, the item comes back, the
   old answer stays listed with Undo (REV-08).
 - Old CAN-01 or CAN-02 "Leave as computed" answers on such stops now resolve nothing. They stay

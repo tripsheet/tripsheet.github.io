@@ -167,12 +167,12 @@ export interface Stop {
   offerPoint: boolean;
   /** CAN-07 (e): set by classify from the user's "Personal stop" answer: `short` is passed through (the IRS log joins its trips), `long` splits the dash session; null elsewhere. */
   personal: 'short' | 'long' | null;
-  /** CAN-07 (d), REV-09: on an unexplained stop, how many drives a "Personal stop" answer makes personal and their meters (null: a distance is unknown); `business`: every drive around it is business now. */
-  ifPersonal?: { drives: number; meters: number | null; business: boolean };
+  /** CAN-07 (d), REV-09: on an unexplained stop, how many drives a "Personal stop" answer makes personal and their meters (null: a distance is unknown); `business`: every drive around it is business now; `splits`: whether it splits the dash, which the answer stores (CAN-07 h). */
+  ifPersonal?: { splits: boolean; drives: number; meters: number | null; business: boolean };
   /** CAN-07 (g): the rule that asks about this stop outside CAN-07 (a), its item open or closed; absent elsewhere. */
   asks?: AskRule;
-  /** CAN-07 (g), REV-09: what another answer takes back here: the split of the dash, or a gas station or cancelled order answer the drive in follows; absent when nothing. */
-  undoes?: 'split' | 'drive';
+  /** CAN-07 (g), REV-09: what another answer takes back here: the split of the dash, or a gas station or cancelled order answer the drive in follows; `wait`: nothing, but the drives wait for this answer (h). Absent when nothing. */
+  undoes?: 'split' | 'drive' | 'wait';
   /** CAN-07 (d), issue #458: the whole drive "Cancelled order" is about, where a "Personal stop" let an offer point (EVT-08) cut the drive into this stop, which has that answer; absent elsewhere. */
   cancels?: TimeRange;
   /** VEN-06, LOC-06 (design 0063): the place the user picked with "Cancelled order" on the trip into this stop; absent when none. */

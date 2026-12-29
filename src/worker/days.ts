@@ -6,7 +6,7 @@ import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { itemOf, type DroveAnswer } from '../core/drove';
 import { keptKeyMatches } from '../core/segment-google';
 import { CATEGORIES, type Category } from '../core/golden';
-import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
+import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, ENDS_WAIT, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
 import { carAt, distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { wayPoints } from '../core/roadMap';
@@ -399,13 +399,13 @@ export function stopOffers(stop: Stop, into: Item | undefined): Offer[] {
   const position = stop.position.value;
   const drive = into?.kind === 'trip' && into.mode === 'drive' ? into : null, outside = stop.asks !== undefined;
   // REV-09 (c): an applied answer that changed drives is undone by another one.
-  const same = stop.undoes === 'split' ? UNDOES_SPLIT : stop.undoes === 'drive' ? DECIDES_AGAIN : NO_CHANGE;
+  const same = stop.undoes === 'split' ? UNDOES_SPLIT : stop.undoes === 'drive' ? DECIDES_AGAIN : stop.undoes === 'wait' ? ENDS_WAIT : NO_CHANGE;
   return [
     drive !== null ? { label: CANCELLED_ORDER, kind: 'categories', value: { ...(stop.cancels ?? { start: drive.start, end: drive.end }), category: 'cancelled_order' } }
       : { label: `${CANCELLED_NAME}${same}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, cancelled: true } },
     { label: !outside ? REFUELING : drive !== null ? REFUELING_MAYBE : `Refueling${same}`, kind: 'gas', value: { ...key, position, placeId: null } },
     { label: outside ? `${WAITING_NAME}${same}` : WAITING, kind: 'kept', value: { rule: 'CAN-07', ...key, position, waiting: true } },
-    { label: `${PERSONAL_NAME}${stop.undoes === 'drive' && stop.ifPersonal?.drives === 0 ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position } },
+    { label: `${PERSONAL_NAME}${(stop.undoes === 'drive' || stop.undoes === 'wait') && stop.ifPersonal?.drives === 0 && !stop.ifPersonal.business ? same : personalEffect(stop)}`, kind: 'kept', value: { rule: 'CAN-07', ...key, position, ...(stop.ifPersonal === undefined ? {} : { split: stop.ifPersonal.splits }) } }, // CAN-07 (h): what the button said it does
   ];
 }
 

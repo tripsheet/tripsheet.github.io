@@ -550,11 +550,13 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
     expect(rows[12]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (business)', 'Waiting for the next order (business)', 'Personal stop']);
     // REV-09: "Personal stop" says what the run worked out it would do.
     const says = (ifPersonal: NonNullable<Stop['ifPersonal']>) => stopOffers({ ...(items[2] as Stop), ifPersonal }, items[1] as Trip)[3]!.label;
-    expect(says({ drives: 2, meters: 8046.72, business: true })).toBe('Personal stop (2 drives, 5.00 mi, become personal)');
-    expect(says({ drives: 1, meters: null, business: true })).toBe('Personal stop (1 drive, becomes personal)');
-    expect(says({ drives: 0, meters: 0, business: true })).toBe('Personal stop (the drives stay business)');
-    expect(says({ drives: 0, meters: 0, business: false })).toBe('Personal stop (no drive changes)');
+    expect(says({ splits: true, drives: 2, meters: 8046.72, business: true })).toBe('Personal stop (2 drives, 5.00 mi, become personal)');
+    expect(says({ splits: true, drives: 1, meters: null, business: true })).toBe('Personal stop (1 drive, becomes personal)');
+    expect(says({ splits: false, drives: 0, meters: 0, business: true })).toBe('Personal stop (the drives stay business)');
+    expect(says({ splits: false, drives: 0, meters: 0, business: false })).toBe('Personal stop (no drive changes)');
     expect(rows[12]!.offers.map((o) => o.kind)).toEqual(['categories', 'gas', 'kept', 'kept']);
+    const personal = stopOffers({ ...(items[2] as Stop), ifPersonal: { splits: true, drives: 2, meters: 1, business: true } }, items[1] as Trip)[3]!.value;
+    expect(personal).toEqual({ rule: 'CAN-07', start: at(5, 10), end: at(5, 11), position: pos, split: true }); // CAN-07 (h): the answer holds what its button said
     expect(rows[12]!.offers[2]!.value).toMatchObject({ rule: 'CAN-07', waiting: true });
     expect(rows[12]!.answers).toEqual([{ ...kept({ waiting: true }), day: '2026-01-05' }]);
     expect(stopOffers(items[2] as Stop, items[1] as Trip)[0]!.value).toEqual({ start: at(5, 9), end: at(5, 10), category: 'cancelled_order' });

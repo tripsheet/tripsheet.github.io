@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
 import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
+import { distanceText } from '../../src/core/geo';
 import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
 import { roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { readSmsFile } from '../../src/core/sms';
@@ -445,14 +446,14 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     + '2026-03-02 07:55:00,2026-03-02 08:02:00,2026-03-02 08:12:00,Test Burger,1,900,Order Delivered\n'
     + '2026-03-02 08:15:00,2026-03-02 08:45:00,2026-03-02 09:00:00,Sample Tacos,1,900,Order Delivered\n';
   type Answers = PipelineInput['answers'];
-  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = [], pathIn = false, second = false) => {
+  const go = (meters: { in: number; out: number }, answers: Partial<Answers>, offerAt?: number, labels: PipelineInput['given']['labels'] = [], pathIn = false, second = false, pickup = 45) => {
     const t = parseTimeline('in1', JSON.stringify({ semanticSegments: [
       visit(0, 4, [0, 0]), drive(4, 10, [0, 0], A, 2100), visit(10, 14, A), drive(14, 18, A, S, meters.in),
       ...(pathIn ? [{ startTime: time(14), endTime: time(18), timelinePath: Array.from({ length: 5 }, (_, k) => ({ point: ll([A[0] + (S[0] - A[0]) * k / 4, A[1] + (S[1] - A[1]) * k / 4]), time: time(14 + k) })) }] : []), visit(18, 28, S), ...(second ? [drive(28, 30, S, M, meters.out / 2), visit(30, 34, M), drive(34, 36, M, B, meters.out / 2)] : [drive(28, 36, S, B, meters.out),
       { startTime: time(28), endTime: time(36), timelinePath: Array.from({ length: 9 }, (_, k) => ({ point: ll([S[0] + (B[0] - S[0]) * k / 8, S[1] + (B[1] - S[1]) * k / 8]), time: time(28 + k) })) }]),
       visit(36, 50, B), drive(50, 56, B, [7000, 0], 2100), visit(56, 66, [7000, 0]),
     ] }));
-    const d = parseDoorDash('in2', csv);
+    const d = parseDoorDash('in2', csv.replace('08:45:00', `08:${pickup}:00`));
     const sms = readSmsFile(JSON.stringify({ listSms: offerAt === undefined ? [] : [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: ms(offerAt), type: 1 }] }), 'in3');
     if (!t.ok || !d.ok || (offerAt !== undefined && !sms.ok)) throw new Error('fixture does not parse');
     return runPipeline({ ...base, given: { ...base.given, labels }, timeline: [t.file], doordash: [d.file], sms: sms.ok && offerAt !== undefined ? [sms.file] : [], answers: { ...NO_ANSWERS, ...answers } });
@@ -503,6 +504,80 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
       expect(turned(r)).toHaveLength(drives);
       expect(stopOf(r)).toMatchObject({ asks: 'CAN-02', personal: drives === 0 ? null : 'long', reviews: [] });
     }
+  });
+
+  // Issue #520: [the drive in by Timeline, by road, does "Personal stop" split with the road distance?]
+  const flips = [[9000, 2200, false], [2100, 9000, true]] as const;
+  const places = [['CAN-07 (a)', []], ['CAN-07 (g), a labeled place', [{ id: 'gym', kind: 'other' as const, name: 'Gym', center: pos(S), radius: 100 }]]] as const;
+  const button = (r: Run) => stopOffers(stopOf(r), r.items[r.items.indexOf(stopOf(r)) - 1])[3]!.value as unknown as Answers['kept'][number];
+  const held = (r: Run) => r.items.filter((i): i is Trip => i.kind === 'trip' && i.reviews.some((x) => x.rule === 'CAN-07'));
+
+  it.each(places.flatMap(([where, labels]) => flips.flatMap(([line, byRoad, splits]) => (['accepted', 'undone'] as const).map((what) => ({ where, labels, line, byRoad, splits, what })))))(
+    'CAN-07 (h), issue #520: $where, a road distance $what ($line m by Timeline, $byRoad m by road): the stop asks again, and the new answer holds', ({ labels, line, byRoad, splits, what }) => {
+      const meters = { in: line, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), byRoad, line)];
+      const [before, after] = what === 'accepted' ? [[], roads] : [roads, []], now = what === 'accepted' ? splits : !splits;
+      const run = (r: typeof roads, kept: Answers['kept'] = []) => go(meters, { roads: r, kept }, undefined, [...labels]);
+      const given = button(run(before));
+      expect(given.split).toBe(!now);
+      const settled = run(before, [given]);
+      expect(asked(settled)).toBe(false); // the distance it was given on: nothing to ask
+      expect(turned(settled)).toHaveLength(now ? 0 : 2);
+      const r = run(after, [given]);
+      expect(checkTimeline(r.items)).toEqual([]);
+      expect(r.sessions).toHaveLength(1);
+      expect(turned(r)).toEqual([]);
+      expect(held(r)).toHaveLength(2); // neither business nor personal until it is answered
+      expect(held(r).every((t) => t.category!.confidence === 0.5)).toBe(true);
+      expect(stopOf(r).reviews.map((x) => x.rule)).toEqual(['CAN-07']);
+      expect(stopOf(r).reviews[0]!.question).toContain(`the same answer would now ${now ? 'make' : 'count'} 2 drives (${distanceText(sum(held(r)))}) ${now ? 'personal' : 'as business'}. Until`);
+      const [cancel, , wait, personal] = stopOffers(stopOf(r), r.items[r.items.indexOf(stopOf(r)) - 1]).map((o) => o.label);
+      expect(personal).toBe(`Personal stop (${now ? `2 drives, ${distanceText(sum(held(r)))}, become personal` : 'the drives stay business'})`);
+      expect([cancel, wait]).toEqual(['Cancelled order (business)', labels.length === 0 ? 'Waiting for the next order (business)' : 'Waiting for the next order (the drives count again as the app works them out)']);
+      const again = run(after, [button(r)]);
+      expect(asked(again)).toBe(false);
+      expect(turned(again)).toHaveLength(now ? 2 : 0);
+      expect(asked(run(before, [given]))).toBe(false); // the distance is back: so is what the answer did
+    });
+
+  it('CAN-07 (h): an answer saved before it stored what it did follows the window, as before; a drive with its own answer is not counted', () => {
+    const meters = { in: 9000, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), 2200, 9000)];
+    const given = button(go(meters, {})), { split: _, ...old } = given;
+    expect(stopOf(go(meters, { kept: [old] })).personal).toBe('long');
+    expect(asked(go(meters, { kept: [old], roads }))).toBe(false);
+    expect(stopOf(go(meters, { kept: [old], roads })).personal).toBe('short');
+    const r = go(meters, { kept: [given], roads, categories: [{ start: ms(28), end: ms(36), category: 'personal' }] });
+    expect(stopOf(r).reviews[0]!.question).toContain('would now count 1 drive (');
+    expect(held(r).map((t) => t.start)).toEqual([ms(14)]); // and it does not wait
+    expect(stopOffers(stopOf(r), r.items[r.items.indexOf(stopOf(r)) - 1])[3]!.label).toBe('Personal stop (the drives count again as the app works them out)'); // not "no drive changes"
+    expect(asked(go(meters, { kept: [{ ...old, waiting: true }], roads }))).toBe(false); // the other answers never ask again
+  });
+
+  it.each(places)('CAN-07 (h), %s: where every drive has an answer of its own, taking the split back asks nothing and holds nothing', (_, labels) => {
+    const meters = { in: 9000, out: 2165 }, roads = [road(ms(14), ms(18), pos(A), pos(S), 2200, 9000)];
+    const categories = [{ start: ms(14), end: ms(18), category: 'delivery' as const }, { start: ms(28), end: ms(36), category: 'to_pickup' as const }];
+    const kept = [button(go(meters, { categories }, undefined, [...labels]))];
+    expect(kept[0]!.split).toBe(true);
+    const r = go(meters, { categories, kept, roads }, undefined, [...labels]);
+    expect(asked(r)).toBe(false);
+    expect(r.items.filter((i): i is Trip => i.kind === 'trip' && i.start >= ms(14) && i.end <= ms(36)).map((t) => [t.category!.value, t.reviews.length])).toEqual([['delivery', 0], ['to_pickup', 0]]);
+  });
+
+  it('CAN-07 (g), (h): a label with orders within 15 min on both sides, where CAN-02 does not ask, takes no "Personal stop" back in silence', () => {
+    const meters = { in: 1174, out: 8000 }, labels = [...places[1][1]];
+    const day = (kept: Answers['kept'], named: boolean, out = 8000, pickup = 40) => go({ ...meters, out }, { kept }, undefined, named ? labels : [], false, false, pickup);
+    const given = button(day([], false));
+    expect(turned(day([given], false))).toHaveLength(2);
+    expect(stopOf(day([], true)).asks).toBeUndefined(); // without an answer nothing asks there
+    const r = day([given], true);
+    expect(turned(r)).toHaveLength(2);
+    expect(stopOf(r)).toMatchObject({ asks: 'CAN-02', personal: 'long', reviews: [] });
+    const short = day([given], true, 2165);
+    expect(asked(short)).toBe(true);
+    expect(held(short)).toHaveLength(2);
+    // An order moved next to the stop by an import.
+    const far = button(day([], true, 8000, 45));
+    expect(far.split).toBe(true);
+    expect(turned(day([far], true))).toHaveLength(2);
   });
 
   it('issue #458: "Cancelled order" after "Personal stop" is about the whole drive in, which an offer point cut only for the split', () => {
