@@ -6,6 +6,7 @@ import { mergeCard, type CardFile } from './card';
 import { classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
 import { mergeDoorDash, orderEventTimes, type DoorDashFile } from './doordash';
+import type { MapInput } from './distance';
 import type { LatLng } from './geo';
 import { fuelPayments, type FuelPayment } from './fuel';
 import { mergeGpay, type GpayFile } from './gpay';
@@ -57,6 +58,8 @@ export interface PipelineInput {
   /** `vehicles`: VEH-01 to VEH-04; absent or empty means the assumed car alone (VEH-01; golden runs). */
   given: { timeZone: string; labels: readonly PlaceLabel[]; flexMarks: readonly TimeRange[]; vehicles?: VehicleInput; /** STO-13: what stands for removed history; null or absent when none was removed. */ preserved?: PreservedFacts | null };
   answers: PipelineAnswers;
+  /** DIST-12: the road map; absent (golden runs) every distance is as without it. */
+  map?: MapInput;
 }
 export interface PipelineResult {
   /** Classified; SEG-01 holds. */
@@ -137,6 +140,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     answers: { drives: answers.drives, halts: answers.halts, noStops, drove, taps: answers.gas.flatMap((g) => (g.tap ? [{ time: g.start, position: g.position }] : [])), roads: answers.roads }, venues: answers.venues, offerTimes: offers.map((o) => o.text.time),
     seg12Asks: vehicleGate(given.vehicles, given.timeZone), // SEG-12 (a): ask only on dates a vehicle was in use
     preserved: preserved === null ? null : { at: preserved.at, pickups: preserved.pickups },
+    ...(input.map ? { map: input.map } : {}),
   });
   // 8. Flex blocks and the full sessions (SES-02 to SES-04).
   const blocks = flexBlocks(timelineItems, given.flexMarks);

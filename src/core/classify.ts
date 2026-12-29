@@ -9,7 +9,7 @@ import type { Category } from './golden';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
 import { keptKeyMatches } from './segment-google';
-import { contradiction, type AskRule, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain } from './segment';
+import { contradiction, plainMeters, type AskRule, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain } from './segment';
 import { rangeIn } from './time';
 import type { TimeRange } from './timeline';
 import { pointsIn, type TimedPoint } from './track';
@@ -203,8 +203,8 @@ export interface StopWindow {
   from: number; to: number; fromKind: OrderEvent['kind']; toKind: OrderEvent['kind'];
   /** Item indices of the drive trips between A and B. */
   trips: number[];
-  /** Sum of their distances; null when one has none. */
-  path: number | null; line: number; ratio: number | null;
+  /** Sum of their distances without the road map (DIST-12); null when one has none. `mapped`: the map measures one of them. */
+  mapped: boolean; path: number | null; line: number; ratio: number | null;
   /** CAN-04's values. */
   detour: boolean;
   /** Not short: the span is 1 h or more, or a detour. */
@@ -231,19 +231,20 @@ function windowAt(c: WinCtx, i: number): StopWindow | null {
   const sa = eventSpanAt(c, a), sb = eventSpanAt(c, b);
   if (sa === null || sb === null) return null;
   const trips: number[] = [];
-  let path: number | null = 0;
+  let path: number | null = 0, mapped = false;
   for (let k = a + 1; k < b; k++) {
     const t = items[k]!;
     if (t.kind !== 'trip' || t.mode !== 'drive') continue;
     trips.push(k);
-    path = path === null || t.distance === null ? null : path + t.distance.value;
+    path = path === null || t.distance === null ? null : path + plainMeters(t.distance);
+    mapped ||= t.distance?.map !== undefined;
   }
   const line = haversineMeters((items[a] as Stop).position.value, (items[b] as Stop).position.value);
   const detour = path !== null && isDetour(line, path);
   const kindAt = (t: number): OrderEvent['kind'] => c.evs[lowerBound(c.times, t)]?.kind ?? 'delivery';
   const arrival = items[i]!.start;
   return {
-    stop: i, a, b, from: sa.last, to: sb.first, fromKind: kindAt(sa.last), toKind: kindAt(sb.first), trips, path, line,
+    stop: i, a, b, from: sa.last, to: sb.first, fromKind: kindAt(sa.last), toKind: kindAt(sb.first), trips, path, mapped, line,
     ratio: path !== null && line > 0 ? path / line : null, detour,
     // CAN-07 (b): an unknown path cannot rule a detour out, so the window counts as long and the stop is asked (CLAUDE.md rule 5).
     long: sb.first - sa.last >= SHORT_SPAN_MS || detour || path === null,
@@ -666,11 +667,11 @@ export function classify(input: ClassifyInput): Item[] {
     const d = tripOf(h - 1).distance, e = tripOf(h + 1).distance;
     if (!d || !e) return;
     const line = haversineMeters(stopOf(h - 2).position.value, stopOf(h + 2).position.value);
-    const sum = d.value + e.value;
+    const sum = plainMeters(d) + plainMeters(e), byMap = d.map || e.map ? ' without the road map' : ''; // DIST-12: as CAN-04, tested without the map
     if (sum > DETOUR_RATIO * line && sum - line > DETOUR_EXTRA_M) {
       for (const k of [h - 1, h + 1]) {
         detour.add(k);
-        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `You had an order with you and went home on the way: ${distanceText(sum)} instead of ${distanceText(line)} in a straight line. Does this drive count as delivery?`, [yes('delivery'), no('personal')]));
+        cat.get(k)!.reviews.push(tripReview(items[k]!, 'CLS-03', `You had an order with you and went home on the way: ${distanceText(sum)}${byMap} instead of ${distanceText(line)} in a straight line. Does this drive count as delivery?`, [yes('delivery'), no('personal')]));
       }
     }
   });
@@ -727,8 +728,9 @@ export function classify(input: ClassifyInput): Item[] {
     if (gasAt[i] === null && !(answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order') && answerOf(kept, it) === undefined) unanswered.add(i);
   }
   const span = (w: StopWindow): string => `${Math.round((w.to - w.from) / MINUTE_MS)} min from the ${w.fromKind} at ${new Date(w.from).toISOString()} to the ${w.toKind} at ${new Date(w.to).toISOString()}`;
+  const pathText = (w: StopWindow): string => (w.path === null ? '' : `${distanceText(w.path)}${w.mapped ? ' without the road map' : ''}`);
   const figures = (w: StopWindow): string => w.path === null || w.ratio === null ? 'distance of the window trips unknown, so it counts as long'
-    : `${distanceText(w.path)} for a straight line of ${distanceText(w.line)} (ratio ${w.ratio.toFixed(2)}, ${w.detour ? 'a detour' : 'no detour'} by CAN-04's values)`;
+    : `${pathText(w)} for a straight line of ${distanceText(w.line)} (ratio ${w.ratio.toFixed(2)}, ${w.detour ? 'a detour' : 'no detour'} by CAN-04's values)`;
   const reason = (w: StopWindow): string => (w.detour ? 'a detour' : w.path === null ? 'distance unknown' : `${Math.round((w.to - w.from) / MINUTE_MS)} min is 1 h or more`);
   for (const [i, kind] of personal) {
     const w = (unexplained.get(i) ?? splitWindow.get(i))!;
@@ -796,10 +798,11 @@ export function classify(input: ClassifyInput): Item[] {
     const confidentPersonal = r.value === 'personal' && r.rule === 'CLS-08'; // REV-04
     // CAN-04
     const S = stopOf(k - 1).position.value, E = stopOf(k + 1).position.value;
-    const line = haversineMeters(S, E), dist = t.distance?.value;
+    const line = haversineMeters(S, E), dist = t.distance === null ? undefined : plainMeters(t.distance); // DIST-12: tested without the road map
     if (dist !== undefined && line >= DETOUR_MIN_LINE_M && dist > DETOUR_RATIO * line && dist > line + DETOUR_EXTRA_M) {
       const ratio = dist / line;
-      const fact = `distance ${distanceText(dist)} is ${ratio.toFixed(1)} times the straight line of ${distanceText(line)}`;
+      const byMap = t.distance!.map === undefined ? null : distanceText(t.distance!.value);
+      const fact = `distance ${distanceText(dist)}${byMap === null ? '' : ` without the road map (${byMap} by it)`} is ${ratio.toFixed(1)} times the straight line of ${distanceText(line)}`;
       if (r.value === 'to_pickup' || r.value === 'delivery' || r.value === 'flex' || r.value === 'commute_accepted' || confidentPersonal || r.rule === 'CAN-07') { // Q2 (answered 2026-12-09, option b): flex only records the ratio; D-73: commute_accepted too
         r.evidence.push(ev('CAN-04', `${fact}; ratio recorded only`));
       } else {
@@ -825,7 +828,7 @@ export function classify(input: ClassifyInput): Item[] {
               [yes('cancelled_order'), ...(r.value === 'cancelled_order' ? likelyOf(k, no('personal')) : [{ label: `No, keep ${categoryWords(r.value)}`, category: r.value }])]));
         } else if (ratio > LARGE_DETOUR_RATIO) {
           r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point`));
-          r.reviews.push(tripReview(t, 'CAN-04', ...treated(k, r.value, `was ${distanceText(dist)}, and the straight line is ${distanceText(line)}.`)));
+          r.reviews.push(tripReview(t, 'CAN-04', ...treated(k, r.value, byMap === null ? `was ${distanceText(dist)}, and the straight line is ${distanceText(line)}.` : `is ${byMap} by the road map and ${distanceText(dist)} without it, and the straight line is ${distanceText(line)}.`)));
         } else r.evidence.push(ev('CAN-04', `${fact}; no venue near the farthest point, ratio recorded only`));
       }
     }
@@ -868,8 +871,8 @@ export function classify(input: ClassifyInput): Item[] {
         ? 'ignored in the IRS log, trips stay business' : 'the dash session is split here, trips personal'}`), ...venueLine]);
       continue;
     }
-    const wouldDo = w.long && !w.inHand ? `a Personal stop answer would end the dash here and make the ${trips}${w.path === null ? '' : `, ${distanceText(w.path)}`} personal (${reason(w)})`
-      : `a Personal stop answer would ignore this stop in the IRS log: the ${trips}${w.path === null ? '' : `, ${distanceText(w.path)}`} stay business and are logged as one trip to the next point`;
+    const wouldDo = w.long && !w.inHand ? `a Personal stop answer would end the dash here and make the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} personal (${reason(w)})`
+      : `a Personal stop answer would ignore this stop in the IRS log: the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} stay business and are logged as one trip to the next point`;
     canEvidence.set(i, [ev('CAN-07', `no order event on this ${Math.round((it.end - it.start) / MINUTE_MS)} min stop during a dash; ${span(w)}; ${figures(w)}`), ev('CAN-07', wouldDo),
       ...venueLine]);
     if (!unanswered.has(i)) continue; // explained by a gas station or cancelled order answer

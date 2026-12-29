@@ -3,7 +3,7 @@
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { KeptAnswer } from './pipeline';
-import type { Distance, Evidence, Item, Review, Stop, Trip } from './segment';
+import { plainMeters, type Distance, type Evidence, type Item, type Review, type Stop, type Trip } from './segment';
 import { keptKeyMatches } from './segment-google';
 import type { TimeRange } from './timeline';
 import { pathMeters, pointsIn, trackMeters, type TimedPoint } from './track';
@@ -25,9 +25,9 @@ const MATCH_M = 200;
 export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13'] as const;
 /** DIST-09 (design 0072): the item asks about the trip's distance, so a road check's two answers settle it: one of those rules, or an old answer that no longer fits. */
 export const asksDistance = (r: Pick<Review, 'rule' | 'road'>): boolean => (ROAD_RESOLVES as readonly string[]).includes(r.rule) || r.road !== undefined;
-/** DIST-04 (D-110, design 0073): the drive's distance question when too few route points are its only reason and nothing else doubts the distance; else null. */
+/** DIST-04 (D-110, design 0073): the drive's distance question when too few route points are its only reason and nothing else doubts the distance; else null. Never on a distance from the road map (DIST-12). */
 export function lowDistance(it: Item): Review | null {
-  if (it.kind !== 'trip' || it.distance === null) return null;
+  if (it.kind !== 'trip' || it.distance === null || it.distance.source === 'map') return null;
   const asked = it.reviews.filter(asksDistance);
   return asked.length === 1 && asked[0]!.rule === 'DIST-04' && asked[0]!.low === true ? asked[0]! : null;
 }
@@ -59,7 +59,7 @@ export interface RoadPlan {
   track: number;
   /** The straight line between the stops (the floor) and SEG-05's carried meters (added on top). */
   line: number; carry: number;
-  /** SEG-05 (issue #507): the trip's `roadCounted`: meters `carry` leaves out because the drive before holds them by its accepted road distance. */
+  /** SEG-05 (issue #507): meters `carry` leaves out because the drive before holds them by its accepted road distance (`roadCounted`) or by the road map (DIST-12). */
   counted?: number;
   /** The path and query to send; null when the trip has too many gaps to route in one request. */
   path: string | null;
@@ -143,7 +143,7 @@ export function roadPlan(t: Item, from: Item | undefined, to: Item | undefined, 
   // SEG-05 (issue #314): the carry is added on top of this floor, so the floor leaves it out.
   const line = from.leave && !t.way ? Math.max(haversineMeters(from.leave, to.position.value), stopLine - t.carryInMeters) : stopLine;
   const current = { meters: t.distance.value, rules: [...new Set(t.distance.evidence.map((e) => e.rule))] };
-  const base = { start: t.start, end: t.end, ...ends, kept, track: trackLen, line, carry: t.carryInMeters, ...(t.roadCounted !== undefined ? { counted: t.roadCounted } : {}), current };
+  const base = { start: t.start, end: t.end, ...ends, kept, track: trackLen, line, carry: t.carryInMeters, ...(countedOf(t) !== undefined ? { counted: countedOf(t)! } : {}), current };
   const gaps = t.distance.source === 'track_gaps' ? raw.map((r) => ({ start: r.a.time, end: r.b.time })) : [];
   // Anchors, each once: two gaps that share a fix share its index.
   let anchors = 0;
@@ -326,6 +326,9 @@ export function roadReaches(answers: readonly RoadAnswer[], offerTimes: readonly
     && haversineMeters(a.to, endsOf(t, from, to).to) <= MATCH_M && offerTimes.some((o) => near(o, a.start)));
 }
 
+/** SEG-05: the meters a trip's carry leaves out against the one without a road distance or the road map on the drive before; undefined when none. */
+const countedOf = (t: Trip): number | undefined => t.roadCounted ?? (t.plainCarry === undefined ? undefined : t.plainCarry - t.carryInMeters);
+
 export interface RoadApplied {
   items: Item[];
   /** Stale answers that overlap no drive trip: the day shows their item. */
@@ -358,6 +361,8 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     return g;
   };
   const taken = new Set<number>();
+  // DIST-12: a distance kept with that rule was the map's, any other one was without the map; the two are never compared across.
+  const fromMap = (a: RoadAnswer): boolean => a.replaced.rules.includes('DIST-12');
   const note = (i: number, e: Evidence): void => { const t = out[i] as Trip; if (!t.evidence.some((x) => x.rule === e.rule && x.note === e.note)) out[i] = { ...t, evidence: [...t.evidence, e] }; };
   const markStale = (i: number, a: RoadAnswer, r: Review): void => {
     const t = out[i] as Trip;
@@ -373,6 +378,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     const old = a.keep ? `the distance you kept (${distanceText(a.replaced.meters)})` : `the road distance you accepted (${distanceText(a.meters)})`;
     const stale = (question: string): Review => ({ rule: 'DIST-09', question, key: { start: a.start, end: a.end }, road: { start: a.start, end: a.end, meters: a.meters } });
     const changed = (i: number): Review => { const d = (out[i] as Trip).distance;
+      if (a.keep && fromMap(a) && d !== null && d.map === undefined) return stale(`You kept ${distanceText(a.replaced.meters)}, which came from the road map, and the road map does not measure this drive now. The app uses ${distanceText(d.value)} now.`);
       if (a.keep && d !== null && distanceText(d.value) === distanceText(a.replaced.meters)) return stale(`The times or stops of this drive changed after you kept its distance (${distanceText(d.value)}), so the app asks again.`);
       return stale(`This drive changed, so ${old} no longer fits. ${d === null ? 'The app has no distance for it now' : `The app uses ${distanceText(d.value)} now`}.`); };
     const hit = fitting[0];
@@ -381,14 +387,19 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       const t = out[hit] as Trip;
       const pct = a.replaced.meters > 0 ? ` (${((a.meters - a.replaced.meters) / a.replaced.meters * 100).toFixed(1)}%)` : '';
       // Design 0072: only the distance the user saw is kept; a new one is asked about again, and no older answer applies in its place.
-      if (a.keep && distanceText(t.distance!.value) !== distanceText(a.replaced.meters)) { markStale(hit, a, changed(hit)); continue; }
+      const d = t.distance!, seen = fromMap(a) ? (d.map ? d.value : null) : plainMeters(d);
+      if (a.keep && (seen === null || distanceText(seen) !== distanceText(a.replaced.meters))) { markStale(hit, a, changed(hit)); continue; }
+      // DIST-12: a distance kept before the map stays in place of the map's.
+      const { map, ...own } = d;
+      const kept: Distance = map === undefined || fromMap(a) ? d : { ...own, value: map.meters, source: map.source, evidence: d.evidence.filter((e) => e.rule !== 'DIST-12') };
       // SEG-05 (issue #507): the drive before was checked by road, or that answer removed, after this one: its meters count here or there, never in both.
-      const shift = a.keep ? 0 : (a.counted ?? 0) - (t.roadCounted ?? 0);
+      // The road map alone does not change an accepted distance: it keeps the carry it was accepted with (DIST-12).
+      const shift = a.keep || (a.counted === undefined && t.roadCounted === undefined) ? 0 : (a.counted ?? 0) - (countedOf(t) ?? 0);
       const ends = endsOf(t, items[hit - 1] as Stop, items[hit + 1] as Stop);
       const value = shift === 0 ? a.meters : Math.min(MAX_ROAD_METERS, Math.max(a.meters + shift, haversineMeters(ends.from, ends.to)));
       const matched = ev(`OSRM map matching, ${a.sent} points sent, ${a.ignored} ignored, lowest matcher confidence ${a.confidence.toFixed(2)}`);
       const evidence = a.keep ? [
-        ...t.distance!.evidence,
+        ...kept.evidence,
         ev(`kept by you after a road check: ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}; the road distance was ${distanceText(a.meters)}${pct}`), matched,
       ] : [
         ev(`routed through recorded points, accepted by you: ${distanceText(a.meters)}; it was ${distanceText(a.replaced.meters)} by ${a.replaced.rules.join(', ') || 'no rule'}${pct}`),
@@ -398,7 +409,7 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       const gone = t.reviews.filter((r) => (ROAD_RESOLVES as readonly string[]).includes(r.rule));
       const track = shape(hit).track;
       out[hit] = {
-        ...t, distance: a.keep ? { ...t.distance!, confidence: 1, evidence, kept: true } : { value, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
+        ...t, distance: a.keep ? { ...kept, confidence: 1, evidence, kept: true } : { value, source: 'road', confidence: 1, evidence, ...(track > 0 ? { track } : {}) },
         reviews: t.reviews.filter((r) => !gone.includes(r)),
         evidence: [...t.evidence, ...gone.map((r) => ev(`resolved by ${a.keep ? 'the distance you kept' : 'your accepted road distance'} (${r.rule})`))],
       };
@@ -438,8 +449,9 @@ export function applyKeptDistances(items: readonly Item[], kept: readonly KeptAn
     const r = it.reviews.find((x) => x.rule === 'DIST-04');
     if (old === undefined || r === undefined || it.kind !== 'trip' || it.distance === null) return it;
     const was = distanceText(old.meters!);
-    if (r.low !== true || distanceText(it.distance.value) !== was) {
-      return { ...it, reviews: it.reviews.map((x) => (x === r ? { ...r, question: `${r.question} You kept ${was} before, but this drive changed since.` } : x)) };
+    const mapped = it.distance.source === 'map'; // DIST-12: that answer was about the distance without the map
+    if (mapped || r.low !== true || distanceText(it.distance.value) !== was) {
+      return { ...it, reviews: it.reviews.map((x) => (x === r ? { ...r, question: `${r.question} You kept ${was} before, but ${mapped ? 'the road map measures this drive now' : 'this drive changed since'}.` } : x)) };
     }
     return { ...it, reviews: it.reviews.filter((x) => x !== r), closed: [...(it.closed ?? []), { rule: r.rule, key: r.key }],
       distance: { ...it.distance, evidence: [...it.distance.evidence, { rule: 'DIST-04', note: `kept by you without a road check: ${was}, a low estimate, because the route has too few recorded points` }] } };

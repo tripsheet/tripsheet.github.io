@@ -16,7 +16,7 @@ import { StopQuestion } from './StopQuestion';
 import { itemStored, suggestedWhy } from './suggestedText';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
-  track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)',
+  track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)', map: 'fastest way on the road map',
 };
 export const miles = (meters: number): string => (meters / 1609.344).toFixed(1);
 const pct = (c: number): string => `${Math.round(c * 100)}%`;

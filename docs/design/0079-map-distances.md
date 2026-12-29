@@ -50,7 +50,7 @@ real one):
 | SEG-05 | See below. |
 | SEG-18 | Routed between the missing way's own places, without points. Its question asks the same function, so "Yes" adds what it says: "2.4 mi by road". The rule's limit becomes "never more than the way by road between the places". |
 | EVT-08 | Decided without the map: the parts' sum, and the questions that stop a split. A DIST-08 question the map alone raises does not stop it and goes to both parts, shown once. The parts share the map distance in proportion to their distances without it. |
-| CAN-04, CAN-07 (b) | Test the distance without the map. Otherwise 15 more stops would ask, and an old "Personal stop" could start to change miles. |
+| CAN-04, CAN-07 (b), CLS-03 | Test the distance without the map. Otherwise 15 more stops would ask, and an old "Personal stop" could start to change miles. |
 | VEH-07, VEH-09, LOC-08 | Read the distance the drive has, like the totals. On the dataset VEH-09 asks about 2 of 46 intervals instead of 1 (both over 1.03). LOC-08 finds 9 long stretches instead of 11, and 6 short ones as before, with a learned limit; a limit typed by hand would be passed more often. |
 
 **CAN-04's words.** Its question for a large detour names miles. With a map distance: "is 5.3 mi by the road map and 4.8 mi without it, and the straight line
@@ -210,11 +210,14 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
 
 1. The packed map, the line, the price for turning back, the check of the built workers. **Done**; measured on the real area (33 tiles, 454,490 road
    pieces): 8.3 MB packed, unpacked in 0.4 s on a server; 4.6% of 11,179 routes change by over 50 m with the price, their miles together by 0.01%.
-2. DIST-12 in the core with every row of section 3, texts, saved answers, `compare` with a map.
+2. DIST-12 in the core with every row of section 3, texts, saved answers, `compare` with a map. **Done**; measured on the full dataset with a map (33 tiles): 11,177 drives
+   take the map's distance and 61 stay as now (57 outside the area, 4 without a way); drive miles +7.3%; 23 new questions, all DIST-08; no category, no camera-measured
+   drive and no distance without the map changed. Without a map no row changes. CLS-03's test of a detour home reads the distance without the map too, for the same
+   reason as CAN-04. A road check now also records the meters its carry leaves out because the map holds them. `closes` comes with number 4.
 3. Migration 8, the map and routes in every run, removal, backup and restore. The trial page gets "Full test run": it downloads the map and runs the whole pipeline
    as a batched run does, then as an import does, and throws the result away.
 4. The one button and the credits.
-5. The day map draws the way, dashed (DIST-07 h).
+5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose.
 6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
 
 **Before number 6 merges: a full test run on Kirill's phone, with his own data, passes.** If it runs out of memory, back to this note.

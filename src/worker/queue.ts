@@ -392,7 +392,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // Design 0033, 5.4: a block or answer item sits on several trips with one key (as SRC-07 does); the first carrier shows it.
     // An item about a stored answer is a different item from a question with the same range, so it is never dropped behind it.
     const once = `${r.rule}/${r.key.start}/${r.key.end}/${about?.kind ?? 'q'}${isDroveRule(r.rule) && r.key.position ? `/${r.key.position.lat}/${r.key.position.lng}` : ''}`;
-    if (ONE_PER_KEY.has(r.rule) || r.ask === 'lost') { if (seen.has(once)) return; seen.add(once); }
+    if (ONE_PER_KEY.has(r.rule) || r.ask === 'lost' || r.mapOnly) { // EVT-08, DIST-12: both parts of a split drive carry the map's question
+      if (seen.has(once)) return; seen.add(once); }
     const covering = coveringYes(r);
     const answers = covering !== null ? { offers: [], approve: null } : offersOf(r, carrier, input, seq); // its Undo reopens both questions
     if (r.rule === 'REV-07') answers.offers = answers.offers.map((o) => keepsMark(o, input.stored));

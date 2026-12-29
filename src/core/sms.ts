@@ -4,10 +4,10 @@
 import { anchorFlags, answerMatches, chainsOf, type CategoryAnswer, type Chain, type FlexBlock } from './classify';
 import { measureInto, type DistCtx } from './distance';
 import type { Order } from './doordash';
-import type { LatLng } from './geo';
+import { distanceText, type LatLng } from './geo';
 import { interpolate } from './segment-events';
 import { splitTrip } from './segment-google';
-import type { DriveAnswer, Evidence, Item, KnownPlace, Stop, Trip, WTrip } from './segment';
+import { plainMeters, type DriveAnswer, type Evidence, type Item, type KnownPlace, type Stop, type Trip, type WTrip } from './segment';
 import type { TimeRange } from './timeline';
 import { SESSION_GAP_MS, type Session } from './sessions';
 import { pointsIn, type TimedPoint } from './track';
@@ -253,7 +253,7 @@ function holding(items: readonly Item[], lo: number, t: number): number {
 /** Drops from a trip the working fields splitTrip needed. */
 const plainTrip = (t: WTrip): Trip => ({
   kind: 'trip', start: t.start, end: t.end, mode: t.mode, parts: t.parts, activities: t.activities, route: t.route, awaiting: t.awaiting,
-  carryInMeters: t.carryInMeters, offerAt: t.offerAt, distance: t.distance, category: t.category, chain: t.chain, vehicle: t.vehicle, confidence: t.confidence, evidence: t.evidence, reviews: t.reviews, ...(t.closed ? { closed: t.closed } : {}), ...(t.roadCounted !== undefined ? { roadCounted: t.roadCounted } : {}),
+  carryInMeters: t.carryInMeters, offerAt: t.offerAt, distance: t.distance, category: t.category, chain: t.chain, vehicle: t.vehicle, confidence: t.confidence, evidence: t.evidence, reviews: t.reviews, ...(t.closed ? { closed: t.closed } : {}), ...(t.roadCounted !== undefined ? { roadCounted: t.roadCounted } : {}), ...(t.plainCarry !== undefined ? { plainCarry: t.plainCarry } : {}),
 });
 
 /**
@@ -329,7 +329,9 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
       pos = p.pos; source = 'interpolated'; confidence = INTERPOLATED_POINT_CONFIDENCE; note = `${p.note}, as EVT-02 places an event`;
     }
     // EVT-08 b readings: a trip already in review is not split; a split keeps no review item added or dropped.
-    if (here.reviews.length > 0 || here.distance === null) continue;
+    // DIST-12: all this is decided without the road map, so a question only the map raises does not count.
+    const asksPlain = (t: Trip): boolean => t.reviews.some((r) => r.mapOnly !== true);
+    if (asksPlain(here) || here.distance === null) continue;
     const point: Stop = {
       kind: 'stop', start: T, end: T,
       position: { value: pos, confidence, evidence: [ev('EVT-08', note)], source },
@@ -341,16 +343,29 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
     // EVT-08 b, DIST-05 (issue #252): a trip whose Google activity reaches outside it (a part of an earlier split or a trimmed
     // edge) is the parent here; when it took a share of Google's distance, that share is the total its two parts divide.
     const reaches = here.activities.some((i) => { const a = ctx.facts.activities[i]!; return a.start < here.start - EDGE_MS || a.end > here.end + EDGE_MS; });
-    if (reaches && here.distance.source === 'activity') {
-      wide.whole = { start: here.start, end: here.end, from: wide.from, to: wide.to, total: here.distance.value - here.carryInMeters };
+    if (reaches && (here.distance.map?.source ?? here.distance.source) === 'activity') {
+      wide.whole = { start: here.start, end: here.end, from: wide.from, to: wide.to, total: plainMeters(here.distance) - (here.plainCarry ?? here.carryInMeters) };
     }
     wide.evidence = wide.evidence.filter((e) => e.rule !== 'DIST-10');
     const cutItems = splitTrip([...cur.slice(0, k), wide, ...cur.slice(k + 1)], k, point);
     const parts = [k, k + 2].map((x): WTrip => cutItems[x] as WTrip);
     const stops = [before, point, next];
-    parts.forEach((part, x) => { part.reviews = []; measureInto(part, stops[x]!, stops[x + 1]!, ctx); });
+    const noRoutes: DistCtx = here.distance.map ? { ...ctx, map: { release: here.distance.map.release, route: null } } : ctx;
+    parts.forEach((part, x) => { part.reviews = []; measureInto(part, stops[x]!, stops[x + 1]!, noRoutes); });
     // D-45 (3): the texts never change the review queue, and DIST-05's parts add up; otherwise the offer stays evidence only.
-    if (parts.some((part) => part.reviews.length > 0) || Math.abs(parts[0]!.distance!.value + parts[1]!.distance!.value - here.distance.value) > 1) continue;
+    const plain = parts.map((part) => plainMeters(part.distance!)), sum = plain[0]! + plain[1]!;
+    if (parts.some(asksPlain) || Math.abs(sum - plainMeters(here.distance)) > 1) continue;
+    // DIST-12: the parts share the map distance in proportion to their distances without it; the map's own question goes to both.
+    const { map, value } = here.distance;
+    parts.forEach((part, x) => {
+      const d = part.distance!, own = plain[x]!, share = sum > 0 ? own / sum : (part.end - part.start) / (here.end - here.start);
+      if (here.distance!.source === 'map') {
+        part.distance = { ...d, value: value * share, source: 'map', map: { release: map!.release, meters: own, source: d.map?.source ?? d.source },
+          evidence: [ev('DIST-12', `this drive's share of the way on the road map (Overture Maps ${map!.release}) before the offer split it, ${distanceText(value)}; without the map ${distanceText(own)} (${d.evidence[0]!.rule})`), ...d.evidence.filter((e) => e.rule !== 'DIST-12')] };
+      }
+      part.reviews = here.reviews.map((r) => ({ ...r }));
+      if (part.reviews.length > 0) part.distance = { ...part.distance!, confidence: Math.min(part.distance!.confidence, here.distance!.confidence) };
+    });
     cur = cutItems.map((x, i) => (i === k || i === k + 2 ? plainTrip(x as WTrip) : x));
     splitAt.push(k);
     cur[into + 2] = { ...(cur[into + 2] as Trip), offerAt: T };

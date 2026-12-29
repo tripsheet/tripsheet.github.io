@@ -131,6 +131,12 @@ describe('AI-01 which questions and answers are sent (design 0064, 4.1)', () => 
       expect(homeDay(measured(LINE, 'points'), last)).not.toContain('"miles":'); // DIST-03: raised to the line
       expect(homeDay(measured(LINE + 300, 'points', 300), last)).not.toContain('"miles":'); // SEG-05: carried meters on top
       expect(homeDay(measured(LINE + 300, 'activity'), last)).toContain('"miles":3.6');
+      // DIST-12: the road map's miles are sent only where the distance without the map could be, and never the straight line itself.
+      const byMap = (value: number, meters: number, source: string) => ({ distance: { value, confidence: 0.5, evidence: [], source: 'map', map: { release: 'r', meters, source } }, carryInMeters: 0 });
+      expect(homeDay(byMap(LINE + 900, LINE, 'line'), last)).not.toContain('"miles":');
+      expect(homeDay(byMap(LINE + 900, LINE, 'points'), last)).not.toContain('"miles":');
+      expect(homeDay(byMap(LINE, LINE + 300, 'activity'), last)).not.toContain('"miles":');
+      expect(homeDay(byMap(LINE + 300, LINE + 100, 'activity'), last)).toContain('"miles":3.6');
     }
   });
 
