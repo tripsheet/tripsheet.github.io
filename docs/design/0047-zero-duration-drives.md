@@ -225,3 +225,22 @@ camera's first fix), D-44 (the two stops stay apart, with the trip), D-46 (no-mi
 untouched), D-19 (camera-seen time never gives) and reuses D-68 (3)'s 90 s and 25 mph. Users
 see trip and stop times of drives that are all in review shift by 1.5 min in most cases; miles,
 categories and totals do not change.
+
+## 9. Two more cases (issues #309, #313)
+
+Both were seen only on invented days; the full real dataset holds no drive with distance and no time.
+
+- **#309, SEG-07 (b).** A stay whose waypoints reach the drive's start or end, far from the stop there, left the way
+  between them no time. It does not need a dashcam. The stay now gives that time at the edge it reaches: the straight line
+  at 25 mph, as SEG-07 (a) does. No waypoint shows that way, so its route is unknown and DIST-06 asks. Rejected: not counting
+  such a stay at all, which on random days often dropped the question about the stop with nothing left to review.
+  The stay keeps at least 5 min and its order events, so the question always stays. When Google's drive itself begins or ends
+  at the stay, its distance belongs whole to the piece on the other side, not to the way no point shows.
+- **#313, SEG-03.** Two touching visits at one spot, known apart by their orders, gave a drive of 0 m, and SEG-16 skipped it.
+  When the first visit then joined the camera's stop, the drive got the meters to that place. SEG-16 now gives
+  the drive its time whatever the distance is when it is made.
+
+Known limits, not from these cases (37 of 20,000 random days together, none in the real data): a short Google stop between
+two gap drives can give all its time to one of them, and the other then has none; and SEG-08 can split a drive at a
+waypoint recorded at the drive's own start or end. A stay whose first waypoint comes seconds after the drive starts still
+leaves a way of a few seconds: positive, but far too fast; DIST-04 asks about it.
