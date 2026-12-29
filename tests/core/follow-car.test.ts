@@ -45,7 +45,7 @@ describe('SEG-18: follow the car', () => {
     const yes = trips(build(walked, [answer(r, 'car')]))[1]!;
     expect(yes).toMatchObject({ mode: 'drive', route: 'DIST-06' });
     expect(yes.reviews.map((x) => x.rule)).toEqual(['DIST-06']);
-    expect(yes.reviews[0]!.question).toContain('a straight line from where the car was left to where the next drive starts');
+    expect(yes.reviews[0]!.question).toContain('a straight line from where the car was left to where it was next');
     expect([adds(walked, 'car'), adds(walked, 'other'), adds(walked, 'none')]).toEqual([1000, 0, 0]);
   });
 
@@ -124,6 +124,44 @@ describe('SEG-18: follow the car', () => {
     expect(adds(gap, 'car')).toBe(874);
     // The camera saw the car move, so "I did not go anywhere" is refused, and the question says why.
     expect(open(build(typed, [answer(asks(build(typed))[0]!, 'none')])).map((r) => r.question)).toEqual([expect.stringMatching(/Your car moved 1\.86 mi between .+ while the camera was off\. Did you drive it there\?.+You said that you did not go anywhere\.$/)]);
+  });
+
+  // Issue #463: the camera stood at 0 until minute 30; a new file starts at minute 70 with the car 3700 m away. Google shows walks only.
+  const files: DayScenario = { car: [{ stand: 30 }, { off: 40, east: 3700, file: true }, { stand: 20 }],
+    google: [visit(34, 40, 0), move('walk', 42, 52, 0, 1800), visit(54, 58, 1800), move('walk', 60, 68, 1800, 3700)] };
+  const seen = (items: readonly Item[]): Review[] => open(items).filter((r) => r.question.startsWith('The camera last saw your car'));
+
+  it('the car moved between two dashcam files with only walks there: one question, "Yes" adds the way (issue #463)', () => {
+    const items = build(files), [r, ...more] = seen(items);
+    expect(more).toEqual([]);
+    expect(open(items)).toHaveLength(1);
+    expect(miles(items)).toBe(0);
+    expect(r!.question).toBe('The camera last saw your car at 12:30, and it next saw it at 13:10, 2.30 mi away. The app knows no drive of your car in between. Did you drive it there? "Yes" adds 2.30 mi, the other answers add nothing.');
+    const yes = build(files, [answer(r!, 'car')]);
+    expect(Math.round(miles(yes))).toBe(3700);
+    expect(open(yes)).toEqual([]);
+    const other = build(files, [answer(r!, 'other')]);
+    expect([miles(other), open(other)]).toEqual([0, []]);
+    // The camera saw the car in two places, so "I did not go anywhere" does not apply.
+    expect(r!.moved).toBe(true);
+    expect(seen(build(files, [answer(r!, 'none')]))[0]!.question).toMatch(/You said that you did not go anywhere\.$/);
+  });
+
+  it('a camera place at a gap between files pairs with a drive on the other side of the walk (issue #463)', () => {
+    // The first walk leads to a Google drive that starts 1800 m from where the camera saw the car.
+    const drive: DayScenario = { ...files, google: [...files.google!.slice(0, 3), move('drive', 60, 68, 1800, 3700)] };
+    const [r, ...more] = seen(build(drive));
+    expect(more).toEqual([]);
+    expect(r!.question).toMatch(/^The camera last saw your car at 12:30, and your next drive starts at 13:00, 1\.12 mi away\./);
+    expect(Math.round(miles(build(drive, [answer(r!, 'car')])) - miles(build(drive)))).toBe(1800);
+    const after: DayScenario = { ...files, google: [move('drive', 32, 38, 0, 1800), visit(39, 50, 1800), move('walk', 52, 66, 1800, 3700)] };
+    expect(asks(build(after)).map((x) => x.question)).toEqual([expect.stringMatching(/^Your drive that ended at 12:3\d left the car 1\.18 mi from where the camera next saw it at 13:10, and /)]);
+  });
+
+  it('no question when the car stands at one place in both files, or a drive between them explains the move (issue #463)', () => {
+    const back = [visit(34, 40, 0), move('walk', 42, 52, 0, 1800), visit(54, 58, 1800), move('walk', 60, 68, 1800, 0)];
+    expect(open(build({ car: [{ stand: 30 }, { off: 40, file: true }, { stand: 20 }], google: back }))).toEqual([]);
+    expect(open(build({ ...files, google: [visit(34, 40, 0), move('drive', 42, 52, 0, 3700), visit(52, 70, 3700)] }))).toEqual([]);
   });
 
   it('a stop beside the question keeps its own place', () => {

@@ -672,8 +672,10 @@ export function driveToCamera(ctx: GoogleCtx, out: readonly WItem[], cam: number
  * SEG-18 (D-111, design 0074): the place where a drive of the car ends is the place where its next one starts. When the two are over
  * 150 m apart, less what other movements between them ask or were answered about, one SEG-03 item goes on the movement that joins them
  * best. It adds no miles until answered; "Yes" makes that movement a drive over the missing way. Then the answers apply.
+ * Issue #463: the camera's stops at the two sides of a time between two files are places of the car too. Not its other stops: inside
+ * dashcam time SEG-13 decides.
  */
-export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
+export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: readonly TimeRange[]): void {
   const asks: { t: WTrip; a: WStop; b: WStop; r: Review; way: NonNullable<Trip['way']> }[] = [];
   const zone = ctx.timeZone;
   const leftAt = (s: WStop): LatLng => s.leave ?? carAt(s);
@@ -686,18 +688,27 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     const k = ctx.places.find((x) => x.kind !== 'venue' && placeHolds(x, s.position.value, s.start, s.end));
     return k ? `at ${k.kind === 'home' ? 'home' : k.label} ` : '';
   };
-  let last = -1;
-  items.forEach((next, i) => {
-    if (next.kind !== 'trip' || next.mode !== 'drive' || next.awaiting !== null) return;
-    const before = last;
-    last = i;
-    const p = items[before + 1], q = items[i - 1];
-    if (before < 0 || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return;
+  const isCarDrive = (t: WItem | undefined): t is WTrip => t?.kind === 'trip' && t.mode === 'drive' && t.awaiting === null;
+  // The camera's stops beside a time between two files, with the time the camera last or next saw the car there.
+  const cam = new Map<number, number>();
+  dashcamTime.forEach((d, k) => {
+    const next = dashcamTime[k + 1];
+    for (const t of next ? [d.end, next.start] : []) {
+      const i = items.findIndex((s) => s.kind === 'stop' && s.src === 'dash' && s.start <= t && s.end >= t);
+      if (i >= 0) cam.set(i, t);
+    }
+  });
+  // Where the car was left: the stop's index, when, and whether a drive ended there or the camera saw the car.
+  let left: { at: number; time: number; drive: boolean } | null = null;
+  /** Compares the car's place at `left` with its next one, the stop `at`; true when it asks. */
+  const check = (at: number, time: number, drive: boolean): boolean => {
+    const p = left && items[left.at], q = items[at];
+    if (!left || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return false;
     const from = leftAt(p), to = q.arrive ?? carAt(q);
     const meters = haversineMeters(from, to);
     let known = 0;
     let on: { t: WTrip; a: WStop; b: WStop; off: number } | null = null;
-    for (let k = before + 2; k < i - 1; k += 2) {
+    for (let k = left.at + 1; k < at; k += 2) {
       const t = items[k] as WTrip, a = items[k - 1] as WStop, b = items[k + 1] as WStop;
       if (b !== q) known += b.carryMeters; // SEG-05: a drive absorbed on the way counts already, in the next drive
       const free = t.awaiting === null && t.activities.length > 0 && t.activities.every((x) => ctx.facts.activities[x]!.mode !== DRIVE_MODE)
@@ -706,7 +717,7 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
       const off = haversineMeters(from, a.position.value) + haversineMeters(b.position.value, to);
       if (!on || off < on.off) on = { t, a, b, off };
     }
-    if (!on || meters - known <= SAME_PLACE_METERS) return;
+    if (!on || meters - known <= SAME_PLACE_METERS) return false;
     const { t, a, b } = on;
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
     const alone = { from: leftAt(a), to: b.arrive ?? carAt(b) };
@@ -715,12 +726,24 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[]): void {
     const key = { start: t.start, end: t.end, position: { lat: t.from.lat, lng: t.from.lng } };
     const s = ctx.movedAt?.(key);
     const seen = s ? ` Your car moved ${distanceText(s.meters ?? 0)} between ${timeIn(s.start, zone, t.start)} and ${timeIn(s.end, zone, t.start)} while the camera was off.` : '';
-    const r: Review = { rule: 'SEG-03', key, ...(s ? { moved: true as const } : {}),
-      question: `Your drive that ended ${nameOf(p)}at ${timeIn(items[before]!.end, zone, t.start)} left the car ${distanceText(meters)} from where your next drive starts ${nameOf(q)}at ${timeIn(next.start, zone, t.start)}, and the app knows no drive of your car in between.${seen} Did you drive it there? "Yes" adds ${distanceText(yes.meters)}${yes.road ? ' by road' : ''}, the other answers add nothing.` };
+    const when = (x: number): string => timeIn(x, zone, t.start), far = distanceText(meters);
+    const start = drive ? `your next drive starts ${nameOf(q)}at ${when(time)}` : `${left.drive ? 'the camera' : 'it'} next saw it ${nameOf(q)}at ${when(time)}`;
+    const said = left.drive ? `Your drive that ended ${nameOf(p)}at ${when(left.time)} left the car ${far} from where ${start}, and the app knows no drive of your car in between.`
+      : `The camera last saw your car ${nameOf(p)}at ${when(left.time)}, and ${start}, ${far} away. The app knows no drive of your car in between.`;
+    // The camera saw the car in both places, or a silence it moved across: "I did not go anywhere" cannot be right.
+    const r: Review = { rule: 'SEG-03', key, ...(s || (!left.drive && !drive) ? { moved: true as const } : {}),
+      question: `${said}${seen} Did you drive it there? "Yes" adds ${distanceText(yes.meters)}${yes.road ? ' by road' : ''}, the other answers add nothing.` };
     t.reviews = [...t.reviews.filter((x) => x.rule !== 'SEG-09'), r]; // one question about one movement
-    t.evidence.push(ev('SEG-18', `the next drive starts ${distanceText(meters)} from where the last one ended`));
+    t.evidence.push(ev('SEG-18', left.drive && drive ? `the next drive starts ${far} from where the last one ended` : `the car was next ${far} from where it was left, with a time between two dashcam files there`));
     t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE);
     asks.push({ t, a, b, r, way });
+    return true;
+  };
+  items.forEach((it, i) => {
+    if (isCarDrive(it)) { check(i - 1, it.start, true); left = { at: i + 1, time: it.end, drive: true }; return; }
+    const time = cam.get(i);
+    if (time === undefined || isCarDrive(items[i + 1])) return; // beside a drive, the drive says it
+    if (check(i, time, false) || left === null) left = { at: i, time, drive: false };
   });
   // An answer to another SEG-03 item, open or closed, is never taken for one of these.
   const all = items.flatMap((t) => (t.kind === 'trip' ? [...t.reviews, ...(t.closed ?? [])].filter((r) => r.rule === 'SEG-03') : []));
