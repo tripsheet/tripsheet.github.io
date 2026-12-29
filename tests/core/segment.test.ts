@@ -449,6 +449,16 @@ describe('rule details', () => {
     expect(asked([{ car: car(40), carStart: 10 }, { car: car(40), carStart: 20 }])).toEqual([text('12:10 - 12:30'), text('12:20 - 12:50')]);
   });
 
+  it('SRC-06: the statement says when a recording in a pause of the other one is not used (issue #449)', () => {
+    const paused: DayScenario = { car: [{ stand: 15 }, { off: 25 }, { stand: 10 }] };
+    const said = (more: DayScenario) => build({ ...paused, more: [more] }).items.flatMap((i) => i.reviews.filter((r) => r.rule === 'SRC-06').map((r) => r.question));
+    const text = (range: string) => `Two dashcam recordings overlap at ${range}. The app uses only the one that started first. That one has a pause then, and what the other one recorded in the pause is not used.`;
+    expect(said({ carStart: 20, car: [{ stand: 10 }] })).toEqual([text('12:20 - 12:30')]);
+    expect(said({ carStart: 10, car: [{ stand: 50 }] })).toEqual([text('12:10 - 12:50')]);
+    // The other one has no fix in the pause: nothing is lost there.
+    expect(said({ carStart: 5, car: [{ stand: 5 }, { off: 32 }, { stand: 3 }] })[0]).toMatch(/^More than one dashcam recording covers /);
+  });
+
   it('SEG-05 (D-42): a short drive between two stops that each hold a pickup is kept with its own meters, nothing carried', () => {
     const t = trips(run('SEG-05-short-movement', 'two venue stops with their own pickups keep the drive (D-42, issue #98)'));
     expect(t[0]!.distance!.value).toBeGreaterThan(290);

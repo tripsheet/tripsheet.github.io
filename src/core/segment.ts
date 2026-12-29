@@ -501,10 +501,12 @@ const cutOff = (s: Silence, a: TimeRange): boolean =>
   (!s.open[0] && a.start < s.start && a.end <= s.start + CUT_MS) || (!s.open[1] && a.end > s.end && a.start >= s.end - CUT_MS);
 
 // ---- Build ----
+/** SRC-06: `paused`: the later recording has fixes in a pause of the first one, and they are not used (issue #449). */
+interface Overlap extends TimeRange { paused: boolean }
 interface DashRange { start: number; end: number; period: number; first: number; last: number }
 
 /** SEG-12, Q2 (D-37): usable periods from first to last fix, cut where two files are more than 60 s apart. */
-function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; overlaps: TimeRange[] } {
+function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; overlaps: Overlap[] } {
   const out: DashRange[] = [];
   periods.forEach((p, pi) => {
     if (p.status === 'review' || p.fixes.length === 0) return;
@@ -523,12 +525,18 @@ function dashRanges(periods: readonly ClockPeriod[]): { ranges: DashRange[]; ove
   // Two settled periods that overlap in corrected time are an SRC-06 problem: the later range starts where the
   // earlier one ends, and the overlap is reviewed (design 0011).
   const kept: DashRange[] = [];
-  const overlaps: TimeRange[] = [];
+  const overlaps: Overlap[] = [];
   for (const r of out) {
     const prev = kept[kept.length - 1];
     if (!prev || r.start >= prev.end) { kept.push(r); continue; }
-    overlaps.push({ start: r.start, end: Math.min(r.end, prev.end) });
-    const fx = periods[r.period]!.fixes;
+    const fx = periods[r.period]!.fixes, used = periods[prev.period]!.fixes;
+    const paused = used.slice(prev.first, prev.last).some((a, i) => {
+      const b = used[prev.first + i + 1]!;
+      if (b.time - a.time <= GAP_MS || b.time <= r.start) return false;
+      const k = Math.max(r.first, lowerBoundBy(fx, a.time + 1, (f) => f.time));
+      return k <= r.last && fx[k]!.time < b.time;
+    });
+    overlaps.push({ start: r.start, end: Math.min(r.end, prev.end), paused });
     let first = r.first;
     while (first < r.last && fx[first]!.time < prev.end) first++;
     if (first < r.last) kept.push({ ...r, start: fx[first]!.time, first });
@@ -1781,12 +1789,13 @@ function cutUntyped(items: WItem[], u: Untyped, r: Review, a: DroveAnswer): void
 }
 
 // ---- Final pass: carry, types, positions, plain output ----
-function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, road: RoadInto, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
+function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], orders: readonly Order[], manual: readonly ManualVenue[], dist: DistCtx, road: RoadInto, preserved: BuildInput['preserved'] = null): { items: Item[]; registry: Registry } {
   for (const o of overlaps) {
     const at = items.find((i) => i.kind === 'stop' && i.start <= o.end && i.end >= o.end) ?? items.find((i) => i.start <= o.end && i.end >= o.end);
     if (!at) continue;
     at.confidence = Math.min(at.confidence, REVIEW_CONFIDENCE);
-    at.reviews.push({ rule: 'SRC-06', question: `More than one dashcam recording covers ${rangeIn(o, ctx.timeZone, o.start)}. Where they overlap, the app uses the one that started first.`, key: { start: o.start, end: o.end } });
+    at.reviews.push({ rule: 'SRC-06', question: o.paused ? `Two dashcam recordings overlap at ${rangeIn(o, ctx.timeZone, o.start)}. The app uses only the one that started first. That one has a pause then, and what the other one recorded in the pause is not used.`
+      : `More than one dashcam recording covers ${rangeIn(o, ctx.timeZone, o.start)}. Where they overlap, the app uses the one that started first.`, key: { start: o.start, end: o.end } });
   }
   // SEG-09: a trip Google gave no mode, ending at a stop with an order event inside or within 2 min, asks; an answer about it applies
   // also when no event is near now. Before SRC-07, so a drive the user confirms waits for a file question like any other.
@@ -1813,7 +1822,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly TimeRange[], 
   const haltPos = new Map<number, WStop>();
   for (const s of stops) if (s.halt !== null && !haltPos.has(s.halt)) haltPos.set(s.halt, s);
   for (const s of stops) if (s.halt !== null) { const h = haltPos.get(s.halt)!; if (h !== s) s.position = h.position; }
-  followCar(ctx, items);
+  followCar(ctx, items, dist.dashcamTime);
   // SRC-07, OUT-01: a pending stretch asks which file is right; its drive trips count in no total until answered.
   for (const st of ctx.facts.stretches) {
     if (st.resolution !== 'pending') continue;

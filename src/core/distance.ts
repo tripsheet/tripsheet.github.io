@@ -146,7 +146,7 @@ export const unsure = (reason: string, meters: number | null, mapped = false): s
 /** SEG-13 d, DIST-06: why the length of the car's own move across a silence is doubted. */
 export const SILENCE_REASON = 'the dashcam recorded nothing while the car moved, so the route is unknown';
 /** DIST-06: why the length of a route-unknown drive is doubted. */
-const unknownReason = (source: Distance['source'], way: boolean, mapped: boolean): string => (source === 'line' ? `its route is unknown${mapped ? '' : `, so the distance is a straight line ${way ? 'from where the car was left to where the next drive starts' : 'between the stops'}`}`
+const unknownReason = (source: Distance['source'], way: boolean, mapped: boolean): string => (source === 'line' ? `its route is unknown${mapped ? '' : `, so the distance is a straight line ${way ? 'from where the car was left to where it was next' : 'between the stops'}`}`
   : source === 'activity' ? `the app does not know exactly when or where it began or ended${mapped ? '' : ", so the distance is a share of Google's distance for a longer movement"}`
   : `part of its route is unknown${mapped ? '' : ', and that part is measured through Timeline points or along straight lines'}`);
 

@@ -77,7 +77,8 @@ Saved D-108 answers: on a single walk they apply as before; on one of several wa
 ### 5.4 Not chosen
 
 - **"Yes" counts the walk from stop to stop, then the pair is checked again.** On a detour it counts too much (#465) and asks again and again.
-- **A stop the camera saw is a car place too.** Tried on a copy: no new question on the real dataset, and 17 more synthetic tests changed, because it asks where SEG-13 (d) decided not to. So #463 stays open (D-109).
+- **A stop the camera saw is a car place too.** Tried on a copy: no new question on the real dataset, and 17 more synthetic tests changed, because it asks where SEG-13 (d) decided not to. So #463 stayed open (D-109).
+  Since then the camera's stops at the two sides of a time between two files count (#463, RULES.md SEG-18): SEG-13 (d) decides nothing there.
 - **Comparing also the drives' own Google ends**, as D-108's code did. The drives are measured to the stops, so the stops decide.
 
 ## 6. Text
@@ -115,7 +116,7 @@ Saved D-108 answers: on a single walk they apply as before; on one of several wa
 | #466 | asks about the last 100 m | one question about 1000 m | +1000 m: **settled** |
 | #467 | silent | the walk asks about 874 m, the gap drive keeps its own question | +874 m: **settled** |
 | #462 | already a reviewed drive of 900 m | the same | can be closed after a check on main |
-| #463 | silent | silent: there is no drive | stays open, P3 |
+| #463 | silent | silent: there is no drive | stays open, P3 (settled later, see 5.4) |
 
 ## 8. Test plan
 
