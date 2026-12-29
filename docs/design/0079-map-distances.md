@@ -226,7 +226,7 @@ Golden runs do not change: they have no map. `npm run compare` gets an option fo
 5. The day map draws the way, dashed (DIST-07 h). For SEG-18 it draws the one of the two ways that `missingWay` chose. **Done**; measured on the full dataset with the
    map: 11,177 drives are drawn along their way, and the drawn lines together are 0.3% longer than the distances; no item and no other drive's line
    changed, and the tracks in the working DB grow from 11.4 to 14.4 MB. Readings: the line starts and ends at the places the drive was measured
-   between, so it meets the stops; the parts of a drive split by EVT-08 are cut at their share of the way, not at the offer's place, which can
+   between, which is the stops but for a drive SEG-17 (6) cut or one after an absorbed drive (SEG-05); the parts of a drive split by EVT-08 are cut at their share of the way, not at the offer's place, which can
    lie off it. The way is kept once, as the drive's track: a run holds the kept routes' own packed lines, and the item in the working DB has none.
 6. The Road map page with the first and any newer download, and the notice after a failed run. The trial page goes. This turns map distances on.
 

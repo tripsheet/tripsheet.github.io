@@ -53,7 +53,8 @@ type MeasuredWay = Pick<RoadRoute, 'meters' | 'via' | 'ignored'> & { drawn: Draw
 /** DIST-12: the way between two places on the road map, never shorter than the straight line. */
 export function mapWay(route: MapInput['route'], from: LatLng, to: LatLng, points: readonly LatLng[]): MeasuredWay | 'outside' | null {
   const r = route(from, to, points);
-  return r === null || r === 'outside' ? r : { meters: Math.max(r.meters, haversineMeters(from, to)), via: r.via, ignored: r.ignored, drawn: { from, to, line: r.line } };
+  const at = (p: LatLng): LatLng => ({ lat: p.lat, lng: p.lng }); // a recorded point also carries its time and file, which are not the way's
+  return r === null || r === 'outside' ? r : { meters: Math.max(r.meters, haversineMeters(from, to)), via: r.via, ignored: r.ignored, drawn: { from: at(from), to: at(to), line: r.line } };
 }
 
 /** SEG-18, DIST-12: the missing way of the car by the road map: the shorter by road of the two ways it could be, so never more than the way between its places. */

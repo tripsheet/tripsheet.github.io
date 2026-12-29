@@ -1,6 +1,6 @@
 // DIST-12 (design 0079): distances from the road map, on invented days along an invented plane.
 import { describe, expect, it } from 'vitest';
-import { missingWay, type MapInput } from '../../src/core/distance';
+import { mapWay, missingWay, type MapInput } from '../../src/core/distance';
 import type { DroveAnswer } from '../../src/core/drove';
 import { parseDoorDash } from '../../src/core/doordash';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
@@ -390,6 +390,11 @@ describe('DIST-07 h, DIST-12: the day map draws the way the drive was measured a
     expect([a![0], b!.at(-1)]).toEqual([whole[0], whole.at(-1)]);
     expect(length(a!) / length(whole)).toBeCloseTo(x! / (x! + y!), 2);
     expect(length(a!) + length(b!)).toBeCloseTo(length(whole), -1);
+  });
+  it('holds only the coordinates of a recorded point it starts at, not its time or file', () => {
+    const p = { ...plane(0, 0), time: 5, origin: { fileId: 'f' } }, r = mapWay(times(1), p, plane(1000, 0), []);
+    expect(r).toMatchObject({ drawn: { from: plane(0, 0) } });
+    expect(Object.keys((r as { drawn: { from: LatLng } }).drawn.from)).toEqual(['lat', 'lng']);
   });
   it('SEG-18: the one of the two ways that counts', () => {
     const at = (x: number) => plane(x, 0), way = { from: at(0), to: at(1000), or: { from: at(0), to: at(1500) } };
