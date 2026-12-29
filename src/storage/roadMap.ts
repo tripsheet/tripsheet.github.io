@@ -16,13 +16,13 @@ export const digestHex = async (bytes: Uint8Array): Promise<string> => {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 };
 
-/** The map to store, without routes; null when a field, the SHA-256 or the map itself is wrong. The map is unpacked whole, so every index and coordinate is checked. */
+/** The map to store, without routes; null when a field, the SHA-256 or the map itself is wrong. The map is unpacked whole, so every index and coordinate is checked; one without roads is wrong too. */
 export async function checkRoadMap(info: unknown, bytes: Uint8Array): Promise<RoadMapRow | null> {
   if (typeof info !== 'object' || info === null || Object.keys(info).length !== FIELDS.length || !FIELDS.every((f) => Object.hasOwn(info, f))) return null;
   const { sha256, release, madeAt, area } = info as Record<string, unknown>;
   if (typeof release !== 'string' || !RELEASE.test(release) || typeof madeAt !== 'number' || !Number.isSafeInteger(madeAt) || madeAt < 0) return null;
   if (!Array.isArray(area) || area.length === 0 || area.length > MAX_TILES || new Set(area).size !== area.length || !area.every((t) => typeof t === 'string' && TILE.test(t))) return null;
   if (bytes.length > MAX_ROAD_MAP_BYTES || typeof sha256 !== 'string' || (await digestHex(bytes)) !== sha256) return null;
-  try { unpackRoadMap(bytes); } catch { return null; }
+  try { if (unpackRoadMap(bytes).from.length === 0) return null; } catch { return null; }
   return { sha256, release, madeAt, area: area as string[], bytes, routes: null };
 }

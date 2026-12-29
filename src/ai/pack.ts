@@ -212,7 +212,7 @@ function compose(lines: readonly string[], asked: readonly AskedQuestion[], note
     ...(rules.length > 0 ? ['Rules that ask:', ...rules.map((r) => `- ${r}: ${ASK_RULES.get(r)!.about}`)] : []),
     ...(categories.length > 0 ? ['Categories of trips:', ...categories.map((c) => `- ${c}: ${categoryWords(c)}`)] : []),
     ...notes,
-    ...(asking.pending ? ['The newest answers of the user are not applied to this data yet.'] : []),
+    ...(asking.pending ? ['The newest changes of the user are not applied to this data yet.'] : []),
     '<tripsheet-data>', ...lines, '</tripsheet-data>',
     typed === '' ? `The user typed no question. ${asked.length > 0 ? 'Go through the questions in the data.' : 'Explain in a few sentences what the data shows.'}` : `The user asks: ${json(typed)}`,
     asked.length > 0 ? WITH_QUESTIONS : NO_QUESTIONS,

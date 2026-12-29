@@ -5,7 +5,7 @@ import type { StorageReply, StorageRequest, WorkerEvent } from './protocol';
 import { computerOf, readStatus, recompute, runState, setComputer, startStorage, waitForBatch } from './recompute';
 import { Batcher } from './batch';
 import { createWorkerComputer, type WorkerLike } from './pipelineClient';
-import { readRawSourceById } from '../storage/vault';
+import { readRawSourceById, removeRoadMap } from '../storage/vault';
 import { runCutOff } from '../storage/work';
 import { makeBackup } from '../storage/backup';
 import { exportVault } from '../storage/vaultFile';
@@ -18,7 +18,7 @@ import { readLog, readReport, readTrace } from './report';
 import { checkCleanup, readAction, readCleanupMenu, runCleanup } from './cleanup';
 import { runServiceCall } from './service';
 import { acceptRoad, clearServiceCache, readRoad } from './road';
-import { fullTrial, mapDrives } from './mapTrial';
+import { readMapPage, storeRoadMap } from './mapPage';
 import { planHistory, removeHistory, resetHistory } from './history';
 
 // The DOM lib stays in tsconfig, so name the two members of the worker scope this file uses.
@@ -183,14 +183,14 @@ async function main(): Promise<void> {
         case 'serviceCacheGet': case 'serviceCachePut': case 'serviceReserve': case 'serviceSpend':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), service: runServiceCall(vault, req) }); // NET-03, NET-04
           break;
-        case 'mapDrives':
-          scope.postMessage({ id, ok: true, status: readStatus(vault, work), drives: mapDrives(work) });
+        case 'mapPage':
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), mapPage: readMapPage(vault, work) });
           break;
-        case 'mapTrial': {
-          const trial = await fullTrial(vault, work, now, req, () => performance.now(), () => scope.postMessage({ type: 'progress', id, read: 1, size: 2 }));
-          scope.postMessage({ id, ok: true, status: readStatus(vault, work), trial });
+        case 'storeRoadMap': case 'removeRoadMap':
+          if (req.type === 'storeRoadMap') await storeRoadMap(vault, now, req); else removeRoadMap(vault);
+          void batcher.request(true); // STO-16 (b): the user's own press, so also after a cut-off run
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work) });
           break;
-        }
         case 'roadPlan':
           scope.postMessage({ id, ok: true, status: readStatus(vault, work), road: readRoad(work, req) });
           break;

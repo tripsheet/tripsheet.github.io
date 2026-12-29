@@ -8,6 +8,7 @@ import type { ServiceFailure } from '../services/client';
 import type { LogPage, ReportIndex } from '../worker/protocol';
 import { downloadText, getLog, getReport, watchStorage, type StorageState } from '../worker/client';
 import { cellPaths, lookupPlaces } from './placeNames';
+import { MapWayOut } from './RemoveRoadMap';
 import { RoadMapCredit } from './OsmCredit';
 import { useShowsSubject } from './subject';
 import { useApplyGate } from './useApplyGate';
@@ -85,9 +86,10 @@ export function Log({ year }: { year: number }) {
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
       <h1>IRS mileage log, {year}</h1>
-      {gate.waiting ? <p role="status">Applying your latest answers...</p> : null}
+      {gate.waiting ? <p role="status">Applying your latest changes...</p> : null}
       {gate.failed !== null ? <p className="err" role="alert">{gate.failed}{' '}<button type="button" onClick={gate.retry}>Try again</button></p> : null}
-      {gate.failed !== null ? <p role="note">Out of date: your latest answers are not in these figures.</p> : null}
+      {gate.failed !== null ? <p role="note">Out of date: your latest changes are not in these figures.</p> : null}
+      {gate.failed !== null ? <MapWayOut state={state} /> : null}
       {!gate.waiting && page?.history && tz !== '' ? <p className="note">{historyNotice(page.history, tz)}</p> : null}
       {!gate.waiting && page !== null && log === null ? <p>No results for {year}. {page.history !== null && year < Number(page.history.date.slice(0, 4)) ? 'This year is before the history cutoff.' : 'Import files on the home page.'}</p> : null}
       {!gate.waiting && log !== null && y !== null && index !== null ? (

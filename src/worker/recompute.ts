@@ -8,7 +8,7 @@ import { parseTimeline, type TimelineFile } from '../core/timeline';
 import { positionsOnlyCopy } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
 import { Sha256 } from '../storage/sha256';
-import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, readRoadMap, readRoadMapId, refillRawSource, roadMapId, saveRoutes, supersedeRawSources, readVaultInputs, type RoadMapRow, type SourceKind } from '../storage/vault';
+import { answerKey, cutoffMs, deleteAnswer, listRawSources, migrateVault, readExportState, readPipelineRows, readRawSource, readRawSourceById, readRoadMap, readRoadMapId, readRoadMapInfo, refillRawSource, roadMapId, saveRoutes, supersedeRawSources, readVaultInputs, type RoadMapRow, type SourceKind } from '../storage/vault';
 import { batchMark, endRun, readComputedInputs, readComputedSources, readComputedVersion, readWorkStatus, runCutOff, startRun, writeInputsRecord, writeRows, writeWork, type InputsRecord, type RejectedSource } from '../storage/work';
 import { createComputer, MSG_DAMAGED, parseAll, parseSource, type Computer, type ParsedFile, type RunJob, type SourceParse, type StoredSource } from './compute';
 import { buildRoadPlans, buildTracks } from './days';
@@ -95,6 +95,7 @@ export function readStatus(vault: Database, work: Database): StorageStatus {
     // STO-16: a batched run's mark is not STO-11's memory notice; it shows as `applyError` at startup.
     runCutOff: runCutOff(work) && !batchMark(work),
     pending: isPending(vault, work), applying: st.applying, applyError: isPending(vault, work) ? st.applyError : null, // no dead "Try again" when nothing is pending
+    roadMap: readRoadMapInfo(vault)?.release ?? null,
     ...readWorkStatus(work),
   };
 }

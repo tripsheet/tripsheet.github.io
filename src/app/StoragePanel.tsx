@@ -5,7 +5,9 @@ import { Confirm } from './Confirm';
 import { CleanupPanel } from './CleanupPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { ImportPanel } from './ImportPanel';
+import { MapWayOut } from './RemoveRoadMap';
 import { downloadBackup, downloadVault, importBytes, recomputeFromScratch, watchStorage, type StorageState } from '../worker/client';
+import { MSG_IMPORT_RUN_FAILED } from '../worker/protocol';
 
 const PERSISTENCE_TEXT: Record<Persistence, string> = {
   granted: 'granted',
@@ -46,6 +48,7 @@ export function StoragePanel() {
   const [persistence, setPersistence] = useState<Persistence | null>(null);
   const [running, setRunning] = useState<'recompute' | 'export' | 'backup' | 'import' | 'sources' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mapMayHelp, setMapMayHelp] = useState(false); // DIST-12: the error is of a run or a backup, which read the road map, not of a refused file
   const [asking, setAsking] = useState<{ file: File; confirm: ImportConfirm } | null>(null); // STO-06: an import over data, not written yet
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -61,7 +64,11 @@ export function StoragePanel() {
   const run = (what: 'recompute' | 'export' | 'backup' | 'import', job: () => Promise<unknown>): void => {
     setRunning(what);
     setError(null);
-    job().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setRunning(null));
+    job().catch((e: unknown) => {
+      const text = e instanceof Error ? e.message : String(e);
+      setError(text);
+      setMapMayHelp(what === 'recompute' || what === 'backup' || text.startsWith(MSG_IMPORT_RUN_FAILED));
+    }).finally(() => setRunning(null));
   };
   const recompute = (): void => run('recompute', recomputeFromScratch);
   // STO-05: the vault JSON. STO-07: the full backup.
@@ -97,6 +104,7 @@ export function StoragePanel() {
         <>
           {state.error !== undefined && <p role="alert">Computing at startup failed: {state.error}</p>}
           {state.status.runCutOff && <p role="alert">{RUN_CUT_OFF_TEXT}</p>}
+          {(state.error !== undefined || state.status.runCutOff) && <MapWayOut state={state} />}
           {IOS_INSTALLED && <p>{IOS_INSTALLED_TEXT}</p>}
           <ul>
             <li>Persistent storage: {persistence === null ? 'asking…' : PERSISTENCE_TEXT[persistence]}</li>
@@ -138,7 +146,8 @@ export function StoragePanel() {
             </Confirm>
           )}
           {error !== null && <p role="alert">{error}</p>}
-          <ImportPanel disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
+          {error !== null && mapMayHelp && <MapWayOut state={state} />}
+          <ImportPanel state={state} disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
           <HistoryPanel disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
           <CleanupPanel disabled={off} onRunning={(b) => setRunning(b ? 'sources' : null)} />
         </>

@@ -90,7 +90,7 @@ export function ReviewQueue() {
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
       <ApplyBar state={state} />
-      {applied ? <p role="status">Your answers were applied; the list was updated.</p> : null}
+      {applied ? <p role="status">Your latest changes were applied; the list was updated.</p> : null}
       {queue ? <FuelLookup tiles={queue.gasTiles} onFound={reload} /> : null}
       {queue && queue.weeks.some((w) => w.open > 0) ? (
         <ul aria-label="Open items by week">

@@ -495,7 +495,7 @@ export function createRouter(m: RoadMap): (from: LatLng, to: LatLng, points: rea
 }
 
 /** A drive the map would measure (D-114): its ends, the Timeline points between them, and its distance now. */
-export interface MapDrive { from: LatLng; to: LatLng; points: LatLng[]; meters: number }
+export interface MapDrive { from: LatLng; to: LatLng; points: LatLng[] }
 export interface Box { south: number; west: number; north: number; east: number }
 
 const TILE = 10; // tiles of 0.1 degree

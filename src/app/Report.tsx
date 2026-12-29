@@ -6,6 +6,7 @@ import type { OdometerReading } from '../core/vehicles';
 import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from '../worker/protocol';
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
 import { caseText, dateText, historyNotice, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
+import { MapWayOut } from './RemoveRoadMap';
 import { RoadMapCredit } from './OsmCredit';
 import { PART_V } from './Setup';
 import { useShowsSubject } from './subject';
@@ -238,9 +239,10 @@ export function Report() {
       {state.kind === 'failed' ? <p className="err">{state.error}</p> : null}
       {state.kind === 'busy' ? <p>Another tab is using Tripsheet's storage. Close it to continue.</p> : null}
       {error !== null ? <p className="err">{error}</p> : null}
-      {gate.waiting ? <p role="status">Applying your latest answers...</p> : null}
+      {gate.waiting ? <p role="status">Applying your latest changes...</p> : null}
       {gate.failed !== null ? <p className="err" role="alert">{gate.failed}{' '}<button type="button" onClick={gate.retry}>Try again</button></p> : null}
-      {gate.failed !== null ? <p role="note">Out of date: your latest answers are not in these figures.</p> : null}
+      {gate.failed !== null ? <p role="note">Out of date: your latest changes are not in these figures.</p> : null}
+      {gate.failed !== null ? <MapWayOut state={state} /> : null}
       {!gate.waiting && index?.history ? <p role="note">{historyNotice(index.history, index.timeZone)}</p> : null}
       {!gate.waiting && index && years.length === 0 ? <p>No results yet. Import files on the home page.</p> : null}
       {!gate.waiting && ctx && y ? (
@@ -250,6 +252,7 @@ export function Report() {
               {years.map((x) => <option key={x.year} value={x.year}>{x.year}</option>)}
             </select>
           </div>
+          {state.kind === 'ready' && state.status.roadMap === null ? <p className="note">Drives without the dashcam read about 10% short on average. <a href="#road-map">Measure them on a road map</a></p> : null}
           <Year ctx={ctx} y={y} />
         </>
       ) : null}
