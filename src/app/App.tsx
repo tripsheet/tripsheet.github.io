@@ -47,7 +47,6 @@ function Home() {
         Mileage log builder for gig drivers: Google Maps Timeline and DoorDash data, processed and stored
         entirely in your browser.
       </p>
-      <p>Version 2 scaffold. Import, the day view and reports arrive in roadmap phase 3.</p>
       <p>
         <a href="#golden" style={{ display: 'inline-block', minHeight: 44, lineHeight: '44px', padding: '0 1rem', border: '1px solid #888', borderRadius: 6 }}>
           Check a golden draft
