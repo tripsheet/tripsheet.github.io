@@ -62,7 +62,7 @@ describe('CAN-07 (a) to (c), Q1 (b): a long window asks one question over the st
     expect(sessions).toHaveLength(1);
     expect(drives(items).map((t) => [t.category!.value, t.category!.confidence, t.reviews.length])).toEqual([['delivery', 0.9, 0], ['between_orders', 0.9, 0], ['to_pickup', 0.9, 0], ['delivery', 0.9, 0]]);
     const text = s!.evidence.filter((e) => e.rule === 'CAN-07').map((e) => e.note);
-    expect(text[0]).toMatch(/^no answer needed: under 1 h and no detour; 33 min from the delivery at .*ignored in the IRS log, trips stay business$/);
+    expect(text[0]).toMatch(/^no answer needed: under 1 h and no detour; 33 min from the delivery at .*passed through, trips stay business$/);
   });
 
   it('CAN-01, CAN-02 and CAN-05 do not fire on these stops; they still fire on a stop reached on foot', () => {
@@ -93,7 +93,7 @@ describe('CAN-07 (d), (e): "Personal stop"', () => {
     expect(breaks).toEqual([]);
     expect(sessions).toHaveLength(1);
     expect(drives(items).map((t) => t.category!.value)).toEqual(['delivery', 'between_orders', 'to_pickup', 'delivery']);
-    expect(s!.evidence.some((e) => e.rule === 'CAN-07' && e.note.startsWith('personal stop by your answer;') && e.note.endsWith('ignored in the IRS log, trips stay business'))).toBe(true);
+    expect(s!.evidence.some((e) => e.rule === 'CAN-07' && e.note.startsWith('personal stop by your answer;') && e.note.endsWith('passed through, trips stay business'))).toBe(true);
   });
 
   for (const d of [

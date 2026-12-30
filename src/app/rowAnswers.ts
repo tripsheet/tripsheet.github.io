@@ -33,14 +33,13 @@ export const undoHidden = (rowItems: readonly { undo: readonly { kind: string; k
 /**
  * CAN-07, REV-05 (design 0050): what an unexplained stop's row says about the answer it follows. `personal` is the stop's own `Stop.personal`
  * (a "Personal stop" answer on a window with an order in hand is passed through as well). `outside`: a stop CAN-07 (a) does not cover (design 0070), where only a long personal stop changes a drive; not while CAN-07 (h) asks there again.
- * `back`: a stop where the car came back (SEG-11 d), which the log does not ignore.
  */
-export function stopAnswerText(a: { kind: string; value: unknown }, personal: 'short' | 'long' | null, outside = false, back = false): string {
+export function stopAnswerText(a: { kind: string; value: unknown }, personal: 'short' | 'long' | null, outside = false): string {
   if (a.kind === 'gas') return GAS_ANSWER;
   if (a.kind === 'categories') return CANCELLED_ORDER;
   const { waiting, cancelled } = a.value as { waiting?: boolean; cancelled?: boolean };
   if (outside && personal !== 'long') return `${waiting ? WAITING_NAME : cancelled ? CANCELLED_NAME : PERSONAL_NAME}: no drive changed`;
   if (cancelled === true) return `${CANCELLED_NAME}: saved, but it does not answer this stop now`;
-  if (waiting === true) return back ? WAITING : `${WAITING}: ignored in the IRS log`;
-  return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? (back ? 'Personal stop: the drives stay business' : 'Personal stop: ignored in the IRS log') : 'Personal stop: saved, but the question above stays open';
+  if (waiting === true) return WAITING;
+  return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? 'Personal stop: the drives stay business' : 'Personal stop: saved, but the question above stays open';
 }

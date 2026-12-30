@@ -217,7 +217,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             {it.kind === 'stop' && detail.stopAnswerRows[seq] ? (
               <div className="vehicleanswer">
                 {detail.stopAnswerRows[seq].answers.filter((a) => !onItem(a)).map((a) => (
-                  <p key={`${a.kind}/${a.key}`}>{(a.pending ? buttonWords(detail.stopAnswerRows[seq]!.offers, a) : null) ?? stopAnswerText(a, it.personal, it.asks !== undefined && !it.reviews.some((r) => r.rule === 'CAN-07'), it.back !== undefined)}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
+                  <p key={`${a.kind}/${a.key}`}>{(a.pending ? buttonWords(detail.stopAnswerRows[seq]!.offers, a) : null) ?? stopAnswerText(a, it.personal, it.asks !== undefined && !it.reviews.some((r) => r.rule === 'CAN-07'))}{venueText(a.value)}{pendingNote(a)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(a)}>Undo</button></p>
                 ))}
                 {detail.stopAnswerRows[seq].answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
                 {rowItems.some((q) => q.places !== undefined) || detail.stopAnswerRows[seq].places === null ? null : (

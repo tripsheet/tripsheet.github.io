@@ -897,11 +897,11 @@ export function classify(input: ClassifyInput): Item[] {
     const venueLine = venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : []; // CAN-01's candidates
     if (kind !== undefined) {
       canEvidence.set(i, [ev('CAN-07', `${passedWhy.get(i) ?? `personal stop by your answer`}; ${span(w)}; ${figures(w)}${kind === 'short' ? '' : `; long: ${reason(w)}`}: ${kind === 'short'
-        ? (it.back === undefined ? 'ignored in the IRS log, trips stay business' : 'trips stay business, each a row of its own in the IRS log (D-124)') : 'the dash session is split here, trips personal'}`), ...venueLine]);
+        ? 'passed through, trips stay business' : 'the dash session is split here, trips personal'}`), ...venueLine]);
       continue;
     }
     const wouldDo = w.long && !w.inHand ? `a Personal stop answer would end the dash here and make the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} personal (${reason(w)})`
-      : `a Personal stop answer would ${it.back === undefined ? 'ignore this stop in the IRS log: the' : 'change nothing: the'} ${trips}${w.path === null ? '' : `, ${pathText(w)}`} stay business${it.back === undefined ? ' and are logged as one trip to the next point' : ''}`;
+      : `a Personal stop answer would pass this stop through: the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} stay business`;
     canEvidence.set(i, [ev('CAN-07', `no order event on this ${Math.round((it.end - it.start) / MINUTE_MS)} min stop during a dash; ${span(w)}; ${figures(w)}`), ev('CAN-07', wouldDo),
       ...venueLine]);
     if (!unanswered.has(i) || changed.has(i)) continue; // explained by a gas station or cancelled order answer; or (h) asks

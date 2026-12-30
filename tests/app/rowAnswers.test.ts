@@ -45,12 +45,9 @@ describe('stopAnswerText (CAN-07, design 0050)', () => {
   it('names each answer; a personal answer says what it did', () => {
     expect(stopAnswerText({ kind: 'gas', value: {} }, null)).toBe('Gas station (refueling)');
     expect(stopAnswerText({ kind: 'categories', value: { category: 'cancelled_order' } }, null)).toBe('Cancelled order (business)');
-    expect(stopAnswerText({ kind: 'kept', value: { waiting: true } }, 'short')).toBe('Waiting for an order, or went back for one (business): ignored in the IRS log');
-    expect(stopAnswerText({ kind: 'kept', value: {} }, 'short')).toBe('Personal stop: ignored in the IRS log');
+    expect(stopAnswerText({ kind: 'kept', value: { waiting: true } }, 'short')).toBe('Waiting for an order, or went back for one (business)');
+    expect(stopAnswerText({ kind: 'kept', value: {} }, 'short')).toBe('Personal stop: the drives stay business');
     expect(stopAnswerText({ kind: 'kept', value: {} }, 'long')).toBe('Personal stop: dash split here');
-    // SEG-11 d: the log does not ignore a stop where the car came back
-    expect(stopAnswerText({ kind: 'kept', value: { waiting: true } }, 'short', false, true)).toBe('Waiting for an order, or went back for one (business)');
-    expect(stopAnswerText({ kind: 'kept', value: {} }, 'short', false, true)).toBe('Personal stop: the drives stay business');
   });
   it('design 0070: outside CAN-07 (a) no answer claims "business" or "ignored" where it changed no drive', () => {
     const says = (value: object, personal: 'long' | null = null) => stopAnswerText({ kind: 'kept', value }, personal, true);

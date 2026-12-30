@@ -112,7 +112,7 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
   while (passedThrough(items, e) && skip()) { /* LOC-06: named by the stop after */ }
   {
     const end = items[e] as Stop | undefined;
-    // SEG-11 d (D-124): a stop where the car came back is the place of the stop the drive had started or ended at, and takes its name.
+    // SEG-11 d (D-124): a stop where the car came back takes the name of a stop with an order event at the same place.
     const first = end?.events[0] ?? samePlaceAs(items, e)?.events[0];
     const here = end?.position.value ?? null;
     if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via, at: here };
