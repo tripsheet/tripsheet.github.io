@@ -6,7 +6,7 @@ import type { FromPipeline, ToPipeline } from './pipelineMessages';
 export interface WorkerLike {
   postMessage(m: ToPipeline, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<FromPipeline>) => void) | null;
-  onerror: ((e: { message?: string }) => void) | null;
+  onerror: ((e: { message?: string; preventDefault(): void }) => void) | null;
   terminate(): void;
 }
 
@@ -50,7 +50,8 @@ export function createWorkerComputer(spawn: () => WorkerLike, pull: Pull): Compu
       else if (m.type === 'failed' && pending?.run === m.run) settle()!.reject(new Error(m.error));
     };
     // STO-16 (d): an error event (out of memory, a script error) fails the run; the tab lives on.
-    w.onerror = (e) => dead(e.message || 'The pipeline worker stopped.');
+    // Handled here: otherwise the browser reports it again on the page, which takes it for the storage worker's own failure.
+    w.onerror = (e) => { e.preventDefault(); dead(e.message || 'The pipeline worker stopped.'); };
     return w;
   };
   return {
