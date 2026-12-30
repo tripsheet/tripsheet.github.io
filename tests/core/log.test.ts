@@ -12,13 +12,13 @@ const MI = 1609.344;
 const P = { lat: 40, lng: -75 };
 const STORE_AT = { lat: 40.01, lng: -75.01 };
 let clock = 0;
-interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; personal?: 'short' | 'long'; picked?: { name: string; id: string | null }; at?: typeof P }
+interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; personal?: 'short' | 'long'; back?: 'start' | 'end'; picked?: { name: string; id: string | null }; at?: typeof P }
 function stop(o: S = {}): Item {
   const start = clock; clock += 300_000;
   return {
     kind: 'stop', start, end: clock, position: { value: o.at ?? P, confidence: 1, evidence: [], source: 'timeline_visit' },
     type: { value: o.kind ?? 'stop', confidence: 1, evidence: [], place: o.place ?? null }, visit: null, halt: null, carryMeters: 0,
-    offer: null, offerPoint: o.offerPoint ?? false, personal: o.personal ?? null, ...(o.picked ? { picked: o.picked } : {}),
+    offer: null, offerPoint: o.offerPoint ?? false, personal: o.personal ?? null, ...(o.back ? { back: o.back } : {}), ...(o.picked ? { picked: o.picked } : {}),
     events: o.event ? [{ time: start, kind: o.event, order: `p1|d1|${o.store ?? 'Store'}`, rule: 'EVT-01', confidence: 1, evidence: [] }] : [],
     confidence: 1, evidence: [], reviews: [],
   } as unknown as Item;
@@ -128,6 +128,16 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     expect(log.rows[0]).toMatchObject({ seq: 1, joined: [3, 5], destination: 'Pho Place', named: 'store', category: 'to_pickup', purpose: 'Drive to DoorDash pickup', miles: 6, via: null });
     expect(log.total.miles).toBe(y.business.miles);
     expect(log.weeks.map((w) => w.trips)).toEqual([1]);
+  });
+
+  it('SEG-11 d (D-124): drives around stops where the car came back stay rows of their own, each named by the place it went to', () => {
+    at('2026-07-01');
+    const { y, log } = logOf([
+      stop({ event: 'delivery' }), trip({ cat: 'between_orders', mi: 1 }), stop({ personal: 'short', back: 'end' }), trip({ cat: 'between_orders', mi: 2 }),
+      stop({ personal: 'short', back: 'start' }), trip({ cat: 'to_pickup', mi: 3 }), stop({ event: 'pickup', store: 'Pho Place' }),
+    ]);
+    expect(log.rows.map((r) => [r.destination, r.miles, r.joined.length])).toEqual([['Pho Place', 1, 0], ['DoorDash customer', 2, 0], ['Pho Place', 3, 0]]);
+    expect(log.total.miles).toBe(y.business.miles);
   });
 
   it('CAN-07 (e): a short personal stop whose next trip is not a row (in review) is not joined; the row is named by the next point', () => {

@@ -143,7 +143,7 @@ describe('LOC-04 (d), (e) answers', () => {
       write({ asks: rule, evidence: CAN, reviews: [reviewOf(rule)] });
       const mine = queue().items.filter((i) => i.seq === 2);
       expect(mine.map((i) => i.rule)).toEqual([rule]);
-      expect(mine[0]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (a refuel between orders counts as business)', 'Waiting for the next order (no drive changes)', 'Personal stop']);
+      expect(mine[0]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (a refuel between orders counts as business)', 'Waiting for an order, or went back for one (no drive changes)', 'Personal stop']);
       expect(mine[0]!.approve).toBeNull();
       expect(mine[0]!.evidence[0]!.note).toContain('OpenStreetMap');
       write({ closed: [{ rule, key: reviewOf(rule).key }] });

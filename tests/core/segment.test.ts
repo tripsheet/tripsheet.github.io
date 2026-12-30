@@ -885,6 +885,19 @@ describe('rule details', () => {
     expect(s[0]!.position.value).toEqual(s[1]!.position.value);
   });
 
+  it('SEG-11 d: a drive is split where the car stood at its own start or end after being away; the miles stay (D-124)', () => {
+    const loop = run('SEG-11-came-back', 'to the store, back to the customer, to the store again');
+    expect(stops(loop).map((s) => s.back)).toEqual([undefined, 'end', 'start', undefined]);
+    expect(trips(loop).map((t) => Math.round(t.distance!.value / 100))).toEqual([20, 20, 20]);
+    expect(stops(loop)[1]!.evidence.map((e) => e.note).join('; ')).toContain('the car stood 60 s where the drive ended later');
+    expect(stops(loop)[2]!.evidence.map((e) => e.note).join('; ')).toContain('came back to where the drive had started and stood there 60 s');
+    // Longer than the pause that ends a run: no traffic halt here (clause c).
+    expect(stops(run('SEG-11-came-back', 'back at the start for 4 min')).map((s) => s.back)).toEqual([undefined, 'start', undefined]);
+    for (const name of ['back at the start for 20 s', 'a minute at a light on the way, then the same road back', 'a minute at a light 300 m from the start', 'back near the start, 200 m from it']) {
+      expect(trips(run('SEG-11-came-back', name)), name).toHaveLength(1);
+    }
+  });
+
   it('SEG-11 c: a halt under N is one trip with evidence and 0.9; at N it is a stop with no review', () => {
     const under = run('SEG-11-traffic-halt', '4 min halt under N');
     expect(trips(under).length).toBe(1);

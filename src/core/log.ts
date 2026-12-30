@@ -58,7 +58,17 @@ export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
 /** Design 0050 Q4 (a), Kirill 2026-12-18: a `cancelled_order` trip with no known venue near its end, and the name at the very end of the data. */
 const NO_VENUE_STORE = 'DoorDash store';
 
-const isShortPersonal = (it: Item | undefined): boolean => it?.kind === 'stop' && it.personal === 'short';
+/** Not a stop where the car came back (SEG-11 d): joined, its drives would be one row that holds the same road several times (D-124). */
+const isShortPersonal = (it: Item | undefined): boolean => it?.kind === 'stop' && it.personal === 'short' && it.back === undefined;
+/** SEG-11 d: for a stop where the car came back, the stop the drive had started or ended at; undefined for any other stop. */
+function cameBackTo(items: readonly Item[], seq: number): Stop | undefined {
+  const it = items[seq], step = it?.kind !== 'stop' || it.back === undefined ? 0 : it.back === 'start' ? -1 : 1;
+  for (let i = seq + step; step !== 0 && i >= 0 && i < items.length; i += step) {
+    const s = items[i]!;
+    if (s.kind === 'stop' && s.back === undefined && !s.offerPoint) return s;
+  }
+  return undefined;
+}
 /** True for a stop the log names past: an offer point (EVT-08 c) or a short personal stop (CAN-07 e). */
 const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && (it.offerPoint || isShortPersonal(it));
 
@@ -79,7 +89,8 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
   while (passedThrough(items[e]) && skip()) { /* LOC-06: named by the stop after */ }
   {
     const end = items[e] as Stop | undefined;
-    const first = end?.events[0];
+    // SEG-11 d (D-124): a stop where the car came back is the place of the stop the drive had started or ended at, and takes its name.
+    const first = end?.events[0] ?? cameBackTo(items, e)?.events[0];
     const here = end?.position.value ?? null;
     if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via, at: here };
     const store = first?.kind === 'pickup' ? visibleText(storeOf(first.order)) : '';

@@ -146,7 +146,7 @@ describe('CAN-07 (d), (e): "Personal stop"', () => {
   });
 });
 
-describe('CAN-07 (d), Q2 (b): "Waiting for the next order"', () => {
+describe('CAN-07 (d), Q2 (b): "Waiting for an order, or went back for one"', () => {
   it('on a long window: the trips stay business, the session stays whole, the stop is passed through whatever the span', () => {
     const { items, breaks, sessions } = run(day('long-time', { kept: [{ ...LONG_TIME, waiting: true }] }));
     const [s] = unexplained(items);
@@ -155,7 +155,7 @@ describe('CAN-07 (d), Q2 (b): "Waiting for the next order"', () => {
     expect(sessions).toHaveLength(1);
     expect(s!.personal).toBe('short');
     expect(drives(items).map((t) => t.category!.value)).toEqual(['delivery', 'between_orders', 'to_pickup', 'delivery']);
-    expect(s!.evidence.some((e) => e.note.startsWith('waiting for the next order, by your answer;'))).toBe(true);
+    expect(s!.evidence.some((e) => e.note.startsWith('waiting for an order, or back for one, by your answer;'))).toBe(true);
   });
   it('on a detour: the same', () => {
     const { items, breaks } = run(day('long-detour', { kept: [{ ...LONG_DETOUR, waiting: true }] }));
@@ -432,5 +432,22 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     const { items, breaks } = run(day('long-time', { kept: [{ ...LONG_TIME, cancelled: true }] }));
     expect(breaks).toEqual([]);
     expect(stops(items).flatMap(can07)).toHaveLength(1);
+  });
+});
+
+describe('SEG-11 d (D-124): the car came back to the customer on the way to the next store', () => {
+  const loop: DayScenario = {
+    car: [{ stand: 5 }, { drive: 6, east: 4000 }, { stand: 4 }, { drive: 3, north: 2000 }, { stand: 1 }, { drive: 3, north: -2000 }, { stand: 1 }, { drive: 3, north: 2000 }, { stand: 10 }, { drive: 5, east: 3000 }, { stand: 5 }],
+    orders: [{ pickup: 3, delivery: 13 }, { pickup: 34, delivery: 43 }],
+  };
+  it('each of the two stops asks, and says that the car came back; the business answer on both lets the drives go, as separate trips', () => {
+    const asked = run(loop).items, two = unexplained(asked);
+    expect(two.map((s) => s.back)).toEqual(['end', 'start']);
+    expect(two.map((s) => can07(s)[0]!.question)).toEqual([expect.stringContaining('was already at the place where it stopped again later'), expect.stringContaining('came back to the place it had just left')]);
+    const kept = [{ start: 18, end: 19, at: [4000, 2000] as [number, number], waiting: true as const }, { start: 22, end: 23, at: [4000, 0] as [number, number], waiting: true as const }];
+    const { items } = run({ ...loop, kept });
+    expect(items.flatMap(can07)).toEqual([]);
+    expect(drives(items).map((t) => t.category!.value)).toEqual(['delivery', 'between_orders', 'between_orders', 'to_pickup', 'delivery']);
+    expect(unexplained(items).map((s) => s.personal)).toEqual(['short', 'short']);
   });
 });
