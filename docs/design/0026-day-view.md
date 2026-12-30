@@ -1,5 +1,7 @@
 # 0026 — Day view
 
+**Changed by D-121:** a date has at most one work day, so the `b` and `c` keys below no longer exist (OUT-11).
+
 Issue #147. Roadmap phase 3. Decisions read: D-19, D-21, D-29, D-30, D-38, D-39. Rules: OUT-11
 (readings added), STO-03 (changed: the working DB also holds trip tracks). No core logic change;
 `PIPELINE_VERSION` goes from 5 to 6 because the working DB gets a table (STO-03). No open question
