@@ -1,12 +1,11 @@
 // AI-04 (design 0064, 5.3): what the panel says before a suggested answer is accepted: whether it can add miles, and what Undo does not bring back.
 // Pure; the texts are rendered as React text only (CLAUDE.md rule 7).
 import { lostAnswers, replacedCategories, supersededVehicles } from '../core/replaced';
-import type { PlaceLabel } from '../core/places';
 import type { Item } from '../core/segment';
 import { offerId } from '../ai/pack';
-import { answerKey, type AnswerTypes } from '../storage/vault';
+import { answerKey, typed, type Answer } from '../storage/vault';
 import type { Offer, QueueItem, StoredAnswer, WorkDayDetail } from '../worker/protocol';
-import { gasExclusions, opposites, replacedLows, sameHome, stopExclusions, widenCancelled, type Put } from '../worker/replaced';
+import { gasExclusions, opposites, replacedLows, sameHome, stopExclusions, widenCancelled } from '../worker/replaced';
 import { keptNote } from './ItemAnswers';
 
 /** The question's work day: its detail and the seq of its first item; null for a question outside every work day. */
@@ -18,18 +17,18 @@ const rangeOf = (v: unknown): Range => v as Range;
 export function replacedBy(offer: Offer, item: QueueItem, day: NoteDay | null, answers: readonly StoredAnswer[]): { answers: StoredAnswer[]; lost: boolean } {
   const items = day === null ? [] : [...day.detail.earlier, ...day.detail.items, ...(day.detail.next === null ? [] : [day.detail.next])]; // the stop at either edge has its drive
   const of = (kind: string): StoredAnswer[] => answers.filter((a) => a.kind === kind);
-  const put: Put[] = [{ kind: offer.kind, value: offer.value as Record<string, unknown> }];
+  const put: Answer[] = [typed({ kind: offer.kind, value: offer.value })]; // a new object: widenCancelled changes it, never the offer
   widenCancelled(items, put);
-  const { kind, value } = put[0]!;
-  const key = kind === 'labels' ? null : answerKey(kind, value as unknown as AnswerTypes[typeof kind]); // a home label has no id yet
+  const own = put[0]!, { kind, value } = own;
+  const key = kind === 'labels' ? null : answerKey(kind, value); // a home label has no id yet
   const byKey = [{ kind, key }, ...stopExclusions(items, answers, put), ...gasExclusions(answers, put), ...(offer.remove ?? [])];
   const all = [
     ...answers.filter((a) => byKey.some((r) => r.kind === a.kind && r.key === a.key)),
     ...(kind === 'categories' ? replacedCategories(of('categories'), items, [rangeOf(value)]) : []),
     ...(kind === 'tripVehicles' ? supersededVehicles(of('tripVehicles'), items.filter((it) => it.kind === 'trip' && it.mode !== 'walk'), rangeOf(value)) : []),
-    ...(kind === 'labels' && value.kind === 'home' ? sameHome(answers, value as unknown as PlaceLabel) : []),
+    ...(own.kind === 'labels' && own.value.kind === 'home' ? sameHome(answers, own.value) : []),
     ...opposites(answers, put), ...replacedLows(answers, put),
-    ...(kind === 'kept' && value.drove !== undefined ? item.undo.filter((a) => a.kind === 'kept') : []), // design 0071: one answer about one movement
+    ...(own.kind === 'kept' && own.value.drove !== undefined ? item.undo.filter((a) => a.kind === 'kept') : []), // design 0071: one answer about one movement
   ];
   const same = offerId({ ...offer, value }); // "Yes, keep" and the same answer again replace nothing
   const out = [...new Map(all.filter((a) => offerId({ ...a, ...(offer.remove ? { remove: offer.remove } : {}) }) !== same).map((a) => [`${a.kind}/${a.key}`, a])).values()];

@@ -589,7 +589,7 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
     const value = stopOffers(stopOf(split), split.items[k - 1])[0]!.value as unknown as Answers['categories'][number];
     expect(value).toEqual({ start: ms(14), end: ms(18), category: 'cancelled_order' });
     // The stop is found by it before the next run.
-    expect(stopFinder(split.items)('categories', { ...value })).toBe(k);
+    expect(stopFinder(split.items)({ kind: 'categories', value: { ...value } })).toBe(k);
     const r = go(meters, { categories: [value] }, offerAt, [], true);
     expect(r.items.flatMap((i) => i.reviews).filter((x) => x.rule === 'CLS-13' || x.rule === 'CAN-07')).toEqual([]);
     expect(r.items[r.items.indexOf(stopOf(r)) - 1]).toMatchObject({ start: ms(14), category: { value: 'cancelled_order' } });

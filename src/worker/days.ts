@@ -23,7 +23,7 @@ import type { HomeResult, PlaceLabel } from '../core/places';
 import type { Item, Review, Stop } from '../core/segment';
 import { answerFor, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
-import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInputs, readYearSettings } from '../storage/vault';
+import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInputs, readYearSettings, typed } from '../storage/vault';
 import { roadSeqs, type TrackPiece } from '../storage/work';
 import { fuelQuestions, gasCarrier, readGas } from './gas';
 import type { FuelPayment } from '../core/fuel';
@@ -376,7 +376,7 @@ export function undoRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key' | 'v
         if (i < 0) i = items.findIndex((it) => it.closed?.some((c) => keptMatches(v as KeptAnswer, c)) === true);
       }
     } else if (s.kind === 'gas') {
-      if (stopOf('gas', s.value as Record<string, unknown>) >= 0) continue; // stopAnswerRows shows it
+      if (stopOf(typed(s)) >= 0) continue; // stopAnswerRows shows it
       i = items.findIndex((it) => it.kind === 'stop' && !it.offerPoint && gasAnswerAt([s.value as unknown as Parameters<typeof gasAnswerAt>[0][number]], it) !== null);
     } else {
       const seq = placed.find((p) => p.kind === s.kind && p.start === v.start && p.end === v.end)?.seq;
@@ -436,10 +436,10 @@ export function stopAnswerRows(stored: readonly Pick<StoredAnswer, 'kind' | 'key
     if (it.kind === 'stop' && (into?.kind === 'trip' || it.asks !== undefined) && it.position.source !== 'fuel_tap' && it.evidence.some((e) => e.rule === 'CAN-07')) out[first + i] = { offers: stopOffers(it, into), answers: [], places: stopPlaces(it, registry) };
   });
   for (const s of stored) {
-    const v = s.value as Record<string, unknown>;
-    if (!isStopAnswer(s.kind, v)) continue;
-    const i = stopOf(s.kind, v);
-    if (i >= 0) (out[first + i] ??= { offers: [], answers: [], places: null }).answers.push({ kind: s.kind, key: s.key, value: s.value, day: localDate((v as { start: number }).start, timeZone) });
+    const a = typed(s);
+    if (!isStopAnswer(a)) continue;
+    const i = stopOf(a);
+    if (i >= 0) (out[first + i] ??= { offers: [], answers: [], places: null }).answers.push({ kind: s.kind, key: s.key, value: s.value, day: localDate((s.value as { start: number }).start, timeZone) });
   }
   return out;
 }

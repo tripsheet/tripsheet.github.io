@@ -12,7 +12,7 @@ import { buildReport, intervalReviews, lowRatio } from '../core/report';
 import { CATEGORIES } from '../core/golden';
 import { KEPT_RULES, keptMatches, type KeptAnswer } from '../core/pipeline';
 import { asksDistance, keptOffer } from '../core/road';
-import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalAnswer, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
+import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type IntervalFacts, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
 import { distanceText } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
@@ -21,7 +21,7 @@ import type { Evidence, Item, Review, Trip } from '../core/segment';
 import type { FileShows } from '../core/timeline';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
-import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, putAnswer, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
+import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, ofKind, putAnswer, typed, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type Answer, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, localDate, NOT_OFFERED, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
@@ -103,7 +103,8 @@ function contradictionOffers(about: NonNullable<Review['about']>, facts: readonl
 function keepsMark(o: Offer, stored: readonly StoredRow[]): Offer {
   const { suggested: _mark, ...value } = o.value as Record<string, unknown>;
   if (value.keptFacts === undefined) return o;
-  const key = answerKey(o.kind, value as unknown as AnswerTypes[typeof o.kind]);
+  const own = typed({ kind: o.kind, value });
+  const key = answerKey(own.kind, own.value);
   const now = stored.find((s) => s.kind === o.kind && s.key === key)?.value as Record<string, unknown> | undefined;
   const same = now !== undefined && ['category', 'answer', 'vehicle'].every((k) => now[k] === value[k]);
   return { ...o, value: same && now.suggested === true ? { ...value, suggested: true } : value };
@@ -205,8 +206,9 @@ function droveOffers(r: Review): Offer[] {
  * car move), and returns the stored ones a new one replaces: about the same item only. Any other stays: a denial
  * about no item now may be about a drive that waits, and still has to ask.
  */
-function replacedDroves(items: readonly Item[], stored: readonly StoredRow[], put: readonly { kind: AnswerKind; value: Record<string, unknown> }[]): StoredRow[] {
-  const droves = put.filter((p) => p.kind === 'kept' && p.value.drove !== undefined).map((p) => p.value as unknown as DroveAnswer & KeptAnswer);
+function replacedDroves(items: readonly Item[], stored: readonly StoredRow[], put: readonly Answer[]): StoredRow[] {
+  const isDrove = (v: KeptAnswer): v is KeptAnswer & DroveAnswer => v.drove !== undefined; // the shape check allows `drove` only on a rule of DROVE_RULES
+  const droves = ofKind(put, 'kept').map((p) => p.value).filter(isDrove);
   if (droves.length === 0) return [];
   const asked = items.flatMap((it) => it.reviews).filter((r) => isDroveRule(r.rule));
   // The denial a lost item is about can be given again: Undo of a waiting "Yes" puts it back.
@@ -215,9 +217,9 @@ function replacedDroves(items: readonly Item[], stored: readonly StoredRow[], pu
   if (droves.some((d) => !offered.has(`${answerKey('kept', d)}/${d.drove}`))) throw new Error('This question changed. Reload the list.');
   const known = [...asked.filter((r) => r.ask !== 'lost'), ...items.flatMap((it) => it.closed ?? [])];
   return stored.filter((s) => {
-    const v = s.value as KeptAnswer;
-    if (s.kind !== 'kept' || v.drove === undefined) return false;
-    const own = itemOf(v as unknown as DroveAnswer, known);
+    const a = typed(s);
+    if (a.kind !== 'kept' || !isDrove(a.value)) return false;
+    const own = itemOf(a.value, known);
     return own !== undefined && droves.some((d) => answerKey('kept', d) !== s.key && own === itemOf(d, known));
   });
 }
@@ -519,62 +521,68 @@ const MAX_CHANGES = 5000;
 /** A request larger than this is refused, so the vault and its export stay within the STO-06 import limit. */
 const MAX_REQUEST_CHARS = 1_000_000;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isWritten = (k: unknown): k is AnswerKind => typeof k === 'string' && (WRITTEN as readonly string[]).includes(k);
+type Removed = { kind: AnswerKind; key: string };
+
+/** STO-02: the shape check of one answer to store; from here on its kind tells the type of its value. */
+function checkedPut(p: unknown, newId: () => string): Answer {
+  if (!isObject(p) || !isWritten(p.kind) || !isObject(p.value)) throw new Error('This answer is not one this screen can store.');
+  const value = p.kind === 'labels' ? { ...p.value, id: newId() } : p.value; // LOC-01: the label's id is made here, outside core
+  if (p.kind === 'labels' && String(p.value.name).length > MAX_NAME_CHARS) throw new Error('This answer has the wrong shape.');
+  if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
+  return typed({ kind: p.kind, value });
+}
+
+function checkedRemove(r: unknown): Removed {
+  // DIST-09: a road answer is removed here (Undo) and only stored by acceptRoad (src/worker/road.ts).
+  if (!isObject(r) || !(isWritten(r.kind) || r.kind === 'roads') || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
+  return { kind: r.kind, key: r.key };
+}
+
+/** STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is non-empty and bounded. */
+function checkVenues(work: Database, put: readonly Answer[]): void {
+  const placed = ofKind(put, 'venues').map((p) => p.value.store);
+  if (placed.length === 0) return;
+  const named = new Set(readItems(work).flatMap((it) => (it.kind === 'stop' ? it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)) : [])));
+  if (placed.some((s) => s === '' || s.length > MAX_NAME_CHARS || !named.has(s))) throw new Error('This store is not on any stop now. Reload the list.');
+}
 
 /**
- * REV-05, REV-06, STO-02, STO-16: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
- * each `remove` and the answers a new one replaces (CLS-13, VEH-03 a), store each `put` in one vault transaction and run nothing. `newId` makes a label's id.
+ * LOC-01 (issue #291): a home label replaces the stored home labels at its place, returned here. It keeps the newest one's id, so an Undo
+ * already on screen still finds it. Changes those of `put`.
  */
-export async function applyAnswer(
-  vault: Database, work: Database, now: number, newId: () => string,
-  req: { computedAt: unknown; put: unknown; remove: unknown },
-): Promise<StorageStatus> {
-  if (!Number.isSafeInteger(req.computedAt) || computedAt(work) !== req.computedAt) throw new Error(MSG_CHANGED);
-  if (!Array.isArray(req.put) || !Array.isArray(req.remove) || req.put.length + req.remove.length > MAX_CHANGES
-    || JSON.stringify([req.put, req.remove]).length > MAX_REQUEST_CHARS) throw new Error('Not a list of answers.');
-  const written = (k: unknown): k is AnswerKind => typeof k === 'string' && (WRITTEN as readonly string[]).includes(k);
-  const put = req.put.map((p: unknown): { kind: AnswerKind; value: Record<string, unknown> } => {
-    if (!isObject(p) || !written(p.kind) || !isObject(p.value)) throw new Error('This answer is not one this screen can store.');
-    const value = p.kind === 'labels' ? { ...p.value, id: newId() } : p.value; // LOC-01: the label's id is made here, outside core
-    if (p.kind === 'labels' && String(value.name).length > MAX_NAME_CHARS) throw new Error('This answer has the wrong shape.');
-    if (!SHAPES[p.kind](value)) throw new Error('This answer has the wrong shape.');
-    return { kind: p.kind, value };
-  });
-  if (put.some((p) => p.kind === 'categories' && p.value.category === 'cancelled_order')) widenCancelled(readItems(work), put);
-  // STO-02, VEN-07 (design 0055): a placed store must be named by a pickup on some current stop; the name is non-empty and bounded. Checked before any write.
-  const placed = put.filter((p) => p.kind === 'venues').map((p) => (p.value as { store: string }).store);
-  if (placed.length > 0) {
-    const named = new Set(readItems(work).flatMap((it) => (it.kind === 'stop' ? it.events.filter((e) => e.kind === 'pickup').map((e) => storeOf(e.order)) : [])));
-    if (placed.some((s) => s === '' || s.length > MAX_NAME_CHARS || !named.has(s))) throw new Error('This store is not on any stop now. Reload the list.');
-  }
-  // LOC-01 (issue #291): a home label replaces the stored home labels at its place. It keeps the newest one's id, so an Undo already on screen still finds it.
-  const homes = put.filter((p) => p.kind === 'labels' && p.value.kind === 'home');
-  const storedLabels = homes.length > 0 ? readAnswers(vault, ['labels']) : [];
-  const replacedHomes = homes.flatMap((p) => {
-    const same = sameHome(storedLabels, p.value as unknown as PlaceLabel);
+function replacedHomes(vault: Database, put: readonly Answer[]): StoredRow[] {
+  const homes = ofKind(put, 'labels').filter((p) => p.value.kind === 'home');
+  const stored = homes.length > 0 ? readAnswers(vault, ['labels']) : [];
+  return homes.flatMap((p) => {
+    const same = sameHome(stored, p.value);
     if (same.length > 0) p.value = { ...p.value, id: same[0]!.key };
     return same;
   });
-  const replacedOpposites = opposites(readAnswers(vault, ['labels', 'notHome', 'flexMarks', 'kept']), put);
-  const droves = replacedDroves(put.some((p) => p.value.drove !== undefined) ? readItems(work) : [], readAnswers(vault, ['kept']), put);
-  // DIST-04 (D-110, design 0073): a drive can keep its distance unchecked only as DIST-04 offers it now: that distance, and with a road map (design 0079) those questions.
-  const lows = put.filter((p) => p.kind === 'kept' && p.value.rule === 'DIST-04').map((p) => p.value as unknown as KeptAnswer);
-  if (lows.length > 0) {
-    const idOf = (v: KeptAnswer): string => `${answerKey('kept', v)}/${v.meters}/${v.closes?.join() ?? ''}`;
-    const offered = new Set(readItems(work).map(lowOffer).flatMap((o) => (o === null ? [] : [idOf(o.value as KeptAnswer)])));
-    if (lows.some((v) => !offered.has(idOf(v)))) throw new Error('A distance question changed. Reload the list.');
-  }
-  const lowRows = lows.length > 0 ? replacedLows(readAnswers(vault, ['kept']), put) : [];
-  const remove = req.remove.map((r: unknown): { kind: AnswerKind; key: string } => {
-    // DIST-09: a road answer is removed here (Undo) and only stored by acceptRoad (src/worker/road.ts).
-    if (!isObject(r) || !(written(r.kind) || r.kind === 'roads') || typeof r.key !== 'string' || r.key.length > 1024) throw new Error('This answer is not one this screen can remove.');
-    return { kind: r.kind, key: r.key };
-  });
-  // VEH-03 (a), design 0033, 5.5: an answer naming a vehicle puts that vehicle in use on the dates of the drives it covers.
-  // Checked first, so a refusal writes nothing; written in the transaction below.
+}
+
+/**
+ * DIST-04 (D-110, design 0073): a drive can keep its distance unchecked only as DIST-04 offers it now: that distance, and with a road map
+ * (design 0079) those questions. Returns the stored ones the new ones replace.
+ */
+function checkedLows(vault: Database, work: Database, put: readonly Answer[]): StoredRow[] {
+  const lows = ofKind(put, 'kept').map((p) => p.value).filter((v) => v.rule === 'DIST-04');
+  if (lows.length === 0) return [];
+  const idOf = (v: KeptAnswer): string => `${answerKey('kept', v)}/${v.meters}/${v.closes?.join() ?? ''}`;
+  const offered = new Set(readItems(work).map(lowOffer).flatMap((o) => (o === null ? [] : [idOf(o.value as KeptAnswer)])));
+  if (lows.some((v) => !offered.has(idOf(v)))) throw new Error('A distance question changed. Reload the list.');
+  return replacedLows(readAnswers(vault, ['kept']), put);
+}
+
+/**
+ * VEH-03 (a), design 0033, 5.5: an answer naming a vehicle puts that vehicle in use on the dates of the drives it covers. Returns those
+ * periods, the keys of the stored answers the new ones replace, and the values that keep the save order of the answer they replace (issue #437).
+ */
+function checkedVehicles(vault: Database, work: Database, put: readonly Answer[], remove: readonly Removed[], newId: () => string): { periodPuts: VehiclePeriod[]; superseded: string[]; inPlace: ReadonlySet<unknown> } {
   const periodPuts: VehiclePeriod[] = [];
   const superseded: string[] = [];
-  const inPlace = new Set<unknown>(); // issue #437: the puts that keep the save order of the answer they replace
-  const tripPuts = put.filter((p) => p.kind === 'tripVehicles').map((p) => p.value as unknown as TripVehicleAnswer);
+  const inPlace = new Set<unknown>();
+  const tripPuts = ofKind(put, 'tripVehicles').map((p) => p.value);
   if (tripPuts.length > 0) { // VEH-03 (a): a cap on the rows, so the vault stays within the import limit
     const rows = readAnswers(vault, ['tripVehicles']);
     const stored = new Set(rows.map((s) => s.key));
@@ -619,44 +627,83 @@ export async function applyAnswer(
       }
     }
   }
-  // REV-07 Keep: an answer equal to the stored one of its key but for added kept facts is updated in place, so it keeps its
-  // save order (VEH-03 a) and replaces no other answer (CLS-13). Decided before any delete of this request.
-  const storedNow = new Map(readAnswers(vault, ['categories', 'drives', 'tripVehicles']).map((r) => [`${r.kind}/${r.key}`, r.value as Record<string, unknown>]));
+  return { periodPuts, superseded, inPlace };
+}
+
+/**
+ * REV-07 Keep: an answer equal to the stored one of its key but for added kept facts is updated in place, so it keeps its
+ * save order (VEH-03 a) and replaces no other answer (CLS-13). Decided before any delete of this request.
+ */
+function keptInPlace(vault: Database, put: readonly Answer[], remove: readonly Removed[]): ReadonlySet<Answer> {
+  const said = (a: Answer): string | null => (a.kind === 'categories' ? a.value.category : a.kind === 'drives' ? a.value.answer : a.kind === 'tripVehicles' ? a.value.vehicle : null);
+  const stored = new Map(readAnswers(vault, ['categories', 'drives', 'tripVehicles']).map((r) => [`${r.kind}/${r.key}`, said(typed(r))]));
   const removed = new Set(remove.map((r) => `${r.kind}/${r.key}`));
-  const isKeep = (p: { kind: AnswerKind; value: Record<string, unknown> }): boolean => {
-    const field = p.kind === 'categories' ? 'category' : p.kind === 'drives' ? 'answer' : p.kind === 'tripVehicles' ? 'vehicle' : null;
-    if (field === null || p.value.keptFacts === undefined) return false;
-    const id = `${p.kind}/${answerKey(p.kind, p.value as unknown as AnswerTypes[typeof p.kind])}`;
-    return !removed.has(id) && storedNow.get(id)?.[field] === p.value[field];
-  };
-  const keeps = new Set(put.filter(isKeep));
-  // VEH-09 (design 0040, 5.4): an answer is stored only while its vehicle has two readings in a row at both times. A reading
-  // edit does not change `computedAt`, so the stale check above cannot catch it; checked first, so a refusal writes nothing.
-  // D-63, security L2: checked against the current intervals: the pair is an interval, in review or already answered under the
-  // same key (so changing an answer works), and "computed" only below ratio 0.75.
-  const ivPuts = put.filter((p) => p.kind === 'odometerIntervals').map((p) => p.value as unknown as IntervalAnswer);
-  if (ivPuts.length > 0) {
-    const current = buildReport(reportInput(vault, work, readItems(work))).intervals;
-    const answered = new Set(readAnswers(vault, ['odometerIntervals']).map((r) => r.key));
-    for (const a of ivPuts) {
-      const iv = current.find((x) => x.vehicle === a.vehicle && x.from.at === a.from && x.to.at === a.to);
-      const ok = iv !== undefined && (iv.inReview || answered.has(answerKey('odometerIntervals', a))) && (a.answer !== 'computed' || lowRatio(iv));
-      if (!ok) throw new Error('These odometer readings changed. Reload the list.');
-    }
+  return new Set(put.filter((p) => {
+    if ((p.kind !== 'categories' && p.kind !== 'drives' && p.kind !== 'tripVehicles') || p.value.keptFacts === undefined) return false;
+    const id = `${p.kind}/${answerKey(p.kind, p.value)}`;
+    return !removed.has(id) && stored.get(id) === said(p);
+  }));
+}
+
+/**
+ * VEH-09 (design 0040, 5.4): an answer is stored only while its vehicle has two readings in a row at both times. A reading
+ * edit does not change `computedAt`, so the stale check cannot catch it.
+ * D-63, security L2: checked against the current intervals: the pair is an interval, in review or already answered under the
+ * same key (so changing an answer works), and "computed" only below ratio 0.75.
+ */
+function checkIntervals(vault: Database, work: Database, put: readonly Answer[]): void {
+  const answers = ofKind(put, 'odometerIntervals').map((p) => p.value);
+  if (answers.length === 0) return;
+  const current = buildReport(reportInput(vault, work, readItems(work))).intervals;
+  const answered = new Set(readAnswers(vault, ['odometerIntervals']).map((r) => r.key));
+  for (const a of answers) {
+    const iv = current.find((x) => x.vehicle === a.vehicle && x.from.at === a.from && x.to.at === a.to);
+    const ok = iv !== undefined && (iv.inReview || answered.has(answerKey('odometerIntervals', a))) && (a.answer !== 'computed' || lowRatio(iv));
+    if (!ok) throw new Error('These odometer readings changed. Reload the list.');
   }
-  // CAN-07 (d), STO-02: a stop has one of its four answers; the stored others go in the same transaction.
-  const stopRows = put.some((p) => p.kind === 'kept' || isStopAnswer(p.kind, p.value)) ? readAnswers(vault, ['categories', 'gas', 'kept']) : [];
-  const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
+}
+
+/** CAN-07 (d), LOC-04, STO-02: a stop has one of its four answers; the stored others to delete. */
+function exclusions(vault: Database, work: Database, put: readonly Answer[]): Removed[] {
+  const onStop = put.some(isStopAnswer);
+  const stored = onStop || put.some((p) => p.kind === 'kept') ? readAnswers(vault, ['categories', 'gas', 'kept']) : [];
+  return [...(onStop ? stopExclusions(readItems(work), stored, put) : []), ...gasExclusions(stored, put)];
+}
+
+/**
+ * REV-05, REV-06, STO-02, STO-16: refuse a stale `computedAt` or a wrong shape and write nothing; otherwise delete
+ * each `remove` and the answers a new one replaces (CLS-13, VEH-03 a), store each `put` in one vault transaction and run nothing. `newId` makes a label's id.
+ */
+export async function applyAnswer(
+  vault: Database, work: Database, now: number, newId: () => string,
+  req: { computedAt: unknown; put: unknown; remove: unknown },
+): Promise<StorageStatus> {
+  if (!Number.isSafeInteger(req.computedAt) || computedAt(work) !== req.computedAt) throw new Error(MSG_CHANGED);
+  if (!Array.isArray(req.put) || !Array.isArray(req.remove) || req.put.length + req.remove.length > MAX_CHANGES
+    || JSON.stringify([req.put, req.remove]).length > MAX_REQUEST_CHARS) throw new Error('Not a list of answers.');
+  // Every check runs before the transaction, so a refusal writes nothing.
+  const put = req.put.map((p: unknown) => checkedPut(p, newId));
+  if (put.some((p) => p.kind === 'categories' && p.value.category === 'cancelled_order')) widenCancelled(readItems(work), put);
+  checkVenues(work, put);
+  const homes = replacedHomes(vault, put);
+  const opposite = opposites(readAnswers(vault, ['labels', 'notHome', 'flexMarks', 'kept']), put);
+  const droves = replacedDroves(put.some((p) => p.kind === 'kept' && p.value.drove !== undefined) ? readItems(work) : [], readAnswers(vault, ['kept']), put);
+  const lows = checkedLows(vault, work, put);
+  const remove = req.remove.map(checkedRemove);
+  const { periodPuts, superseded, inPlace } = checkedVehicles(vault, work, put, remove, newId);
+  const keeps = keptInPlace(vault, put, remove);
+  checkIntervals(vault, work, put);
+  const exclusive = exclusions(vault, work, put);
   vault.transaction(() => {
     for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p, now); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
     for (const key of superseded) deleteAnswer(vault, 'tripVehicles', key); // VEH-03 (a)
-    for (const r of [...remove, ...exclusive, ...replacedHomes, ...replacedOpposites, ...droves, ...lowRows]) deleteAnswer(vault, r.kind, r.key);
+    for (const r of [...remove, ...exclusive, ...homes, ...opposite, ...droves, ...lows]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13: all deletes run before any put.
-    const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });
+    const cats = ofKind(put, 'categories').filter((p) => !keeps.has(p)).map((p) => p.value);
     if (cats.length > 0) for (const s of replacedCategories(readAnswers(vault, ['categories']), readItems(work), cats)) deleteAnswer(vault, 'categories', s.key);
     for (const p of put) {
-      if ((keeps.has(p) || inPlace.has(p.value)) && updateAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind], now)) continue;
-      putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind], now);
+      if ((keeps.has(p) || inPlace.has(p.value)) && updateAnswer(vault, p.kind, p.value, now)) continue;
+      putAnswer(vault, p.kind, p.value, now);
     }
   });
   // STO-16: no run here; the answers are pending until a batched run applies them (the worker's timer, leaving the day, "Apply now").
