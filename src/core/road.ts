@@ -438,7 +438,11 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
     }
     for (const i of overlapping.filter(byCamera)) note(i, ev(notUsed(a)));
     const open = overlapping.filter((i) => !byCamera(i));
-    if (open.length === 0 && overlapping.length > 0) { obsolete.push(a); continue; }
+    if (open.length === 0 && overlapping.length > 0) {
+      // A drive that waits for another answer is not asked about its speed yet (DIST-08), so the answer may still be needed.
+      if (!overlapping.some((i) => (items[i] as Trip).awaiting !== null)) obsolete.push(a);
+      continue;
+    }
     if (open.length === 0) { reviews.push(stale(`No drive of your car is at this time now, so ${old} is not used.`)); continue; }
     for (const i of open) {
       if (taken.has(i)) continue; // a later answer fits this trip; the older one is replaced on the next accept

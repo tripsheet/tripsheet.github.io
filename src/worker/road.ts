@@ -24,7 +24,7 @@ const checkSeq = (work: Database, req: { computedAt: unknown; seq: unknown }): n
   return req.seq as number;
 };
 
-/** DIST-09: the plan of one trip of the current results; null when the trip has none (the dashcam covers it, or not a drive). */
+/** DIST-09: the plan of one trip of the current results; null when the trip has none (the dashcam covers it and DIST-08 does not ask, or not a drive). */
 export function readRoad(work: Database, req: { computedAt: unknown; seq: unknown }): RoadPlan | null {
   return readRoadPlan(work, checkSeq(work, req));
 }

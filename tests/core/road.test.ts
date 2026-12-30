@@ -229,6 +229,9 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
     const calm = applyRoadAnswers([from, trip(0, 100, 40_000, 'track'), to], [roadAnswer(plan, r, 'k', 1)], pts([]), []);
     expect((calm.items[1] as Trip).distance!.source).toBe('track');
     expect(calm.obsolete).toHaveLength(1);
+    // While the drive waits for another answer DIST-08 does not ask yet: the answer is kept for later (critical failure path).
+    const waits = applyRoadAnswers([from, { ...trip(0, 100, 300_000, 'track'), awaiting: 'SRC-07' }, to], [roadAnswer(plan, r, 'k', 1)], pts([]), []);
+    expect(waits.obsolete).toEqual([]);
   });
   it('an answer over no drive trip is a day-level review', () => {
     const later = { ...a, start: a.start + 600 * MIN, end: a.end + 600 * MIN };
