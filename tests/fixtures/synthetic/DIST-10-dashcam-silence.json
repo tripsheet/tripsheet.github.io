@@ -1,0 +1,25 @@
+{
+ "segments": [
+  {
+   "utc": "2026-03-02T14:00:00Z",
+   "seconds": 1800,
+   "offsetSec": 28800,
+   "lane": 0
+  },
+  {
+   "utc": "2026-03-02T14:40:00Z",
+   "seconds": 1800,
+   "offsetSec": 28800,
+   "lane": 0,
+   "startMeters": 60000,
+   "spikes": [
+    {
+     "at": 0
+    },
+    {
+     "at": 1
+    }
+   ]
+  }
+ ]
+}

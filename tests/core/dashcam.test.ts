@@ -16,6 +16,7 @@ import fewVotesScenario from '../fixtures/synthetic/SRC-06-few-votes.json';
 import growingScenario from '../fixtures/synthetic/SRC-06-growing-copy.json';
 import spikeScenario from '../fixtures/synthetic/DIST-10-dashcam.json';
 import burstScenario from '../fixtures/synthetic/DIST-10-dashcam-burst.json';
+import silenceScenario from '../fixtures/synthetic/DIST-10-dashcam-silence.json';
 import retentionScenario from '../fixtures/synthetic/SRC-08-retention.json';
 
 const H = 3_600_000;
@@ -341,6 +342,13 @@ describe('mergeDashcam: GPS outliers per clock period (DIST-10)', () => {
     const p = only(run(burstScenario).facts);
     expect(p.droppedFixes.map((f) => f.origin.line)).toEqual([42, 43, 44]);
     expect(p.fixes).toHaveLength(3597);
+  });
+
+  it('drops the false first fixes after a silence (issue #563)', () => {
+    const p = only(run(silenceScenario).facts);
+    expect(p.droppedFixes).toHaveLength(2);
+    expect(p.fixes).toHaveLength(3598);
+    expect(p.droppedFixes[1]!.time).toBeLessThan(p.fixes[1800]!.time);
   });
 
   it('runs on each period on its own, so a clock reset is not an outlier', () => {

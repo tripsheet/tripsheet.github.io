@@ -88,6 +88,14 @@ describe('CLS-15-offer-mid-trip', () => {
     const plan = roadPlan(a!, r.items[i - 1], r.items[i + 1], { points: [], track: [] }, r.dist.periods)!;
     expect(plan.kept).toBeCloseTo(a!.distance!.value - 750, 0);
   });
+  it('DIST-08: a part over 80 mph adds no question and does not undo the split (D-45, issue #563)', () => {
+    const r = run({ ...c, places: [], car: [{ stand: 10 }, { drive: 3, east: 7200 }, { drive: 7, east: 2000 }, { stand: 10 }] });
+    const [a] = drives(r.items);
+    expect(a!.end).toBe(at(13));
+    expect(a!.distance!.value / 180).toBeGreaterThan(36);
+    expect(r.items.filter((x) => x.kind === 'stop' && x.offerPoint)).toHaveLength(1);
+    expect(reviewRules(r.items).filter((x) => x === 'trip:DIST-08')).toEqual([]);
+  });
   it('a stop on the way after the offer carries it as evidence, and nothing else changes', () => {
     const r = run(byName('CLS-15-offer-before-errand'));
     const second = drives(r.items)[1]!;

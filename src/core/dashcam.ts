@@ -3,7 +3,7 @@
 import { haversineMeters, type LatLng } from './geo';
 import type { Review } from './items';
 import type { Activity } from './timeline';
-import { dropOutliers, type TimedPoint } from './track';
+import { dropNearSilences, dropOutliers, type TimedPoint } from './track';
 import { datedRangeIn, utcFromParts } from './time';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
@@ -455,8 +455,8 @@ export function mergeDashcam(
     const pts: Pt[] = [];
     for (let i = s; i < e; i++) pts.push({ lat: stream[i]!.lat, lng: stream[i]!.lng, time: stream[i]!.epoch * SECOND_MS, i });
     pts.sort((a, b) => a.time - b.time);
-    const { dropped } = dropOutliers(pts);
-    const droppedSet = new Set<Pt>(dropped);
+    const single = dropOutliers(pts);
+    const droppedSet = new Set<Pt>([...single.dropped, ...dropNearSilences(single.kept).dropped]);
 
     // Votes of the fixes DIST-10 dropped are discarded.
     const recs: Vote[] = [];
