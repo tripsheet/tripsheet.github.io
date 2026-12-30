@@ -341,6 +341,7 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     const put = [...approves, approves[0]!].map((a) => ({ kind: a.kind, value: a.value })); // the same trip asked twice
     await applyAnswer(vault, work, 7000, newId, { computedAt: q.computedAt, put, remove: [] });
     expect(vault.selectValue('SELECT count(*) FROM answer')).toBe(4);
+    expect(readQueue(vault, work).answers.every((a) => typeof a.savedAt === 'number')).toBe(true); // D-122
     expect(work.selectValue("SELECT value FROM meta WHERE key = 'computed_at'")).toBe('7000');
   });
 

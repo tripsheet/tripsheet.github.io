@@ -1,6 +1,6 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readVaultInputs, reserveServiceQuery, spendServiceBytes } from '../../src/storage/vault';
+import { VAULT_MIGRATIONS, addRawSource, deleteAnswer, migrateVault, putAnswer, readAnswers, readPipelineRows, readVaultInputs, reserveServiceQuery, spendServiceBytes, updateAnswer } from '../../src/storage/vault';
 import { readRawSources } from '../helpers/rawSources';
 import { memoryDb } from '../helpers/memoryDb';
 
@@ -47,7 +47,7 @@ describe('service cache and budget (NET-03, NET-04, design 0055)', () => {
   beforeEach(() => migrateVault(db));
 
   it('migration 6 adds the two tables with no STO-08 triggers, and a cache row does not make the vault changed', () => {
-    expect(VAULT_MIGRATIONS.length).toBe(8);
+    expect(VAULT_MIGRATIONS.length).toBe(9);
     expect(db.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name LIKE '%cache%' OR name LIKE '%budget%')")).toEqual([]);
     db.exec({ sql: "INSERT INTO service_cache (key, service, request, fetched_at, answer) VALUES (?, 'osrm', '/r', 1, 'x')", bind: ['a'.repeat(64)] });
     expect(db.selectValue('SELECT changed FROM export_state')).toBe(0);
@@ -95,6 +95,21 @@ describe('raw sources and answers (STO-01, STO-02)', () => {
     expect(JSON.parse(db.selectValue('SELECT json FROM answer') as string).category).toBe('delivery');
     putAnswer(db, 'categories', { start: 1, end: 3, category: 'delivery' });
     expect(db.selectValue('SELECT count(*) FROM answer')).toBe(2);
+  });
+
+  it('STO-02 (D-122): an answer has the time it was last saved; one from before has none, and the time is no pipeline input', () => {
+    const a = { start: 1, end: 2, category: 'personal' } as const;
+    const saved = (): (number | undefined)[] => readAnswers(db, ['categories']).map((r) => r.savedAt);
+    putAnswer(db, 'categories', a, 1000);
+    const rows = readPipelineRows(db);
+    expect(saved()).toEqual([1000]);
+    putAnswer(db, 'categories', a, 2000);
+    expect(saved()).toEqual([2000]);
+    expect(updateAnswer(db, 'categories', a, 3000)).toBe(true);
+    expect(saved()).toEqual([3000]);
+    expect(readPipelineRows(db)).toEqual(rows);
+    db.exec('UPDATE answer SET saved_at = NULL');
+    expect(readAnswers(db, ['categories'])[0]).not.toHaveProperty('savedAt');
   });
 
   it('STO-02 venues: a store has one manual position; a moved venue replaces the old answer (VEN-07)', () => {

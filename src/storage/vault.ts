@@ -107,6 +107,8 @@ export const VAULT_MIGRATIONS: readonly string[] = [
      bytes   BLOB    NOT NULL,
      routes  TEXT
    ) STRICT;`,
+  // STO-02 (D-122): when the answer was last saved, epoch ms UTC; null for an answer saved before this column, whose time is unknown.
+  'ALTER TABLE answer ADD COLUMN saved_at INTEGER;',
 ];
 
 /** STO-04: bring the vault to the latest schema; a vault newer than this app is neither opened nor changed. */
@@ -399,17 +401,17 @@ export const MAX_TRIP_VEHICLE_ANSWERS = 10_000;
 /** STO-06: the most `odometerIntervals` rows an import accepts. */
 export const MAX_INTERVAL_ANSWERS = 10_000;
 
-/** STO-02: the same kind and key replaces the earlier answer and takes a new, larger seq. */
-export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): void {
+/** STO-02: the same kind and key replaces the earlier answer and takes a new, larger seq. `now` is kept as the time it was saved. */
+export function putAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K], now: number = Date.now()): void {
   db.exec({
-    sql: 'INSERT OR REPLACE INTO answer (kind, key, json) VALUES (?, ?, ?)',
-    bind: [kind, answerKey(kind, answer), JSON.stringify(answer)],
+    sql: 'INSERT OR REPLACE INTO answer (kind, key, json, saved_at) VALUES (?, ?, ?, ?)',
+    bind: [kind, answerKey(kind, answer), JSON.stringify(answer), now],
   });
 }
 
-/** STO-02: change the json of a stored row in place, keeping its seq (REV-07 Keep must not reorder answers). Returns whether the row existed. */
-export function updateAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K]): boolean {
-  db.exec({ sql: 'UPDATE answer SET json = ? WHERE kind = ? AND key = ?', bind: [JSON.stringify(answer), kind, answerKey(kind, answer)] });
+/** STO-02: change the json of a stored row in place, keeping its seq (REV-07 Keep must not reorder answers); the user pressed a button, so it counts as saved now. Returns whether the row existed. */
+export function updateAnswer<K extends AnswerKind>(db: Database, kind: K, answer: AnswerTypes[K], now: number = Date.now()): boolean {
+  db.exec({ sql: 'UPDATE answer SET json = ?, saved_at = ? WHERE kind = ? AND key = ?', bind: [JSON.stringify(answer), now, kind, answerKey(kind, answer)] });
   return db.changes() === 1;
 }
 
@@ -418,12 +420,13 @@ export function deleteAnswer(db: Database, kind: AnswerKind, key: string): void 
   db.exec({ sql: 'DELETE FROM answer WHERE kind = ? AND key = ?', bind: [kind, key] });
 }
 
-export interface StoredRow { kind: AnswerKind; key: string; value: unknown }
+/** `savedAt`: when it was last saved, epoch ms UTC; absent when unknown (STO-02). */
+export interface StoredRow { kind: AnswerKind; key: string; value: unknown; savedAt?: number }
 /** REV-05: the stored answers of the given kinds, newest first (the screen's "Your answers"). */
 export function readAnswers(db: Database, kinds: readonly AnswerKind[]): StoredRow[] {
-  return db.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq DESC')
+  return db.selectObjects('SELECT kind, key, json, saved_at FROM answer ORDER BY seq DESC')
     .filter((r) => kinds.includes(r.kind as AnswerKind))
-    .map((r) => ({ kind: r.kind as AnswerKind, key: r.key as string, value: JSON.parse(r.json as string) as unknown }));
+    .map((r) => ({ kind: r.kind as AnswerKind, key: r.key as string, value: JSON.parse(r.json as string) as unknown, ...(r.saved_at === null ? {} : { savedAt: r.saved_at as number }) }));
 }
 
 /** SRC-07: the names and import times of the stored files, by SHA-256; the bytes stay in the database. */

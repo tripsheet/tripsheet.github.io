@@ -476,7 +476,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const answers = input.stored.filter((s) => WRITTEN.includes(s.kind)).map((s): StoredAnswer => {
     const start = (s.value as { start?: unknown }).start;
     const a = mark({ kind: s.kind, key: s.key, value: s.value, day: typeof start === 'number' ? (dayOfTime(start)?.key ?? null) : null });
-    return unused(a) ? { ...a, unused: true } : a;
+    return { ...a, ...(unused(a) ? { unused: true as const } : {}), ...(s.savedAt === undefined ? {} : { savedAt: s.savedAt }) };
   });
   const open = new Map<string, number>();
   for (const q of queue) if (q.day !== null && q.answered === null) open.set(q.day, (open.get(q.day) ?? 0) + 1);

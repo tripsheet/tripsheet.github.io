@@ -22,6 +22,7 @@ const MERGED = [
   '65274897cee455898a0e19dc97ad3f50392cd9898c38c22d70b3b27859234a09',
   '9e31daa2423ffdbc59ae54e26271d43072ed1fb1f64fd2a0b58cd4e26e588858',
   'f8bec8ffd7eedfbfa5caff1bffc5a76b489762cf09c1347eb87ca043731e6e6f',
+  '2a6f0107cb03c6a275eddd442cb186a5a607a4f7287d1597b2ef5069e4821843',
 ];
 
 const NOW = Date.UTC(2026, 0, 2);
@@ -30,17 +31,21 @@ const VERSIONS = VAULT_MIGRATIONS.map((_, i) => i + 1);
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const at = <T extends { schema: number }>(rows: readonly T[], v: number): T[] => rows.filter((r) => r.schema <= v);
 
+/** The time an app at `v` saved each answer; no version before 9 kept one (STO-02, D-122). */
+const savedAt = (v: number): number | null => (v >= 9 ? NOW - 1000 : null);
 /** The rows an app at vault version `v` could hold, as the columns store them. */
 const stored = (v: number) => ({
-  answers: at(forms.answers, v).map((r) => ({ kind: r.kind, key: r.key, json: JSON.stringify(r.value) })),
+  answers: at(forms.answers, v).map((r) => ({ kind: r.kind, key: r.key, json: JSON.stringify(r.value), ...(v >= 9 ? { saved_at: savedAt(v) } : {}) })),
   settings: at(forms.settings, v).map((r) => ({ key: r.key, json: JSON.stringify(r.value) })).sort((a, b) => (a.key < b.key ? -1 : 1)),
   facts: at(forms.facts, v).map((r) => ({ kind: r.kind, json: JSON.stringify(r.value) })),
 });
 const held = (db: Database) => ({
-  answers: db.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq'),
+  answers: db.selectObjects('SELECT kind, key, json, saved_at FROM answer ORDER BY seq'),
   settings: db.selectObjects('SELECT key, json FROM setting ORDER BY key'),
   facts: db.selectObjects('SELECT kind, json FROM history_fact ORDER BY seq'),
 });
+/** What `held` must show of them in the current vault: an answer from before version 9 has no time. */
+const kept = (v: number) => { const s = stored(v); return { ...s, answers: s.answers.map((r) => ({ ...r, saved_at: savedAt(v) })) }; };
 const CUT = Date.UTC(2025, 0, 1, 5);
 const RANGES: [number, number][] = [[CUT + 1000, CUT + 2000]];
 
@@ -130,7 +135,7 @@ describe.each(VERSIONS)('STO-04 a vault of schema %i', (v) => {
     for (const r of raws) insert(db, 'raw_source', r.row);
     migrateVault(db);
     expect(db.selectValue('PRAGMA user_version')).toBe(LATEST);
-    expect(held(db)).toEqual(was);
+    expect(held(db)).toEqual(kept(v));
     // The app's own reader returns them too, newest first.
     expect(readAnswers(db, [...ANSWER_KINDS] as AnswerKind[]).reverse().map((r) => r.value)).toEqual(at(forms.answers, v).map((r) => r.value));
     expect(db.selectObjects('SELECT * FROM raw_source ORDER BY id')).toEqual(raws.map(({ row, plain }) => ({ encoding: 'none', size: plain.length, cut_before: null, cut_ranges: null, ...row })));
@@ -139,13 +144,13 @@ describe.each(VERSIONS)('STO-04 a vault of schema %i', (v) => {
   it('its export imports with nothing lost', () => {
     migrateVault(db);
     expect(importVaultFile(db, loadVaultFile(s3, enc(exportedAt(v))), NOW, false)).toBeNull();
-    expect(held(db)).toEqual(stored(v));
+    expect(held(db)).toEqual(kept(v));
   });
 
   it('its backup restores with nothing lost', async () => {
     migrateVault(db);
     expect(restoreBackup(db, await checkBackup(s3, await backupAt(v)), NOW, false)).toBeNull();
-    expect(held(db)).toEqual(stored(v));
+    expect(held(db)).toEqual(kept(v));
     const raws = await rawRows(v);
     expect(readRawSources(db)).toMatchObject(await Promise.all(raws.map(async ({ row, plain, sha256 }) => ({
       kind: row.kind, fileName: row.file_name, sha256, importedAt: row.imported_at, encoding: 'gzip', size: plain.length, bytes: await pack(plain),

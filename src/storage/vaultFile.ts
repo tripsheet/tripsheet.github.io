@@ -26,6 +26,8 @@ export const MAX_KEPT_FACTS = 500;
 /** STO-13: a seam lies in 1900 to 2100; a removal writes a few clock facts. */
 const FACT_FIRST_MS = Date.UTC(1900, 0, 1), FACT_LAST_MS = Date.UTC(2100, 0, 1);
 const MAX_CLOCK_FACTS = 1000;
+/** STO-06: the latest time a date can hold, so the screen can always show it. */
+const SAVED_LAST_MS = 8.64e15;
 export const MAX_VAULT_JSON_BYTES = 16 * 1024 * 1024;
 export const WEEK_MS = 7 * 24 * 3600 * 1000;
 const FORMAT = 'tripsheet-vault';
@@ -238,7 +240,7 @@ export function loadVaultFile(sqlite3: Sqlite3Static, bytes: Uint8Array, now: nu
 
 /** STO-06 step 5: kind, shape, key; vehicle references and VEH-06; setting key and value. */
 function checkRows(temp: Database, now: number): void {
-  const rows = temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq');
+  const rows = temp.selectObjects('SELECT kind, key, json, saved_at FROM answer ORDER BY seq');
   const vehicleIds = new Set<string>();
   const readings: { vehicle: string; at: number; miles: number; row: number }[] = [];
   const names = new Set<string>();
@@ -252,6 +254,8 @@ function checkRows(temp: Database, now: number): void {
     try { value = JSON.parse(r.json as string); } catch { throw new ImportError(damaged(`${at}: its text is not JSON`)); }
     if (!isObject(value) || !SHAPES[kind as AnswerKind](value)) throw new ImportError(damaged(`${at}: its shape is wrong`));
     if (answerKey(kind as AnswerKind, value as never) !== r.key) throw new ImportError(damaged(`${at}: its key does not match its contents`));
+    // STO-02: not checked against the clock: a file from a device whose clock runs ahead must still restore.
+    if (r.saved_at !== null && !(int(r.saved_at) && r.saved_at >= 0 && r.saved_at <= SAVED_LAST_MS)) throw new ImportError(damaged(`${at}: the time it was saved is not valid`));
     if (kind === 'tripVehicles' && ++tripAnswers > MAX_TRIP_VEHICLE_ANSWERS) throw new ImportError(damaged(`${at}: more than ${MAX_TRIP_VEHICLE_ANSWERS} trip vehicle answers`));
     if (kind === 'odometerIntervals' && ++intervalAnswers > MAX_INTERVAL_ANSWERS) throw new ImportError(damaged(`${at}: more than ${MAX_INTERVAL_ANSWERS} odometer interval answers`));
     if (kind === 'vehicles') {
@@ -363,8 +367,8 @@ export function needsConfirm(vault: Database, temp: Database, fileSources: strin
  */
 export function replaceVault(vault: Database, temp: Database, now: number): void {
   vault.exec('DELETE FROM answer; DELETE FROM setting; DELETE FROM history_fact');
-  for (const r of temp.selectObjects('SELECT kind, key, json FROM answer ORDER BY seq')) {
-    vault.exec({ sql: 'INSERT INTO answer (kind, key, json) VALUES (?, ?, ?)', bind: [r.kind as string, r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
+  for (const r of temp.selectObjects('SELECT kind, key, json, saved_at FROM answer ORDER BY seq')) {
+    vault.exec({ sql: 'INSERT INTO answer (kind, key, json, saved_at) VALUES (?, ?, ?, ?)', bind: [r.kind as string, r.key as string, JSON.stringify(JSON.parse(r.json as string)), r.saved_at as number | null] });
   }
   for (const r of temp.selectObjects('SELECT key, json FROM setting ORDER BY key')) {
     vault.exec({ sql: 'INSERT INTO setting (key, json) VALUES (?, ?)', bind: [r.key as string, JSON.stringify(JSON.parse(r.json as string))] });
