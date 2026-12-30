@@ -30,6 +30,7 @@ export const RATES: readonly Rate[] = [
   { first: '2025-01-01', last: '2025-12-31', perMile: 0.70, source: 'IRS standard mileage rate, 2025' },
   { first: '2026-01-01', last: '2026-06-30', perMile: 0.725, source: 'Notice 2026-10' },
   { first: '2026-07-01', last: '2026-12-31', perMile: 0.76, source: 'Announcement 2026-11, 2026-29 I.R.B. 49' },
+  { first: '2027-01-01', last: '2027-12-31', perMile: 0.765, source: 'Notice 2027-2' },
 ];
 /** OUT-04: the rate of a local date, or null when the table lacks it. */
 export function rateOn(date: DateText): Rate | null {
