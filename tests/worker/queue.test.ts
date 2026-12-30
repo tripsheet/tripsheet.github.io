@@ -253,7 +253,6 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
 const orders = 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n'
   + '2026-03-02 07:00:00,2026-03-02 08:00:00,2026-03-02 08:20:00,Test Burger (00001),2,1500,Order Delivered\n';
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
-const open = (): number => readQueue(vault, work).items.length;
 let nextId = 0;
 const newId = (): string => `id-${++nextId}`;
 
@@ -313,7 +312,25 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" });
     await startStorage(vault, work, 3000);
     expect(readQueue(vault, work).answers).toHaveLength(1);
-    expect(open()).toBe(0);
+    expect(readQueue(vault, work).items.map((i) => i.rule)).toEqual(['SEG-19']); // the CLS-09 item is gone; the order is delivered where it was picked up
+  });
+
+  it('SEG-19 (design 0085): both answers close the question, replace each other and add no miles', async () => {
+    work.exec({ sql: "UPDATE meta SET value = '0' WHERE key = 'pipeline_version'" });
+    await startStorage(vault, work, 3000);
+    const drives = (): unknown[] => readItems(work).filter((i) => i.kind === 'trip').map((i) => [i.start, i.end, i.distance?.value]);
+    const item = readQueue(vault, work).items.find((i) => i.rule === 'SEG-19')!, before = drives();
+    expect(item.offers.map((o) => o.label)).toEqual(['No, I did not drive then (the customer was here, or the order was closed later)', 'Yes, a drive is missing (no miles are added)']);
+    expect(item.approve).toBeNull(); // REV-06: no default
+    for (const [k, note] of [[0, 'left as computed by your answer (SEG-19)'], [1, 'you said that a drive is missing here; its way is not known, so no miles are added']] as const) {
+      const o = item.offers[k]!;
+      await applyAnswer(vault, work, 4000 + k, newId, { computedAt: readQueue(vault, work).computedAt, put: [{ kind: o.kind, value: o.value }], remove: [] });
+      const after = readQueue(vault, work);
+      expect(after.items.some((i) => i.rule === 'SEG-19')).toBe(false);
+      expect(after.answers).toHaveLength(1);
+      expect(readItems(work).flatMap((i) => i.evidence.filter((e) => e.rule === 'REV-08').map((e) => e.note))).toEqual([note]);
+      expect(drives()).toEqual(before);
+    }
   });
 
   it('failure path: a stale computedAt or a wrong shape writes nothing and does not recompute', async () => {

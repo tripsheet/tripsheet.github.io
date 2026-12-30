@@ -70,6 +70,11 @@ describe('REV-08 the kept answer shape (STO-06)', () => {
     putAnswer(vault, 'kept', { rule: 'CAN-05', start: 1, end: 2 });
     expect(vault.selectObjects('SELECT key FROM answer ORDER BY seq').map((r) => r.key)).toEqual(['SEG-07/1/2/40.7/-74', 'CAN-05/1/2']);
   });
+  it('design 0085: missing is accepted only as true on SEG-19, which always has a position', () => {
+    const seg19 = { rule: 'SEG-19', start: 1, end: 2, position: { lat: 40.7, lng: -74 } };
+    expect([SHAPES.kept(seg19), SHAPES.kept({ ...seg19, missing: true })]).toEqual([true, true]);
+    expect([SHAPES.kept({ ...seg19, missing: false }), SHAPES.kept({ rule: 'SEG-19', start: 1, end: 2 }), SHAPES.kept({ ...seg19, rule: 'SEG-07', missing: true })]).toEqual([false, false, false]);
+  });
   it('design 0048: noStop is accepted only as true on SEG-07 or SEG-08 with a position, and its key equals "Leave as computed"', () => {
     expect(SHAPES.kept({ ...ok, noStop: true })).toBe(true);
     expect(SHAPES.kept({ ...ok, noStop: false })).toBe(false);

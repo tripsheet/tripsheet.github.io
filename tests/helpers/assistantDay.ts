@@ -51,7 +51,7 @@ const ON_TRIPS: On[] = [
 ];
 /** One stop for each. */
 const ON_STOPS: On[] = [
-  ...['CAN-01', 'CAN-02', 'CAN-05', 'CAN-07', 'EVT-02', 'EVT-06', 'EVT-07', 'SEG-05', 'SEG-07', 'FLX-02'].map((rule): On => () => ({ rule })),
+  ...['CAN-01', 'CAN-02', 'CAN-05', 'CAN-07', 'EVT-02', 'EVT-06', 'EVT-07', 'SEG-05', 'SEG-07', 'SEG-19', 'FLX-02'].map((rule): On => () => ({ rule })),
   () => ({ rule: 'SEG-08', question: `This round trip passed ${MARK} gym.` }),
   () => ({ rule: 'SRC-06', question: `${MARK} overlap` }),
   () => ({ rule: 'CLS-13', about: { kind: 'categories', value: { start: 1, end: 2, category: 'delivery' } } }), // no offers on a stop

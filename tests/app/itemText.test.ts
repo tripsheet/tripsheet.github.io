@@ -78,6 +78,8 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text('kept', { rule: 'SEG-07' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
     expect(text('kept', { rule: 'SEG-07', noStop: true })).toContain('No, it was one drive: ');
     expect(text('kept', { rule: 'SEG-08' })).toBe('Yes, keep the stop: 03/03/2026, 14:02 to 03/03/2026, 14:20');
+    expect(text('kept', { rule: 'SEG-19' })).toContain('No, I did not drive then');
+    expect(text('kept', { rule: 'SEG-19', missing: true })).toContain('Yes, a drive is missing');
     expect(text('kept', { rule: 'SEG-08', noStop: true })).toContain('No, it was one drive: ');
     expect(text('kept', { rule: 'SEG-03', drove: 'car' })).toBe('Yes, in my car: 03/03/2026, 14:02 to 03/03/2026, 14:20'); // design 0071
     expect(text('kept', { rule: 'SEG-09', drove: 'other' })).toContain('Taxi, another vehicle or on foot (no miles): ');

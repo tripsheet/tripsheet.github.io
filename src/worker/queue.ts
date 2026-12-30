@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { BOTH_RIGHT, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
+import { BOTH_RIGHT, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
 import { DROVE_RULES, KEPT_RULES, type DroveAnswer, type KeptAnswer, type IntervalFacts, type Evidence, type Item, type Review, type Trip } from '../core/items';
 import { replacedCategories, supersededVehicles, wholeDrive } from '../core/replaced';
 import { DROVE_BUTTONS, isDroveRule, itemOf } from '../core/drove';
@@ -285,6 +285,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       const marked = marksInside(r, input), offers = flexOffers(r, marked);
       return { offers, approve: marked.length > 0 ? null : offers[0]! };
     }
+    if (r.rule === 'SEG-19') return { offers: [{ label: NO_DRIVE_THEN, kind: 'kept', value }, { label: DRIVE_MISSING, kind: 'kept', value: { ...value, missing: true } }], approve: null }; // design 0085: no default (REV-06)
     const oneDrive = r.rule === 'SEG-07' || r.rule === 'SEG-08'; // designs 0048, 0071
     const keepLabel = oneDrive ? KEEP_STOP : !STATEMENT_RULES.includes(r.rule) ? 'Leave as computed' : r.rule === 'EVT-02' && carrier !== null && placeStore(carrier) !== null ? KEEP_GUESS : OK;
     const kept: Offer = { label: keepLabel, kind: 'kept', value };

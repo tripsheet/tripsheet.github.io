@@ -94,6 +94,7 @@ export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>(
       : 'The points recorded around this time are far apart, so the car may have moved, but no record shows a drive.') }],
   ['SEG-07', { about: 'the car stood still during a drive', kinds: KEPT }],
   ['SEG-08', { about: 'a round trip that passed a known place', kinds: KEPT, question: () => 'This round trip passed a place the app knows. Did you stop there?' }],
+  ['SEG-19', { about: 'an order picked up and delivered at one stop, with no drive found in between', kinds: KEPT }],
   ['SEG-09', { about: 'a movement Google shows without saying how the user moved', kinds: ['kept', 'tripVehicles'],
     question: (i) => denied(i) ?? 'Google shows a movement at this time but not how you moved. Did you drive?' }],
   ['SEG-12', { about: "how the user travelled on a drive the dashcam did not record; often only the user knows", kinds: ['drives'],
