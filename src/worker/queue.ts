@@ -646,15 +646,15 @@ export async function applyAnswer(
   const stopRows = put.some((p) => p.kind === 'kept' || isStopAnswer(p.kind, p.value)) ? readAnswers(vault, ['categories', 'gas', 'kept']) : [];
   const exclusive = [...(put.some((p) => isStopAnswer(p.kind, p.value)) ? stopExclusions(readItems(work), stopRows, put) : []), ...gasExclusions(stopRows, put)];
   vault.transaction(() => {
-    for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
+    for (const p of periodPuts) putAnswer(vault, 'vehiclePeriods', p, now); // VEH-02: no overlap question; VEH-03 d asks about that date's other drives
     for (const key of superseded) deleteAnswer(vault, 'tripVehicles', key); // VEH-03 (a)
     for (const r of [...remove, ...exclusive, ...replacedHomes, ...replacedOpposites, ...droves, ...lowRows]) deleteAnswer(vault, r.kind, r.key);
     // CLS-13: all deletes run before any put.
     const cats = put.filter((p) => p.kind === 'categories' && !keeps.has(p)).map((p) => p.value as unknown as { start: number; end: number });
     if (cats.length > 0) for (const s of replacedCategories(readAnswers(vault, ['categories']), readItems(work), cats)) deleteAnswer(vault, 'categories', s.key);
     for (const p of put) {
-      if ((keeps.has(p) || inPlace.has(p.value)) && updateAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind])) continue;
-      putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind]);
+      if ((keeps.has(p) || inPlace.has(p.value)) && updateAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind], now)) continue;
+      putAnswer(vault, p.kind, p.value as unknown as AnswerTypes[typeof p.kind], now);
     }
   });
   // STO-16: no run here; the answers are pending until a batched run applies them (the worker's timer, leaving the day, "Apply now").

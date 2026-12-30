@@ -1,5 +1,4 @@
 // Main-thread side of the storage worker: one worker per page (design 0020).
-import type { CleanupChanges } from '../core/cleanup';
 import type { AnswerKind } from '../storage/vault';
 import type { CheckedCleanup, CleanupAction, CleanupCheck, CleanupMenu } from './cleanup';
 import type { ImportConfirm } from '../storage/vaultFile';

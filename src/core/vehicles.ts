@@ -319,7 +319,6 @@ export function answerDates(trips: readonly Trip[], range: { start: number; end:
 }
 
 const nextDay = (d: DateText): DateText => dayText(dayNumber(d) + 1);
-const dayBefore = (d: DateText): DateText => dayText(dayNumber(d) - 1);
 
 /**
  * VEH-03 (a), design 0033, 5.5: the vehicle's in-use periods after the dates are added: a period ending the day before (or

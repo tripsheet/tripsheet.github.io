@@ -55,8 +55,7 @@ const DWELL_MAX_MPS = 3 * 0.44704;
 export const KNOWN_DWELL_MIN_MS = 5 * MINUTE_MS;
 /** SEG-07 b (issue #244, D-70): standing away from known places splits a drive from 15 min, in a drive of 15 min or more. */
 const AWAY_DWELL_MIN_MS = 15 * MINUTE_MS;
-/** SEG-15 (issue #135): a gap is a step of 20 min or more with no points; a city speed of 25 mph over the straight line places the departure or arrival inside it. */
-const GAP_MIN_MS = 20 * MINUTE_MS;
+/** SEG-15 (issue #135): a city speed of 25 mph over the straight line places the departure or arrival inside a gap. */
 const GAP_CITY_MPS = 25 * 0.44704;
 const LOOP_METERS = 100;
 const LOOP_END_METERS = 200;

@@ -9,7 +9,7 @@ import { buildReport, tripsToPreserve } from '../core/report';
 import type { Item } from '../core/segment';
 import { timelineKeepFrom } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
-import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, resetHistoryCutoff, roadMapId, type HistoryCutoff, type SourceKind } from '../storage/vault';
+import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, resetHistoryCutoff, roadMapId, type SourceKind } from '../storage/vault';
 import { batchMark, readComputedSources, readComputedVersion, runCutOff, writeWork } from '../storage/work';
 import { buildRoadPlans, buildTracks, computedAt, outputOf, readItems, reportInputOf, workDays } from './days';
 import type { HistoryChoice, HistoryPlan, HistoryResult, StorageStatus } from './protocol';

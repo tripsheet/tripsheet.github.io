@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, flexBlocks, type CategoryAnswer, type ClassifyInput } from '../../src/core/classify';
+import { classify, flexBlocks, type CategoryAnswer } from '../../src/core/classify';
 import { DEDUCTIBLE } from '../../src/core/golden';
 import { offerMarkers, pairOffers, placeOffers, type DoorDashText } from '../../src/core/sms';
 import { buildSessions } from '../../src/core/sessions';

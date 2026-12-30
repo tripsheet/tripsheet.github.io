@@ -12,7 +12,7 @@ import {
   deleteAnswer, deleteVehicle, putAnswer, putYearSetting, readAnswers, readVaultInputs, readYearSettings, type HomeOfficeSetting,
 } from '../storage/vault';
 import { computedAt, localDate, outputOf } from './days';
-import type { FirstCarQuestion, SetupHome, SetupIndex, SetupOp, StorageStatus } from './protocol';
+import type { FirstCarQuestion, SetupHome, SetupIndex, StorageStatus } from './protocol';
 import { readStatus, recompute } from './recompute';
 
 const HOME_RADIUS_METERS = 150; // LOC-01, OUT-12

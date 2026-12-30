@@ -14,7 +14,7 @@ import { rangeIn } from './time';
 import type { TimeRange } from './timeline';
 import { pointsIn, type TimedPoint } from './track';
 import type { DoorDashText, Offer } from './sms';
-import { storeMatchMeters, venuesNear, type Registry } from './venues';
+import { venuesNear, type Registry } from './venues';
 
 // ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----
 const MINUTE_MS = 60_000;
@@ -412,7 +412,6 @@ export function classify(input: ClassifyInput): Item[] {
   });
   // EVT-04 (design 0015 reading): orders in hand at each trip's start, by the stops the events sit on.
   const hand: string[][] = items.map(() => []);
-  const orderById = new Map(orders.map((o) => [o.id, o]));
   for (const o of orders) {
     const ps = pickupStop.get(o.id), ds = deliveryStop.get(o.id);
     const lo = ps !== undefined ? ps + 1 : o.pickup <= items[0]!.start ? 1 : n;
@@ -477,7 +476,7 @@ export function classify(input: ClassifyInput): Item[] {
   const fromDash = new Map<number, Res>(), toDash = new Map<number, Res>(), flexMark = new Map<number, Res>(), refuel = new Map<number, Res>();
 
   // CLS-05: every drive trip of a chain home is commute_from_dash.
-  sessions.forEach((s, si) => {
+  sessions.forEach((_, si) => {
     const D = sf[si]!.last;
     const d = D ? deliveryStop.get(D.id) : undefined;
     if (!D || d === undefined || home[d]) return; // reading: a delivery stop at home has no chain home
@@ -491,7 +490,7 @@ export function classify(input: ClassifyInput): Item[] {
   });
 
   // CLS-01: the drive trips of the chain that ends at the session's first pickup stop.
-  sessions.forEach((s, si) => {
+  sessions.forEach((_, si) => {
     const first = sf[si]!.first;
     const p = first ? pickupStop.get(first.id) : undefined;
     const c = p !== undefined ? endsAt.get(p) : undefined;
@@ -691,7 +690,7 @@ export function classify(input: ClassifyInput): Item[] {
     if (hit >= 0) {
       const old = cat.get(hit)!;
       // REV-07 (a) (D-26, D-47): a personal or commute answer on a drive with an order in hand, outside CLS-03's detour home.
-      const inHand = NOT_BUSINESS.includes(a.category) && !detour.has(hit) ? hand[hit]!.map((id) => orderById.get(id)!) : [];
+      const inHand = NOT_BUSINESS.includes(a.category) && !detour.has(hit) ? hand[hit]!.map((id) => ordersById.get(id)!) : [];
       const rev07 = contradiction(a, inHand.map((o) => `order:${o.id}`),
         `You said "${CATEGORY_NAMES[a.category]}", but you had ${inHand.length === 1 ? 'an order' : `${inHand.length} orders`} with you on this drive, which makes it business. Is your answer still right?${a.category === 'personal' ? '' : ' Until you answer, this drive stays out of the IRS log.'}`,
         { about: { kind: 'categories', value: a }, computed: old.value });

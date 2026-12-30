@@ -22,7 +22,6 @@ import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 const applyAnswer = async (...a: Parameters<typeof save>): Promise<StorageStatus> => { await save(...a); return recompute(a[0], a[1], a[2]); };
 
 const TZ = 'America/Chicago';
-const H = 3_600_000;
 /** Local Chicago time in January (UTC-6): day of January, hour. */
 const at = (d: number, h: number, m = 0): number => Date.UTC(2026, 0, d, h + 6, m);
 

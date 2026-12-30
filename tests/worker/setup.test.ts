@@ -154,7 +154,7 @@ describe('vehicles and settings writes (design 0032)', () => {
   });
 
   it('VEH-02: picks for a range the worker did not name, or for a vehicle outside the range, are refused and nothing is written', async () => {
-    const a = setup(await write({ op: 'vehicle', vehicle: mine })).vehicles[0]!;
+    await write({ op: 'vehicle', vehicle: mine });
     const b = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Rental' }, firstPeriod: openFrom('2026-01-01') })).vehicles[1]!;
     const c = setup(await write({ op: 'vehicle', vehicle: { ...car, name: 'Third' } })).vehicles[2]!;
     const before = answers();

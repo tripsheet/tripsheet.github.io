@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, flexBlocks, type ClassifyInput } from '../../src/core/classify';
+import { classify, flexBlocks } from '../../src/core/classify';
 import { categoryButton } from '../../src/core/answer-words';
 import { buildSessions, sessionContext } from '../../src/core/sessions';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';

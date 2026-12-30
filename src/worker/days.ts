@@ -10,7 +10,7 @@ import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, ENDS_WA
 import { carAt, distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
 import { wayPoints } from '../core/roadMap';
-import { carPoints, pointsIn } from '../core/track';
+import { carPoints } from '../core/track';
 import { matchRoutes, roadPlan, type RoadAnswer, type RoadPlan } from '../core/road';
 import { storeOf, type OrderEvent } from '../core/doordash';
 import { isoWeek } from '../core/time';
@@ -20,7 +20,7 @@ import type { GasStop } from '../core/gas';
 import type { PreservedFacts } from '../core/history';
 import { keptMatches, type KeptAnswer, type PipelineResult } from '../core/pipeline';
 import type { HomeResult, PlaceLabel } from '../core/places';
-import type { Item, Review, Stop, Trip } from '../core/segment';
+import type { Item, Review, Stop } from '../core/segment';
 import { answerFor, isVehicleTrip, onlyCar, validAnswers, vehiclesOf, type IntervalAnswer, type OdometerReading, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import type { DoorDashText, Offer as PairedOffer, OfferMarker } from '../core/sms';
 import { cutoffMs, getServiceCache, readAnswers, readSourceNames, readVaultInputs, readYearSettings } from '../storage/vault';

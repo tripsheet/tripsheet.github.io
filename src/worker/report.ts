@@ -3,10 +3,10 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { buildLog } from '../core/log';
 import { buildReport, figuresOf, type Figure, type Report, type TraceRef } from '../core/report';
-import type { Item, Trip } from '../core/segment';
+import type { Trip } from '../core/segment';
 import { vehiclesOf } from '../core/vehicles';
 import { cutoffMs, readPreservedFacts, readVaultInputs } from '../storage/vault';
-import { computedAt, localDate, outputOf, readItems, readWorkDays, registryOf, reportInput } from './days';
+import { computedAt, localDate, readItems, readWorkDays, registryOf, reportInput } from './days';
 import type { FigureCount, LogPage, ReportIndex, ReportYearIndex, TracePage, TraceRow } from './protocol';
 import { readQueue } from './queue';
 import { localParts } from './setup';

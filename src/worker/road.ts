@@ -35,7 +35,7 @@ export function readRoad(work: Database, req: { computedAt: unknown; seq: unknow
  * trip's current plan; nothing is written unless it reads as a whole routed distance. Accepting deletes every road answer
  * whose time range overlaps the trip's. STO-16: no run here; the answer is pending until a batched run applies it.
  */
-export async function acceptRoad(vault: Database, work: Database, _now: number, req: { computedAt: unknown; seq: unknown; keep: unknown }): Promise<StorageStatus> {
+export async function acceptRoad(vault: Database, work: Database, now: number, req: { computedAt: unknown; seq: unknown; keep: unknown }): Promise<StorageStatus> {
   if (typeof req.keep !== 'boolean') throw new Error('Not an answer about a distance.');
   const plan = readRoadPlan(work, checkSeq(work, req));
   if (plan === null || plan.path === null) throw new Error('This trip cannot be routed now. Reload the day.');
@@ -53,7 +53,7 @@ export async function acceptRoad(vault: Database, work: Database, _now: number, 
       if (v.start < answer.end && v.end > answer.start) deleteAnswer(vault, 'roads', s.key);
     }
     deleteAnswer(vault, 'roads', answerKey('roads', answer));
-    putAnswer(vault, 'roads', answer);
+    putAnswer(vault, 'roads', answer, now);
   });
   return readStatus(vault, work);
 }
