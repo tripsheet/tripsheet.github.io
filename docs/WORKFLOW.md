@@ -65,7 +65,7 @@ GitHub numbers issues and pull requests in one sequence, so issue numbers skip t
 6. **Pull request** using the template, linked to the issue (`Closes #N`). CI, Feature gate and the
    Claude review run automatically.
 7. **Merge.** Required checks: CI and Feature gate. With the reviewer's approval, enable auto-merge.
-   Pages deploys main automatically.
+   Pages deploys main automatically, unless the type check or the tests fail on it (D-119).
 8. **Check on real data.** For anything user-visible, the coordinator tells Kirill what to look at in
    the deployed app, in Russian, in two or three sentences.
 
