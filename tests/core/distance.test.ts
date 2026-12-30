@@ -446,6 +446,16 @@ describe('DIST-08: slow trips', () => {
   it('2.5 mph does not', () => {
     expect(drive('DIST-08-slow-trip', '2.5 mph').reviews).toEqual([]);
   });
+  it('over 80 mph goes to review with confidence 0.5, whatever measured it; 79 mph does not (issue #563)', () => {
+    const t = drive('DIST-08-slow-trip', '81 mph');
+    expectDistance(t, 21730, 'activity', 0.5);
+    expect(rules(t)).toEqual(['DIST-08']);
+    expect(t.reviews[0]!.question).toMatch(/^The app is not sure how long this drive was: it averages over 80 mph, so its distance or its times are probably wrong\. It uses 13\.5 mi\./);
+    expect(drive('DIST-08-slow-trip', '79 mph').reviews).toEqual([]);
+    // The camera's own track, which is not reviewed otherwise.
+    const fast = expandDay({ car: [{ stand: 10 }, { drive: 5, east: 12000 }, { stand: 10 }], carStart: 0, google: [] } as DayScenario);
+    expect(trips(buildTimeline(fast).items).map((x) => [x.distance!.source, rules(x)])).toEqual([['track', ['DIST-08']]]);
+  });
   // D-40: a slow trip measured by a dense track is real slow movement; a sparse one may be a GPS glitch.
   const standing = (stepS: number) => {
     const pos = plane(0, 0);

@@ -1089,7 +1089,8 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "DIST-07"
+    "DIST-07",
+    "DIST-08"
    ]
   },
   {
@@ -1620,6 +1621,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07",
     "SEG-12",
     "SEG-12"
@@ -3943,6 +3945,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "SEG-12"
    ]
   },
@@ -4041,6 +4044,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "SEG-12"
    ]
   },
@@ -4096,6 +4100,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "SEG-12"
    ]
   },
@@ -4552,9 +4557,10 @@
    ],
    "expect": "S T S T S",
    "reviews": [
+    "DIST-08",
     "REV-07",
-    "SEG-12",
-    "REV-07"
+    "REV-07",
+    "SEG-12"
    ]
   },
   {

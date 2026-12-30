@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dist02Applies, dropOutliers, googleMeters, pathMeters, pointsIn, timelineTrack, trackMeters, type TimedPoint } from '../../src/core/track';
+import { dist02Applies, dropNearSilences, dropOutliers, googleMeters, pathMeters, pointsIn, timelineTrack, trackMeters, type TimedPoint } from '../../src/core/track';
 
 // Synthetic straight tracks heading north from (10, 20).
 const DEG_PER_M = 1 / 111_195;
@@ -89,6 +89,55 @@ describe('dropOutliers (DIST-10)', () => {
 
   it('moves on past a burst to its closing anchor', () => {
     expect(droppedAt('GGBBGGBBGG')).toEqual([2, 3, 6, 7]);
+  });
+});
+
+describe('dropNearSilences (DIST-10, issue #563)', () => {
+  // The car stands at 0 m for 20 fixes, the camera is silent for 10 min, then come the listed fixes: [seconds after the first one, meters east].
+  const home = track(1, 1, 0)[0]!;
+  const fix = (sec: number, meters: number): TimedPoint => ({ ...east(home, meters), time: sec * 1000 });
+  const parked = (from: number, meters: number, n = 20): TimedPoint[] => Array.from({ length: n }, (_, i) => fix(from + i, meters));
+  const after = (fixes: [number, number][]): TimedPoint[] => [...parked(0, 0), ...fixes.map(([s, m]) => fix(619 + s, m))];
+  const droppedAt = (pts: TimedPoint[]): number[] => {
+    const { kept, dropped } = dropNearSilences(pts);
+    expect([...kept, ...dropped].sort((a, b) => a.time - b.time)).toEqual(pts);
+    return dropped.map((p) => pts.indexOf(p));
+  };
+
+  it('drops one false fix after a silence, also when the next good one comes 200 s later (30 m/s)', () => {
+    expect(droppedAt([...after([[0, 6000]]), ...parked(620, 0)])).toEqual([20]);
+    expect(droppedAt([...after([[0, 6000]]), ...parked(819, 0)])).toEqual([20]);
+  });
+
+  it('drops several in a row, at one place or at more', () => {
+    expect(droppedAt([...after([[0, 3000], [1, 3000], [2, 3000]]), ...parked(622, 0)])).toEqual([20, 21, 22]);
+    expect(droppedAt([...after([[0, 10], [1, 900], [2, 900], [3, -2000], [4, 5000]]), ...parked(624, 0)])).toEqual([21, 22, 23, 24]);
+  });
+
+  it('drops first fixes just over 150 m away that settle back in seconds', () => {
+    expect(droppedAt([...after([[0, 180], [1, 90], [3, 20]]), ...parked(623, 0)])).toEqual([20]);
+  });
+
+  it('drops a false fix before a silence, also when the car moved during the silence', () => {
+    expect(droppedAt([...parked(0, 0), fix(20, 3000), ...parked(1200, -7000)])).toEqual([20]);
+    expect(droppedAt([...parked(0, 0), fix(20, 6000), ...parked(220, 0)])).toEqual([20]);
+  });
+
+  it('keeps a real move during a silence, a short look at another place, and a slow way back (critical failure path)', () => {
+    expect(droppedAt([...parked(0, 0), ...parked(620, 5000)])).toEqual([]);
+    expect(droppedAt([...parked(0, 0), ...parked(620, 5000, 3), ...parked(1200, 9000)])).toEqual([]);
+    expect(droppedAt([...parked(0, 0), ...parked(620, 2000, 3), ...parked(742, 0)])).toEqual([]); // under 17 m/s
+    // The camera starts late on a drive and its first fix lags: a jump, but the drive goes on from there.
+    expect(droppedAt([...parked(0, 0), fix(620, 5000), ...track(20, 1, 20).map((_, i) => fix(621 + i, 5100 + i * 20))])).toEqual([]);
+  });
+
+  it('keeps the good fixes between a silence and a false one, and more than 10 fixes at another place', () => {
+    expect(droppedAt([...after([[0, 5], [1, 5], [2, 3000]]), ...parked(1200, -7000)])).toEqual([22]);
+    expect(droppedAt([...parked(0, 0), ...parked(620, 4000, 11), ...parked(631, 0)])).toEqual([]);
+  });
+
+  it('a stated limit: a short look at a new place goes with the false fix beside it', () => {
+    expect(droppedAt([...parked(0, 0), ...parked(620, 5000, 5), fix(625, 12000), ...parked(1200, 9000)])).toEqual([20, 21, 22, 23, 24, 25]);
   });
 });
 

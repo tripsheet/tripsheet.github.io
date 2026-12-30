@@ -566,6 +566,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07"
    ]
   },
@@ -1133,6 +1134,7 @@
    ],
    "expect": "S T S T S T S",
    "reviews": [
+    "DIST-08",
     "SEG-12"
    ]
   },
@@ -1187,6 +1189,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07",
     "REV-07"
    ]
@@ -1261,6 +1264,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07",
     "REV-07",
     "REV-07"
@@ -1570,6 +1574,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07",
     "REV-07",
     "SEG-13"
@@ -1781,6 +1786,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07"
    ]
   },
@@ -1830,6 +1836,7 @@
    ],
    "expect": "S T S",
    "reviews": [
+    "DIST-08",
     "REV-07"
    ]
   },
@@ -2416,6 +2423,7 @@
    "expect": "S T S T S T S T S",
    "reviews": [
     "DIST-07",
+    "DIST-08",
     "SEG-03"
    ]
   },
@@ -3050,7 +3058,9 @@
     }
    ],
    "expect": "S T S T S",
-   "reviews": []
+   "reviews": [
+    "DIST-08"
+   ]
   },
   {
    "name": "own car from before the camera over a run and a silence the car stood in, a taxi in it (issue #360)",
@@ -4915,6 +4925,7 @@
    ],
    "expect": "S T S T S T S",
    "reviews": [
+    "DIST-08",
     "SEG-12"
    ]
   },

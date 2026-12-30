@@ -22,6 +22,9 @@ const TWO_MILES_M = 3218.688;
 const MOVED_M = 150;
 /** DIST-08: under 2 mph. */
 const SLOW_MPS = 0.89408;
+/** DIST-08 (issue #563): over 80 mph and over 0.2 mi; a starting value, on the real data any limit from 75 to 100 mph gives the same drives. */
+const FAST_MPS = 35.7632;
+const FAST_MIN_M = 321.869;
 /** DIST-04 (D-79, issue #272): route points counting both stops; measured against the dashcam in design 0057. */
 const SUPPORT_ROUTE_POINTS = 6;
 const SUPPORT_RATIO = 1.8;
@@ -183,8 +186,26 @@ export function leadPath(A: LatLng, lead: WTrip['lead'], periods: readonly { fix
 /** The stop a drive leads into; while the timeline is built it knows where an absorbed drive began (SEG-05). */
 type Into = Stop & Pick<WStop, 'arrive'>;
 
-/** DIST-10, then DIST-01 to DIST-08 and DIST-12 written into the trip (a drive only); a review caps its confidence at 0.5. */
-export function measureInto(t: WTrip, from: Stop, to: Into, ctx: DistCtx): void {
+/**
+ * DIST-08 (issue #563): a drive averaging over 80 mph asks, whatever measured it: its distance or its times are wrong. As the slow
+ * test, with the road map or without it, and never beside DIST-06's question. A drive that waits for another answer does not count yet and asks that first.
+ */
+function askTooFast(t: WTrip, d: Distance, reviews: Review[]): void {
+  const seconds = Math.max(t.end - t.start, SECOND_MS) / SECOND_MS;
+  const fast = (meters: number): boolean => meters > FAST_MIN_M && meters / seconds > FAST_MPS;
+  const now = fast(d.value), plain = fast(plainMeters(d));
+  if (!(now || plain) || t.awaiting !== null || routeUnknownOf(t)) return;
+  reviews.push({ rule: 'DIST-08', question: unsure(`${now ? '' : 'without the road map '}it averages over 80 mph, so its distance or its times are probably wrong`, d.value, d.source === 'map'),
+    key: { start: t.start, end: t.end }, ...(plain ? {} : { mapOnly: true as const }) });
+  d.evidence.push(ev('DIST-08', `${distanceText(now ? d.value : plainMeters(d))} in ${min1(t.end - t.start)}, over 80 mph${now ? '' : ', without the road map'}`));
+  d.confidence = Math.min(d.confidence, REVIEW_CONFIDENCE);
+}
+
+/**
+ * DIST-10, then DIST-01 to DIST-08 and DIST-12 written into the trip (a drive only); a review caps its confidence at 0.5.
+ * `offerPart`: a part of a drive split at an offer (EVT-08), which never adds the question about a drive too fast (D-45).
+ */
+export function measureInto(t: WTrip, from: Stop, to: Into, ctx: DistCtx, offerPart = false): void {
   const n = droppedIn(ctx, t.start, t.end);
   if (n > 0) t.evidence.push(ev('DIST-10', `${n} outlier point${n === 1 ? '' : 's'} dropped inside this trip`));
   if (t.mode !== 'drive') return;
@@ -192,6 +213,7 @@ export function measureInto(t: WTrip, from: Stop, to: Into, ctx: DistCtx): void 
   if (lead) t.lead = lead; else delete t.lead;
   const { distance, reviews, noWay } = measureTrip(t, from, to, ctx);
   t.distance = distance;
+  if (!offerPart) askTooFast(t, distance, reviews);
   if (noWay !== undefined) t.evidence.push(ev('DIST-12', noWay));
   const mapped = distance.source === 'map';
   // SEG-13 d: the item of a move across a silence was made before the drive was measured, so it gets the distance here.

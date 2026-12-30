@@ -62,6 +62,56 @@ export function dropOutliers<T extends TimedPoint>(points: readonly T[], timeSte
   return { kept, dropped };
 }
 
+/** DIST-10 next to silences: a step over 60 s is a silence (DIST-07 a), and at most this far apart is one place (SEG-13 a). */
+const SILENCE_MS = 60_000;
+const SAME_PLACE_M = 150;
+
+/**
+ * DIST-10 next to silences (issue #563), dashcam fixes only, after `dropOutliers`.
+ * - Back again: the car is over SAME_PLACE_M from its last fix before a silence, but within the next BURST_MAX_POINTS fixes it
+ *   is back there, by a step faster than OUTLIER_SPEED_MPS: the fixes in between are false. The same backwards from the first fix after it.
+ * - Islands: the stream is cut where the next fix is over SAME_PLACE_M away after a silence, faster than BURST_SPEED_MPS, or
+ *   faster than OUTLIER_SPEED_MPS over more than STEP_MAX_MS. A part of 1 to BURST_MAX_POINTS fixes with a cut on both sides, one of
+ *   them faster than BURST_SPEED_MPS, is false, unless it is at the place of the nearest trusted fix before or after it.
+ */
+export function dropNearSilences<T extends TimedPoint>(points: readonly T[]): { kept: T[]; dropped: T[] } {
+  const near = (a: LatLng, b: LatLng): boolean => haversineMeters(a, b) <= SAME_PLACE_M;
+  const mps = (a: T, b: T): number => haversineMeters(a, b) / (Math.max(1000, b.time - a.time) / 1000);
+  const out = new Set<number>();
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    if (b.time - a.time <= SILENCE_MS || near(a, b)) continue;
+    for (let j = i + 1; j <= i + BURST_MAX_POINTS && j < points.length; j++) {
+      if (!near(a, points[j]!)) continue;
+      if (mps(points[j - 1]!, points[j]!) > OUTLIER_SPEED_MPS) for (let k = i; k < j; k++) out.add(k);
+      break;
+    }
+    for (let j = i - 2; j >= i - 1 - BURST_MAX_POINTS && j >= 0; j--) {
+      if (!near(points[j]!, b)) continue;
+      if (mps(points[j]!, points[j + 1]!) > OUTLIER_SPEED_MPS) for (let k = j + 1; k < i; k++) out.add(k);
+      break;
+    }
+  }
+  const left = points.filter((_, i) => !out.has(i));
+  const parts: { fixes: T[]; trusted: boolean }[] = [];
+  const cut = (a: T, b: T): boolean => {
+    const dt = b.time - a.time;
+    return !near(a, b) && (dt > SILENCE_MS || mps(a, b) > BURST_SPEED_MPS || (dt > STEP_MAX_MS && mps(a, b) > OUTLIER_SPEED_MPS));
+  };
+  left.forEach((p, i) => { if (i === 0 || cut(left[i - 1]!, p)) parts.push({ fixes: [p], trusted: true }); else parts.at(-1)!.fixes.push(p); });
+  parts.forEach((w, i) => {
+    const before = parts[i - 1]?.fixes.at(-1), after = parts[i + 1]?.fixes[0];
+    if (before === undefined || after === undefined || w.fixes.length > BURST_MAX_POINTS) return;
+    w.trusted = mps(before, w.fixes[0]!) <= BURST_SPEED_MPS && mps(w.fixes.at(-1)!, after) <= BURST_SPEED_MPS;
+  });
+  let at: T | undefined;
+  for (const w of parts) if (w.trusted ||= near(at!, w.fixes[0]!)) at = w.fixes.at(-1)!; // the first and the last part are always trusted
+  for (const w of [...parts].reverse()) if (w.trusted ||= near(w.fixes.at(-1)!, at!)) at = w.fixes[0]!;
+  const bad = new Set<T>([...out].map((i) => points[i]!));
+  for (const w of parts) if (!w.trusted) for (const p of w.fixes) bad.add(p);
+  return { kept: points.filter((p) => !bad.has(p)), dropped: points.filter((p) => bad.has(p)) };
+}
+
 /** DIST-11 starting value, to check on golden data: a path point this close to a raw position adds nothing. */
 export const TRACK_MERGE_MS = 60_000;
 
