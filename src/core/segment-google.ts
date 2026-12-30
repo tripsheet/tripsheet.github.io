@@ -890,8 +890,8 @@ function mkStop(c: { start: number; end: number; pos: LatLng; source: 'timeline_
  * stay (D-54), so each needs a second witness: the delivery, near the points away, of an order picked up in this visit before; or, when
  * the points do not come back, a walk that Google starts away from the visit. In time order; each leaves a part of the visit before it.
  */
-function drivesOutOf(ctx: GoogleCtx, v: { position: LatLng }, s: number, e: number): { start: number; end: number; to: LatLng; why: string }[] {
-  const pts = pointsIn(ctx.facts.points, s, e), evs = eventsIn(ctx.events, s, e), acts = ctx.facts.activities;
+function drivesOutOf(ctx: GoogleCtx, v: { start: number; end: number; position: LatLng }, s: number, e: number): { start: number; end: number; to: LatLng; why: string }[] {
+  const pts = pointsIn(ctx.facts.points, s, e), evs = eventsIn(ctx.events, v.start, e), acts = ctx.facts.activities;
   const away = (p: LatLng): boolean => haversineMeters(p, v.position) > SHORT_METERS;
   // An order event within EVT-03's edge of the drive's end would join the stop there.
   const clear = EVENT_EDGE_MS + 1000;
@@ -911,7 +911,9 @@ function drivesOutOf(ctx: GoogleCtx, v: { position: LatLng }, s: number, e: numb
     const given = evs.filter((x) => x.kind === 'delivery' && x.time > there && x.time <= limit
       && evs.some((p) => p.kind === 'pickup' && p.order === x.order && p.time <= there) && x.time >= leaves - EVENT_EDGE_MS && x.time <= home + EVENT_EDGE_MS);
     // What Google shows after the visit; when it starts away from it, the car did not come back.
-    const act = back ? undefined : acts.find((a) => a.start > e - HOLE_MS), stay = back ? undefined : ctx.facts.visits.find((x) => x.start > e - HOLE_MS && x.start <= (act?.start ?? Infinity));
+    // Not where the camera's time cuts the visit: Google shows it going on there.
+    const inside = back !== undefined || e < v.end;
+    const act = inside ? undefined : acts.find((a) => a.start > e - HOLE_MS), stay = inside ? undefined : ctx.facts.visits.find((x) => x.start > e - HOLE_MS && x.start <= (act?.start ?? Infinity));
     const next = stay ? { start: stay.start, at: stay.position } : act && { start: act.start, at: act.from };
     const gone = next !== undefined && away(next.at), touches = next !== undefined && next.start < e + HOLE_MS;
     const walks = gone && touches && !stay && act!.mode !== null && modeOf(act!.mode) !== 'drive';
@@ -967,19 +969,34 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
     cands.push(c);
   });
+  const stays: { v: TimelineFacts['visits'][number]; idx: number; start: number; end: number }[] = [];
   facts.visits.forEach((v, idx) => {
-    let s = Math.max(v.start, rs), e = Math.min(v.end, re);
+    const s = Math.max(v.start, rs);
+    let e = Math.min(v.end, re);
     // SEG-13 b (D-43): the mirror of the closed-side cut, at the right side only (where the camera starts up). A Google stop that reaches a side where the dashcam saw the car
     // elsewhere lags behind the car (the camera was acquiring GPS): it ends 3 min before that side.
     if (v.end >= re && spec.rightFix && haversineMeters(v.position, spec.rightFix) > MOVED_METERS) e = Math.min(e, re - CUT_MS);
-    // SEG-19: the car left during the visit, so the visit covers only the time before and after.
-    for (const d of spec.outside && e > s ? drivesOutOf(ctx, v, s, e) : []) {
-      cands.push({ kind: 'visit', idx, start: s, end: d.start, pos: v.position, prio: 2 });
+    if (e > s) stays.push({ v, idx, start: s, end: e });
+  });
+  // SEG-19: the car left during a visit. Every visit at that place is cut, since Google often records two there at once; a stay elsewhere is not.
+  const left: { start: number; end: number; from: LatLng }[] = [];
+  for (const { v, start, end } of spec.outside ? stays : []) {
+    for (const d of drivesOutOf(ctx, v, start, end)) {
+      if (left.some((x) => x.start < d.end && x.end > d.start)) continue;
+      left.push({ start: d.start, end: d.end, from: v.position });
       cands.push({ kind: 'act', idx: -1, start: d.start, end: d.end, from: v.position, to: d.to, mode: 'drive', noMode: false, lost: true, left: d.why, meters: null, prio: 1, awaiting: false, ownCar: false });
+    }
+  }
+  left.sort((a, b) => a.start - b.start);
+  for (const { v, idx, start, end } of stays) {
+    let s = start;
+    for (const d of left) {
+      if (d.start >= end || d.end <= s || haversineMeters(d.from, v.position) > SHORT_METERS) continue;
+      if (d.start > s) cands.push({ kind: 'visit', idx, start: s, end: d.start, pos: v.position, prio: 2 });
       s = d.end;
     }
-    if (e > s) cands.push({ kind: 'visit', idx, start: s, end: e, pos: v.position, prio: 2 });
-  });
+    if (end > s) cands.push({ kind: 'visit', idx, start: s, end, pos: v.position, prio: 2 });
+  }
   // SEG-06: consecutive points 10 min or more and over 1 mile apart, with no activity over that time and no
   // visit holding both, mean the driver moved. It covers only time no visit covers (issue #97): it ranks below a
   // visit in the SEG-02 order, and needs no rank against other movement, which it never overlaps. When visits
@@ -1062,7 +1079,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
         }
         last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
         last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
-        delete last.left; // SEG-19: the joined drive holds Google's own way
+        if (!trip.lost) delete last.left; // SEG-19: the joined drive holds Google's own way
         if (trip.kept) last.kept = true;
         if (trip.guessed) last.guessed = [...(last.guessed ?? []), ...trip.guessed];
         if (trip.closed) { last.closed = [...(last.closed ?? []), ...trip.closed]; last.evidence.push(...trip.evidence.filter((e) => e.rule === 'SEG-06')); }

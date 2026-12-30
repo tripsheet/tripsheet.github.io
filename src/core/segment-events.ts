@@ -308,8 +308,8 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
     // SEG-19: such a drive often starts and ends at one place, so a time outside its points away from there takes the nearest of them, never the way back to that place.
     const far = trip.left ? waypoints.filter((w) => haversineMeters(w, trip.from) > SHORT_METERS) : [];
     const guess = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
-    const near = far.length === 0 ? undefined : t < far[0]!.time ? far[0]! : t > far.at(-1)!.time ? far.at(-1)! : undefined;
-    const p = near ? { pos: { lat: near.lat, lng: near.lng }, why: 'no point was recorded at that time, only one shortly before or after', note: 'at the nearest recorded point away from the stop' } : guess;
+    const near = far.length === 0 ? undefined : t <= far[0]!.time ? far[0]! : t >= far.at(-1)!.time ? far.at(-1)! : undefined;
+    const p = near ? { pos: { lat: near.lat, lng: near.lng }, why: near.time === t ? null : 'no point was recorded at that time, only one shortly before or after', note: 'at the nearest recorded point away from the stop' } : guess;
     const about = eventsText(evs, ctx.timeZone, t);
     const stop = splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,

@@ -74,4 +74,43 @@ describe('SEG-19: the car left during a Google visit', () => {
     expect(shape(build({ ...sc, orders: [] }))).toEqual(['S', 'drive', 'S', 'drive', 'S']);
     expect(rules(build(sc))).toEqual(['SEG-19']); // the delivery was 10 min before the point
   });
+
+  /** The places of the stops, in meters east. */
+  const places = (items: readonly Item[]): number[] => stops(items).map((x) => Math.round((x.position.value.lng - plane(0, 0).lng) / (plane(1, 0).lng - plane(0, 0).lng)));
+  const meters = (items: readonly Item[]): number[] => trips(items).map((t) => Math.round(t.distance?.value ?? 0));
+
+  it('a delivery at the very time of the only far point is there, and the way counts once', () => {
+    const items = build(round([[15, 50, 0], [30, 1500, 0], [36, 80, 0]]));
+    expect(places(items)).toEqual([-4000, 0, 1500, 0, 6000]);
+    expect(meters(items).slice(1, 3)).toEqual([1500, 1500]);
+  });
+
+  it('joined to lost movement (SEG-06), the customer stays at the far point and both parts ask about the distance', () => {
+    const items = build({ google: [{ drive: [0, 10], from: [-4000, 0], to: [0, 0] }, { visit: [10, 60], at: [0, 0] }, { visit: [90, 120], at: [9000, 0] }],
+      orders: [{ pickup: 20, delivery: 58 }], points: [[15, 50, 0], [50, 80, 0], [57, 4500, 0], [91, 9000, 0]] });
+    expect(places(items)).toEqual([-4000, 0, 4500, 9000]);
+    expect(meters(items).slice(1).reduce((a, b) => a + b, 0)).toBeCloseTo(9000, -2);
+    for (const t of trips(items).slice(1)) expect(t.reviews.length).toBeGreaterThan(0);
+  });
+
+  it('a second visit at the same place is cut too; a stay Google shows at the customer is kept', () => {
+    const sc = round([[15, 50, 0], [28, 1500, 0], [32, 1700, 0], [36, 80, 0]]);
+    const twice = build({ ...sc, google: [...sc.google!, { visit: [22, 60], at: [60, 0] }] });
+    expect(shape(twice)).toEqual(['S', 'drive', 'S', 'drive', 'S', 'drive', 'S', 'drive', 'S']);
+    expect(rules(twice)).not.toContain('SEG-03');
+    const customer = build({ ...sc, google: [...sc.google!, { visit: [29, 31], at: [1600, 0] }] });
+    expect(places(customer)).toEqual([-4000, 0, 1600, 0, 6000]);
+    expect(stops(customer)[2]).toMatchObject({ start: at(29), end: at(31) });
+  });
+
+  it('two round trips inside one visit', () => {
+    const sc = round([[15, 50, 0], [28, 1500, 0], [32, 1700, 0], [36, 80, 0], [48, 1500, 0], [52, 1700, 0], [56, 80, 0]]);
+    expect(places(build({ ...sc, orders: [{ pickup: 20, delivery: 30 }, { pickup: 40, delivery: 50 }] }))).toEqual([-4000, 0, 1600, 0, 1600, 0, 6000]);
+  });
+
+  it('a pickup in the camera\'s time at the same visit counts', () => {
+    const items = build({ ...round([[23, 50, 0], [28, 1500, 0], [32, 1700, 0], [36, 80, 0]]), carStart: 12, carAt: [0, 0], car: [{ stand: 9 }] });
+    expect(places(items)).toContain(1600);
+    expect(rules(items)).not.toContain('SEG-19');
+  });
 });
