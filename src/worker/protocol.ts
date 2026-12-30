@@ -62,8 +62,13 @@ export type WorkerEvent =
   /** STO-16: a batched run started or ended (the status holds `applying`, `applyError` and the new `computedAt`). */
   | { type: 'status'; status: StorageStatus };
 
+/** STO-08: which export or backup a "Yes" is about: when it was made, and the SHA-256 of the vault JSON it holds. */
+export interface MadeFile { at: number; sha256: string }
+
 export type StorageRequest = { id: number } & (
   | { type: 'recompute' } | { type: 'exportVault' } | { type: 'backup' }
+  /** STO-08: the user said that this export or backup was saved. */
+  | { type: 'fileSaved'; file: MadeFile }
   /** STO-16 (b): ask for a batched run now ("Apply now", leaving the day, opening the report or the log); the reply does not wait for the run. */
   | { type: 'apply'; /** A button press (Apply now, Try again): starts a run even after a cut-off run's mark (D-56); anything else does not. */ explicit?: boolean }
   | { type: 'import'; bytes: ArrayBuffer; replace: boolean } // bytes transferred
@@ -345,7 +350,7 @@ export interface ImportSummary {
 }
 export type StorageReply =
   /** `parts`: a file to save, transferred. */
-  | { id: number; ok: true; status: StorageStatus; parts?: ArrayBuffer[] }
+  | { id: number; ok: true; status: StorageStatus; parts?: ArrayBuffer[]; /** STO-08: goes with `parts`. */ file?: MadeFile }
   /** An import that would replace data and was not confirmed: nothing was written (STO-06). */
   | { id: number; ok: true; status: StorageStatus; confirm: ImportConfirm }
   | { id: number; ok: true; status: StorageStatus; sources: SourceResult[] }

@@ -33,8 +33,8 @@ const FORMAT = 'tripsheet-vault';
 const columnsOf = (db: Database, table: string): string[] =>
   db.selectObjects(`PRAGMA table_info("${table}")`).map((c) => c.name as string);
 
-/** STO-05: the vault as one JSON string; does not mark the vault exported. */
-export function vaultJson(vault: Database, now: number): string {
+/** STO-05: the vault as one JSON string. It does not mark the vault exported: only the user's "Yes" does (STO-08, `confirmSaved`). */
+export function exportVault(vault: Database, now: number): string {
   const schema = vault.selectValue('PRAGMA user_version') as number;
   const tables: Record<string, unknown[]> = {};
   for (const t of EXPORTED_TABLES) {
@@ -42,15 +42,6 @@ export function vaultJson(vault: Database, now: number): string {
     tables[t.name] = vault.selectObjects(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM "${t.name}" ORDER BY "${t.orderBy}"`);
   }
   return JSON.stringify({ format: FORMAT, schema, exportedAt: now, tables });
-}
-
-/** STO-05: the vault JSON, and the vault marked exported (STO-08) in the same transaction. */
-export function exportVault(vault: Database, now: number): string {
-  return vault.transaction(() => {
-    const json = vaultJson(vault, now);
-    markExported(vault, now);
-    return json;
-  });
 }
 
 /** STO-08: due when the vault changed and was never exported or was last exported 7 days ago or more. */

@@ -331,7 +331,7 @@ A filter at read time (day and week lists, queue, report, log), not in the pipel
   before the seam and has file facts.
 - **STO-07.** A manifest `cutBefore` is believed only when the backup's own vault holds the facts
   of a removal and the time is not after the backup was made.
-- **STO-08.** The confirmation offers a full backup (which marks the vault exported); the removal
+- **STO-08.** The confirmation offers a full backup (which marks the vault exported once the user says it was saved, D-120); the removal
   then writes allowlisted rows, so the reminder asks for a vault export of the new facts.
 - **STO-12.** Every cut copy is packed and verified before it is written.
 

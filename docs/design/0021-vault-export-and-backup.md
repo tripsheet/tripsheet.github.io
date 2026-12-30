@@ -147,15 +147,15 @@ src/app/StoragePanel.tsx   three buttons, last-export line, reminder; download a
 ## 5. Algorithm
 
 **Export vault** (worker): read `user_version`; for each allowlisted table select its columns
-minus `omit`, ordered by `orderBy`; `JSON.stringify` the envelope with `exportedAt = now`; in
-the same call set `changed = 0, exported_at = now`. Reply with the UTF-8 bytes as one part.
+minus `omit`, ordered by `orderBy`; `JSON.stringify` the envelope with `exportedAt = now`.
+The vault is marked exported only when the user says the file was saved (D-120, STO-08). Reply with the UTF-8 bytes as one part.
 The page saves `tripsheet-vault-YYYY-MM-DD.json` (local date) through a Blob URL and an
 `<a download>`, then revokes the URL.
 
 **Backup** (worker): the same vault JSON, the manifest from `readRawSources` (import order),
 each source's bytes; `writeZip` returns the headers and the data as separate parts, so the
 bytes are not copied a second time. Refused if the total would pass 4 GiB (zip32). The page
-saves `tripsheet-backup-YYYY-MM-DD.zip` from `new Blob(parts)`. Marks exported like STO-05.
+saves `tripsheet-backup-YYYY-MM-DD.zip` from `new Blob(parts)`. Marked exported like the vault JSON.
 
 **Import** (page): file picker (`.json,.zip`); refuse files over 4 GiB before reading; read
 `file.arrayBuffer()`; send it. The page never parses the file.
@@ -248,8 +248,8 @@ files of 63 MB, SOURCES.md) is a few hundred MB, checked on Kirill's phone.
 - A restored source the current parser rejects: restored anyway, listed by STO-01.
 - Tab closed or quota exceeded during the transaction: rolls back; nothing changed.
 - Recompute fails after a restore: vault kept, error shown, Recompute button stays.
-- Export downloaded but the user cancels saving: the vault is marked exported anyway (the worker
-  cannot see the save); the reminder returns at the next change.
+- Export downloaded but the user cancels saving: the app asks "Was the file saved?" and only "Yes"
+  marks the vault exported (D-120, issue #534; STO-08).
 - Import into a vault with data: confirmed, then replaced (Q1 a); never merged.
 
 ## 7. Test plan
@@ -267,7 +267,7 @@ tests/storage/vaultFile.test.ts:
   field, extra column, unknown kind, key mismatch, bad `json`, wrong category, duplicate key,
   over 16 MB); each throws its message and the vault's export and `export_state` are unchanged.
 - `STO-06 non-empty vault`: needsConfirm and unchanged; with `replace` the vault equals the file.
-- `STO-08`: `putAnswer` sets the mark; export clears it and sets the time; import clears it;
+- `STO-08`: `putAnswer` sets the mark; "Yes" after an export clears it and sets the time (D-120); import clears it;
   every allowlisted table has insert, update and delete triggers; `exportDue` at 6 and 7 days,
   never exported, unchanged.
 
@@ -281,7 +281,7 @@ tests/worker/transfer.test.ts:
 - `STO-07 SHA-256 mismatch` (critical): a manifest SHA-256 changed; refused, vault and work unchanged.
 
 By hand in `npm run preview`, phone and desktop: export, backup and import work; the backup opens
-in the OS zip tool; the reminder line appears and clears after export; no CSP violation.
+in the OS zip tool; the reminder line appears and clears after "Yes" (D-120); no CSP violation.
 
 Golden impact: none. Security review of the PR (D-08: storage and file input).
 

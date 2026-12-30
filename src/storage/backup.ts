@@ -4,8 +4,8 @@ import { isCutRanges, type CutRanges } from '../core/cleanup';
 import { ImportError, damaged } from './importError';
 import { pack, unpackDigest } from './gzip';
 import { checkRoadMap, digestHex, type RoadMapInfo } from './roadMap';
-import { addRawSource, listRawSources, markExported, putRoadMap, readRawSourceById, readRoadMap, type RoadMapRow, type SourceKind } from './vault';
-import { loadVaultFile, needsConfirm, seamOf, replaceVault, vaultJson, type ImportConfirm } from './vaultFile';
+import { addRawSource, listRawSources, putRoadMap, readRawSourceById, readRoadMap, type RoadMapRow, type SourceKind } from './vault';
+import { loadVaultFile, needsConfirm, seamOf, replaceVault, exportVault, type ImportConfirm } from './vaultFile';
 import { readZip, writeZip } from './zip';
 
 const SOURCES_FORMAT = 'tripsheet-sources';
@@ -31,7 +31,7 @@ export { digestHex };
 /**
  * STO-07, STO-12: the vault export, the manifest in import order and each source's gzip bytes (a `none` row is compressed
  * for the backup). Each row is read and decompressed as a stream one at a time to get `bytesSha256`; a row that does not
- * decompress stops the backup. The vault is marked exported (STO-08) only after the zip was built, so a refused backup does not mark it.
+ * decompress stops the backup. The vault is not marked exported here: only the user's "Yes" does that (STO-08, `confirmSaved`).
  */
 export async function makeBackup(vault: Database, now: number): Promise<Uint8Array[]> {
   const rows: ManifestSource[] = [];
@@ -56,14 +56,12 @@ export async function makeBackup(vault: Database, now: number): Promise<Uint8Arr
   const map = readRoadMap(vault);
   // A restore refuses a map whose bytes changed, and the raw sources with it, so no backup is made of it.
   if (map !== null && (await digestHex(map.bytes)) !== map.sha256) throw new Error('The stored road map is damaged; no backup was made. Remove the road map, then try again.');
-  const parts = writeZip([
-    { name: 'vault.json', data: enc(vaultJson(vault, now)) },
+  return writeZip([
+    { name: 'vault.json', data: enc(exportVault(vault, now)) },
     { name: 'sources.json', data: enc(JSON.stringify({ format: SOURCES_FORMAT, encoding: 'gzip', sources: rows })) },
     ...entries,
     ...(map === null ? [] : [{ name: MAP_INFO, data: enc(JSON.stringify({ sha256: map.sha256, release: map.release, madeAt: map.madeAt, area: map.area } satisfies RoadMapInfo)) }, { name: MAP_BYTES, data: map.bytes }]),
   ]);
-  markExported(vault, now);
-  return parts;
 }
 
 /** STO-07 steps 1 to 4: the zip, the manifest, every SHA-256, and vault.json as in STO-06. Writes nothing. */
