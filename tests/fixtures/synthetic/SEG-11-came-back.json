@@ -163,6 +163,38 @@
    ],
    "expect": "S T S",
    "reviews": []
+  },
+  {
+   "name": "the camera starts mid-road, and the car later stands there",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 4,
+     "east": 3000
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "drive": 3,
+     "east": -2000
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 4,
+     "east": 4000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
   }
  ]
 }

@@ -893,7 +893,8 @@ describe('rule details', () => {
     expect(stops(loop)[2]!.evidence.map((e) => e.note).join('; ')).toContain('came back to where the drive had started and stood there 60 s');
     // Longer than the pause that ends a run: no traffic halt here (clause c).
     expect(stops(run('SEG-11-came-back', 'back at the start for 4 min')).map((s) => s.back)).toEqual([undefined, 'start', undefined]);
-    for (const name of ['back at the start for 20 s', 'a minute at a light on the way, then the same road back', 'a minute at a light 300 m from the start', 'back near the start, 200 m from it']) {
+    for (const name of ['back at the start for 20 s', 'a minute at a light on the way, then the same road back', 'a minute at a light 300 m from the start', 'back near the start, 200 m from it', 'the camera starts mid-road, and the car later stands there']) {
+      expect(stops(run('SEG-11-came-back', name)).some((s) => s.back), name).toBe(false);
       expect(trips(run('SEG-11-came-back', name)), name).toHaveLength(1);
     }
   });

@@ -11,12 +11,13 @@ places for about a minute. SEG-11 ends a run only at a pause of 3 min (1 min at 
 
 ## Decision
 
-- **Split only where the camera saw the car stand at the drive's own start or end** (SEG-11 d). Those two places are known stops already, so a
-  standstill there after being away means that the car was there twice. The total miles do not change.
+- **Split only where the camera saw the car stand at the drive's own start or end** (SEG-11 d). Those two places are stops already (an end
+  of the camera's record in the middle of a drive does not count), so a standstill there after being away means that the car was there twice. The total miles do not change.
 - **Built once.** `findRuns` cuts the run, so stops, distances and orders follow as for any other stop; nothing is repaired later. A halt of 3 to 5 min there is no traffic halt.
 - **CAN-07 asks as for any unexplained stop.** The question says that the car came back. "Waiting for the next order" becomes "Waiting for an order, or went back for one", one
   text everywhere, stored as before, so no saved answer changes.
-- **The IRS log keeps the drives apart.** It joins drives at a passed-through stop (D-72 (3)), which would bring the tripled row back. The destination is the name of the stop the car came back to.
+- **The IRS log keeps the drives apart.** It joins drives at a passed-through stop (D-72 (3)), which would bring the tripled row back. The same holds for stops long enough to need no split (a 6 min
+  handover, or one with a Google visit): the log never makes a row that is at one place twice. The destination is the name of the stop with an order at that place.
 
 ## Not chosen
 

@@ -452,12 +452,15 @@ function splitReturns(runs: readonly Run[], periods: readonly ClockPeriod[], sto
     const drive = runs.slice(k, n), first = drive[0]!.first, last = drive.at(-1)!.last;
     k = n;
     const away = (from: number, to: number, p: LatLng): boolean => { for (let i = from; i <= to; i++) if (haversineMeters(fx[i]!, p) >= BACK_AWAY_METERS) return true; return false; };
+    // An end of the record in the middle of a drive (the camera's first or last fix, or a silence the car moved across) is no place the car stood at.
+    const known = (i: number, beyond: number): boolean => fx[beyond] !== undefined && !(Math.abs(time(beyond) - time(i)) > GAP_MS && haversineMeters(fx[i]!, fx[beyond]!) > MOVED_METERS);
+    const startKnown = known(first, first - 1), endKnown = known(last, last + 1);
     /** The end of the drive the car stood at over fixes a to b. */
     const backAt = (a: number, b: number): Run['back'] => {
       if (time(b) - time(a) < BACK_STAND_MS) return undefined;
       const at = (p: LatLng): boolean => haversineMeters(fx[a]!, p) <= BACK_NEAR_METERS && haversineMeters(fx[b]!, p) <= BACK_NEAR_METERS;
-      if (at(fx[first]!) && away(first, a, fx[first]!)) return 'start';
-      return at(fx[last]!) && away(b, last, fx[last]!) ? 'end' : undefined;
+      if (startKnown && at(fx[first]!) && away(first, a, fx[first]!)) return 'start';
+      return endKnown && at(fx[last]!) && away(b, last, fx[last]!) ? 'end' : undefined;
     };
     drive.forEach((r, ri) => {
       const halt = ri === 0 ? undefined : backAt(drive[ri - 1]!.last, r.first);
