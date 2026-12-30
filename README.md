@@ -28,6 +28,7 @@ The code is written by Claude Code agents; see CLAUDE.md. Locally:
 npm ci
 npm run dev
 npm run check
+npm run test:browser   # the main flow in Chromium, on the build that check made
 ```
 
 This repository is public. Real location data, exports and databases must never be committed.
