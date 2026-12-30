@@ -64,9 +64,22 @@ describe('OUT-11 work days', () => {
     expect(workDays(items, true, TZ)).toHaveLength(1);
   });
 
-  it('a 5 h home stop at midday opens a second day on the same date: key with b', async () => {
-    const items = chain([[at(5, 8), at(5, 9)], [at(5, 11), at(5, 16), true], [at(5, 17), at(5, 18)]]);
-    expect(workDays(items, true, TZ).map((d) => d.key)).toEqual(['2026-01-05', '2026-01-05b']);
+  it('D-121: a 5 h home stop at midday does not split the date; the dash after it runs past midnight in the same day', async () => {
+    const items = chain([
+      [at(4, 22), at(5, 8), true], [at(5, 9), at(5, 14), true], [at(5, 15), at(5, 23, 50)], [at(6, 0, 20), at(6, 1)],
+      [at(6, 2), at(6, 10), true], [at(6, 11), at(6, 12)],
+    ]);
+    expect(workDays(items, true, TZ).map((d) => [d.key, d.first, d.last])).toEqual([['2026-01-05', 0, 7], ['2026-01-06', 8, 10]]);
+  });
+
+  it('D-121: an evening home stop that ends after midnight opens the new date, and the morning stop on it does not', async () => {
+    const items = chain([[at(5, 8), at(5, 9)], [at(5, 19), at(6, 0, 30), true], [at(6, 1), at(6, 2)], [at(6, 3), at(6, 10), true], [at(6, 11), at(6, 12)]]);
+    expect(workDays(items, true, TZ).map((d) => [d.key, d.first])).toEqual([['2026-01-05', 0], ['2026-01-06', 2]]);
+  });
+
+  it('D-121: a cut of a stretch over 36 h that falls on the same date opens nothing', async () => {
+    const items = chain([[at(5, 0), at(5, 1)], [at(5, 10), at(5, 13)], [at(6, 20), at(6, 21)]]);
+    expect(workDays(items, true, TZ).map((d) => d.key)).toEqual(['2026-01-05']);
   });
 
   it('a stretch over 36 h without a home stop is cut at its longest inner stop', async () => {
@@ -77,7 +90,7 @@ describe('OUT-11 work days', () => {
   });
 
   it('the stretch after the last opening stop is cut too: a 3-day final trip, and a home known but never a 4 h home stop', async () => {
-    const tail = chain([[at(5, 8), at(5, 9), true], [at(5, 10), at(5, 11)], [at(8, 12), at(8, 13)]]);
+    const tail = chain([[at(5, 8), at(5, 9), true], [at(6, 10), at(6, 11)], [at(8, 12), at(8, 13)]]);
     expect(workDays(tail, true, TZ).map((d) => [d.opened, d.first])).toEqual([['start', 0], ['longest', 2]]);
     const noStay = chain([[at(5, 8), at(5, 9)], [at(6, 12), at(6, 13)], [at(7, 0), at(7, 1)]]);
     expect(workDays(noStay, true, TZ).map((d) => d.opened)).toEqual(['start', 'longest']);
@@ -104,7 +117,7 @@ describe('OUT-11 work days', () => {
   });
 
   it('a trailing opening stop is a day with one stop and no trips', async () => {
-    const items = chain([[at(5, 8), at(5, 9)], [at(5, 12), at(5, 20), true]]);
+    const items = chain([[at(5, 8), at(5, 9)], [at(5, 20), at(6, 8), true]]);
     const days = workDays(items, true, TZ);
     expect(days[1]).toMatchObject({ stops: 1, trips: 0 });
   });
