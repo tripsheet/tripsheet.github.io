@@ -24,7 +24,7 @@ export function mapDrives(work: Database): MapDrive[] {
   const items = readItems(work), out: MapDrive[] = [];
   items.forEach((t, i) => {
     const a = items[i - 1], b = items[i + 1];
-    if (!roadEligible(t) || t.awaiting !== null || t.distance.source === 'track_gaps' || a?.kind !== 'stop' || b?.kind !== 'stop') return;
+    if (!roadEligible(t) || t.awaiting !== null || t.distance.source === 'track' || t.distance.source === 'track_gaps' || a?.kind !== 'stop' || b?.kind !== 'stop') return;
     const at = (p: { lat: number; lng: number }): { lat: number; lng: number } => ({ lat: p.lat, lng: p.lng });
     // As DIST-09 (core/road.ts, routePieces): from where an absorbed drive ended; a missing way (SEG-18) has no points of its own.
     out.push({ from: at(t.way?.from ?? a.leave ?? carAt(a)), to: at(t.way?.to ?? carAt(b)), points: t.way ? [] : carPoints(t, points).map(at) });

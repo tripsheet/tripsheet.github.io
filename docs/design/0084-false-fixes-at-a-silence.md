@@ -14,8 +14,8 @@ DIST-10's tests, which need two fast steps, miss it. The false fix became a run,
 - **Drop at import, in DIST-10**, so every later rule sees clean fixes and nothing is repaired afterwards.
 - **The place decides, not the speed alone.** A short group of fixes cut off from the rest by an impossible jump is trusted only when it is where the camera
   reliably saw the car before or after. With no impossible jump, the car must be back at its old place, by a step over 25 m/s.
-- **A drive over 80 mph asks (DIST-08).** The same question, answers and road map check as a drive that is too slow. A drive measured by the dashcam
-  alone has no road check and no "keep the distance", so its question has no answer about the distance yet (asked in issue #563; no real drive is left with it).
+- **A drive over 80 mph asks (DIST-08).** The same question, answers and road map check as a drive that is too slow. A drive the dashcam
+  covers whole normally has no road check (D-19); it has one while this question stands (D-126), since its track or its times are wrong.
 - **An offer's split never adds that question** (D-45): otherwise EVT-08 gives the split up, and an accepted part of a commute loses its category.
 
 ## Not chosen

@@ -215,6 +215,21 @@ describe('DIST-09 accepted answers (5.5, 5.6)', () => {
     expect((r.items[1] as Trip).evidence.map((e) => e.note).join()).toContain('dashcam covers this trip');
     expect(r.obsolete).toEqual([a]);
   });
+  it('a drive the dashcam covers is checked whole while DIST-08 asks about its speed, and only then (issue #563)', () => {
+    const items = [from, trip(0, 100, 300_000, 'track', ['DIST-08', 'CLS-06']), to];
+    const plan = roadPlan(items[1]!, from, to, pts(line(5, 0, 100, 40_000)), [])!;
+    expect(plan).toMatchObject({ gaps: [], kept: 0, track: 0 });
+    const r = readMatch(plan, answer(plan, 7000));
+    if (!r.ok) throw new Error(r.reason);
+    const accepted = applyRoadAnswers(items, [roadAnswer(plan, r, 'k', 1)], pts([]), []);
+    expect(accepted.items[1]).toMatchObject({ distance: { value: r.meters, source: 'road', confidence: 1 }, reviews: [{ rule: 'CLS-06' }] });
+    const kept = applyRoadAnswers(items, [roadAnswer(plan, r, 'k', 1, true)], pts([]), []);
+    expect(kept.items[1]).toMatchObject({ distance: { value: 300_000, source: 'track', kept: true }, reviews: [{ rule: 'CLS-06' }] });
+    // The question is gone (a new import changed the times): the track counts again and the answer is deleted (D-19).
+    const calm = applyRoadAnswers([from, trip(0, 100, 40_000, 'track'), to], [roadAnswer(plan, r, 'k', 1)], pts([]), []);
+    expect((calm.items[1] as Trip).distance!.source).toBe('track');
+    expect(calm.obsolete).toHaveLength(1);
+  });
   it('an answer over no drive trip is a day-level review', () => {
     const later = { ...a, start: a.start + 600 * MIN, end: a.end + 600 * MIN };
     const r = applyRoadAnswers(items, [later], pts([]), []);

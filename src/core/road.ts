@@ -93,9 +93,12 @@ export interface RoadAnswer extends TimeRange {
   carry?: number;
 }
 
+/** DIST-07 c, D-19: the dashcam covers the drive whole, so its track keeps the distance; not while DIST-08 asks about its speed: then the track or its times are wrong (issue #563). */
+const covered = (t: Trip): boolean => t.distance?.source === 'track' && !t.reviews.some((r) => r.rule === 'DIST-08');
+
 /** DIST-09, D-19: a drive trip with a distance that the dashcam does not cover whole. */
 export const roadEligible = (it: Item): it is Trip & { distance: Distance } =>
-  it.kind === 'trip' && it.mode === 'drive' && it.distance !== null && it.distance.source !== 'track' && it.distance.source !== 'road' && it.distance.kept === undefined;
+  it.kind === 'trip' && it.mode === 'drive' && it.distance !== null && !covered(it) && it.distance.source !== 'road' && it.distance.kept === undefined;
 
 /** The Timeline's points: `points` (timelinePath, the waypoints DIST-09 sends, Conventions) and DIST-11's track (raw positions too, which DIST-07 d measures). */
 export interface RoadPoints { points: readonly TimedPoint[]; track: readonly TimedPoint[] }
@@ -384,8 +387,8 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
   };
   for (const a of [...answers].reverse()) { // save order, latest last: the latest answer chooses first
     const overlapping = drives.filter((i) => items[i]!.start < a.end && items[i]!.end > a.start);
-    const covered = (i: number): boolean => (items[i] as Trip).distance!.source === 'track';
-    const fitting = drives.filter((i) => !taken.has(i) && !covered(i) && items[i - 1]?.kind === 'stop' && items[i + 1]?.kind === 'stop'
+    const byCamera = (i: number): boolean => covered(items[i] as Trip);
+    const fitting = drives.filter((i) => !taken.has(i) && !byCamera(i) && items[i - 1]?.kind === 'stop' && items[i + 1]?.kind === 'stop'
       && fits(a, items[i] as Trip, items[i - 1] as Stop, items[i + 1] as Stop, shape(i).gaps))
       .sort((x, y) => Math.abs(items[x]!.start - a.start) - Math.abs(items[y]!.start - a.start));
     const old = a.keep ? `the distance you kept (${distanceText(a.replaced.meters)})` : `the road distance you accepted (${distanceText(a.meters)})`;
@@ -433,8 +436,8 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
       };
       continue;
     }
-    for (const i of overlapping.filter(covered)) note(i, ev(notUsed(a)));
-    const open = overlapping.filter((i) => !covered(i));
+    for (const i of overlapping.filter(byCamera)) note(i, ev(notUsed(a)));
+    const open = overlapping.filter((i) => !byCamera(i));
     if (open.length === 0 && overlapping.length > 0) { obsolete.push(a); continue; }
     if (open.length === 0) { reviews.push(stale(`No drive of your car is at this time now, so ${old} is not used.`)); continue; }
     for (const i of open) {
