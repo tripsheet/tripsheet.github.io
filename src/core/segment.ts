@@ -881,7 +881,7 @@ export function buildTimeline(input: BuildInput): Timeline {
   type LiveRun = RangeRuns['myRuns'][number];
   interface Halt { start: number; end: number; prev: LiveRun | null; next: LiveRun | null; ia: number; ib: number }
   // First the edges and halts of every range, then what is outside them, then the ranges themselves: whether an answer applies to a run depends on the trips outside.
-  const built: { range: RangeRuns; lo2: number; hi2: number; live: LiveRun[]; halts: Halt[]; haltSils: Sil[][]; allSils: Silence[] }[] = [];
+  const built: { range: RangeRuns; live: LiveRun[]; halts: Halt[]; haltSils: Sil[][]; allSils: Silence[] }[] = [];
   for (const range of rangeRuns) {
     const { D, myRuns } = range;
     const fx = periods[D.period]!.fixes;
@@ -946,7 +946,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     // Silences of each halt (SEG-13) and what they do to the runs next to them.
     const haltSils = halts.map((h) => range.sils.filter(({ s, k }) => k >= h.ia && k < h.ib && s.start >= h.start && s.end <= h.end));
     const allSils = haltSils.flat().map(({ s }) => s);
-    built.push({ range, lo2, hi2, live, halts, haltSils, allSils });
+    built.push({ range, live, halts, haltSils, allSils });
   }
 
   // Google ranges: everything the dashcam does not build (SEG-02 to SEG-10).
