@@ -74,7 +74,7 @@ export interface YearChange { year: number; before: YearFigures; after: YearFigu
 export interface CleanupChanges {
   /** Only the years where a figure differs, in year order. */
   years: YearChange[];
-  /** Local dates outside the removed range whose items differ, sorted. */
+  /** Local dates outside the picked dates whose items differ, sorted. */
   daysChanged: string[];
 }
 
@@ -115,7 +115,8 @@ function byDate(items: readonly Item[], timeZone: string, range: CutRange | null
 
 /**
  * STO-15 (b): the tax years whose figures differ between the reports, and the local dates outside `range` whose items differ
- * between the runs (all dates when `range` is null, as for a removed file). Same inputs give the same result: the commit compares it
+ * between the runs (all dates when `range` is null, as for a removed file). For a date range, `range` is the picked dates, not the
+ * seams the cut uses. Same inputs give the same result: the commit compares it
  * with what the check showed.
  */
 export function cleanupChanges(

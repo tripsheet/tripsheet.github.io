@@ -156,6 +156,24 @@ describe('STO-15 (e) a date range', () => {
     expect(runCutOff(work)).toBe(false);
   });
 
+  it('issue #545: a dash that crosses midnight into the first date goes whole, and the check names the evening before', async () => {
+    // Every time of the fixture 14 h 15 min later: the dash of January 2 now runs from 23:15 to 00:45 local time.
+    const later = (text: string): string => text.replace(/(\d{4}-\d\d-\d\d)([T ])(\d\d:\d\d:\d\d)/g, (_, d: string, sep: string, t: string) =>
+      new Date(Date.parse(`${d}T${t}Z`) + (14 * 60 + 15) * 60_000).toISOString().slice(0, 19).replace('T', sep));
+    vault.exec('DELETE FROM raw_source');
+    await add('timeline', 'timeline.json', sha('a'), later(timelineText), 1);
+    await add('doordash', 'orders.csv', sha('b'), later(doordashText), 2);
+    await recompute(vault, work, NOW);
+    const evening = (): number => readItems(work).filter((i) => i.kind === 'trip' && i.start >= D('2024-01-03T04:00:00Z') && i.start < D('2024-01-03T05:00:00Z')).length;
+    expect(evening()).toBe(2);
+    const A3 = range('2024-01-03', '2024-01-03');
+    const c = await mustCheck(A3);
+    expect(c.changes.daysChanged).toContain('2024-01-02');
+    expect(c.changes.daysChanged).not.toContain('2024-01-03'); // a chosen date is not "outside these dates"
+    expect((await runCleanup(vault, work, NOW, A3, c)).ok).toBe(true);
+    expect(evening()).toBe(0);
+  });
+
   it('commit: rows are cut with their ranges, no cutoff is set, and the working DB equals a recompute of what is stored', async () => {
     const c = await mustCheck(A);
     const r = await runCleanup(vault, work, NOW, A, c);

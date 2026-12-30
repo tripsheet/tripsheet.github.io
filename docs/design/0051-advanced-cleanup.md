@@ -85,7 +85,7 @@ export interface YearFigures {
 }
 export interface CleanupChanges {
   years: YearChange[];            // only years where a figure differs
-  daysChanged: string[];          // local dates outside the removed range whose items differ
+  daysChanged: string[];          // local dates outside the picked dates whose items differ
 }
 ```
 
@@ -185,7 +185,8 @@ held at once).
 
 ## 6. Edge cases
 
-- Range edge inside a dash across midnight: the seam moves, the dash stays whole.
+- Range edge inside a dash across midnight: the seam moves, the dash stays whole. When the dash runs into
+  the first date, the evening before goes with it and the check names that date (issue #545).
 - Range over a dashcam clock period with an answer: kept whole, listed with the reason.
 - Range that holds a whole file: the file is removed, not left empty.
 - Range of one kind only (DoorDash of March): trips stay, classification changes; the check

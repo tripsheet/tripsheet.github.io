@@ -156,7 +156,10 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
     if (bad !== null) return { refused: bad };
     if (action.kinds !== 'all' && !KINDS.includes(action.kinds)) return { refused: MSG_BAD };
     const seams = rangeSeams(full, timeZone, from, to);
-    daysRange = seams;
+    // (b): the check names every other date whose items differ, so it leaves out the picked dates, not the seams: a dash that crosses
+    // midnight into the first date takes items of the evening before with it (issue #545).
+    const picked: CutRange = { from: localMidnight(from, timeZone), to: localMidnight(nextDate(to), timeZone) };
+    daysRange = picked;
     const rangesOf = new Map(listRawSources(vault).map((s) => [s.id, s.cutRanges]));
     const chosen = sources.filter((s) => action.kinds === 'all' || s.kind === action.kinds);
     await cutAll(vault, seams, full.dashcam as DashcamFacts, chosen, async (c, text) => {
@@ -178,8 +181,7 @@ async function evaluate(vault: Database, action: CleanupAction, hooks: CleanupHo
     });
     if (action.readings) {
       // (f): the readings whose time is inside the picked local dates, with the interval answers keyed to them (Q2).
-      const lo = localMidnight(from, timeZone), hi = localMidnight(nextDate(to), timeZone);
-      readingsGone = readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading).filter((r) => r.at >= lo && r.at < hi);
+      readingsGone = readAnswers(vault, ['odometer']).map((r) => r.value as OdometerReading).filter((r) => r.at >= picked.from && r.at < picked.to);
       answersGone = readAnswers(vault, ['odometerIntervals'])
         .map((r) => ({ key: r.key, value: r.value as IntervalAnswer }))
         .filter((a) => readingsGone.some((r) => r.vehicle === a.value.vehicle && (a.value.from === r.at || a.value.to === r.at)));
