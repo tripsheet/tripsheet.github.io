@@ -884,6 +884,17 @@ function departureOf({ facts, places }: BuildInput, fx: readonly TimedPoint[], {
   let at = reached ? Math.max(last.time, s.end - Math.max(CAMERA_INIT_MS, travelMs(last, b))) : w.at;
   let vertex: LatLng = reached ? b : v[Math.min(w.k + 1, v.length - 1)]!;
   let why = reached ? 'the first fix after the silence less 90 s or the straight line at 25 mph' : w.k + 1 < v.length ? 'the first Timeline point away from the stop less the straight line at 25 mph' : w.k === v.length - 1 && !moved && !s.open[1] ? 'the first fix after the silence' : 'the last Timeline point at the stop';
+  // SEG-13 e (3), issue #564: the car did not move and the camera woke up with it moving: it left when a Google drive that reaches that
+  // moment starts inside the silence, at the latest 90 s before the first fix. A Google drive over the whole silence does not say when.
+  if (!moved && s.open[1] && w.k === v.length - 1) {
+    const starts = facts.activities.filter((g) => g.mode === 'IN_PASSENGER_VEHICLE' && g.start < s.end && g.end > s.end).map((g) => g.start);
+    if (starts.length > 0) {
+      const google = Math.min(...starts.filter((t) => t > s.start)), camera = s.end - CAMERA_INIT_MS;
+      at = Math.min(google, camera);
+      vertex = b;
+      why = google < camera ? 'the start of the Google drive that goes on after the silence, at the first fix' : 'the first fix after the silence less 90 s';
+    }
+  }
   // SEG-13 e (5), D-43: a Google stop at the car's place that ends inside the silence saw it leave.
   for (const vis of facts.visits) if (vis.end > s.start && vis.end < s.end && haversineMeters(vis.position, a) <= VISIT_MATCH_METERS && vis.end < at) { at = vis.end; vertex = vis.position; why = 'the end of the Google stop at the car\'s place'; }
   // SEG-13 e (6): a Google stop at the first fix's place that starts inside a moved silence says the car was already there:

@@ -789,6 +789,21 @@ describe('rule details', () => {
     }
   });
 
+  it('SEG-13 e (3): a Google drive over the whole silence does not say when the car left: 90 s before the first fix, or when a later Google drive starts (issue #564)', () => {
+    const NAME = 'parked at home, silent 60 min, ';
+    for (const [n, leave] of [
+      ['one Google drive over the whole silence with no points: the trip starts 90 s before the first fix (issue #564)', 63.5],
+      ['one Google drive over the whole silence, a point at home at minute 20: the trip starts 90 s before the first fix (issue #564)', 63.5],
+      ['a Google drive over the whole silence and one that starts at minute 60: the trip starts at the later one (issue #564)', 60],
+    ] as const) {
+      const items = run('SEG-13-silence-at-stop', NAME + n);
+      expect(stops(items)[0], n).toMatchObject({ start: at(0), end: at(leave) });
+      expect(trips(items)[0]!.start, n).toBe(at(leave));
+      expect(trips(items)[0]!.reviews, n).toEqual([]); // no DIST-07 or DIST-08 question from the hour at home
+      expect(trips(items)[0]!.distance!.value, n).toBeCloseTo(3000, -2);
+    }
+  });
+
   it('SEG-13 e (6): a far-side visit with standing time left: the drive runs from the departure to its start (issue #228)', () => {
     const items = run('SEG-13-silence-at-stop', 'parked at home, moved 3 km, a far-side visit starts at minute 50: the drive runs from the departure to it (issue #228)');
     const leave = at(50) - Math.round((3000 / (25 * 0.44704)) * 1000);
