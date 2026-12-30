@@ -1,7 +1,7 @@
 // The IRS mileage log of a tax year (design 0035; OUT-05, LOC-06, D-27, D-62). Pure.
 // Names and stores are file or user text: the log keeps their visible characters as plain strings, and `logCsv` neutralizes formulas.
 import { storeOf } from './doordash';
-import type { LatLng } from './geo';
+import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
 import type { Figure, YearReport } from './report';
 import type { Item, Stop } from './segment';
@@ -58,9 +58,42 @@ export const PURPOSE: Readonly<Partial<Record<Category, string>>> = {
 /** Design 0050 Q4 (a), Kirill 2026-12-18: a `cancelled_order` trip with no known venue near its end, and the name at the very end of the data. */
 const NO_VENUE_STORE = 'DoorDash store';
 
-const isShortPersonal = (it: Item | undefined): boolean => it?.kind === 'stop' && it.personal === 'short';
+/** SEG-11 d, D-124: two stops this close are one place, when the drives between them are at least this long. */
+const SAME_PLACE_METERS = 50;
+const OUT_AND_BACK_METERS = 1000;
+/** How many items away a stop at the same place is looked for, to name a stop where the car came back. */
+const SAME_PLACE_ITEMS = 20;
+const isShort = (it: Item | undefined): boolean => it?.kind === 'stop' && it.personal === 'short';
+const samePlace = (a: Stop, b: Stop): boolean => haversineMeters(a.position.value, b.position.value) <= SAME_PLACE_METERS;
+/** D-124: the car was at this stop's place before on the same way: at the stop the way started from, or at one passed through since. */
+function wasHere(items: readonly Item[], seq: number): boolean {
+  const it = items[seq];
+  if (it?.kind !== 'stop') return false;
+  let meters = 0;
+  for (let i = seq - 1; i >= 0; i--) {
+    const x = items[i]!;
+    if (x.kind === 'trip') { meters += x.distance?.value ?? 0; continue; }
+    if (meters >= OUT_AND_BACK_METERS && samePlace(x, it)) return true;
+    if (!isShort(x) && !x.offerPoint) return false;
+  }
+  return false;
+}
+/** D-124: a short personal stop that keeps its drives apart: joined, they would be one row that is at one place twice. */
+const keepsApart = (items: readonly Item[], seq: number): boolean => {
+  const it = items[seq];
+  return it?.kind === 'stop' && isShort(it) && (it.back !== undefined || wasHere(items, seq) || wasHere(items, seq + 2));
+};
+/** CAN-07 (e): a stop whose drives the log joins. */
+const joins = (items: readonly Item[], seq: number): boolean => isShort(items[seq]) && !keepsApart(items, seq);
+/** D-124: for a stop where the car came back, the nearest stop with an order event at the same place; undefined when none. */
+function samePlaceAs(items: readonly Item[], seq: number): Stop | undefined {
+  const it = items[seq];
+  if (it?.kind !== 'stop' || (it.back === undefined && !keepsApart(items, seq))) return undefined;
+  for (let n = 1; n <= SAME_PLACE_ITEMS; n++) for (const s of [items[seq - n], items[seq + n]]) if (s?.kind === 'stop' && s.events.length > 0 && samePlace(s, it)) return s;
+  return undefined;
+}
 /** True for a stop the log names past: an offer point (EVT-08 c) or a short personal stop (CAN-07 e). */
-const passedThrough = (it: Item | undefined): boolean => it?.kind === 'stop' && (it.offerPoint || isShortPersonal(it));
+const passedThrough = (items: readonly Item[], seq: number): boolean => { const it = items[seq]; return it?.kind === 'stop' && (it.offerPoint || joins(items, seq)); };
 
 /**
  * LOC-06, OUT-05, design 0035 5.2 and design 0050 5.3: the destination of the trip at `seq`. The stop E after the trip is
@@ -76,10 +109,11 @@ function destinationOf(items: readonly Item[], seq: number, category: Category, 
     via ??= e; e += 2;
     return true;
   };
-  while (passedThrough(items[e]) && skip()) { /* LOC-06: named by the stop after */ }
+  while (passedThrough(items, e) && skip()) { /* LOC-06: named by the stop after */ }
   {
     const end = items[e] as Stop | undefined;
-    const first = end?.events[0];
+    // SEG-11 d (D-124): a stop where the car came back takes the name of a stop with an order event at the same place.
+    const first = end?.events[0] ?? samePlaceAs(items, e)?.events[0];
     const here = end?.position.value ?? null;
     if (category === 'refuel') return { destination: 'Gas station', named: 'gas', via, at: here };
     const store = first?.kind === 'pickup' ? visibleText(storeOf(first.order)) : '';
@@ -119,7 +153,7 @@ export function buildLog(y: YearReport, items: readonly Item[], names: LogNames,
   for (const r of rows) {
     const head = joined[joined.length - 1];
     const tail = head === undefined ? -1 : head.joined[head.joined.length - 1] ?? head.seq;
-    if (head !== undefined && isShortPersonal(items[tail + 1]) && r.seq === tail + 2) {
+    if (head !== undefined && joins(items, tail + 1) && r.seq === tail + 2) {
       joined[joined.length - 1] = { ...head, destination: r.destination, named: r.named, via: r.via, at: r.at, category: r.category, rule: r.rule, purpose: r.purpose, miles: head.miles + r.miles, joined: [...head.joined, r.seq] };
     } else joined.push(r);
   }

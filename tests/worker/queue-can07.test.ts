@@ -53,7 +53,7 @@ describe('CAN-07 in the queue', () => {
     expect(mine).toHaveLength(1);
     expect(mine[0]!.seq).toBe(2);
     expect(mine[0]!.approve).toBeNull();
-    expect(mine[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Cancelled order (business)', 'categories'], ['Refueling (business)', 'gas'], ['Waiting for the next order (business)', 'kept'], ['Personal stop', 'kept']]);
+    expect(mine[0]!.offers.map((o) => [o.label, o.kind])).toEqual([['Cancelled order (business)', 'categories'], ['Refueling (business)', 'gas'], ['Waiting for an order, or went back for one (business)', 'kept'], ['Personal stop', 'kept']]);
     expect(mine[0]!.offers[0]!.value).toEqual(cancelled);
     expect(mine[0]!.offers[1]!.value).toEqual(gas);
     expect(mine[0]!.noAnswer).toBeNull();
@@ -170,10 +170,10 @@ describe('CAN-07 (g), design 0070: CAN-01, CAN-02 and CAN-05 offer the four answ
   for (const rule of ['CAN-01', 'CAN-02', 'CAN-05']) {
     it(`${rule}: true buttons with and without a drive in, places, no bulk; the waiting answer in its button's words`, async () => {
       writeOutside(rule, 'drive', 100);
-      expect(itemOf(rule).offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (a refuel between orders counts as business)', 'Waiting for the next order (no drive changes)', 'Personal stop (no drive changes)']);
+      expect(itemOf(rule).offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (a refuel between orders counts as business)', 'Waiting for an order, or went back for one (no drive changes)', 'Personal stop (no drive changes)']);
       writeOutside(rule, 'walk', 101);
       const item = itemOf(rule);
-      expect(item.offers.map((o) => o.label)).toEqual(['Cancelled order (no drive changes)', 'Refueling (no drive changes)', 'Waiting for the next order (no drive changes)', 'Personal stop (no drive changes)']);
+      expect(item.offers.map((o) => o.label)).toEqual(['Cancelled order (no drive changes)', 'Refueling (no drive changes)', 'Waiting for an order, or went back for one (no drive changes)', 'Personal stop (no drive changes)']);
       expect(item.offers[0]!.value).toEqual({ ...kept, cancelled: true });
       expect([item.approve, item.noAnswer, item.places?.stores.length]).toEqual([null, null, 1]);
       let computed = 101;

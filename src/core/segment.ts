@@ -33,6 +33,10 @@ const PAUSE_MS = 3 * MINUTE_MS;
 const PAUSE_AT_STOP_MS = 1 * MINUTE_MS;
 /** SEG-11 c: a halt with no visit, event or silence shorter than this stays in the drive trip (traffic). */
 const TRAFFIC_HALT_MS = 5 * MINUTE_MS;
+/** SEG-11 d (D-124): the car came back to the drive's own start or end when it stood this long, this close to it, after being this far away. */
+const BACK_STAND_MS = 30 * SECOND_MS;
+const BACK_NEAR_METERS = 50;
+const BACK_AWAY_METERS = 500;
 /** SEG-13 / DIST-07 a: a fix gap over this is a silence. */
 const GAP_MS = 60 * SECOND_MS;
 /** SEG-13 a: the car moved when the fixes around a silence are farther apart than this. */
@@ -125,6 +129,8 @@ export interface Run {
   edge: boolean;
   /** SEG-11 (D-42): a move of hops under 500 m each, kept because the standstills on both sides each hold an order event. */
   orderStops: boolean;
+  /** SEG-11 d (D-124): the standstill before this run is at the start or the end of the drive that holds both; absent elsewhere. */
+  back?: 'start' | 'end';
 }
 export interface Silence {
   start: number; end: number;
@@ -160,6 +166,8 @@ export interface Stop {
   offer: Offer | null;
   /** EVT-08 c: a zero-length stop made at an offer; inert for every other rule. */
   offerPoint: boolean;
+  /** SEG-11 d (D-124): the car stood here at the place where the recorded drive had started, or where it ended later; the stop is the user's way back, so the IRS log keeps its drives apart. Absent elsewhere. */
+  back?: 'start' | 'end';
   /** CAN-07 (e): set by classify from the user's "Personal stop" answer: `short` is passed through (the IRS log joins its trips), `long` splits the dash session; null elsewhere. */
   personal: 'short' | 'long' | null;
   /** CAN-07 (d), REV-09: on an unexplained stop, how many drives a "Personal stop" answer makes personal and their meters (null: a distance is unknown); `business`: every drive around it is business now; `splits`: whether it splits the dash, which the answer stores (CAN-07 h). */
@@ -421,7 +429,60 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
     if (group !== null) close(group);
     if (eventTimes.length > 0) runs.push(...orderStopRuns(fx, pi, groups, sortedStops, eventTimes));
   });
-  return runs.sort((a, b) => a.start - b.start);
+  return splitReturns(runs.sort((a, b) => a.start - b.start), periods, sortedStops, eventTimes);
+}
+
+/**
+ * SEG-11 d (D-124, issue #558): a drive is split where the car stood, however shortly, at the drive's own start or end while it had been
+ * well away from it: it came back to where it set out, or was already where it ended later and left again. Without this one drive holds
+ * the same road several times. A drive here is the runs that clause c joins: halts under 5 min with no visit, event or silence.
+ */
+function splitReturns(runs: readonly Run[], periods: readonly ClockPeriod[], stops: SortedRanges, eventTimes: readonly number[]): Run[] {
+  const out: Run[] = [];
+  for (let k = 0; k < runs.length;) {
+    const fx = periods[runs[k]!.period]!.fixes, time = (i: number) => fx[i]!.time;
+    const traffic = (a: Run, b: Run): boolean => {
+      if (a.period !== b.period || a.orderStops || b.orderStops || b.start - a.end >= TRAFFIC_HALT_MS || overlapsRange(stops, a.end, b.start)) return false;
+      if ((eventTimes[lowerBoundBy(eventTimes, a.end, (x) => x)] ?? Infinity) <= b.start) return false;
+      for (let i = a.last; i < b.first; i++) if (time(i + 1) - time(i) > GAP_MS) return false;
+      return true;
+    };
+    let n = k + 1;
+    while (n < runs.length && traffic(runs[n - 1]!, runs[n]!)) n++;
+    const drive = runs.slice(k, n), first = drive[0]!.first, last = drive.at(-1)!.last;
+    k = n;
+    const away = (from: number, to: number, p: LatLng): boolean => { for (let i = from; i <= to; i++) if (haversineMeters(fx[i]!, p) >= BACK_AWAY_METERS) return true; return false; };
+    // An end of the record in the middle of a drive (the camera's first or last fix, or a silence the car moved across) is no place the car stood at.
+    const known = (i: number, beyond: number): boolean => fx[beyond] !== undefined && !(Math.abs(time(beyond) - time(i)) > GAP_MS && haversineMeters(fx[i]!, fx[beyond]!) > MOVED_METERS);
+    const startKnown = known(first, first - 1), endKnown = known(last, last + 1);
+    /** The end of the drive the car stood at over fixes a to b. */
+    const backAt = (a: number, b: number): Run['back'] => {
+      if (time(b) - time(a) < BACK_STAND_MS) return undefined;
+      const at = (p: LatLng): boolean => haversineMeters(fx[a]!, p) <= BACK_NEAR_METERS && haversineMeters(fx[b]!, p) <= BACK_NEAR_METERS;
+      if (startKnown && at(fx[first]!) && away(first, a, fx[first]!)) return 'start';
+      return endKnown && at(fx[last]!) && away(b, last, fx[last]!) ? 'end' : undefined;
+    };
+    drive.forEach((r, ri) => {
+      const halt = ri === 0 ? undefined : backAt(drive[ri - 1]!.last, r.first);
+      let piece: Run = halt === undefined ? r : { ...r, back: halt };
+      let stood = r.first; // the last fix of the latest moving step
+      for (let i = r.first + 1; i <= r.last; i++) {
+        const dt = time(i) - time(i - 1);
+        if (dt <= 0 || dt > STEP_MAX_MS || haversineMeters(fx[i - 1]!, fx[i]!) / (dt / SECOND_MS) <= MOVING_MPS) continue;
+        const from = stood, to = i - 1;
+        stood = i;
+        if (from === r.first) continue;
+        const back = backAt(from, to);
+        if (back === undefined) continue;
+        const before = trackMeters(fx, time(piece.first), time(from)), after = trackMeters(fx, time(to), r.end);
+        if (before < RUN_MIN_METERS || after < RUN_MIN_METERS) continue; // a run's own minimum; also a second pause of the same standstill
+        out.push({ ...piece, last: from, end: time(from), meters: before });
+        piece = { ...r, first: to, start: time(to), meters: after, edge: false, back };
+      }
+      out.push(piece);
+    });
+  }
+  return out;
 }
 
 /**
@@ -869,7 +930,8 @@ export function buildTimeline(input: BuildInput): Timeline {
       if (first === r.first && last === r.last) return [{ ...r, extStart: start, extEnd: end }];
       const meters = trackMeters(fx, start, end);
       if (meters < RUN_MIN_METERS) return [];
-      return [{ ...r, first, last, start, end, meters, edge: false, orderStops: false, extStart: start, extEnd: end }];
+      const { back, ...rest } = r;
+      return [{ ...rest, ...(back !== undefined && first === r.first ? { back } : {}), first, last, start, end, meters, edge: false, orderStops: false, extStart: start, extEnd: end }];
     });
     return { D, myRuns, sils: rangeSilences(fx, D, myRuns) };
   });
@@ -1125,7 +1187,9 @@ export function buildTimeline(input: BuildInput): Timeline {
       const haltPos: LatLng = arrival ?? fx[standingFix(fx, Math.max(h.ia, idxAtOrAfter(hs)), Math.max(h.ib, Math.max(h.ia, idxAtOrAfter(hs))))]!;
       const ans = traffic ? answers.halts.find((x) => Math.abs(x.start - hs) <= ANSWER_TOLERANCE_MS && Math.abs(x.end - he) <= ANSWER_TOLERANCE_MS && haversineMeters(x.position, haltPos) <= HALT_ANSWER_METERS) : undefined;
       // SEG-11 c: an answer wins; with none, a halt shorter than N is traffic and a longer one a stop, no review.
-      const shortHalt = traffic && !ans && he - hs < TRAFFIC_HALT_MS;
+      // SEG-11 d: nor is a halt at the drive's own start or end traffic.
+      const back = h.prev !== null ? h.next?.back : undefined;
+      const shortHalt = traffic && !ans && back === undefined && he - hs < TRAFFIC_HALT_MS;
       if (traffic && (ans?.answer === 'traffic' || shortHalt)) {
         const ia = h.ia, ib = h.ib;
         const traffic: WTrip = {
@@ -1308,7 +1372,10 @@ export function buildTimeline(input: BuildInput): Timeline {
           position: { value: pos, confidence: DASH_CONFIDENCE, evidence: [evidence('SEG-14', `${source === 'dashcam_arrival' ? 'the last moving fix of the run' : 'the first standing fix in the stop'} ${fmtPos(pos)}`)], source },
           type: { value: 'stop', confidence: 0.5, evidence: [], place: null },
           visit: null, halt: thisHalt, carryMeters: 0, offer: null, offerPoint: false, personal: null, events: [], confidence: DASH_CONFIDENCE,
-          evidence: [evidence('SEG-11', 'the car standing, from the dashcam')], reviews: [],
+          evidence: [evidence('SEG-11', 'the car standing, from the dashcam'), ...(back === undefined ? [] : [evidence('SEG-11', back === 'start'
+            ? `the car came back to where the drive had started and stood there ${Math.round((he - hs) / SECOND_MS)} s, so the drive is split here (D-124)`
+            : `the car stood ${Math.round((he - hs) / SECOND_MS)} s where the drive ended later, and left again in between, so the drive is split here (D-124)`)])], reviews: [],
+          ...(back === undefined ? {} : { back }),
         });
         const items: WItem[] = [];
         const walks = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode !== 'IN_PASSENGER_VEHICLE' && a.start < p.end && a.end > p.start && a.end > a.start)
@@ -1989,7 +2056,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
   const plain = items.map((it): Item => {
     if (it.kind === 'stop') {
       return { kind: 'stop', start: it.start, end: it.end, position: it.position, type: it.type, visit: it.visit, halt: it.halt,
-        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.car ? { car: it.car } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
+        carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.car ? { car: it.car } : {}), ...(it.back ? { back: it.back } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
       awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.foot ? { foot: it.foot } : {}), ...(it.way ? { way: it.way } : {}), ...(it.lead ? { lead: it.lead } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };

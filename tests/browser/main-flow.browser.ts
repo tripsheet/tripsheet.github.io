@@ -113,14 +113,14 @@ test('answer a review question, apply it and undo it', async ({ page }, testInfo
   const waiting = page.getByText('Your answer:'); // STO-16 (e): saved, not applied yet
   const apply = page.getByRole('button', { name: 'Apply now' });
   // The rows under "Your answers", told from the questions by their text.
-  const stored = page.getByRole('listitem').filter({ hasText: /^(Personal stop|Waiting for the next order): / });
+  const stored = page.getByRole('listitem').filter({ hasText: /^(Personal stop|Waiting for an order, or went back for one): / });
 
   await page.goto('/#review');
   await expect(question).toBeVisible();
   await page.getByRole('button', { name: /^Personal stop/ }).click();
   await expect(waiting).toContainText('Personal stop');
-  await page.getByRole('button', { name: 'Waiting for the next order (business)' }).click(); // CAN-07 (d): replaces the first answer
-  await expect(waiting).toContainText('Waiting for the next order');
+  await page.getByRole('button', { name: 'Waiting for an order, or went back for one (business)' }).click(); // CAN-07 (d): replaces the first answer
+  await expect(waiting).toContainText('Waiting for an order, or went back for one');
   await expect(stored).toHaveCount(1);
   await expect(stored).toContainText('(not applied yet)');
 
@@ -128,7 +128,7 @@ test('answer a review question, apply it and undo it', async ({ page }, testInfo
   await expect(nothing).toBeVisible();
   await page.reload(); // STO-02: the answer is kept
   await expect(stored).toHaveCount(1);
-  await expect(stored).toContainText('Waiting for the next order');
+  await expect(stored).toContainText('Waiting for an order, or went back for one');
   await expect(nothing).toBeVisible();
   await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expectBusinessMiles(page, '16.8 mi'); // with the 17,000 m to the stop and back to the store

@@ -62,7 +62,7 @@ describe('CAN-07 (a) to (c), Q1 (b): a long window asks one question over the st
     expect(sessions).toHaveLength(1);
     expect(drives(items).map((t) => [t.category!.value, t.category!.confidence, t.reviews.length])).toEqual([['delivery', 0.9, 0], ['between_orders', 0.9, 0], ['to_pickup', 0.9, 0], ['delivery', 0.9, 0]]);
     const text = s!.evidence.filter((e) => e.rule === 'CAN-07').map((e) => e.note);
-    expect(text[0]).toMatch(/^no answer needed: under 1 h and no detour; 33 min from the delivery at .*ignored in the IRS log, trips stay business$/);
+    expect(text[0]).toMatch(/^no answer needed: under 1 h and no detour; 33 min from the delivery at .*passed through, trips stay business$/);
   });
 
   it('CAN-01, CAN-02 and CAN-05 do not fire on these stops; they still fire on a stop reached on foot', () => {
@@ -93,7 +93,7 @@ describe('CAN-07 (d), (e): "Personal stop"', () => {
     expect(breaks).toEqual([]);
     expect(sessions).toHaveLength(1);
     expect(drives(items).map((t) => t.category!.value)).toEqual(['delivery', 'between_orders', 'to_pickup', 'delivery']);
-    expect(s!.evidence.some((e) => e.rule === 'CAN-07' && e.note.startsWith('personal stop by your answer;') && e.note.endsWith('ignored in the IRS log, trips stay business'))).toBe(true);
+    expect(s!.evidence.some((e) => e.rule === 'CAN-07' && e.note.startsWith('personal stop by your answer;') && e.note.endsWith('passed through, trips stay business'))).toBe(true);
   });
 
   for (const d of [
@@ -146,7 +146,7 @@ describe('CAN-07 (d), (e): "Personal stop"', () => {
   });
 });
 
-describe('CAN-07 (d), Q2 (b): "Waiting for the next order"', () => {
+describe('CAN-07 (d), Q2 (b): "Waiting for an order, or went back for one"', () => {
   it('on a long window: the trips stay business, the session stays whole, the stop is passed through whatever the span', () => {
     const { items, breaks, sessions } = run(day('long-time', { kept: [{ ...LONG_TIME, waiting: true }] }));
     const [s] = unexplained(items);
@@ -155,7 +155,7 @@ describe('CAN-07 (d), Q2 (b): "Waiting for the next order"', () => {
     expect(sessions).toHaveLength(1);
     expect(s!.personal).toBe('short');
     expect(drives(items).map((t) => t.category!.value)).toEqual(['delivery', 'between_orders', 'to_pickup', 'delivery']);
-    expect(s!.evidence.some((e) => e.note.startsWith('waiting for the next order, by your answer;'))).toBe(true);
+    expect(s!.evidence.some((e) => e.note.startsWith('waiting for an order, or back for one, by your answer;'))).toBe(true);
   });
   it('on a detour: the same', () => {
     const { items, breaks } = run(day('long-detour', { kept: [{ ...LONG_DETOUR, waiting: true }] }));
@@ -432,5 +432,22 @@ describe('CAN-07 (g), design 0070: the four answers on stops outside (a)', () =>
     const { items, breaks } = run(day('long-time', { kept: [{ ...LONG_TIME, cancelled: true }] }));
     expect(breaks).toEqual([]);
     expect(stops(items).flatMap(can07)).toHaveLength(1);
+  });
+});
+
+describe('SEG-11 d (D-124): the car came back to the customer on the way to the next store', () => {
+  const loop: DayScenario = {
+    car: [{ stand: 5 }, { drive: 6, east: 4000 }, { stand: 4 }, { drive: 3, north: 2000 }, { stand: 1 }, { drive: 3, north: -2000 }, { stand: 1 }, { drive: 3, north: 2000 }, { stand: 10 }, { drive: 5, east: 3000 }, { stand: 5 }],
+    orders: [{ pickup: 3, delivery: 13 }, { pickup: 34, delivery: 43 }],
+  };
+  it('each of the two stops asks, and says that the car came back; the business answer on both lets the drives go, as separate trips', () => {
+    const asked = run(loop).items, two = unexplained(asked);
+    expect(two.map((s) => s.back)).toEqual(['end', 'start']);
+    expect(two.map((s) => can07(s)[0]!.question)).toEqual([expect.stringContaining('was already at the place where it stopped again later'), expect.stringContaining('came back to the place it had just left')]);
+    const kept = [{ start: 18, end: 19, at: [4000, 2000] as [number, number], waiting: true as const }, { start: 22, end: 23, at: [4000, 0] as [number, number], waiting: true as const }];
+    const { items } = run({ ...loop, kept });
+    expect(items.flatMap(can07)).toEqual([]);
+    expect(drives(items).map((t) => t.category!.value)).toEqual(['delivery', 'between_orders', 'between_orders', 'to_pickup', 'delivery']);
+    expect(unexplained(items).map((s) => s.personal)).toEqual(['short', 'short']);
   });
 });

@@ -532,7 +532,7 @@ describe('CAN-07 (b), DIST-09 (issue #455): the question, the button and the spl
       expect(stopOf(r).reviews[0]!.question).toContain(`the same answer would now ${now ? 'make' : 'count'} 2 drives (${distanceText(sum(held(r)))}) ${now ? 'personal' : 'as business'}. Until`);
       const [cancel, , wait, personal] = stopOffers(stopOf(r), r.items[r.items.indexOf(stopOf(r)) - 1]).map((o) => o.label);
       expect(personal).toBe(`Personal stop (${now ? `2 drives, ${distanceText(sum(held(r)))}, become personal` : 'the drives stay business'})`);
-      expect([cancel, wait]).toEqual(['Cancelled order (business)', labels.length === 0 ? 'Waiting for the next order (business)' : 'Waiting for the next order (the drives count again as the app works them out)']);
+      expect([cancel, wait]).toEqual(['Cancelled order (business)', labels.length === 0 ? 'Waiting for an order, or went back for one (business)' : 'Waiting for an order, or went back for one (the drives count again as the app works them out)']);
       const again = run(after, [button(r)]);
       expect(asked(again)).toBe(false);
       expect(turned(again)).toHaveLength(now ? 2 : 0);

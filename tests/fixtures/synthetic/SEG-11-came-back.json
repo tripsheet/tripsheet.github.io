@@ -1,0 +1,200 @@
+{
+ "rule": "SEG-11",
+ "cases": [
+  {
+   "name": "to the store, back to the customer, to the store again",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 3,
+     "east": -2000
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "back at the start for 4 min",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "drive": 3,
+     "east": -2000
+    },
+    {
+     "stand": 4
+    },
+    {
+     "drive": 4,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S T S",
+   "reviews": []
+  },
+  {
+   "name": "back at the start for 20 s",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "drive": 3,
+     "east": -2000
+    },
+    {
+     "stand": 0.3333333333333333
+    },
+    {
+     "drive": 4,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a minute at a light on the way, then the same road back",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 3,
+     "east": -1000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "a minute at a light 300 m from the start",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 1,
+     "east": 300
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 4,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "back near the start, 200 m from it",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "drive": 3,
+     "east": -1800
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 4,
+     "east": 3000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  },
+  {
+   "name": "the camera starts mid-road, and the car later stands there",
+   "car": [
+    {
+     "stand": 5
+    },
+    {
+     "off": 4,
+     "east": 3000
+    },
+    {
+     "drive": 3,
+     "east": 2000
+    },
+    {
+     "drive": 3,
+     "east": -2000
+    },
+    {
+     "stand": 1
+    },
+    {
+     "drive": 4,
+     "east": 4000
+    },
+    {
+     "stand": 5
+    }
+   ],
+   "expect": "S T S",
+   "reviews": []
+  }
+ ]
+}

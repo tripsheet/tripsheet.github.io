@@ -12,13 +12,14 @@ const MI = 1609.344;
 const P = { lat: 40, lng: -75 };
 const STORE_AT = { lat: 40.01, lng: -75.01 };
 let clock = 0;
-interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; personal?: 'short' | 'long'; picked?: { name: string; id: string | null }; at?: typeof P }
+let nth = 0; // pickups and passed-through stops each get a place of their own: a row never holds one place twice (D-124)
+interface S { kind?: StopKind; place?: string | null; event?: 'pickup' | 'delivery'; store?: string; offerPoint?: boolean; personal?: 'short' | 'long'; back?: 'start' | 'end'; picked?: { name: string; id: string | null }; at?: typeof P }
 function stop(o: S = {}): Item {
   const start = clock; clock += 300_000;
   return {
-    kind: 'stop', start, end: clock, position: { value: o.at ?? P, confidence: 1, evidence: [], source: 'timeline_visit' },
+    kind: 'stop', start, end: clock, position: { value: o.at ?? (o.personal || o.event === 'pickup' ? { lat: 41 + (nth++) / 1000, lng: -75 } : P), confidence: 1, evidence: [], source: 'timeline_visit' },
     type: { value: o.kind ?? 'stop', confidence: 1, evidence: [], place: o.place ?? null }, visit: null, halt: null, carryMeters: 0,
-    offer: null, offerPoint: o.offerPoint ?? false, personal: o.personal ?? null, ...(o.picked ? { picked: o.picked } : {}),
+    offer: null, offerPoint: o.offerPoint ?? false, personal: o.personal ?? null, ...(o.back ? { back: o.back } : {}), ...(o.picked ? { picked: o.picked } : {}),
     events: o.event ? [{ time: start, kind: o.event, order: `p1|d1|${o.store ?? 'Store'}`, rule: 'EVT-01', confidence: 1, evidence: [] }] : [],
     confidence: 1, evidence: [], reviews: [],
   } as unknown as Item;
@@ -128,6 +129,24 @@ describe('OUT-05, LOC-06 buildLog (design 0035)', () => {
     expect(log.rows[0]).toMatchObject({ seq: 1, joined: [3, 5], destination: 'Pho Place', named: 'store', category: 'to_pickup', purpose: 'Drive to DoorDash pickup', miles: 6, via: null });
     expect(log.total.miles).toBe(y.business.miles);
     expect(log.weeks.map((w) => w.trips)).toEqual([1]);
+  });
+
+  it('D-124: a row never holds one place twice: drives around stops where the car came back stay rows of their own, named by the place', () => {
+    at('2026-07-01');
+    const store = { lat: 40.02, lng: -75 }, other = { lat: 40.03, lng: -75 };
+    const rows = (marks: ('start' | 'end' | undefined)[], mid: Item[] = []) => {
+      const { y, log } = logOf([
+        stop({ event: 'delivery' }), trip({ cat: 'between_orders', mi: 1 }), ...mid, stop({ personal: 'short', at: store, ...(marks[0] ? { back: marks[0] } : {}) }), trip({ cat: 'between_orders', mi: 2 }),
+        stop({ personal: 'short', at: P, ...(marks[1] ? { back: marks[1] } : {}) }), trip({ cat: 'to_pickup', mi: 3 }), stop({ event: 'pickup', store: 'Pho Place', at: store }),
+      ]);
+      expect(log.total.miles).toBe(y.business.miles);
+      return log.rows.map((r) => [r.destination, r.miles]);
+    };
+    const apart = [['Pho Place', 1], ['DoorDash customer', 2], ['Pho Place', 3]];
+    expect(rows(['end', 'start'])).toEqual(apart);
+    expect(rows([undefined, undefined])).toEqual(apart); // long enough to be stops without SEG-11 d
+    // A stop of another order in between never names the place the car came back to.
+    expect(rows(['end', 'start'], [stop({ event: 'pickup', store: 'Other Store', at: other }), trip({ cat: 'delivery', mi: 1 })])).toEqual([['Other Store', 1], ...apart]);
   });
 
   it('CAN-07 (e): a short personal stop whose next trip is not a row (in review) is not joined; the row is named by the next point', () => {

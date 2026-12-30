@@ -717,7 +717,7 @@ export function classify(input: ClassifyInput): Item[] {
     const it = stopOf(i), said = answerOf(kept, it), ans = said?.cancelled === true ? undefined : said; // (g): `cancelled` explains nothing here
     if (gasAt[i] !== null || (answered.has(i - 1) && cat.get(i - 1)!.value === 'cancelled_order')) continue; // "Refueling", "Cancelled order": explained
     const pass = (why: string): void => { personal.set(i, 'short'); passedWhy.set(i, why); };
-    if (ans?.waiting === true) pass('waiting for the next order, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
+    if (ans?.waiting === true) pass('waiting for an order, or back for one, by your answer'); // Q2 (b, Kirill 2026-12-18): business whatever the span
     else if (ans !== undefined) { // "Personal stop"
       if (brokeAt.has(it.start)) personal.set(i, 'long');
       else if (differs(it, ans, w) && (ans.split === false || w.inHand || !w.long)) { changed.set(i, w); unanswered.add(i); } // (h)
@@ -897,15 +897,16 @@ export function classify(input: ClassifyInput): Item[] {
     const venueLine = venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : []; // CAN-01's candidates
     if (kind !== undefined) {
       canEvidence.set(i, [ev('CAN-07', `${passedWhy.get(i) ?? `personal stop by your answer`}; ${span(w)}; ${figures(w)}${kind === 'short' ? '' : `; long: ${reason(w)}`}: ${kind === 'short'
-        ? 'ignored in the IRS log, trips stay business' : 'the dash session is split here, trips personal'}`), ...venueLine]);
+        ? 'passed through, trips stay business' : 'the dash session is split here, trips personal'}`), ...venueLine]);
       continue;
     }
     const wouldDo = w.long && !w.inHand ? `a Personal stop answer would end the dash here and make the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} personal (${reason(w)})`
-      : `a Personal stop answer would ignore this stop in the IRS log: the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} stay business and are logged as one trip to the next point`;
+      : `a Personal stop answer would pass this stop through: the ${trips}${w.path === null ? '' : `, ${pathText(w)}`} stay business`;
     canEvidence.set(i, [ev('CAN-07', `no order event on this ${Math.round((it.end - it.start) / MINUTE_MS)} min stop during a dash; ${span(w)}; ${figures(w)}`), ev('CAN-07', wouldDo),
       ...venueLine]);
     if (!unanswered.has(i) || changed.has(i)) continue; // explained by a gas station or cancelled order answer; or (h) asks
-    const question = `What was this stop? ${Math.round((it.end - it.start) / MINUTE_MS)} min during a dash with no order event, ${Math.round((w.to - w.from) / MINUTE_MS)} min between the ${w.fromKind} and the ${w.toKind}.`;
+    const came = it.back === undefined ? '' : `The car ${it.back === 'start' ? 'came back to the place it had just left' : 'was already at the place where it stopped again later'}. `; // SEG-11 d
+    const question = `What was this stop? ${came}${Math.max(1, Math.round((it.end - it.start) / MINUTE_MS))} min during a dash with no order event, ${Math.round((w.to - w.from) / MINUTE_MS)} min between the ${w.fromKind} and the ${w.toKind}.`;
     const review: Review = { rule: 'CAN-07', question, key: { start: it.start, end: it.end, position: it.position.value } };
     stopReviews.set(i, [...(stopReviews.get(i) ?? []), review]);
     for (const k of w.trips) cat.get(k)!.reviews.push(review);
@@ -926,7 +927,7 @@ export function classify(input: ClassifyInput): Item[] {
       : changed.has(i) ? `your Personal stop answer would now do something else than when it was given, so it is not used${again ? `; ${span(again)}; ${figures(again)}` : ''}`
       : unanswered.has(i) || ans === undefined ? (w === undefined || turned.length === 0 ? 'a Personal stop answer would change no drive'
         : `a Personal stop answer would end the dash here and make ${turned.length} trip${turned.length === 1 ? '' : 's'} personal; ${span(w)}; ${figures(w)}; ${reason(w)}`)
-        : `${ans.waiting === true ? 'waiting for the next order' : ans.cancelled === true ? 'cancelled order' : 'personal stop'} by your answer; no drive changed`;
+        : `${ans.waiting === true ? 'waiting for an order, or back for one,' : ans.cancelled === true ? 'cancelled order' : 'personal stop'} by your answer; no drive changed`;
     canEvidence.set(i, [ev('CAN-07', note), ...(venues.length > 0 ? [ev('CAN-07', `venues near the stop: ${venues.join(', ')}`)] : [])]);
   }
   // FLX-02: a Flex station followed by a run of short stops suggests a block.

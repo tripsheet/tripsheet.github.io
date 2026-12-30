@@ -40,6 +40,6 @@ export function stopAnswerText(a: { kind: string; value: unknown }, personal: 's
   const { waiting, cancelled } = a.value as { waiting?: boolean; cancelled?: boolean };
   if (outside && personal !== 'long') return `${waiting ? WAITING_NAME : cancelled ? CANCELLED_NAME : PERSONAL_NAME}: no drive changed`;
   if (cancelled === true) return `${CANCELLED_NAME}: saved, but it does not answer this stop now`;
-  if (waiting === true) return `${WAITING}: ignored in the IRS log`;
-  return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? 'Personal stop: ignored in the IRS log' : 'Personal stop: saved, but the question above stays open';
+  if (waiting === true) return WAITING;
+  return personal === 'long' ? 'Personal stop: dash split here' : personal === 'short' ? 'Personal stop: the drives stay business' : 'Personal stop: saved, but the question above stays open';
 }

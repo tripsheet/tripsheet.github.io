@@ -567,7 +567,7 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
   it('main path: the stop row gets the four answers in order and each stored answer that matches it', () => {
     const rows = stopAnswerRows([kept({ waiting: true })], items, 10, TZ);
     expect(Object.keys(rows)).toEqual(['12']);
-    expect(rows[12]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (business)', 'Waiting for the next order (business)', 'Personal stop']);
+    expect(rows[12]!.offers.map((o) => o.label)).toEqual(['Cancelled order (business)', 'Refueling (business)', 'Waiting for an order, or went back for one (business)', 'Personal stop']);
     // REV-09: "Personal stop" says what the run worked out it would do.
     const says = (ifPersonal: NonNullable<Stop['ifPersonal']>) => stopOffers({ ...(items[2] as Stop), ifPersonal }, items[1] as Trip)[3]!.label;
     expect(says({ splits: true, drives: 2, meters: 8046.72, business: true })).toBe('Personal stop (2 drives, 5.00 mi, become personal)');
@@ -590,11 +590,11 @@ describe('CAN-07, REV-05: answers of an unexplained stop on the day view (design
 
   it('design 0070: a button never says "no drive changes" where another applied answer is taken back', () => {
     const says = (stopOver: object) => stopOffers({ ...(items[2] as Stop), asks: 'CAN-02', ifPersonal: { drives: 0, meters: 0, business: false }, ...stopOver } as Stop, items[1]).map((o) => o.label);
-    expect(says({})[2]).toBe('Waiting for the next order (no drive changes)');
-    expect(says({ personal: 'long', undoes: 'split' })[2]).toBe('Waiting for the next order (the drives count as before the split again)');
+    expect(says({})[2]).toBe('Waiting for an order, or went back for one (no drive changes)');
+    expect(says({ personal: 'long', undoes: 'split' })[2]).toBe('Waiting for an order, or went back for one (the drives count as before the split again)');
     expect(says({ personal: 'long', undoes: 'split' })[3]).toBe('Personal stop (no drive changes)'); // it is the applied one
     const after = says({ undoes: 'drive' });
-    expect(after.slice(2)).toEqual(['Waiting for the next order (the app decides the drive to this stop again)', 'Personal stop (the app decides the drive to this stop again)']);
+    expect(after.slice(2)).toEqual(['Waiting for an order, or went back for one (the app decides the drive to this stop again)', 'Personal stop (the app decides the drive to this stop again)']);
   });
 
   it('VEN-06 (a), (b): the row carries the stop\'s position and the stores in match distance', () => {
