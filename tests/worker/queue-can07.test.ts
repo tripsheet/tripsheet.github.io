@@ -128,8 +128,8 @@ describe('CAN-07 in the queue', () => {
     const offer = at(9, 58), whole = { start: at(9), end: at(10) };
     const last = { ...trip(offer, at(10), []), offerTimes: [offer] } as Item;
     const stopOf = stopFinder([last, stop(at(10), at(11), { evidence: ev, personal: 'long', cancels: whole })]);
-    expect(stopOf('categories', { start: at(9), end: offer, category: 'cancelled_order' })).toBe(-1);
-    expect(stopOf('categories', { ...whole, category: 'cancelled_order' })).toBe(1);
+    expect(stopOf({ kind: 'categories', value: { start: at(9), end: offer, category: 'cancelled_order' } })).toBe(-1);
+    expect(stopOf({ kind: 'categories', value: { ...whole, category: 'cancelled_order' } })).toBe(1);
   });
 
   it('failure path: an answer about another stop, or a refused request, deletes nothing', async () => {

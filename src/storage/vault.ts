@@ -361,6 +361,11 @@ export interface AnswerTypes {
   roads: RoadAnswer;
 }
 export type AnswerKind = keyof AnswerTypes;
+/** STO-02: an answer whose kind tells the type of its value. */
+export type Answer<K extends AnswerKind = AnswerKind> = { [P in K]: { kind: P; value: AnswerTypes[P] } }[K];
+/** STO-02: a row that passed the shape check of its kind (SHAPES, src/storage/vaultFile.ts), or an offer the app built, as a typed answer. Checks nothing itself. */
+export const typed = (row: { kind: AnswerKind; value: unknown }): Answer => row as Answer;
+export const ofKind = <K extends AnswerKind>(answers: readonly Answer[], kind: K): Answer<K>[] => answers.filter((a) => a.kind === kind) as Answer<K>[];
 export const ANSWER_KINDS: ReadonlySet<string> = new Set<AnswerKind>([
   'categories', 'drives', 'halts', 'stretches', 'gas', 'flexMarks', 'clock', 'notHome', 'venues', 'labels', 'kept',
   'vehicles', 'vehiclePeriods', 'overlapDefaults', 'odometer', 'tripVehicles', 'odometerIntervals', 'roads',
