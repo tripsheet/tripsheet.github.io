@@ -187,7 +187,7 @@ describe('vault export and import (STO-05, STO-06)', () => {
     doImport(target, first);
     expect(exportVault(target, NOW)).toBe(first);
     expect(readVaultInputs(target)).toEqual(readVaultInputs(vault));
-    expect(JSON.parse(first).tables.answer[0]).toEqual({ kind: 'categories', key: '1000/2000', json: '{"start":1000,"end":2000,"category":"personal"}' });
+    expect(JSON.parse(first).tables.answer[0]).toEqual({ kind: 'categories', key: '1000/2000', json: '{"start":1000,"end":2000,"category":"personal"}', saved_at: expect.any(Number) as number });
   });
 
   it('STO-05/06 long strings round trip: no per-string cap', async () => {
@@ -255,7 +255,7 @@ describe('vault export and import (STO-05, STO-06)', () => {
   describe('malformed files change nothing', () => {
     const good = (): { format: string; schema: number; exportedAt: number; tables: { answer: Record<string, unknown>[]; setting: Record<string, unknown>[]; history_fact: Record<string, unknown>[] } } => ({
       format: 'tripsheet-vault', schema: VAULT_MIGRATIONS.length, exportedAt: NOW,
-      tables: { answer: [{ kind: 'flexMarks', key: '1/2', json: '{"start":1,"end":2}' }], setting: [], history_fact: [] },
+      tables: { answer: [{ kind: 'flexMarks', key: '1/2', json: '{"start":1,"end":2}', saved_at: 5 }], setting: [], history_fact: [] },
     });
     const mutate = (f: (o: ReturnType<typeof good>) => void): string => { const o = good(); f(o); return JSON.stringify(o); };
     const cases: [string, string, RegExp][] = [
@@ -275,6 +275,8 @@ describe('vault export and import (STO-05, STO-06)', () => {
       ['wrong shape', mutate((o) => { o.tables.answer[0]!.json = '{"start":2,"end":1}'; }), /damaged/],
       ['wrong category', mutate((o) => { Object.assign(o.tables.answer[0]!, { kind: 'categories', key: '1/2', json: '{"start":1,"end":2,"category":"golf"}' }); }), /damaged/],
       ['bad time zone', mutate((o) => { o.tables.setting = [{ key: 'timeZone', json: '"Mars/Base"' }]; }), /damaged/],
+      ['a saved time that is not a whole number', mutate((o) => { o.tables.answer[0]!.saved_at = 1.5; }), /damaged/],
+      ['a saved time no date can hold', mutate((o) => { o.tables.answer[0]!.saved_at = 9e15; }), /answer 1: the time it was saved is not valid/],
       ['duplicate key', mutate((o) => { o.tables.answer.push({ ...o.tables.answer[0]! }); }), /damaged/],
       ['over 16 MB', ' '.repeat(16 * 1024 * 1024 + 1), /larger than Tripsheet can import/],
     ];
@@ -376,14 +378,14 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
   });
 
   /** The file of fillVehicles with one change, imported into a vault that holds other data. */
-  function mutateFile(f: (t: { answer: { kind: string; key: string; json: string }[]; setting: { key: string; json: string }[] }) => void): string {
+  function mutateFile(f: (t: { answer: { kind: string; key: string; json: string; saved_at?: number | null }[]; setting: { key: string; json: string }[] }) => void): string {
     const src = vault;
     fillVehicles(src);
-    const o = JSON.parse(exportVault(src, NOW)) as { tables: { answer: { kind: string; key: string; json: string }[]; setting: { key: string; json: string }[] } };
+    const o = JSON.parse(exportVault(src, NOW)) as { tables: { answer: { kind: string; key: string; json: string; saved_at?: number | null }[]; setting: { key: string; json: string }[] } };
     f(o.tables);
     return JSON.stringify(o);
   }
-  const edit = (t: { answer: { kind: string; key: string; json: string }[] }, key: string, to: object): void => {
+  const edit = (t: { answer: { kind: string; key: string; json: string; saved_at?: number | null }[] }, key: string, to: object): void => {
     const row = t.answer.find((r) => r.key === key)!;
     row.json = JSON.stringify({ ...JSON.parse(row.json), ...to });
   };
@@ -431,7 +433,7 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     expect(exportVault(target, NOW)).toBe(first);
   });
   it('refuses more than 10000 trip vehicle answers', () => {
-    const text = mutateFile((t) => { for (let i = 0; i < 10_000; i++) t.answer.push({ kind: 'tripVehicles', key: `${10 + i}/${10 + i}`, json: JSON.stringify({ start: 10 + i, end: 10 + i, vehicle: 'taxi' }) }); });
+    const text = mutateFile((t) => { for (let i = 0; i < 10_000; i++) t.answer.push({ kind: 'tripVehicles', key: `${10 + i}/${10 + i}`, json: JSON.stringify({ start: 10 + i, end: 10 + i, vehicle: 'taxi' }), saved_at: null }); });
     vault.exec('DELETE FROM answer; DELETE FROM setting');
     expect(() => doImport(vault, text, NOW, true)).toThrow(/more than 10000 trip vehicle answers/);
   });
@@ -456,7 +458,7 @@ describe('vehicle records and year settings (STO-02, STO-05, STO-06, design 0032
     expect(readAnswers(target, ['odometerIntervals']).map((r) => r.value)).toEqual([explained({ answer: 'computed' })]);
   });
   it('refuses more than 10000 odometer interval answers (STO-06)', () => {
-    const text = mutateFile((t) => { for (let i = 0; i < 10_001; i++) t.answer.push({ kind: 'odometerIntervals', key: `v1/${10 + i}/${20_000 + i}`, json: JSON.stringify(explained({ from: 10 + i, to: 20_000 + i })) }); });
+    const text = mutateFile((t) => { for (let i = 0; i < 10_001; i++) t.answer.push({ kind: 'odometerIntervals', key: `v1/${10 + i}/${20_000 + i}`, json: JSON.stringify(explained({ from: 10 + i, to: 20_000 + i })), saved_at: null }); });
     vault.exec('DELETE FROM answer; DELETE FROM setting');
     expect(() => doImport(vault, text, NOW, true)).toThrow(/more than 10000 odometer interval answers/);
   });
@@ -498,6 +500,7 @@ describe('STO-05 NET-04 service tables', () => {
     fill(vault);
     const o = JSON.parse(exportVault(vault, NOW));
     o.schema = 5;
+    for (const r of o.tables.answer) delete r.saved_at; // schema 9
     const target = await fresh();
     addCache(target);
     doImport(target, JSON.stringify(o));

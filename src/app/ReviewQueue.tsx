@@ -10,7 +10,7 @@ import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { Confirm } from './Confirm';
-import { acceptText, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, undoRequest } from './itemText';
+import { acceptText, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
 import { ItemLinks, ItemWhy } from './ItemWhy';
 import { questionsSubject, useShowsSubject } from './subject';
@@ -137,7 +137,7 @@ export function ReviewQueue() {
             <ul className="rows">
               {keptLow.length > 0 ? (
                 <li className="row">
-                  <p>{keptLowText(keptLow.map((a) => a.value as Value))}{pendingNote(keptLow.find((a) => a.pending))}{suggestedCount(keptLow)}</p>
+                  <p>{keptLowText(keptLow.map((a) => a.value as Value))}{pendingNote(keptLow.find((a) => a.pending))}{suggestedCount(keptLow)}{savedNote(keptLow, zone)}</p>
                   <div className="bar">
                     <button type="button" disabled={busy} onClick={() => run([], keptLow.map((a) => ({ kind: a.kind, key: a.key })))}>{keptLow.length === 1 ? 'Undo' : `Undo for all ${keptLow.length}`}</button>
                     {keptLow.length > 1 ? <span>To undo one drive, open its day.</span> : null}
@@ -163,7 +163,7 @@ function AnswerRow({ a, zone, vehicles, busy, onUndo, onChange }: { a: StoredAns
   const [pick, setPick] = useState(current ?? '');
   return (
     <li className="row">
-      <p>{describe(a, zone, vehicles)}{a.unused === true ? ' (not used now)' : ''}{pendingNote(a)}{suggestedNote(a)}</p>
+      <p>{describe(a, zone, vehicles)}{a.unused === true ? ' (not used now)' : ''}{pendingNote(a)}{suggestedNote(a)}{savedNote([a], zone)}</p>
       <div className="bar">
         <button type="button" disabled={busy} onClick={onUndo}>Undo</button>
         {a.kind === 'tripVehicles' && keptNote(a, vehicles) !== null ? <span>{keptNote(a, vehicles)}</span> : null}

@@ -130,7 +130,7 @@ describe('LOC-04 (d), (e) answers', () => {
     await save([a!.offers[0]!]);
     await save([a!.offers[1]!]);
     const value = { rule: 'LOC-04' as const, start: at(9), end: at(9, 6), position: A };
-    expect(readAnswers(vault, ['gas', 'kept'])).toEqual([{ kind: 'kept', key: answerKey('kept', value), value }]);
+    expect(readAnswers(vault, ['gas', 'kept'])).toEqual([{ kind: 'kept', key: answerKey('kept', value), value, savedAt: expect.any(Number) as number }]);
     write();
     expect(gasItems().map((i) => i.seq)).toEqual([4]);
     const day = readWorkDays(vault, work).days.find((d) => d.first <= 2 && d.last >= 2)!;

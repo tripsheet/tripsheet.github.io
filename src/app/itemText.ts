@@ -74,5 +74,13 @@ export const keepLowQuestion = (values: readonly { meters?: number; closes?: unk
   + 'A drive whose other questions are open stays out of the IRS log until you answer them. You can undo this.';
 /** Its one line under "Your answers". */
 export const keptLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance, without a road check: ${drivesText(values)}`;
+/** REV-05, STO-02: the local date an answer was last saved, or the first and last date of several; nothing when no date is known. */
+export function savedNote(answers: readonly Pick<StoredAnswer, 'savedAt'>[], timeZone: string): string {
+  const times = answers.flatMap((a) => (a.savedAt === undefined ? [] : [a.savedAt])).sort((a, b) => a - b);
+  if (times.length === 0) return '';
+  const date = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium' });
+  const first = date.format(times[0]!), last = date.format(times[times.length - 1]!);
+  return ` Saved ${first === last ? first : `${first} to ${last}`}.`;
+}
 /** Whether a saved answer belongs in that line; one that is not used now has a row and an Undo of its own. */
 export const isKeptLow = (a: Pick<StoredAnswer, 'kind' | 'value' | 'unused'>): boolean => a.kind === 'kept' && (a.value as { rule?: string }).rule === 'DIST-04' && a.unused !== true;

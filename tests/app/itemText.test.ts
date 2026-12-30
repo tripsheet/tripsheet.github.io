@@ -1,7 +1,7 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
+import { acceptText, drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import { dayHash } from '../../src/app/dayHash';
 import { categoryButton } from '../../src/core/answer-words';
 import { CATEGORIES, DEDUCTIBLE } from '../../src/core/golden';
@@ -122,6 +122,12 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
     expect(text).not.toContain('almost never');
     expect(text).toContain('check it before you keep it'); // D-117: a drive with no open distance question has no button
     expect(text).not.toContain('afterwards');
+  });
+  it('D-122: the local date an answer was saved, the first and last of several, and nothing when unknown', () => {
+    const late = { savedAt: at('2026-12-31T03:00:00Z') }, next = { savedAt: at('2027-01-02T15:00:00Z') };
+    expect(savedNote([late], TZ)).toBe(' Saved Dec 30, 2026.');
+    expect(savedNote([next, {}, late], TZ)).toBe(' Saved Dec 30, 2026 to Jan 2, 2027.');
+    expect(savedNote([{}], TZ)).toBe('');
   });
   it('a drive with two distance questions is offered once, one with an answer waiting not at all', () => {
     const o = (start: number): Offer => ({ label: 'l', kind: 'kept', value: { rule: 'DIST-04', start, end: start + 1, meters: 1 } });
