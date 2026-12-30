@@ -859,6 +859,25 @@ describe('rule details', () => {
     expect(build(fixture('SEG-11-order-stops', 'a long visit between two hops is not swallowed by a drive')).runs.filter((r) => r.orderStops)).toEqual([]);
   });
 
+  it('SEG-11, D-42: a pause under 5 min, noise or an event at the edge does not lose the drive between two order events (issue #554)', () => {
+    const moves = (name: string) => build(fixture('SEG-11-order-stops', name)).runs.filter((r) => r.orderStops);
+    const tl = build(fixture('SEG-11-order-stops', 'delivery, a hop, a minute at a light under a long visit, a hop, pickup: stop, drive, stop'));
+    expect(tl.runs.filter((r) => r.orderStops)).toEqual([expect.objectContaining({ start: at(6), end: at(9.5) })]);
+    expect(stops(tl.items).slice(0, 2).map((s) => s.events.map((e) => e.kind))).toEqual([['delivery'], ['pickup']]);
+    expect(trips(tl.items)[0]!.distance!.value).toBeCloseTo(400, 0);
+    expect(moves('a pause of 6 min between two hops is no traffic: one stop')).toEqual([]);
+    expect(moves('GPS noise between a pickup and the hop does not end the standstill')).toHaveLength(1);
+    expect(moves('a pickup tapped 5 s into the next run belongs to the stop it left')).toHaveLength(1);
+    // An event in a silence the car moved across counts only while one visit shows the car still at the stop.
+    expect(moves('a pickup in a moved silence, while one visit still covers the standstill')).toHaveLength(1);
+    expect(moves('a pickup in a moved silence after the visit ended does not count')).toEqual([]);
+    expect(moves('a pickup in a moved silence, while one visit already covers the standstill after it')).toHaveLength(1);
+    expect(moves('a pickup in the last 60 s of the run before the standstill')).toHaveLength(1);
+    // A pause that holds an event or a silence is no traffic: the hops around it are not one move.
+    expect(moves('a pickup in the pause between two hops keeps its own stop')).toHaveLength(2);
+    expect(moves('a silence in the pause between two hops: one stop')).toEqual([]);
+  });
+
   it('SEG-11 b: a walk in a halt sits between two stops of one halt at one position', () => {
     const items = run('SEG-11-halt-walk', 'walk in a halt');
     const s = stops(items);

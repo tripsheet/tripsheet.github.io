@@ -128,7 +128,7 @@ export interface Run {
   start: number; end: number; period: number; first: number; last: number; meters: number;
   /** SEG-11 (D-43): the silence-edge clause moved the start to the first fix after a silence, or kept the run under 500 m. */
   edge: boolean;
-  /** SEG-11 (D-42): moving steps under 500 m kept because the standstills on both sides each hold an order event. */
+  /** SEG-11 (D-42): a move of hops under 500 m each, kept because the standstills on both sides each hold an order event. */
   orderStops: boolean;
 }
 export interface Silence {
@@ -422,40 +422,63 @@ export function findRuns(periods: readonly ClockPeriod[], stops: readonly TimeRa
       else { close(group); group = { first: i - 1, last: i }; }
     }
     if (group !== null) close(group);
-    if (eventTimes.length > 0) runs.push(...orderStopRuns(fx, pi, groups, eventTimes));
+    if (eventTimes.length > 0) runs.push(...orderStopRuns(fx, pi, groups, sortedStops, eventTimes));
   });
   return runs.sort((a, b) => a.start - b.start);
 }
 
 /**
- * SEG-11 (D-42, issue #114): a hop (moving steps under 500 m) between two standstills that each hold an order event is a
- * run, however short: two pickups at neighboring restaurants are two stops with a drive between. The standstill on each
- * side reaches from the hop to the next group of moving steps, the period end or a silence where the car moved (SEG-13 a),
- * so an event across such a silence never counts; a silence where the car stood stays in the standstill. An event inside the hop within 60 s of an end goes to the nearer side (EVT-03's
- * edge, as SEG-05's test, the earlier side on a tie). Each pair is tested on its own: a hop next to a standstill with no
- * event stays in the halt. A hop with a silence inside, or under 20 m of track and of straight line (GPS noise at one
- * place, SEG-04 a), is no such run.
+ * SEG-11 (D-42, issues #114 and #554): a move under 500 m between two standstills that each hold an order event is a run,
+ * however short: two pickups at neighboring restaurants are two stops with a drive between. The move is a hop, or hops with
+ * pauses between them that are traffic: under 5 min (clause c), with no event and no silence. GPS noise at one place (under
+ * 20 m of track and of straight line, SEG-04 a) is no hop. A hop with a silence inside is no such move.
+ * A standstill reaches from the move to the next hop or run, the period end or a silence where the car moved (SEG-13 a); a
+ * silence where it stood (the engine off at a pickup) stays in it. For this test it holds the events in it, those in
+ * the nearer 60 s of the movement on either side (as SEG-05's test; EVT-07 still decides where they are attached), and those in a moved silence at its far end while one Timeline stop covers
+ * both the event and the camera's fix next to the silence (the car was still, or already, there).
  */
-function orderStopRuns(fx: readonly TimedPoint[], period: number, groups: readonly { first: number; last: number; run: Run | null }[], eventTimes: readonly number[]): Run[] {
+function orderStopRuns(fx: readonly TimedPoint[], period: number, groups: readonly { first: number; last: number; run: Run | null }[], stops: SortedRanges, eventTimes: readonly number[]): Run[] {
   const out: Run[] = [];
+  const time = (i: number) => fx[i]!.time;
   const anyIn = (s: number, e: number) => { const t = eventTimes[lowerBoundBy(eventTimes, s, (x) => x)]; return t !== undefined && t <= e; };
-  groups.forEach((g, k) => {
-    if (g.run !== null) return;
-    for (let i = g.first; i < g.last; i++) if (fx[i + 1]!.time - fx[i]!.time > GAP_MS) return;
-    const lo = k === 0 ? 0 : groups[k - 1]!.last, hi = k === groups.length - 1 ? fx.length - 1 : groups[k + 1]!.first;
-    // A silence where the car moved (SEG-13 a) ends the standstill; one where it stood (the engine off at a pickup) does not.
-    const moved = (k2: number) => fx[k2 + 1]!.time - fx[k2]!.time > GAP_MS && haversineMeters(fx[k2]!, fx[k2 + 1]!) > MOVED_METERS;
+  const silent = (from: number, to: number) => { for (let i = from; i < to; i++) if (time(i + 1) - time(i) > GAP_MS) return true; return false; };
+  const moved = (i: number) => time(i + 1) - time(i) > GAP_MS && haversineMeters(fx[i]!, fx[i + 1]!) > MOVED_METERS;
+  const moves = groups.filter((g) => g.run !== null || trackMeters(fx, time(g.first), time(g.last)) >= NOISE_METERS || haversineMeters(fx[g.first]!, fx[g.last]!) >= NOISE_METERS);
+  // The 60 s edges of a group: up to here its events go to the stop before it, from here on to the one after it (a tie: before).
+  const headEnd = (g: { first: number; last: number }) => Math.min(time(g.first) + EVENT_EDGE_MS, (time(g.first) + time(g.last)) / 2);
+  const tailStart = (g: { first: number; last: number }) => Math.max(time(g.last) - EVENT_EDGE_MS, (time(g.first) + time(g.last)) / 2 + 1e-3);
+  const isHop = (g: { first: number; last: number; run: Run | null }) => g.run === null && !silent(g.first, g.last);
+  for (let k = 0; k < moves.length; k++) {
+    const g = moves[k]!;
+    if (!isHop(g)) continue;
+    let n = k;
+    for (; n + 1 < moves.length; n++) {
+      const a = moves[n]!, b = moves[n + 1]!;
+      if (!isHop(b) || time(b.first) - time(a.last) >= TRAFFIC_HALT_MS || silent(a.last, b.first) || anyIn(tailStart(a), headEnd(b))) break;
+    }
+    const h = moves[n]!, before = moves[k - 1], after = moves[n + 1];
+    k = n;
+    const lo = before?.last ?? 0, hi = after?.first ?? fx.length - 1;
     let i = g.first; while (i > lo && !moved(i - 1)) i--;
-    let j = g.last; while (j < hi && !moved(j)) j++;
-    const start = fx[g.first]!.time, end = fx[g.last]!.time, mid = (start + end) / 2;
-    const left = anyIn(fx[i]!.time, start) || anyIn(start, Math.min(start + EVENT_EDGE_MS, mid));
-    const right = anyIn(end, fx[j]!.time) || anyIn(Math.max(end - EVENT_EDGE_MS, mid + 1e-3), end);
-    if (!left || !right) return;
-    const meters = trackMeters(fx, start, end);
-    if (meters < NOISE_METERS && haversineMeters(fx[g.first]!, fx[g.last]!) < NOISE_METERS) return;
-    out.push({ start, end, period, first: g.first, last: g.last, meters, edge: false, orderStops: true });
-  });
+    let j = h.last; while (j < hi && !moved(j)) j++;
+    const left = anyIn(i === lo && before ? tailStart(before) : time(i), headEnd(g))
+      || (i > lo && eventInStop(stops, eventTimes, time(i - 1), time(i), time(i)));
+    const right = anyIn(tailStart(h), j === hi && after ? headEnd(after) : time(j))
+      || (j < hi && eventInStop(stops, eventTimes, time(j), time(j + 1), time(j)));
+    if (!left || !right) continue;
+    const start = time(g.first), end = time(h.last);
+    out.push({ start, end, period, first: g.first, last: h.last, meters: trackMeters(fx, start, end), edge: false, orderStops: true });
+  }
   return out;
+}
+
+/** An order event within [from, to] that one of the stops covers together with the instant `at`. */
+function eventInStop(stops: SortedRanges, eventTimes: readonly number[], from: number, to: number, at: number): boolean {
+  for (let k = lowerBoundBy(eventTimes, from, (x) => x); k < eventTimes.length && eventTimes[k]! <= to; k++) {
+    const t = eventTimes[k]!, n = lowerBoundBy(stops.starts, Math.min(t, at) + 1, (x) => x);
+    if (n > 0 && stops.maxEnd[n - 1]! >= Math.max(t, at)) return true;
+  }
+  return false;
 }
 
 /**
@@ -1098,11 +1121,8 @@ export function buildTimeline(input: BuildInput): Timeline {
       // SEG-11 c: a halt between two runs that overlaps no visit, no event and no silence.
       const onlyHalt = sils.length === 0 && h.prev !== null && h.next !== null && hs === h.start && he === h.end;
       const visitOver = facts.visits.some((v) => v.start < he && v.end > hs);
-      // D-42: an event the run's 60 s edge gave to this halt (orderStopRuns) counts as in it, so the halt is no traffic.
-      // Capped at the run's middle, as orderStopRuns splits a short run's events (a tie goes to the earlier side).
-      const edgeOf = (r: { start: number; end: number; orderStops: boolean } | null, tie: number) => (r?.orderStops ? Math.min(EVENT_EDGE_MS, (r.end - r.start) / 2 - tie) : 0);
-      const es = hs - edgeOf(h.prev, 1), ee = he + edgeOf(h.next, 0);
-      const eventIn = eventTimes[lowerBoundBy(eventTimes, es, (x) => x)] !== undefined && eventTimes[lowerBoundBy(eventTimes, es, (x) => x)]! <= ee;
+      // D-42: a halt next to a move kept by orderStopRuns counts as holding an order event, also one just outside its range.
+      const eventIn = h.prev?.orderStops === true || h.next?.orderStops === true || (eventTimes[lowerBoundBy(eventTimes, hs, (x) => x)] ?? Infinity) <= he;
       const traffic = onlyHalt && !visitOver && !eventIn;
       const arrival = h.prev ? fx[h.prev.last]! : null;
       const haltPos: LatLng = arrival ?? fx[standingFix(fx, Math.max(h.ia, idxAtOrAfter(hs)), Math.max(h.ib, Math.max(h.ia, idxAtOrAfter(hs))))]!;
