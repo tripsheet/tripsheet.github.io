@@ -54,7 +54,7 @@ function start(): void {
     entryOf.delete(m.id);
     if (!p) return;
     if (state.kind === 'ready' && m.status) set({ kind: 'ready', status: m.status });
-    if (m.ok) p.resolve({ status: m.status, ...('parts' in m && m.parts ? { parts: m.parts } : {}), ...('confirm' in m ? { confirm: m.confirm } : {}), ...('sources' in m ? { sources: m.sources } : {}), ...('summary' in m ? { summary: m.summary } : {}), ...('days' in m ? { days: m.days } : {}), ...('day' in m ? { day: m.day } : {}), ...('queue' in m ? { queue: m.queue } : {}), ...('setup' in m ? { setup: m.setup } : {}), ...('report' in m ? { report: m.report } : {}), ...('trace' in m ? { trace: m.trace } : {}), ...('log' in m ? { log: m.log } : {}), ...('overlap' in m ? { overlap: m.overlap } : {}), ...('firstCar' in m ? { firstCar: m.firstCar } : {}), ...('plan' in m ? { plan: m.plan } : {}), ...('history' in m ? { history: m.history } : {}), ...('service' in m ? { service: m.service } : {}), ...('road' in m ? { road: m.road } : {}), ...('cleared' in m ? { cleared: m.cleared } : {}), ...('mapPage' in m ? { mapPage: m.mapPage } : {}) });
+    if (m.ok) { const { id: _id, ok: _ok, ...result } = m; p.resolve(result); } // every field of the reply
     else p.reject(new Error(m.error));
   };
   worker.onerror = (e) => {
