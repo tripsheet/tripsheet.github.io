@@ -141,6 +141,30 @@ export function trackMeters(fixes: readonly TimedPoint[], from: number, to: numb
   return total;
 }
 
+/** SEG-11: a moving step joins two fixes at most STEP_MAX_MS apart in time, at over MOVING_MPS. */
+export const STEP_MAX_MS = 5_000;
+export const MOVING_MPS = 2;
+/** SEG-11 (D-42), as SEG-04 a: moving steps under this in both track and straight line are GPS noise at one place. */
+export const NOISE_METERS = 20;
+/** DIST-07 c: moving steps less than this apart are one move. */
+const MOVE_PAUSE_MS = 60_000;
+
+/** DIST-07 c (D-123): the car's own moves among the fixes over [from, to], as index ranges; not GPS noise at one place, nor a move with a jump (over DIST-07 b's 60 m/s). */
+export function movesIn(fixes: readonly TimedPoint[], from: number, to: number): { first: number; last: number }[] {
+  const groups: { first: number; last: number; jump: boolean }[] = [];
+  for (let i = Math.max(1, lowerBound(fixes, from) + 1); i < fixes.length && fixes[i]!.time <= to; i++) {
+    const a = fixes[i - 1]!, b = fixes[i]!, dt = b.time - a.time;
+    const mps = dt > 0 && dt <= STEP_MAX_MS ? haversineMeters(a, b) / (dt / 1000) : 0;
+    if (mps <= MOVING_MPS) continue;
+    let g = groups.at(-1);
+    if (g === undefined || a.time - fixes[g.last]!.time >= MOVE_PAUSE_MS) groups.push(g = { first: i - 1, last: i, jump: false });
+    g.last = i;
+    g.jump ||= mps > FIX_STEP_MAX_MPS;
+  }
+  return groups.filter((g) => !g.jump && (trackMeters(fixes, fixes[g.first]!.time, fixes[g.last]!.time) >= NOISE_METERS || haversineMeters(fixes[g.first]!, fixes[g.last]!) >= NOISE_METERS))
+    .map(({ first, last }) => ({ first, last }));
+}
+
 /** A Google activity as far as its distance is concerned. */
 export interface GoogleLeg { start: number; end: number; from: LatLng; to: LatLng; distanceMeters: number | null }
 

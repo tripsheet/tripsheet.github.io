@@ -191,6 +191,9 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
     // SEG-05 (issue #417): a drive runs from and to the car's place, a walk from and to the stop.
     const endAt = (s: Extract<Item, { kind: 'stop' }>): LatLng => (it.mode === 'drive' ? carAt(s) : s.position.value);
     const stopPos = (i: number): LatLng[] => { const s = result.items[i]; return s?.kind === 'stop' ? [endAt(s)] : []; };
+    // DIST-07 c (D-123): the car's recorded moves inside the stop before belong to this drive.
+    const lead = (it.lead ?? []).map((m): readonly LatLng[] => result.dashcam.periods[m.period]!.fixes.slice(m.first, m.last + 1));
+    for (const points of lead) pieces.push({ source: 'dashcam', points: downsample(points, TRACK_STEP_METERS) });
     it.parts.forEach((part, k) => {
       if (part.source === 'dashcam') {
         pieces.push({ source: 'dashcam', points: downsample(fixesOf(part), TRACK_STEP_METERS) });
@@ -199,7 +202,7 @@ export function buildTracks(result: PipelineResult): Map<number, TrackPiece[]> {
       // D-35 (4): a Timeline piece runs from where the previous part ended to where the next begins (the dashcam's
       // last or first fix, or the stop), so a gap with no Google point is still drawn, dashed.
       const prev = it.parts[k - 1], next = it.parts[k + 1];
-      const before = prev?.source === 'dashcam' ? fixesOf(prev).slice(-1) : prev === undefined ? stopPos(seq - 1) : [];
+      const before = prev?.source === 'dashcam' ? fixesOf(prev).slice(-1) : prev === undefined ? lead.at(-1)?.slice(-1) ?? stopPos(seq - 1) : [];
       const after = next?.source === 'dashcam' ? fixesOf(next).slice(0, 1) : next === undefined ? stopPos(seq + 1) : [];
       pieces.push({ source: 'timeline', points: downsample([...before, ...carPoints({ ...part, ...(it.foot ? { foot: it.foot } : {}) }, times), ...after], TRACK_STEP_METERS) });
     });

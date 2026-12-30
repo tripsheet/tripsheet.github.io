@@ -27,6 +27,8 @@
    ],
    "expect": "S T S",
    "reviews": []
-  }
+  },
+  {"name": "a short move with a bend inside the stop before the drive", "car": [{"stand": 6}, {"drive": 0.5, "east": 150}, {"drive": 0.5, "north": 150}, {"stand": 6}, {"drive": 10, "east": 5000}, {"stand": 6}], "expect": "S T S", "reviews": []},
+  {"name": "a short move that ends 140 m away", "car": [{"stand": 6}, {"drive": 0.5, "east": 140}, {"stand": 6}, {"drive": 10, "east": 5000}, {"stand": 6}], "expect": "S T S", "reviews": []}
  ]
 }

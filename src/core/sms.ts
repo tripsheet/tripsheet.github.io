@@ -254,7 +254,7 @@ function holding(items: readonly Item[], lo: number, t: number): number {
 /** Drops from a trip the working fields splitTrip needed. */
 const plainTrip = (t: WTrip): Trip => ({
   kind: 'trip', start: t.start, end: t.end, mode: t.mode, parts: t.parts, activities: t.activities, route: t.route, awaiting: t.awaiting,
-  carryInMeters: t.carryInMeters, offerAt: t.offerAt, distance: t.distance, category: t.category, chain: t.chain, vehicle: t.vehicle, confidence: t.confidence, evidence: t.evidence, reviews: t.reviews, ...(t.closed ? { closed: t.closed } : {}), ...(t.roadCounted !== undefined ? { roadCounted: t.roadCounted } : {}), ...(t.plainCarry !== undefined ? { plainCarry: t.plainCarry } : {}), ...(t.offerTimes !== undefined ? { offerTimes: t.offerTimes } : {}),
+  carryInMeters: t.carryInMeters, offerAt: t.offerAt, distance: t.distance, category: t.category, chain: t.chain, vehicle: t.vehicle, confidence: t.confidence, evidence: t.evidence, reviews: t.reviews, ...(t.closed ? { closed: t.closed } : {}), ...(t.roadCounted !== undefined ? { roadCounted: t.roadCounted } : {}), ...(t.plainCarry !== undefined ? { plainCarry: t.plainCarry } : {}), ...(t.offerTimes !== undefined ? { offerTimes: t.offerTimes } : {}), ...(t.lead ? { lead: t.lead } : {}),
 });
 
 /**

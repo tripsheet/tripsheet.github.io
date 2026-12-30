@@ -1,6 +1,7 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
 import { saidOwnCar } from './drove';
+import { asksDistance } from './road';
 import type { Evidence, Item, Review, Trip } from './segment';
 import { distanceText } from './geo';
 import { dateIn, listed, rangeIn, utcFromParts } from './time';
@@ -436,7 +437,8 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
       const was = t.kind === 'trip' && t.vehicle !== null ? nameOf(t.vehicle.value) : t.kind === 'trip' && t.mode === 'taxi' ? 'no car' : 'a question';
       const ev = [note('VEH-03', `your answer: ${nameOf(a.vehicle)}`), note('VEH-03', `without your answer: ${was}`)];
       if (!isReserved(a.vehicle)) return { ...it, vehicle: { value: a.vehicle, confidence: 1, evidence: ev } };
-      return { ...it, mode: a.vehicle === 'taxi' ? 'taxi' : 'other', vehicle: null, evidence: [...it.evidence, ...ev] };
+      // D-123: it was not the user's car, so how long the drive was matters no more.
+      return { ...it, mode: a.vehicle === 'taxi' ? 'taxi' : 'other', vehicle: null, evidence: [...it.evidence, ...ev], reviews: it.reviews.filter((r) => !asksDistance(r)) };
     }
     if (tag === 'before' || tag === 'after') bulk[tag].push(t as Trip);
     else if (tag === 'exception') {

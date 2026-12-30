@@ -1,11 +1,12 @@
 // Trip distances (design 0014; rules DIST-01 to DIST-08, DIST-12 and DIST-10's trip evidence). Pure: no DOM, network,
 // storage, clock or randomness. Meters; times are epoch ms UTC. DIST-09 (road route on request) is in core/road.ts.
 import type { ClockPeriod } from './dashcam';
+import { saidOwnCar } from './drove';
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { DrawnWay, RoadRoute } from './roadMap';
 import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WStop, type WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
-import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, carPoints, pointsIn, trackMeters, type TimedPoint } from './track';
+import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, carPoints, movesIn, pointsIn, trackMeters, type TimedPoint } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0014, section 4) ----
 const SECOND_MS = 1000;
@@ -150,6 +151,35 @@ const unknownReason = (source: Distance['source'], way: boolean, mapped: boolean
   : source === 'activity' ? `the app does not know exactly when or where it began or ended${mapped ? '' : ", so the distance is a share of Google's distance for a longer movement"}`
   : `part of its route is unknown${mapped ? '' : ', and that part is measured through Timeline points or along straight lines'}`);
 
+/** DIST-06 (D-123): the end of the question about a move nobody recorded. */
+const TOWED_HINT = ' If you did not drive your car then, for example because it was towed, answer that instead.';
+
+/**
+ * DIST-07 c (D-123): the car's recorded moves inside the stop before a dashcam drive, when it left from more than MOVED_M
+ * away from where it stopped (SEG-13 a): the drive is measured through them, not along the straight line, so the track stays whole.
+ */
+function leadOf(t: WTrip, from: Stop, periods: DistCtx['periods']): WTrip['lead'] {
+  const part = t.parts.find((p) => p.source === 'dashcam');
+  if (part?.source !== 'dashcam' || from.halt === null || from.leave || from.car || t.way || t.cut?.start) return undefined;
+  const fixes = periods[part.period]!.fixes, left = pointsIn(fixes, from.start, t.start).at(-1);
+  if (left === undefined || haversineMeters(from.position.value, left) <= MOVED_M) return undefined;
+  // SEG-14 b: a move that ends at the stop's position brought the car there (the camera started late); the way into the stop holds it.
+  const all = movesIn(fixes, from.start, t.start), at = from.position.value;
+  const moves = all.slice(all.findIndex((m) => fixes[m.last]!.lat === at.lat && fixes[m.last]!.lng === at.lng) + 1);
+  return moves.length > 0 ? moves.map((m) => ({ period: part.period, ...m })) : undefined;
+}
+
+/** DIST-07 c: from `A` through the moves of `lead`: their track with the straight lines between them, and where the last one ends. */
+export function leadPath(A: LatLng, lead: WTrip['lead'], periods: readonly { fixes: readonly TimedPoint[] }[]): { meters: number; end: LatLng } {
+  let meters = 0, end = A;
+  for (const m of lead ?? []) {
+    const fixes = periods[m.period]!.fixes, a = fixes[m.first]!, b = fixes[m.last]!;
+    meters += haversineMeters(end, a) + trackMeters(fixes, a.time, b.time);
+    end = b;
+  }
+  return { meters, end };
+}
+
 /** The stop a drive leads into; while the timeline is built it knows where an absorbed drive began (SEG-05). */
 type Into = Stop & Pick<WStop, 'arrive'>;
 
@@ -158,12 +188,18 @@ export function measureInto(t: WTrip, from: Stop, to: Into, ctx: DistCtx): void 
   const n = droppedIn(ctx, t.start, t.end);
   if (n > 0) t.evidence.push(ev('DIST-10', `${n} outlier point${n === 1 ? '' : 's'} dropped inside this trip`));
   if (t.mode !== 'drive') return;
+  const lead = leadOf(t, from, ctx.periods);
+  if (lead) t.lead = lead; else delete t.lead;
   const { distance, reviews, noWay } = measureTrip(t, from, to, ctx);
   t.distance = distance;
   if (noWay !== undefined) t.evidence.push(ev('DIST-12', noWay));
   const mapped = distance.source === 'map';
   // SEG-13 d: the item of a move across a silence was made before the drive was measured, so it gets the distance here.
-  for (const r of t.reviews) if (r.rule === 'DIST-06') r.question = unsure(SILENCE_REASON, distance.value, mapped);
+  for (const r of t.reviews) {
+    if (r.rule !== 'DIST-06') continue;
+    if (saidOwnCar(t) || r.key.start !== t.start || r.key.end !== t.end) delete r.moved; // the user was driving: their answer, or an order event that split the move
+    r.question = `${unsure(SILENCE_REASON, distance.value, mapped)}${r.moved ? TOWED_HINT : ''}`;
+  }
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
   if (t.guessed?.length || t.estimated) {
     // A question only the map raises (DIST-08) never takes the place of this one: DIST-06 is the one question about such a distance.
@@ -282,7 +318,8 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
 
   if (hasDash) {
     // DIST-07 c, d: the track of the dashcam parts, everything else joined through Timeline points.
-    let cursor: LatLng = A;
+    const lead = leadPath(A, t.lead, ctx.periods);
+    let cursor: LatLng = lead.end;
     let pending: LatLng[] = [];
     let joins = 0, trackLen = 0;
     const used: TimedPoint[] = [];
@@ -294,10 +331,11 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
       cursor = fixes[fixes.length - 1]!; pending = []; used.push(...fixes);
     }
     joins += pathMeters([cursor, ...pending, B]);
-    const sum = trackLen + joins;
+    const sum = lead.meters + trackLen + joins;
     if (used.length > 0) measuredBy = used;
     const gaps = gapMs(used, t.start, t.end);
     const evidence = [ev('DIST-07', `track ${distanceText(trackLen)}, joins ${distanceText(joins)}, dashcam missing ${min1(gaps)}`)];
+    if (t.lead) evidence.push(ev('DIST-07', `the car had moved ${distanceText(haversineMeters(A, lead.end))} from where it first stood; ${distanceText(lead.meters)} of its track inside the stop before is part of this drive`));
     if (sum < line) evidence.push(ev('DIST-07', `raised to the straight line between the stops, ${distanceText(line)}`));
     for (const i of t.activities) {
       const a = ctx.facts.activities[i]!;

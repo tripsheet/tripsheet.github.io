@@ -1,6 +1,7 @@
 // DIST-09: road distance on request (design 0004; D-22, D-32). Pure: no DOM, network, storage, clock or randomness.
 // Builds the map-matching request of one drive trip, reads the routing service's answer, and applies the answers
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
+import { leadPath } from './distance';
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import type { KeptAnswer } from './pipeline';
 import { answerMatches } from './classify';
@@ -121,7 +122,8 @@ function routePieces(t: Trip, from: Stop, to: Stop, { points: path, track }: Roa
   // The walk of DIST-07 c, d (core/distance.ts, measureTrip): the dashcam parts' track, every other stretch a join.
   const pieces: RawPiece[] = [];
   // `pending`: the join's track points, as DIST-07 d measures it; `waypoints`: its path points, which a routed gap sends.
-  let cursor = A, pending: TimedPoint[] = [], waypoints: TimedPoint[] = [], kept = 0, trackLen = 0;
+  const lead = leadPath(A.p, t.lead, periods);
+  let cursor: Vertex = { ...A, p: lead.end }, pending: TimedPoint[] = [], waypoints: TimedPoint[] = [], kept = lead.meters, trackLen = 0;
   const join = (next: Vertex): void => {
     const meters = pathMeters([cursor.p, ...pending, next.p]);
     if (next.time - cursor.time > GAP_MS) pieces.push({ a: cursor, b: next, points: waypoints, meters });

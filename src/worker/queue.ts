@@ -272,6 +272,8 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     const approvable = APPROVE_RULES.has(r.rule) && !hasLostAnswer && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order';
     return { offers: [...first, ...rest], approve: approvable ? first[likely.findIndex((a) => a.category === computed)] ?? null : null };
   }
+  // DIST-06 (D-123): the car moved and nothing recorded how; the distance itself is answered by the road check.
+  if (r.rule === 'DIST-06' && r.moved) return { offers: [{ label: 'I did not drive it: it was towed, or someone else moved it (no miles)', kind: 'tripVehicles', value: { ...range, vehicle: 'other' } }], approve: null };
   if (r.rule === 'DIST-04') return none; // DIST-09's road check, or `low`: one answer for many drives (designs 0073, 0079)
   if (isDroveRule(r.rule)) return { offers: droveOffers(r), approve: null }; // design 0071: no default, so never approved in bulk (REV-06)
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
