@@ -35,6 +35,7 @@ npm run typecheck   # tsc, no emit
 npm test            # vitest, once
 npm run build       # production build into dist/
 npm run check       # typecheck + test + build; run before every push
+npm run test:browser   # the main flow in Chromium, on the build in dist/ (CI runs it too)
 npm run compare -- <tripsheet-fixtures>   # what the change does to the full real dataset; miles stay out of GitHub
 ```
 
