@@ -1,0 +1,8 @@
+/* STO-08: over the assistant's bubble (z-index 2) until answered. */
+.savedquestion { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid #b80; background: #fff8e0; color: #000; font-family: system-ui, sans-serif; line-height: 1.4; }
+.savedquestion p { max-width: 640px; margin: 0.25rem auto; overflow-wrap: anywhere; }
+.savedquestion button { min-width: 88px; min-height: 44px; padding: 0 1rem; font: inherit; }
+/* Room to scroll the last buttons of a page clear of the question. */
+body:has(.savedquestion) { padding-bottom: 6rem; }
+@media print { .savedquestion { display: none; } body:has(.savedquestion) { padding-bottom: 0; } }

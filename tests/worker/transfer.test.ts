@@ -8,7 +8,7 @@ import { readZip, writeZip } from '../../src/storage/zip';
 import { recompute, startStorage } from '../../src/worker/recompute';
 import { makeBackup } from '../../src/storage/backup';
 import { exportVault } from '../../src/storage/vaultFile';
-import { importFile } from '../../src/worker/transfer';
+import { confirmSaved, importFile, madeFile } from '../../src/worker/transfer';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import orders from '../fixtures/synthetic/SRC-03-normal.csv?raw';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
@@ -48,11 +48,35 @@ beforeEach(async () => {
   putAnswer(vault, 'categories', { start: trip.start, end: trip.end, category: 'personal' });
 });
 
+describe('"Was the file saved?" (STO-08, D-120)', () => {
+  it('"Yes" clears the mark and sets the time the file was made', async () => {
+    await confirmSaved(vault, await madeFile(vault, NOW));
+    expect(readExportState(vault)).toEqual({ changed: false, exportedAt: NOW });
+  });
+
+  it('an answer saved between the file and "Yes" is not in the file: the mark stays, the time is set', async () => {
+    const file = await madeFile(vault, NOW);
+    putAnswer(vault, 'notHome', { lat: 1, lng: 2 });
+    await confirmSaved(vault, file);
+    expect(readExportState(vault)).toEqual({ changed: true, exportedAt: NOW });
+  });
+
+  it('a late "Yes" about an older file does not move the time back', async () => {
+    const older = await madeFile(vault, NOW);
+    putAnswer(vault, 'notHome', { lat: 1, lng: 2 });
+    await confirmSaved(vault, await madeFile(vault, NOW + 9));
+    await confirmSaved(vault, older);
+    expect(readExportState(vault)).toEqual({ changed: false, exportedAt: NOW + 9 });
+    await confirmSaved(vault, await madeFile(vault, NOW + 1)); // the same contents, an older file
+    expect(readExportState(vault)).toEqual({ changed: false, exportedAt: NOW + 9 });
+  });
+});
+
 describe('full backup and restore (STO-07)', () => {
   it('STO-07 restore: sources, answers and recomputed items equal the original; SEG-01 holds', async () => {
     const zip = join(await makeBackup(vault, NOW));
     expect(readZip(zip).map((e) => e.name)).toEqual(['vault.json', 'sources.json', ...readRawSources(vault).map((r) => `sources/${r.sha256}`)]);
-    expect(readExportState(vault)).toEqual({ changed: false, exportedAt: NOW });
+    expect(readExportState(vault)).toEqual({ changed: true, exportedAt: null }); // STO-08: only "Yes" clears it
 
     const target = await fresh();
     await importFile(target.vault, target.work, s3, zip, NOW + 1);

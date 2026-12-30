@@ -516,7 +516,12 @@ export function readExportState(db: Database): ExportState {
   return { changed: r?.changed === 1, exportedAt: (r?.exported_at as number | null | undefined) ?? null };
 }
 
-/** STO-08: an export, backup, import or restore clears the mark and sets the time. */
+/** STO-08: an import or a restore clears the mark and sets the time. */
 export function markExported(db: Database, now: number): void {
   db.exec({ sql: 'UPDATE export_state SET changed = 0, exported_at = ? WHERE id = 1', bind: [now] });
+}
+
+/** STO-08: a file made at `at` was saved. The mark goes only when the vault still is what it holds (`same`); the time never goes back. */
+export function markSaved(db: Database, at: number, same: boolean): void {
+  db.exec({ sql: `UPDATE export_state SET ${same ? 'changed = 0, ' : ''}exported_at = max(coalesce(exported_at, ?1), ?1) WHERE id = 1`, bind: [at] });
 }

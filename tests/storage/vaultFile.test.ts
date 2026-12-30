@@ -298,17 +298,17 @@ describe('vault export and import (STO-05, STO-06)', () => {
 });
 
 describe('export reminder (STO-08)', () => {
-  it('STO-08 putAnswer sets the mark; export clears it and sets the time; import clears it', async () => {
+  it('STO-08 putAnswer sets the mark; an export alone leaves it; import clears it and sets the time', async () => {
     expect(readExportState(vault)).toEqual({ changed: false, exportedAt: null });
     putAnswer(vault, 'notHome', pt);
     expect(readExportState(vault)).toEqual({ changed: true, exportedAt: null });
     const text = exportVault(vault, NOW);
-    expect(readExportState(vault)).toEqual({ changed: false, exportedAt: NOW });
+    expect(readExportState(vault)).toEqual({ changed: true, exportedAt: null });
     const target = await fresh();
     doImport(target, text, NOW + 5);
     expect(readExportState(target)).toEqual({ changed: false, exportedAt: NOW + 5 });
-    vault.exec('DELETE FROM answer');
-    expect(readExportState(vault).changed).toBe(true);
+    target.exec('DELETE FROM answer');
+    expect(readExportState(target).changed).toBe(true);
   });
 
   it('STO-08 every allowlisted table has insert, update and delete triggers that set the mark', () => {

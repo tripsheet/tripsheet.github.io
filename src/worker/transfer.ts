@@ -1,12 +1,23 @@
 // Export, backup, import and restore on the worker's databases (design 0021; STO-05 to STO-08). No browser APIs
 // beyond Web Crypto, so Node tests run it.
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import { checkBackup, restoreBackup } from '../storage/backup';
+import { checkBackup, digestHex, restoreBackup } from '../storage/backup';
 import { ImportError, MSG_TOO_LARGE } from '../storage/importError';
-import { importVaultFile, loadVaultFile, type ImportConfirm } from '../storage/vaultFile';
+import { exportVault, importVaultFile, loadVaultFile, type ImportConfirm } from '../storage/vaultFile';
+import { markSaved } from '../storage/vault';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import { MSG_IMPORT_RUN_FAILED, type StorageStatus } from './protocol';
+import { MSG_IMPORT_RUN_FAILED, type MadeFile, type StorageStatus } from './protocol';
 import { readStatus, recompute } from './recompute';
+
+/** STO-08: names the export or backup made at `at` from the vault as it is now. */
+export const madeFile = async (vault: Database, at: number): Promise<MadeFile> =>
+  ({ at, sha256: await digestHex(new TextEncoder().encode(exportVault(vault, at))) });
+
+/** STO-08 (D-120): the user said the file was saved. The mark is cleared only when the vault still is what the file holds. */
+export async function confirmSaved(vault: Database, file: MadeFile): Promise<void> {
+  if (!Number.isSafeInteger(file.at) || typeof file.sha256 !== 'string') throw new Error('Not an export.');
+  markSaved(vault, file.at, (await madeFile(vault, file.at)).sha256 === file.sha256);
+}
 
 /** An error that follows a committed import: the vault was changed, the status says how. */
 export class RecomputeAfterImportError extends Error {

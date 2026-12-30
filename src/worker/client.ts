@@ -9,7 +9,7 @@ import type { MapPage } from './mapPage';
 import type { ServiceReply } from './service';
 import { MSG_TOO_LARGE } from '../storage/importError';
 import { MAX_ZIP_BYTES } from '../storage/zip';
-import type { FirstCarQuestion, HistoryPlan, HistoryResult, ImportSummary, OverlapRange, QueueIndex, ReportIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, TracePage, LogPage, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
+import type { FirstCarQuestion, HistoryPlan, HistoryResult, ImportSummary, MadeFile, OverlapRange, QueueIndex, ReportIndex, SetupIndex, SetupOp, SourceResult, StorageReply, StorageRequest, StorageStatus, TracePage, LogPage, WorkDayDetail, WorkDayIndex, WorkerEvent } from './protocol';
 
 export type StorageState =
   /** `compressing`: STO-12's startup pass, rows done of total. */
@@ -24,7 +24,7 @@ let worker: Worker | null = null;
 let state: StorageState = { kind: 'starting' };
 let nextId = 1;
 const listeners = new Set<Listener>();
-export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu; service?: ServiceReply; road?: RoadPlan | null; cleared?: number; mapPage?: MapPage }
+export interface TransferResult { status: StorageStatus; parts?: ArrayBuffer[]; file?: MadeFile; confirm?: ImportConfirm; sources?: SourceResult[]; summary?: ImportSummary; days?: WorkDayIndex; day?: WorkDayDetail | null; queue?: QueueIndex; setup?: SetupIndex; report?: ReportIndex; trace?: TracePage | null; log?: LogPage; overlap?: OverlapRange[]; firstCar?: FirstCarQuestion; plan?: HistoryPlan; history?: HistoryResult; cleanup?: CleanupCheck; menu?: CleanupMenu; service?: ServiceReply; road?: RoadPlan | null; cleared?: number; mapPage?: MapPage }
 /** STO-10: who wants the progress of a request. */
 const progressOf = new Map<number, (read: number, size: number, checking: boolean) => void>();
 /** STO-10, SRC-12: who wants to know which file inside an archive is read. */
@@ -198,10 +198,6 @@ export const getLog = (year: number): Promise<LogPage> => request({ type: 'log',
   if (!r.log) throw new Error('No answer from storage.');
   return r.log;
 });
-/** STO-05: the vault JSON to save. */
-export const exportVault = (): Promise<ArrayBuffer[]> => request({ type: 'exportVault' }).then((r) => r.parts ?? []);
-/** STO-07: the full backup zip to save. */
-export const backup = (): Promise<ArrayBuffer[]> => request({ type: 'backup' }).then((r) => r.parts ?? []);
 /** Saves bytes through a Blob URL and a download link. Text only, no HTML. */
 function save(parts: BlobPart[], type: string, name: string): void {
   const url = URL.createObjectURL(new Blob(parts, { type }));
@@ -215,10 +211,33 @@ function save(parts: BlobPart[], type: string, name: string): void {
 /** Design 0035: save text (the IRS log CSV) as a file. */
 export const downloadText = (text: string, type: string, name: string): void => save([text], type, name);
 const localDate = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** STO-08 (D-120): the last export or backup handed to the browser, until the user says whether it was saved. The page cannot see that by itself. */
+export interface UnconfirmedFile extends MadeFile { name: string }
+let unconfirmed: UnconfirmedFile | null = null;
+const fileListeners = new Set<(f: UnconfirmedFile | null) => void>();
+const setUnconfirmed = (f: UnconfirmedFile | null): void => { unconfirmed = f; fileListeners.forEach((l) => l(f)); };
+/** STO-08: calls `l` now and on each change. Returns the unsubscribe function. */
+export function watchUnconfirmed(l: (f: UnconfirmedFile | null) => void): () => void {
+  fileListeners.add(l);
+  l(unconfirmed);
+  return () => { fileListeners.delete(l); };
+}
+/** STO-08: "Yes" tells the worker, "No" leaves the change mark and the export time as they are. A failed "Yes" keeps the question. */
+export async function answerSaved(file: UnconfirmedFile, saved: boolean): Promise<void> {
+  if (saved) await request({ type: 'fileSaved', file: { at: file.at, sha256: file.sha256 } });
+  if (unconfirmed === file) setUnconfirmed(null); // a newer file keeps its own question
+}
+async function download(type: 'exportVault' | 'backup', mime: string, name: string): Promise<void> {
+  const r = await request({ type });
+  if (!r.parts || !r.file) throw new Error('No answer from storage.');
+  save(r.parts, mime, name);
+  setUnconfirmed({ ...r.file, name });
+}
 /** STO-05: export the vault and save it; the one action behind the panel button and the reminder banner (STO-08). */
-export const downloadVault = async (): Promise<void> => save(await exportVault(), 'application/json', `tripsheet-vault-${localDate(new Date())}.json`);
+export const downloadVault = (): Promise<void> => download('exportVault', 'application/json', `tripsheet-vault-${localDate(new Date())}.json`);
 /** STO-07: the full backup, saved. */
-export const downloadBackup = async (): Promise<void> => save(await backup(), 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`);
+export const downloadBackup = (): Promise<void> => download('backup', 'application/zip', `tripsheet-backup-${localDate(new Date())}.zip`);
 
 /** STO-06, STO-07: the page keeps the File so a confirmed import can be sent again. */
 export type ImportResult = { status: StorageStatus } | { confirm: ImportConfirm };

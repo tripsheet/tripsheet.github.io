@@ -6,6 +6,7 @@ import { Log, logYearOf } from './Log';
 import { Report } from './Report';
 import { ReviewQueue } from './ReviewQueue';
 import { RoadMapPage } from './RoadMapPage';
+import { SavedQuestion } from './SavedQuestion';
 import { Setup } from './Setup';
 import { StoragePanel } from './StoragePanel';
 import type { Page } from './subject';
@@ -32,6 +33,7 @@ export function App() {
         {golden ? <GoldenReview /> : days ? <WorkDays /> : review ? <ReviewQueue /> : setup ? <Setup /> : report ? <Report /> : logYear !== null ? <Log key={logYear} year={logYear} /> : roadMap ? <RoadMapPage /> : <Home />}
       </div>
       <Assistant page={page} />
+      <SavedQuestion />
     </>
   );
 }

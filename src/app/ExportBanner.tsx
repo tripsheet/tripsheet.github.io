@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { exportDue } from '../storage/vaultFile';
 import { downloadVault, watchStorage, type StorageState } from '../worker/client';
 
-/** STO-08 (design 0021, Q2): shown at the top of the home screen while the export is due; gone after the export. Text only. */
+/** STO-08 (design 0021, Q2): shown at the top of the home screen while the export is due; gone once the user says the file was saved. Text only. */
 export function ExportBanner() {
   const [state, setState] = useState<StorageState>({ kind: 'starting' });
   const [running, setRunning] = useState(false);

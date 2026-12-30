@@ -43,7 +43,6 @@ describe('STO-13 vault schema 4', () => {
     expect(vault.selectValues("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'history_fact%' ORDER BY name"))
       .toEqual(['history_fact_changed_delete', 'history_fact_changed_insert', 'history_fact_changed_update']);
     await sourceRows();
-    exportVault(vault, NOW);
     expect(readExportState(vault).changed).toBe(false);
     commitHistoryRemoval(vault, { removed: [], cut: [{ sha256: FILE, bytes: await pack(enc('x')), size: 1, cutBefore: T }], cutoff, facts: facts() });
     expect(readExportState(vault).changed).toBe(true);

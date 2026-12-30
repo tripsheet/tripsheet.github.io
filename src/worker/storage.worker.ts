@@ -9,7 +9,7 @@ import { readRawSourceById, removeRoadMap } from '../storage/vault';
 import { runCutOff } from '../storage/work';
 import { makeBackup } from '../storage/backup';
 import { exportVault } from '../storage/vaultFile';
-import { RecomputeAfterImportError, importFile } from './transfer';
+import { RecomputeAfterImportError, confirmSaved, importFile, madeFile } from './transfer';
 import { finishImport, importPicked } from './import';
 import { readWorkDay, readWorkDays } from './days';
 import { applyAnswer, readQueue } from './queue';
@@ -94,14 +94,19 @@ async function main(): Promise<void> {
         case 'exportVault': {
           const bytes = new TextEncoder().encode(exportVault(vault, now));
           const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-          scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts: [buf] }, [buf]);
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts: [buf], file: await madeFile(vault, now) }, [buf]);
           break;
         }
         case 'backup': {
+          const file = await madeFile(vault, now);
           const parts = (await makeBackup(vault, now)).map((p) => (p.byteOffset === 0 && p.byteLength === p.buffer.byteLength ? p.buffer : p.slice().buffer) as ArrayBuffer);
-          scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts }, parts);
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work), parts, file }, parts);
           break;
         }
+        case 'fileSaved':
+          await confirmSaved(vault, req.file);
+          scope.postMessage({ id, ok: true, status: readStatus(vault, work) });
+          break;
         case 'import': {
           if (!(req.bytes instanceof ArrayBuffer)) throw new Error('This file is not a Tripsheet vault export or backup.');
           const r = await importFile(vault, work, sqlite3, new Uint8Array(req.bytes), now, req.replace === true);
