@@ -980,7 +980,7 @@ export function buildTimeline(input: BuildInput): Timeline {
     }
     outside.push({ kind: 'outside', start: r.start, end: r.end, items });
   }
-  for (const { range: { D }, lo2, hi2, live, halts, haltSils, allSils } of built) {
+  for (const { range: { D }, live, halts, haltSils, allSils } of built) {
     const fx = periods[D.period]!.fixes;
     const idxAtOrAfter = (t: number) => lowerBoundBy(fx, t, (f) => f.time);
     // SEG-12 b answered "own car": the silence becomes a Google stretch.

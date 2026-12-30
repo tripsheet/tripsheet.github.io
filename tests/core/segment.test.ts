@@ -1206,7 +1206,7 @@ describe('rule details', () => {
     expect(trips(items(inMove))[1]!).toMatchObject({ awaiting: 'SEG-12', confidence: 0.5 });
     expect(asked(inMove).filter((x) => x[0] === 'SEG-12').map((x) => x[3]).sort()).toEqual(['own_car', 'taxi']);
     expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => r.question.includes('The camera shows your car moved then')))).toEqual([true, true]);
-    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, i.start]))).toEqual([['trip', at(20)], ['trip', at(20)]]);
+    expect(items(inMove).flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map(() => [i.kind, i.start]))).toEqual([['trip', at(20)], ['trip', at(20)]]);
     const intoRun = run('SEG-12-standing-drive', 'own car in a moved silence under a longer taxi into a run (issue #393)');
     expect(trips(intoRun).map((t) => [t.mode, t.start, t.end, t.distance === null ? null : Math.round(t.distance.value / 1000)])).toEqual([['drive', at(20), at(40), 3], ['taxi', at(40), at(60), null]]);
     // An own-car drive anywhere inside the move, not only one that spans it, is about the move.
@@ -1214,7 +1214,7 @@ describe('rule details', () => {
     expect(trips(mid).map((t) => [t.mode, t.start, t.end])).toEqual([['taxi', at(0), at(20)], ['drive', at(20), at(40)]]);
     // Between two runs both items are on the move that waits.
     const between = run('SEG-12-standing-drive', 'own car in a moved silence between runs, a taxi from before the record (issue #393)');
-    expect(between.flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map((r) => [i.kind, i.start]))).toEqual([['trip', at(20)], ['trip', at(20)]]);
+    expect(between.flatMap((i) => i.reviews.filter((r) => r.rule === 'SEG-12').map(() => [i.kind, i.start]))).toEqual([['trip', at(20)], ['trip', at(20)]]);
     const move = trips(between).find((t) => t.start === at(20))!;
     expect([move.mode, move.awaiting, move.evidence.map((e) => e.rule)]).toEqual(['drive', 'SEG-12', ['SEG-13', 'DIST-06', 'SEG-17']]);
     // A disputed taxi answer does not give the move to the taxi run either.
