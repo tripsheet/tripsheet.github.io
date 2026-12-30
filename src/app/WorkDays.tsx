@@ -218,7 +218,7 @@ export function WorkDays() {
           <div className="bar">
             <button type="button" disabled={at === 0} onClick={() => go(days[at - 1]!.key)}>Previous</button>
             <select aria-label="Work day" value={day.key} onChange={(e) => go(e.target.value)}>
-              {days.map((d) => <option key={d.key} value={d.key}>{dayText(d.date)}{d.key !== d.date ? ` (${d.key.slice(10)})` : ''} · {miles(dayMiles(d.totals))} mi driven (all categories) · {d.reviews} to review</option>)}
+              {days.map((d) => <option key={d.key} value={d.key}>{dayText(d.date)} · {miles(dayMiles(d.totals))} mi driven (all categories) · {d.reviews} to review</option>)}
             </select>
             <button type="button" disabled={at === days.length - 1} onClick={() => go(days[at + 1]!.key)}>Next</button>
           </div>

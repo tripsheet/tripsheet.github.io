@@ -79,12 +79,11 @@ const SENT: Readonly<Record<SubjectKind, string>> = {
   day: 'The text holds this day\'s dates, times, miles, categories, how you moved, kinds of stops (home too), order times, what is in review, with several vehicles which one (as "Vehicle A"), store names as DoorDash wrote them, stores near a stop with no order and how far they were, its open questions with their answers, your earlier answer where a question is about it, and your question as you typed it.',
   year: 'The text holds the year\'s total miles, business share and deduction, and your question as you typed it.',
 };
-const dayName = (key: string): string => `${dayText(key.slice(0, 10))}${key.slice(10)}`;
 function nameOf(s: Subject): string {
   const id = idOf(s);
-  if (kindOf(s) !== 'questions') return kindOf(s) === 'year' ? id : dayName(id);
+  if (kindOf(s) !== 'questions') return kindOf(s) === 'year' ? id : dayText(id);
   const [day, rule] = id.split('|') as [string, string];
-  return s === ALL_QUESTIONS ? 'All open questions' : `Open questions shown on the Review page (${[...(day === '' ? [] : [dayName(day)]), ...(rule === '' ? [] : [rule])].join(', ')})`;
+  return s === ALL_QUESTIONS ? 'All open questions' : `Open questions shown on the Review page (${[...(day === '' ? [] : [dayText(day)]), ...(rule === '' ? [] : [rule])].join(', ')})`;
 }
 const KINDS: readonly [SubjectKind, string][] = [['questions', 'Open questions'], ['day', 'A day'], ['year', 'A year']];
 

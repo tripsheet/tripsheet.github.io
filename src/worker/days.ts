@@ -33,7 +33,7 @@ import { isUnapplied, markDay, readAppliedSet, type AppliedSet } from './pending
 import type { DayText, Offer, StopAnswers, StopPlaces, StoredAnswer, TripAnswers, WorkDayDetail, WorkDayIndex, WorkDaySummary, Opened, Totals, WeekSummary } from './protocol';
 
 const HOUR_MS = 3_600_000;
-const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day
+const HOME_STAY_MS = 4 * HOUR_MS; // OUT-11: a home stop of this length or more opens a work day, when it ends on a later date
 const MAX_STRETCH_MS = 36 * HOUR_MS; // OUT-11: a stretch longer than this is cut at its longest stop
 const TRACK_STEP_METERS = 20;
 const round5 = (x: number): number => Math.round(x * 1e5) / 1e5;
@@ -116,19 +116,22 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
       todo.push([a, best], [best, b]);
     }
   }
-  const starts = [...opened.keys()].sort((a, b) => a - b);
-  const seen = new Map<string, number>();
+  // OUT-11, D-121: one work day per local date. An opening stop that ends on the date of the work day before it opens nothing.
+  const starts: number[] = [];
+  let lastDate = '';
+  for (const i of [...opened.keys()].sort((a, b) => a - b)) {
+    const d = date(items[i]!.end);
+    if (d > lastDate) { starts.push(i); lastDate = d; }
+  }
   return starts.map((first, k) => {
     const next = starts[k + 1];
     const last = (next ?? items.length) - 1;
     const slice = items.slice(first, last + 1);
     const d = date(items[first]!.end);
-    const n = seen.get(d) ?? 0;
-    seen.set(d, n + 1);
     const start = items[first]!.start, end = items[last]!.end;
     const others = otherReviewStarts.filter((s) => s >= start && (s < end || (next === undefined && s === end))).length;
     return {
-      key: n === 0 ? d : `${d}${n < 26 ? String.fromCharCode(97 + n) : `-${n + 1}`}`, date: d, opened: opened.get(first)!,
+      key: d, date: d, opened: opened.get(first)!,
       first, last, start, end,
       stops: slice.filter((x) => x.kind === 'stop').length, trips: slice.filter((x) => x.kind === 'trip').length,
       reviews: slice.reduce((s, x) => s + x.reviews.length, 0) + others,
