@@ -636,7 +636,7 @@ const isDriveTrip = (i: WItem): i is WTrip => i.kind === 'trip' && i.mode === 'd
 type DriveAct = { a: TimelineFacts['activities'][number]; idx: number };
 /** A run as built: the Google drives at its ends extend it (SEG-13 b). */
 type LiveRun = RangeRuns['myRuns'][number];
-/** SEG-11 b: a standstill between two runs, or between a run and an edge of dashcam time. */
+/** SEG-11 b: a standstill between two runs, between a run and an edge of dashcam time, or a whole range without runs. */
 interface Halt { start: number; end: number; prev: LiveRun | null; next: LiveRun | null; ia: number; ib: number }
 /** A dashcam range that is built: its runs, the halts between them and the silences of each halt. */
 interface OpenRange { range: RangeRuns; live: LiveRun[]; halts: Halt[]; haltSils: Sil[][] }
@@ -814,7 +814,7 @@ function openRange(b: Build, range: RangeRuns): OpenRange | null {
   if (hi2 < D.end) b.silences.push({ start: hi2, end: D.end, before: null, after: null, open: [false, false], meters: null, verdict: 'one_sided' });
   const live = myRuns.filter((r) => r.end > lo2 && r.start < hi2);
   const halts = haltsBetween(D, fx, live, lo2, hi2);
-  // Silences of each halt (SEG-13) and what they do to the runs next to them.
+  // The silences of each halt (SEG-13); openSilences says what they do to the runs next to them.
   const haltSils = halts.map((h) => range.sils.filter(({ s, k }) => k >= h.ia && k < h.ib && s.start >= h.start && s.end <= h.end));
   return { range, live, halts, haltSils };
 }
@@ -1099,7 +1099,7 @@ function googleStretches(b: Build, rb: RangeBuild, hb: HaltBuild): GPiece[] {
     if (out) {
       oweDrive(idx, held.has(out) && !sharesTaxi(out, a) ? 'your answers about the drives next to it cannot all be right' : whyBeside(a), out.start);
     }
-    if (a.start < D.start || a.end > D.end) continue; // an edge drive: cut or extended above
+    if (a.start < D.start || a.end > D.end) continue; // an edge drive: takeEdges cut the range, or openSilences extended the run
     if (overlapsRun(a) || (answerFor(a) && !settledAnswer(a))) continue; // the second applies nowhere in the record (SEG-17)
     const sil = silenceOf(a);
     if (a.end <= hs || a.start >= he) continue; // a drive that joined a run has this time (SEG-13 b)
@@ -1194,7 +1194,7 @@ function buildStretch(b: Build, { D, fx, live, idxAtOrAfter, runsAt, keptOut }: 
   b.blocks.push({ kind: first ? 'silence' : 'answered', start: p.start, end: p.end, items: google(ctx), ...(first ? { silence: first } : {}), ...(settled ? { settled } : {}) });
 }
 
-/** SEG-13 a, e: the silences the car stood through, on the stops of a stop piece. */
+/** SEG-13 a, e: notes on the stops of a stop piece the silences the car stood through, and how long it stood before it left in the others. */
 function noteSilences({ fx, departures }: RangeBuild, sils: readonly Sil[], p: TimeRange, items: readonly WItem[]): void {
   const stopsOf = items.filter((i): i is WStop => i.kind === 'stop');
   const stopAt = (t: number) => stopsOf.find((i) => i.end >= t) ?? stopsOf.at(-1)!;
