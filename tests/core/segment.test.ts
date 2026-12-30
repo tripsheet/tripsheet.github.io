@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
+import type { Item, Stop, Trip } from '../../src/core/items';
 import { activityMeters, pathMeters, pointsIn } from '../../src/core/track';
-import { buildTimeline, checkTimeline, findRuns, overlapsRange, sortRanges, splitTrip, stopType, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline, findRuns, overlapsRange, sortRanges, splitTrip, stopType } from '../../src/core/segment';
 import { assignVehicles } from '../../src/core/vehicles';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 

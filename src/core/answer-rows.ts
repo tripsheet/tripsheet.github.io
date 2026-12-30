@@ -1,5 +1,5 @@
 // REV-05 (design 0066): the row each saved SEG-12 and SRC-07 answer is shown on, read from the final timeline. It changes no item.
-import type { DriveAnswer, Item } from './segment';
+import type { DriveAnswer, Item } from './items';
 import { driveAnswer } from './segment-google';
 import type { Activity, ConflictStretch, TimeRange } from './timeline';
 

@@ -1,6 +1,6 @@
 // OpenStreetMap's credit, shown wherever a gas station (LOC-04 c) or a place (VEN-06) found in its data is named (docs/ARCHITECTURE.md, External services).
-import type { Item } from '../core/segment';
 import type { QueueItem, StoredAnswer } from '../worker/protocol';
+import type { Item } from '../core/items';
 
 export const fromOsm = (items: readonly Pick<QueueItem, 'evidence'>[]): boolean => items.some((i) => i.evidence.some((e) => e.rule === 'LOC-04' && e.note.startsWith('OpenStreetMap')));
 /** VEN-06: a saved answer that names a place from the map. */

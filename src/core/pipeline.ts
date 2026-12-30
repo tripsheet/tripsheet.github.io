@@ -1,7 +1,6 @@
 // The whole pipeline in one call (design 0016): parsed files in, classified timeline out.
 // Pure: no DOM, storage, clock or randomness. The order of steps is fixed by designs 0011, 0013 and 0015.
 import { answerRows, type AnswerRow } from './answer-rows';
-import type { PickedVenue } from './candidates';
 import { mergeCard, type CardFile } from './card';
 import { lowerBound, upperBound, classify, flexBlocks, personalBreaks, type CategoryAnswer, type FlexBlock } from './classify';
 import { clockReviews, mergeDashcam, type ClockAnswer, type DashcamFacts, type DashcamFile } from './dashcam';
@@ -10,14 +9,14 @@ import type { MapInput } from './distance';
 import type { LatLng } from './geo';
 import { fuelPayments, type FuelPayment } from './fuel';
 import { mergeGpay, type GpayFile } from './gpay';
-import { mergeSms, offerMarkers, pairOffers, placeOffers, type DoorDashText, type Offer, type OfferMarker, type SmsFile } from './sms';
+import { keptKeyMatches, KEPT_RULES, type DoorDashText, type Offer, type DroveAnswer, type NoStop, type DriveAnswer, type HaltAnswer, type Item, type Review, type KeptAnswer } from './items';
+import { mergeSms, offerMarkers, pairOffers, placeOffers, type OfferMarker, type SmsFile } from './sms';
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
-import { applyKeptDistances, applyRoadAnswers, type KeptCloses, type RoadAnswer } from './road';
-import { DROVE_RULES, isDroveRule, lostDenials, type Drove, type DroveAnswer } from './drove';
-import { keptKeyMatches, type NoStop } from './segment-google';
-import { buildTimeline, findRuns, type DriveAnswer, type HaltAnswer, type Item, type Review, type Timeline } from './segment';
+import { applyKeptDistances, applyRoadAnswers, type RoadAnswer } from './road';
+import { isDroveRule, lostDenials } from './drove';
+import { buildTimeline, findRuns, type Timeline } from './segment';
 import { assignParts, assignVehicles, partOnly, piecesOf, restateBulk, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
 import { mergeTimelines, positionDays, type DayRange, type StretchAnswer, type TimelineFacts, type TimelineFile, type TimeRange } from './timeline';
 import type { ManualVenue } from './venues';
@@ -38,10 +37,6 @@ export interface PipelineAnswers {
   /** DIST-09: the road distances the user accepted, save order. */
   roads: readonly RoadAnswer[];
 }
-/** REV-08: the rules whose review item "Leave as computed", or "OK" on a statement (D-107 (4)), closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, and LOC-07: "No" to a gas station stop, design 0065, which only the queue reads; SEG-03, SEG-06, SEG-09: "did you drive?", design 0071, which only the timeline build reads; DIST-04: the app's distance kept without a road check, designs 0073 and 0079). */
-export const KEPT_RULES = [...DROVE_RULES, 'EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-05', 'SEG-07', 'SEG-08', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04', 'LOC-07', 'LOC-08', 'DIST-04'] as const;
-/** `noStop` (design 0048), `waiting` (design 0050): "No, it was one drive", only with rule SEG-07 or SEG-08 (design 0071) and a position; that rule does not make the stop. */
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; /** The kept distance (design 0073): always on DIST-04, and only there. */ meters?: number; /** The distance questions open when a distance from the road map was kept (DIST-12, design 0079): only on DIST-04, absent when the distance was not the map's. */ closes?: KeptCloses[]; /** "I don't know", only on LOC-08 (design 0075). */ unsure?: true; noStop?: true; /** "Did you drive?" (design 0071): always on SEG-03, SEG-06 and SEG-09, with a position, and only there. */ drove?: Drove; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (h), design 0082: only on "Personal stop": whether it split the dash when it was given; absent on older answers. */ split?: boolean; /** CAN-07 (g): "Cancelled order" at a stop no drive leads into; as `waiting`, and never with it. */ cancelled?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
 export const NO_ANSWERS: PipelineAnswers = {
   clock: [], stretches: [], notHome: [], drives: [], halts: [], venues: [], gas: [], categories: [], kept: [], tripVehicles: [], roads: [],
 };

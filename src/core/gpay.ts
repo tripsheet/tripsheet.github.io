@@ -1,9 +1,9 @@
 // Google Pay activity (Google My Activity, Takeout HTML) and union of overlapping files (design 0065; SRC-14, SRC-07). Pure: no DOM.
 // Only whole-dollar taps are kept, as time, amount, place and failed flag; all text of the file is dropped before anything is stored.
 import { plausibleCents } from './card';
-import type { CutRange } from './cleanup';
 import { parseTimelineLatLng, type LatLng } from './geo';
 import { utcFromParts } from './time';
+import type { CutRange } from './timeline';
 
 export interface Tap {
   /** UTC ms. */

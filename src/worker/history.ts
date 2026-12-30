@@ -1,12 +1,13 @@
 // Removing old history and the history cutoff (design 0041; STO-13). Takes sqlite-wasm databases, so Node tests run it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { before, cleanupChanges, type CleanupChanges, type CutRange } from '../core/cleanup';
+import { before, cleanupChanges, type CleanupChanges } from '../core/cleanup';
 import { parseDashcam, type DashcamFacts, type DashcamFile } from '../core/dashcam';
 import { cutSource, extractFacts, keptDifference, localYearStart, type CutOutcome, type PreservedFacts, type PreservedFile } from '../core/history';
+import type { Item } from '../core/items';
 import type { HomeResult } from '../core/places';
 import { PIPELINE_VERSION, dashcamOf, runPipeline, type PipelineInput, type PipelineResult } from '../core/pipeline';
 import { buildReport, tripsToPreserve } from '../core/report';
-import type { Item } from '../core/segment';
+import type { CutRange } from '../core/timeline';
 import { timelineKeepFrom } from '../core/timelineCompact';
 import { pack, unpackText } from '../storage/gzip';
 import { commitHistoryRemoval, cutoffMs, readRawSourceById, readVaultInputs, resetHistoryCutoff, roadMapId, type SourceKind } from '../storage/vault';

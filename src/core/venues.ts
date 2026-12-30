@@ -1,7 +1,7 @@
 // Venue registry from pickup observations and manual venues (design 0012; rules VEN-01 to VEN-05, VEN-07).
 // Pure: no DOM, network, storage, clock or randomness. Recomputed from all observations on every build.
 import { clusterWithin, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
-import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource } from './segment';
+import type { AttachRule, Evidence, Inferred, KnownPlace, PositionSource } from './items';
 import type { TimeRange } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----

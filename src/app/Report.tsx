@@ -2,7 +2,6 @@
 // Vehicle names, notes and evidence are the user's or a file's text: rendered as React text only (CLAUDE.md rule 7).
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Category } from '../core/golden';
-import type { OdometerReading } from '../core/vehicles';
 import type { FigureCount, ReportIndex, ReportYearIndex, TracePage, TraceRow } from '../worker/protocol';
 import { getReport, getTrace, watchStorage, type StorageState } from '../worker/client';
 import { caseText, dateText, historyNotice, localYear, mi, noRateText, noticesOf, percent, plural, rateLine, usd, whole, words } from './reportText';
@@ -13,6 +12,7 @@ import { useShowsSubject } from './subject';
 import { useApplyGate } from './useApplyGate';
 import './golden.css';
 import './report.css';
+import type { OdometerReading } from '../core/items';
 
 const WEEKDAY = (date: string): string => {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];

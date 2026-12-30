@@ -1,9 +1,10 @@
 // VEH-01 to VEH-04 (design 0032, D-59) on invented items; every case checks SEG-01 against the run without vehicles.
 import { distanceText } from '../../src/core/geo';
 import { describe, expect, it } from 'vitest';
+import type { Item, Stop, Trip } from '../../src/core/items';
 import { parseTimeline } from '../../src/core/timeline';
 import { NO_ANSWERS, PIPELINE_VERSION, runPipeline } from '../../src/core/pipeline';
-import { checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { checkTimeline } from '../../src/core/segment';
 import { ASSUMED_CAR, assignVehicles, restateBulk, type OverlapDefault, type Vehicle, type VehicleInput, type VehiclePeriod } from '../../src/core/vehicles';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
 

@@ -5,7 +5,7 @@ import type { FuelRow } from './card';
 import { orderEvents, type Order } from './doordash';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import type { Tap } from './gpay';
-import type { Evidence, Item } from './segment';
+import type { Evidence, Item } from './items';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 3_600_000;

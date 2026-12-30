@@ -2,7 +2,8 @@
 // text node (CLAUDE.md rule 7). The page never decides: the worker checks every write and returns the message.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LatLng } from '../core/geo';
-import type { OdometerReading, OverlapDefault, Vehicle, VehiclePeriod } from '../core/vehicles';
+import type { OdometerReading } from '../core/items';
+import type { OverlapDefault, Vehicle, VehiclePeriod } from '../core/vehicles';
 import type { FirstCarQuestion, OverlapRange, SetupIndex, SetupOp, SetupReading } from '../worker/protocol';
 import { getSetup, resetHistoryCutoff, watchStorage, writeSetup, type StorageState } from '../worker/client';
 import { historyNotice, longDate } from './reportText';

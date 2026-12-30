@@ -4,7 +4,7 @@
 import type { ClockPeriod } from './dashcam';
 import type { OrderEvent } from './doordash';
 import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
-import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './segment';
+import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './items';
 import { addStanding, addVia, clipTrip, footTimes, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { listed, timeIn } from './time';
 import { carPoints, pathMeters, pointsIn, type TimedPoint } from './track';

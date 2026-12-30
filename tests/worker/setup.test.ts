@@ -1,7 +1,7 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Item, Trip } from '../../src/core/items';
 import { assignVehicles } from '../../src/core/vehicles';
-import type { Item, Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault } from '../../src/storage/vault';
 import { otherReviews } from '../../src/worker/days';
 import { readQueue } from '../../src/worker/queue';

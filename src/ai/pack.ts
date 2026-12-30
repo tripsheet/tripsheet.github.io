@@ -5,7 +5,7 @@ import { storeOf } from '../core/doordash';
 import { isDroveRule } from '../core/drove';
 import { carAt, haversineMeters, METERS_PER_MILE } from '../core/geo';
 import type { Category } from '../core/golden';
-import { plainMeters, type Item, type StopKind, type Trip } from '../core/segment';
+import { plainMeters, type Item, type StopKind, type Trip } from '../core/items';
 import { ASSUMED_CAR, dateOf } from '../core/vehicles';
 import { cleanLine, cleanName } from '../services/text';
 import { Sha256 } from '../storage/sha256';

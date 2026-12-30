@@ -2,11 +2,10 @@
 import { MAX_VENUE_NAME } from '../core/candidates';
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { CATEGORIES } from '../core/golden';
-import { DROVE_RULES } from '../core/drove';
-import { KEPT_RULES } from '../core/pipeline';
 import { MAX_OFFSET_MS } from '../core/dashcam';
-import { KEPT_CLOSES, MAX_COORDINATES, MAX_ROAD_METERS } from '../core/road';
-import { MAX_NOTE, MAX_VEHICLE_NAME, ODOMETER_SOURCES, RESERVED_VEHICLE_WORDS, checkMiles, isId, isReadingInstant, isRealDate, isRefuelMiles, isSettingYear, readingsConflict } from '../core/vehicles';
+import { DROVE_RULES, KEPT_RULES, KEPT_CLOSES, ODOMETER_SOURCES } from '../core/items';
+import { MAX_COORDINATES, MAX_ROAD_METERS } from '../core/road';
+import { MAX_NOTE, MAX_VEHICLE_NAME, RESERVED_VEHICLE_WORDS, checkMiles, isId, isReadingInstant, isRealDate, isRefuelMiles, isSettingYear, readingsConflict } from '../core/vehicles';
 import {
   ImportError, MSG_NEWER, MSG_NOT_VAULT, MSG_TOO_LARGE, damaged,
 } from './importError';

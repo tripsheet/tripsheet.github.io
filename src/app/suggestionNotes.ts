@@ -1,7 +1,7 @@
 // AI-04 (design 0064, 5.3): what the panel says before a suggested answer is accepted: whether it can add miles, and what Undo does not bring back.
 // Pure; the texts are rendered as React text only (CLAUDE.md rule 7).
+import type { Item } from '../core/items';
 import { lostAnswers, replacedCategories, supersededVehicles } from '../core/replaced';
-import type { Item } from '../core/segment';
 import { offerId } from '../ai/pack';
 import { answerKey, typed, type Answer } from '../storage/vault';
 import type { Offer, QueueItem, StoredAnswer, WorkDayDetail } from '../worker/protocol';

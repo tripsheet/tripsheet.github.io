@@ -2,12 +2,10 @@
 // `readSetup` and `applySetup` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { haversineMeters, type LatLng } from '../core/geo';
+import type { OdometerReading } from '../core/items';
 import { HOME_MARGIN_MS, type HomeResult } from '../core/places';
 import { utcFromLocal } from '../core/time';
-import {
-  ASSUMED_CAR, checkOdometerOrder, checkRange, checkReading, checkVehicle, isId, isReadingInstant, isRealDate, isSettingYear, localText, onlyCar,
-  overlapRanges, RESERVED_VEHICLE_WORDS, vehiclesOf, type OdometerReading, type OverlapDefault, type OverlapRange, type Vehicle, type VehiclePeriod,
-} from '../core/vehicles';
+import { ASSUMED_CAR, checkOdometerOrder, checkRange, checkReading, checkVehicle, isId, isReadingInstant, isRealDate, isSettingYear, localText, onlyCar, overlapRanges, RESERVED_VEHICLE_WORDS, vehiclesOf, type OverlapDefault, type OverlapRange, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import {
   deleteAnswer, deleteVehicle, putAnswer, putYearSetting, readAnswers, readVaultInputs, readYearSettings, type HomeOfficeSetting,
 } from '../storage/vault';

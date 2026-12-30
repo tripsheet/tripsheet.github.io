@@ -1,7 +1,7 @@
 // DoorDash CSV importer and union of overlapping exports (design 0009).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
-import type { CutRange } from './cleanup';
 import { utcFromParts } from './time';
+import type { CutRange } from './timeline';
 
 const DAY_NS = 24 * 3_600_000 * 1_000_000;
 const DELIVERED = 'Order Delivered';

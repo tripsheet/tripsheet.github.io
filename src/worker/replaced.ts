@@ -2,9 +2,8 @@
 // them before Accept (AI-04), so the two agree. Pure; the category and vehicle answers are in src/core/replaced.ts.
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { haversineMeters, type LatLng } from '../core/geo';
+import { keptKeyMatches, type Item, type Stop } from '../core/items';
 import { HOME_RADIUS_METERS, type PlaceLabel } from '../core/places';
-import type { Item, Stop } from '../core/segment';
-import { keptKeyMatches } from '../core/segment-google';
 import { answerKey, ofKind, typed, type Answer, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
 
 /** CAN-07 (d), (g): the rules that ask "What was this stop?". */

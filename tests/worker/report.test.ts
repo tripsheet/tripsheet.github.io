@@ -1,11 +1,11 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Item } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer, putYearSetting } from '../../src/storage/vault';
 import { recompute } from '../../src/worker/recompute';
 import { readReport, readTrace, TRACE_PAGE } from '../../src/worker/report';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+import type { Item } from '../../src/core/items';
 
 let vault: Database;
 let work: Database;

@@ -1,6 +1,6 @@
 // Row colors of the work-day list (issue #223): a display aid only; categories, totals and review items do not change.
 import { DEDUCTIBLE, type Category } from '../core/golden';
-import type { Item } from '../core/segment';
+import type { Item } from '../core/items';
 
 export type RowColor = 'work' | 'commute' | 'personal' | null;
 

@@ -1,11 +1,10 @@
 // Dashcam importer and clock correction (design 0010).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; `epoch` is the camera clock in seconds.
 import { haversineMeters, type LatLng } from './geo';
+import type { Review } from './items';
 import type { Activity } from './timeline';
 import { dropOutliers, type TimedPoint } from './track';
-import type { Review } from './segment';
 import { datedRangeIn, utcFromParts } from './time';
-import type { PreservedClock } from './history';
 
 // ---- Numbers (starting values, to check on golden data; design 0010, section 5) ----
 const SECOND_MS = 1000;
@@ -106,6 +105,17 @@ export interface ClockQuestion {
   fixes: number; dropped: number;
   votes: number; top: OffsetBin | null; runnerUp: OffsetBin | null;
   files: { fileId: string; read: number; glitches: number }[];
+}
+/**
+ * SRC-06 (STO-13): the clock period that crossed the seam, as the full run found it. `key` is its first fix (what an answer is
+ * keyed to); `lastKey` its last fix, which a cut never removes, so the period is found again after the cut.
+ */
+export interface PreservedClock {
+  key: FixKey; lastKey: FixKey; winningBinMs: number;
+  /** The anchors of the days whose first vote is before the seam, as computed (`firstEpoch` included). */
+  anchors: DayOffset[];
+  /** The UTC day number (`epoch` / 86 400) of the last kept anchor's day: a later computed day must come after it. */
+  lastDay: number;
 }
 export interface RetentionCheck { remind: boolean; newestFix: number | null; daysWithoutDashcam: string[] }
 

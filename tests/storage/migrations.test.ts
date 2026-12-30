@@ -2,7 +2,6 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CATEGORIES } from '../../src/core/golden';
-import { KEPT_RULES } from '../../src/core/pipeline';
 import { checkBackup, digestHex, makeBackup, restoreBackup } from '../../src/storage/backup';
 import { pack } from '../../src/storage/gzip';
 import { ANSWER_KINDS, VAULT_MIGRATIONS, addRawSource, answerKey, migrateVault, putAnswer, readAnswers, type AnswerKind } from '../../src/storage/vault';
@@ -11,6 +10,7 @@ import { writeZip } from '../../src/storage/zip';
 import forms from '../fixtures/synthetic/STO-04-stored-forms.json';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import { readRawSources } from '../helpers/rawSources';
+import { KEPT_RULES } from '../../src/core/items';
 
 /** SHA-256 of each merged migration, in order. A new migration appends its line; a line here never changes. */
 const MERGED = [

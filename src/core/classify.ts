@@ -1,19 +1,16 @@
 // Trip classification (design 0015; rules CLS-01 to CLS-14, FLX-01 to FLX-03, CAN-01 to CAN-05, CAN-07, REV-01 to REV-04).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; distances meters.
-import type { PickedVenue } from './candidates';
 import type { DistCtx } from './distance';
 import { CATEGORY_NAMES, categoryButton, categoryWords } from './answer-words';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
 import type { Category } from './golden';
+import { keptKeyMatches, contradiction, plainMeters, type PickedVenue, type AskRule, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain, type DoorDashText, type Offer } from './items';
 import type { GasYes } from './places';
 import { sessionContext, SESSION_GAP_MS, type Session } from './sessions';
-import { keptKeyMatches } from './segment-google';
-import { contradiction, plainMeters, type AskRule, type Evidence, type Item, type KnownPlace, type LikelyAnswer, type Review, type Stop, type Trip, type TripChain } from './segment';
 import { rangeIn } from './time';
 import type { TimeRange } from './timeline';
 import { pointsIn, type TimedPoint } from './track';
-import type { DoorDashText, Offer } from './sms';
 import { venuesNear, type Registry } from './venues';
 
 // ---- Numbers (starting values, to check on golden data; design 0015, section 4) ----

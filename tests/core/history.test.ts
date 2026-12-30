@@ -4,12 +4,13 @@ import { mergeDashcam, parseDashcam, type DashcamFile } from '../../src/core/das
 import { parseDoorDash } from '../../src/core/doordash';
 import { before } from '../../src/core/cleanup';
 import { cutDashcamText, cutDoorDashText, cutSmsText, cutSource, cutTimelineText, extractFacts, factRows, factsOf, keptDifference, localYearStart, type PreservedFacts } from '../../src/core/history';
+import type { OdometerReading } from '../../src/core/items';
 import { NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { buildReport, tripsToPreserve, type ReportInput } from '../../src/core/report';
 import { checkTimeline } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline } from '../../src/core/timeline';
-import { ASSUMED_CAR, type OdometerReading } from '../../src/core/vehicles';
+import { ASSUMED_CAR } from '../../src/core/vehicles';
 import { expand, type Scenario } from '../helpers/dashcamScenario';
 import timelineText from '../fixtures/synthetic/STO-13-timeline.json?raw';
 import doordashText from '../fixtures/synthetic/STO-13-doordash.csv?raw';

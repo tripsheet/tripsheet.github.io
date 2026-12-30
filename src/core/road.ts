@@ -3,10 +3,8 @@
 // the user accepted. Meters; times are epoch ms UTC. The request leaves the browser only through the shared client.
 import { leadPath } from './distance';
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
-import type { KeptAnswer } from './pipeline';
 import { answerMatches } from './classify';
-import { plainMeters, type Distance, type Evidence, type Item, type Review, type Stop, type Trip } from './segment';
-import { keptKeyMatches } from './segment-google';
+import { plainMeters, keptKeyMatches, KEPT_CLOSES, type KeptAnswer, type Distance, type Evidence, type Item, type Review, type Stop, type Trip, type KeptCloses } from './items';
 import type { TimeRange } from './timeline';
 import { pathMeters, carPoints, pointsIn, trackMeters, type TimedPoint } from './track';
 
@@ -27,9 +25,6 @@ const MATCH_M = 200;
 export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13'] as const;
 /** DIST-09 (design 0072): the item asks about the trip's distance, so a road check's two answers settle it: one of those rules, or an old answer that no longer fits. */
 export const asksDistance = (r: Pick<Review, 'rule' | 'road'>): boolean => (ROAD_RESOLVES as readonly string[]).includes(r.rule) || r.road !== undefined;
-/** DIST-04, DIST-12 (design 0079, 5): the questions a distance kept without a road check can close on a drive the road map measures (`KeptAnswer.closes`). */
-export const KEPT_CLOSES = ['DIST-04', 'DIST-06', 'DIST-08', 'SEG-13'] as const;
-export type KeptCloses = (typeof KEPT_CLOSES)[number];
 /**
  * DIST-04 (D-110, D-114): what the one answer for many drives keeps of this one, or null when it is not part of it. On a drive the road map measures
  * (DIST-12): any open distance question, `closes` naming their rules. On any other: only a DIST-04 question whose one reason is too few route points,

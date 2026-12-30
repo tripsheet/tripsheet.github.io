@@ -1,6 +1,7 @@
 // SEG-13 (d), EVT-02: detours on foot around the drives of a dashcam silence (issues #338, #342, #461). All places are invented.
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import type { Item, Stop, Trip } from '../../src/core/items';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
 import { roadPlan } from '../../src/core/road';
 import { pathMeters } from '../../src/core/track';

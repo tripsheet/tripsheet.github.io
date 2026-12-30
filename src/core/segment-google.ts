@@ -2,12 +2,10 @@
 import type { OrderEvent } from './doordash';
 import { ONE_DRIVE } from './answer-words';
 import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
+import { SEG12_ANSWERED, keptKeyMatches, type DroveAnswer, type MoveResult, type DriveAnswer, type Silence, type Evidence, type Item, type KnownPlace, type Review, type Stop, type Trip, type Untyped, type WItem, type WStop, type WTrip, type NoStop } from './items';
 import { rangeIn, timeIn } from './time';
-import { applies, gapReview, settle, type DroveAnswer } from './drove';
-import type { MoveResult, DriveAnswer, Silence, Evidence, Item, KnownPlace, Review, Stop, Trip, Untyped, WItem, WStop, WTrip } from './segment';
+import { applies, gapReview, settle } from './drove';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
-/** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
-export const SEG12_ANSWERED = 'the user answered the question about this drive';
 import { missingWay, routeUnknownOf, type MapInput } from './distance';
 import { DIST03_MIN_LINE_M, dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
 
@@ -96,17 +94,6 @@ export interface GoogleCtx {
   /** DIST-12, for what a "Yes" to SEG-18 adds. */
   map?: MapInput;
 }
-/** REV-08: an answer's (or an item's) time range and position. */
-export interface KeptKey { start: number; end: number; position?: LatLng }
-/** SEG-07 (design 0048), SEG-08 (design 0071): a rejected stop; the answer always has a position. */
-export interface NoStop { rule: 'SEG-07' | 'SEG-08'; start: number; end: number; position: LatLng }
-const KEPT_TOLERANCE_MS = 2 * 60_000;
-const KEPT_RADIUS_METERS = 200;
-/** REV-08: an answer matches an item by start and end within 2 min and position within 200 m; one matcher for REV-08, SEG-07 and SEG-08. */
-export const keptKeyMatches = (a: KeptKey, b: KeptKey): boolean =>
-  Math.abs(a.start - b.start) <= KEPT_TOLERANCE_MS && Math.abs(a.end - b.end) <= KEPT_TOLERANCE_MS
-  && (a.position === undefined ? b.position === undefined
-    : b.position !== undefined && haversineMeters(a.position, b.position) <= KEPT_RADIUS_METERS);
 /** SEG-12: the user's answer about a Google drive: both ends within 2 min, the closest when several match (issue #345), the first saved on a tie. */
 export function driveAnswer(drives: readonly DriveAnswer[], a: { start: number; end: number }): DriveAnswer | undefined {
   const off = (d: DriveAnswer): number => Math.abs(d.start - a.start) + Math.abs(d.end - a.end);

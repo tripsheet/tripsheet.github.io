@@ -1,8 +1,8 @@
 // LOC-08 (design 0075) on tiny built timelines: refuels, stretches, the limit. Invented data.
 import { describe, expect, it } from 'vitest';
 import type { FuelPayment } from '../../src/core/fuel';
+import type { Item } from '../../src/core/items';
 import { refuelStretches, type RefuelInput } from '../../src/core/refuels';
-import type { Item } from '../../src/core/segment';
 import type { Vehicle } from '../../src/core/vehicles';
 
 const HOUR = 3_600_000, MILE = 1609.344;

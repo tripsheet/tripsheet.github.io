@@ -1,8 +1,9 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Item } from '../../src/core/items';
 import { NO_ANSWERS, PIPELINE_VERSION, runPipeline } from '../../src/core/pipeline';
 import { parseDoorDash } from '../../src/core/doordash';
-import { checkTimeline, type Item } from '../../src/core/segment';
+import { checkTimeline } from '../../src/core/segment';
 import { parseTimeline } from '../../src/core/timeline';
 import { supersededCandidates } from '../../src/core/supersede';
 import { createTimelineCompactor, positionsOnlyCopy } from '../../src/core/timelineCompact';

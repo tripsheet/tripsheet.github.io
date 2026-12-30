@@ -2,7 +2,6 @@
 // Text from files (names, stores, notes, questions) is rendered as React text only (CLAUDE.md rule 7).
 import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
-import type { Evidence, Item, Stop, Trip } from '../core/segment';
 import type { Offer, QueueIndex, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { describe, ItemAnswers, ItemQuestion, venueText } from './ItemAnswers';
 import { buttonWords, controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
@@ -14,6 +13,7 @@ import { pendingNote } from './pendingText';
 import { fuelLine } from './dayTexts';
 import { StopQuestion } from './StopQuestion';
 import { itemStored, suggestedWhy } from './suggestedText';
+import type { Evidence, Item, Stop, Trip } from '../core/items';
 
 const SOURCE_WORDS: Record<NonNullable<Trip['distance']>['source'], string> = {
   track: 'dashcam', track_gaps: 'dashcam + Timeline', activity: 'Google distance', points: 'Timeline points', line: 'straight line', road: 'road distance (your answer)', map: 'fastest way on the road map',

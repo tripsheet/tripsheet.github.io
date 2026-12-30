@@ -1,8 +1,8 @@
 // VEN-07, STO-02, REV-05 (design 0055): placing a store by hand through the worker path.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Item } from '../../src/core/items';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
-import type { Item } from '../../src/core/segment';
 import { migrateVault, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { MAX_NAME_CHARS, placeRows, placeStore, readWorkDay } from '../../src/worker/days';

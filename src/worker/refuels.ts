@@ -1,10 +1,8 @@
 // LOC-08 (design 0075): the questions and notes about missed refuels, computed when the queue is read, after LOC-04's suggestions. No network here.
 import type { FuelPayment } from '../core/fuel';
-import type { KeptAnswer } from '../core/pipeline';
+import { keptKeyMatches, type KeptAnswer, type Evidence, type Item } from '../core/items';
 import type { GasYes } from '../core/places';
 import { refuelStretches, vehicleAt, type Stretch, type Visit } from '../core/refuels';
-import type { Evidence, Item } from '../core/segment';
-import { keptKeyMatches } from '../core/segment-google';
 import type { Vehicle } from '../core/vehicles';
 import { answerKey, type AnswerTypes, type StoredRow } from '../storage/vault';
 import type { GasFound, GasIndex } from './gas';

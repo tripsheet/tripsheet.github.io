@@ -1,12 +1,12 @@
 // Design 0079, section 5: the drives the road map would measure, read from a real run of the pipeline.
 import { expect, it } from 'vitest';
-import type { Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault } from '../../src/storage/vault';
 import { readItems } from '../../src/worker/days';
 import { mapDrives } from '../../src/worker/mapPage';
 import { recompute } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw';
+import type { Trip } from '../../src/core/items';
 
 it('gives every counted drive with a distance, its ends and its points', async () => {
   const vault = await memoryDb(), work = await memoryDb();

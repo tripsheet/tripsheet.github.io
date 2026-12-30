@@ -1,8 +1,9 @@
 // REV-07 (D-47, design 0019): contradicted answers still apply and raise one item; kept facts never ask again.
 import { describe, expect, it } from 'vitest';
 import { classify } from '../../src/core/classify';
+import type { Item, Trip } from '../../src/core/items';
 import { buildSessions } from '../../src/core/sessions';
-import { buildTimeline, checkTimeline, type Item, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 import { withSplits } from '../helpers/splits';
 import orderFile from '../fixtures/synthetic/REV-07-order-in-hand.json';

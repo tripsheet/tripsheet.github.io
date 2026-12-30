@@ -3,10 +3,10 @@
 import { useState, type ReactNode } from 'react';
 import { CANCELLED_NAME, categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, keepDistance, KEEP_STOP, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, useRoad, WAITING_NAME } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
-import { DROVE_BUTTONS, type Drove } from '../core/drove';
+import { DROVE_BUTTONS } from '../core/drove';
 import type { Category } from '../core/golden';
-import type { PickedVenue } from '../core/candidates';
 import { distanceText } from '../core/geo';
+import type { Drove, PickedVenue } from '../core/items';
 import type { RoadAnswer } from '../core/road';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { HomeQuestionMap } from './HomeMap';

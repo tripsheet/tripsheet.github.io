@@ -4,15 +4,15 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { CategoryAnswer } from '../core/classify';
 import type { ClockAnswer } from '../core/dashcam';
 import type { LatLng } from '../core/geo';
-import type { KeptAnswer, PipelineAnswers } from '../core/pipeline';
+import type { KeptAnswer, DriveAnswer, HaltAnswer, IntervalAnswer, OdometerReading } from '../core/items';
+import type { PipelineAnswers } from '../core/pipeline';
 import type { GasYes, PlaceLabel } from '../core/places';
 import type { RoadAnswer } from '../core/road';
 import { localYearStart } from '../core/timelineCompact';
 import { factRows, factsOf, type HistoryFactRow, type PreservedFacts } from '../core/history';
-import type { DriveAnswer, HaltAnswer } from '../core/segment';
 import type { StretchAnswer, TimeRange } from '../core/timeline';
 import type { ManualVenue } from '../core/venues';
-import type { IntervalAnswer, OdometerReading, OverlapDefault, TripVehicleAnswer, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
+import type { OverlapDefault, TripVehicleAnswer, Vehicle, VehicleInput, VehiclePeriod } from '../core/vehicles';
 
 /** STO-04: append only; never edit a step once merged. Step i takes the vault from version i to i + 1. */
 export const VAULT_MIGRATIONS: readonly string[] = [

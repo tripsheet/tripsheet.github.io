@@ -1,7 +1,7 @@
 // STO-16 (f): what the open day does when a run brings new results.
 import { describe, expect, it } from 'vitest';
-import type { Item, Stop } from '../../src/core/segment';
 import { dayAfterChange, refreshDay } from '../../src/app/dayChange';
+import type { Item, Stop } from '../../src/core/items';
 
 const stop = (start: number, end: number): Stop => ({ kind: 'stop', start, end, type: { value: 'venue', confidence: 1, evidence: [], place: null }, events: [], reviews: [], confidence: 1, evidence: [] }) as unknown as Stop;
 const trip = (start: number, end: number, category: string): Item => ({ kind: 'trip', start, end, mode: 'drive', category: { value: category, confidence: 1, evidence: [] }, reviews: [], confidence: 1, evidence: [] }) as unknown as Item;

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseDashcam } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
-import { isKept, KEPT_RULES, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
+import { KEPT_RULES, type Stop, type Trip } from '../../src/core/items';
+import { isKept, NO_ANSWERS, runPipeline, type PipelineInput } from '../../src/core/pipeline';
 import { distanceText } from '../../src/core/geo';
-import { checkTimeline, type Stop, type Trip } from '../../src/core/segment';
+import { checkTimeline } from '../../src/core/segment';
 import { roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline, type TimelineFile } from '../../src/core/timeline';

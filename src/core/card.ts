@@ -1,8 +1,8 @@
 // Card statement importer and union of overlapping files (design 0065; SRC-13, SRC-07). Pure.
 // Only fuel rows are read and kept; every other row and column is dropped before anything is stored.
-import type { CutRange } from './cleanup';
 import { parseCsv } from './doordash';
 import { utcFromParts } from './time';
+import type { CutRange } from './timeline';
 
 export interface FuelRow {
   /** Local purchase date, YYYY-MM-DD. */

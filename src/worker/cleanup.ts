@@ -1,11 +1,13 @@
 // STO-15 (design 0051; D-74): the check and the commit of an advanced cleanup: a file, a date range (of one kind or all, with or without
 // the odometer readings in it, or from the start of the data to a December 31), or the kept facts.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { addCutRange, checkDates, cleanupChanges, localMidnight, nextDate, type CleanupChanges, type CutRange } from '../core/cleanup';
+import { addCutRange, checkDates, cleanupChanges, localMidnight, nextDate, type CleanupChanges } from '../core/cleanup';
 import type { DashcamFacts } from '../core/dashcam';
+import type { IntervalAnswer, OdometerReading } from '../core/items';
 import { PIPELINE_VERSION, runPipeline, type PipelineInput } from '../core/pipeline';
 import { buildReport } from '../core/report';
-import { dateOf, type IntervalAnswer, type OdometerReading } from '../core/vehicles';
+import type { CutRange } from '../core/timeline';
+import { dateOf } from '../core/vehicles';
 import { pack } from '../storage/gzip';
 import { commitCleanup, cutoffMs, listRawSources, readAnswers, readRawSourceById, readVaultInputs, roadMapId, type HistoryCutoff, type SourceKind } from '../storage/vault';
 import { invalidateComputed, writeWork, type InputsRecord } from '../storage/work';

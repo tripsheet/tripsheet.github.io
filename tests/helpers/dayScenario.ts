@@ -5,8 +5,9 @@ import type { ClockPeriod, Fix } from '../../src/core/dashcam';
 import type { Order } from '../../src/core/doordash';
 import type { LatLng } from '../../src/core/geo';
 import type { CategoryAnswer, StopAnswer } from '../../src/core/classify';
+import type { DriveAnswer, HaltAnswer, KnownPlace, LabelKind } from '../../src/core/items';
 import type { GasYes } from '../../src/core/places';
-import type { BuildInput, DriveAnswer, HaltAnswer, KnownPlace, LabelKind } from '../../src/core/segment';
+import type { BuildInput } from '../../src/core/segment';
 import type { PathPoint, RawPosition, TimelineFacts } from '../../src/core/timeline';
 import { timelineTrack } from '../../src/core/track';
 

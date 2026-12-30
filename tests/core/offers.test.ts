@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { classify, flexBlocks, type CategoryAnswer } from '../../src/core/classify';
 import { DEDUCTIBLE } from '../../src/core/golden';
-import { offerMarkers, pairOffers, placeOffers, type DoorDashText } from '../../src/core/sms';
+import type { DoorDashText, Item, Stop, Trip } from '../../src/core/items';
+import { offerMarkers, pairOffers, placeOffers } from '../../src/core/sms';
 import { buildSessions } from '../../src/core/sessions';
 import { applyRoadAnswers, roadPlan, type RoadAnswer } from '../../src/core/road';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 import { withSplits } from '../helpers/splits';
 import fixture from '../fixtures/synthetic/SRC-09-EVT-08-offer-scenarios.json';

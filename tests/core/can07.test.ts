@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { classify, flexBlocks, personalBreaks, type ClassifyInput } from '../../src/core/classify';
+import type { Item, Stop, Trip } from '../../src/core/items';
 import { buildSessions } from '../../src/core/sessions';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 import file5 from '../fixtures/synthetic/CAN-05-long-stop.json';
 import file from '../fixtures/synthetic/CAN-07-unexplained-stop.json';

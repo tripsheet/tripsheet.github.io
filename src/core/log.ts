@@ -3,8 +3,8 @@
 import { storeOf } from './doordash';
 import { haversineMeters, type LatLng } from './geo';
 import type { Category } from './golden';
+import type { Item, Stop } from './items';
 import type { Figure, YearReport } from './report';
-import type { Item, Stop } from './segment';
 import { visibleText } from './text';
 import { isoWeek } from './time';
 import { dateOf, type DateText } from './vehicles';

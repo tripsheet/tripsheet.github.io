@@ -1,8 +1,8 @@
 // DIST-09 (design 0004): the worker reads a trip's plan, accepts the routed distance from the vault cache only, and undoes it.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Trip } from '../../src/core/items';
 import type { RoadPlan } from '../../src/core/road';
-import type { Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer, putServiceCache, readAnswers } from '../../src/storage/vault';
 import { roadSeqs } from '../../src/storage/work';
 import { readItems, readWorkDay, computedAt } from '../../src/worker/days';

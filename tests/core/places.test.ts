@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
+import type { LabelKind, Stop } from '../../src/core/items';
 import { findHome, findRegularPlaces, knownPlaces, learnStations, stationAt, type PlaceLabel } from '../../src/core/places';
-import type { LabelKind, Stop } from '../../src/core/segment';
 import type { Visit } from '../../src/core/timeline';
 import { plane } from '../helpers/dayScenario';
 

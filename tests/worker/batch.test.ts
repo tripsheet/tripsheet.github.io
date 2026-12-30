@@ -1,8 +1,8 @@
 // STO-16 (design 0060, issue #285): answers are saved at once and applied by one whole run per batch.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Item } from '../../src/core/items';
 import { runPipeline, PIPELINE_VERSION } from '../../src/core/pipeline';
-import type { Item } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer, readAnswers, readRawSourceById } from '../../src/storage/vault';
 import { batchMark, startRun, writeWork } from '../../src/storage/work';
 import { Batcher } from '../../src/worker/batch';

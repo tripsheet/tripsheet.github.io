@@ -1,7 +1,8 @@
 // SEG-05, D-105 (issue #417): the drives around a stop run to and from the place where the car stands; DIST-03 (issue #415): absorbed drives beside a raised one.
 import { describe, expect, it } from 'vitest';
+import type { Item, Stop, Trip } from '../../src/core/items';
 import { roadPlan } from '../../src/core/road';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 
 const build = (sc: DayScenario): Item[] => {

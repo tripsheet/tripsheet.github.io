@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { orderEvents } from '../../src/core/doordash';
 import { haversineMeters } from '../../src/core/geo';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import type { Item, Stop, Trip } from '../../src/core/items';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
 interface Case extends DayScenario { name: string; expect: string; reviews: string[] }

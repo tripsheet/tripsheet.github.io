@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Stop } from '../../src/core/items';
 import { buildSessions, sessionContext, SESSION_GAP_MS, type Session } from '../../src/core/sessions';
-import { buildTimeline, checkTimeline, type Stop } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { mergeStops } from '../../src/core/segment-google';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';
 
