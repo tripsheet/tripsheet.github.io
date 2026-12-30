@@ -33,7 +33,7 @@ const COLUMNS = ['class', 'subclass', 'geometry', 'connectors', 'access_restrict
 const { input } = await readDataset(root, resolve(fixtures));
 const { items, facts } = pipe.runPipeline({ ...input, answers: pipe.NO_ANSWERS });
 const drives = items.flatMap((t, i) => {
-  if (!road.roadEligible(t) || t.awaiting !== null || t.distance.source === 'track_gaps') return [];
+  if (!road.roadEligible(t) || t.awaiting !== null || t.distance.source === 'track' || t.distance.source === 'track_gaps') return [];
   return [{ from: t.way?.from ?? items[i - 1].leave ?? items[i - 1].position.value, to: t.way?.to ?? items[i + 1].position.value, points: t.way ? [] : track.pointsIn(facts.points, t.start, t.end), meters: t.distance.value }];
 });
 const { tiles, boxes } = map.mapArea(drives, LEAST);
