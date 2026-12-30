@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { CrashBoundary } from './app/CrashScreen';
 import { UpdateBanner } from './app/UpdateBanner';
 
 const root = document.getElementById('root');
@@ -15,6 +16,8 @@ createRoot(update).render(
 );
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <CrashBoundary>
+      <App />
+    </CrashBoundary>
   </StrictMode>,
 );
