@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../../src/core/doordash';
-import { mergeSms, pairOffers, readSmsFile, sameStore, type DoorDashText, type SmsFile } from '../../src/core/sms';
+import type { DoorDashText } from '../../src/core/items';
+import { mergeSms, pairOffers, readSmsFile, sameStore, type SmsFile } from '../../src/core/sms';
 import mixed from '../fixtures/synthetic/SRC-09-sms-file.sms?raw';
 
 const read = (text: string, id = 'f'): SmsFile => {

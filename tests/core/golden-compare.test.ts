@@ -4,11 +4,11 @@ import {
   compare, formatReport, sameStopKind, fromV1, fromV2, parseDayTable, parseNotes, parsePeriod, readGolden,
   type Actual, type ActualTrip, type Golden, type PeriodReport, type SideReport, type V1Leg, type V1Stop,
 } from '../../src/core/golden-compare';
-import type { Item } from '../../src/core/segment';
 import periodText from '../fixtures/synthetic/golden-mini/period.json?raw';
 import draftText from '../fixtures/synthetic/golden-mini/draft.json?raw';
 import dayText from '../fixtures/synthetic/golden-mini/days/2032-03-09.md?raw';
 import notesText from '../fixtures/synthetic/golden-mini/notes.md?raw';
+import type { Item } from '../../src/core/items';
 
 const MIN = 60_000;
 const T0 = Date.parse('2032-03-09T08:00:00-06:00');

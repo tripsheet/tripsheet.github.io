@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../src/core/geo';
-import { buildTimeline, checkTimeline, type Stop, type Trip } from '../../src/core/segment';
+import type { Stop, Trip } from '../../src/core/items';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 import fixture from '../fixtures/synthetic/VEN-07-placed-store.json';
 

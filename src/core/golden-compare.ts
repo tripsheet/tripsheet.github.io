@@ -3,7 +3,7 @@
 // Pure: no DOM, storage, network or clock. All times are epoch ms; the script does the file I/O.
 import { CATEGORIES, DEDUCTIBLE, type Category, type TripKind } from './golden';
 import type { Field, Golden, GoldenStop, GoldenTrip, Note, RowRef } from './golden-read';
-import type { Item, StopKind } from './segment';
+import type { Item, StopKind } from './items';
 import type { TimeRange } from './timeline';
 
 export * from './golden-read';

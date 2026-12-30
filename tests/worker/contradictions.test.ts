@@ -1,11 +1,11 @@
 // REV-07 (a), (b) in the review queue (design 0019; REV-05, REV-06): Keep, change, Undo, and Keep written in place.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Item, Review, Trip } from '../../src/core/segment';
 import { addRawSource, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { applyAnswer, buildQueue, readQueue, type QueueInput } from '../../src/worker/queue';
 import { recompute } from '../../src/worker/recompute';
 import { memoryDb } from '../helpers/memoryDb';
+import type { Item, Review, Trip } from '../../src/core/items';
 import day from '../fixtures/synthetic/SRC-01-valid-day.json?raw'; // one drive on 2026-03-02 (UTC)
 
 const H = 3_600_000;

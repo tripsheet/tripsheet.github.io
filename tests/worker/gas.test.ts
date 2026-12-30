@@ -2,8 +2,8 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lookupTiles } from '../../src/app/fuelTiles';
+import type { Item, Review } from '../../src/core/items';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
-import type { Item, Review } from '../../src/core/segment';
 import { createServiceClient, type Clock, type ServiceStore } from '../../src/services/client';
 import { fuelPath, readFuel } from '../../src/services/overpass';
 import { answerKey, readPipelineRows, migrateVault, putAnswer, readAnswers, reserveServiceQuery } from '../../src/storage/vault';

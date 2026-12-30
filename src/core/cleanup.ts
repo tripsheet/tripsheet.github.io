@@ -1,12 +1,11 @@
 // STO-15 (design 0051): what an advanced cleanup changes, from the reports and runs before and after it. Pure: no DOM, network, storage or clock.
+import type { Item } from './items';
 import type { PipelineResult } from './pipeline';
 import type { Report, YearReport } from './report';
-import type { Item } from './segment';
 import { utcFromLocal } from './time';
+import type { CutRange } from './timeline';
 import { dateOf, isRealDate } from './vehicles';
 
-/** STO-15: what a cut removes, epoch ms, `from` included and `to` not; a prefix is `{ from: -Infinity, to }`. */
-export interface CutRange { from: number; to: number }
 /** STO-13: everything before `to`, the cut of a history removal. */
 export const before = (to: number): CutRange => ({ from: -Infinity, to });
 

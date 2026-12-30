@@ -1,9 +1,9 @@
 // The yearly report's data and trace pages (design 0034; OUT-01 to OUT-13, VEH-07 to VEH-09).
 // `readReport` and `readTrace` take sqlite-wasm databases, so Node tests run them. Nothing is stored: the report is computed when shown.
 import type { Database } from '@sqlite.org/sqlite-wasm';
+import type { Trip } from '../core/items';
 import { buildLog } from '../core/log';
 import { buildReport, figuresOf, type Figure, type Report, type TraceRef } from '../core/report';
-import type { Trip } from '../core/segment';
 import { vehiclesOf } from '../core/vehicles';
 import { cutoffMs, readPreservedFacts, readVaultInputs } from '../storage/vault';
 import { computedAt, localDate, readItems, readWorkDays, registryOf, reportInput } from './days';

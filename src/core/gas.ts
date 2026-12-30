@@ -4,9 +4,9 @@ import type { OrderEvent } from './doordash';
 import type { FuelPayment } from './fuel';
 import { distanceText, haversineMeters, type LatLng } from './geo';
 import { DEDUCTIBLE } from './golden';
+import type { Evidence, Item } from './items';
 import { stationAt, type Station } from './places';
 import { clearDrive } from './report';
-import type { Evidence, Item } from './segment';
 
 const MINUTE_MS = 60_000;
 /** LOC-04 b: starting values, to check on golden data. */

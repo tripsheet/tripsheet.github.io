@@ -1,6 +1,7 @@
 // Candidate venues of an unexplained stop (VEN-06, design 0063): registry stores and map places, ranked, never one guess.
 // Pure: no DOM, network, storage, clock or randomness. Nothing here says what a stop was: only the user's answer does (CAN-07 d).
 import { haversineMeters, type LatLng } from './geo';
+import type { PickedVenue } from './items';
 import { storeMatchMeters, venuesNear, type Registry } from './venues';
 
 /** The longest name an answer can hold; a longer store name is not offered. */
@@ -12,8 +13,6 @@ const BANDS: readonly (readonly [meters: number, tenths: number])[] = [[50, 5], 
 const FAR_TENTHS = 2;
 const REGULAR_PICKUPS = 3;
 
-/** CAN-07 (d): the place the user marked, saved with the answer. `id`: the OpenStreetMap element (`node/1`); null for a registry store. */
-export interface PickedVenue { name: string; id: string | null }
 /** VEN-06 (b): a store within the store match distance of the stop; `pickups` counts the past pickups at its matching places. */
 export interface RegistryCandidate { store: string; meters: number; pickups: number }
 /** VEN-06 (c): an OpenStreetMap place; `name` and `kind` are untrusted text. */

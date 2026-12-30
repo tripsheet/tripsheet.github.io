@@ -1,7 +1,7 @@
 // VEH-03 (a), VEH-04, REV-07 (c) in the review queue (design 0033) and the day view (design 0038): offers, one item per key, and the answer write.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Item, Review, Trip } from '../../src/core/segment';
+import type { Item, Review, Trip } from '../../src/core/items';
 import type { Vehicle } from '../../src/core/vehicles';
 import { addRawSource, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { buildQueue, applyAnswer as save, readQueue, type QueueInput } from '../../src/worker/queue';

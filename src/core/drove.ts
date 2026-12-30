@@ -1,18 +1,11 @@
 // "Was there a drive?": the user's answers to SEG-03, SEG-06 and SEG-09 (design 0071, D-107 (6)). Pure.
 import { NOT_MY_CAR, STAYED, YES_MY_CAR } from './answer-words';
 import { distanceText, haversineMeters } from './geo';
-import type { Evidence, Item, Review, Silence, Trip, WTrip } from './segment';
-import { keptKeyMatches, SEG12_ANSWERED, type GoogleCtx, type KeptKey } from './segment-google';
+import { keptKeyMatches, SEG12_ANSWERED, DROVE_RULES, type Evidence, type Item, type Review, type Silence, type Trip, type WTrip, type KeptKey, type Drove, type DroveAnswer, type DroveRule } from './items';
 import { listed, rangeIn, timeIn } from './time';
+import type { TimeRange } from './timeline';
 
-/** The rules that ask whether the user drove. */
-export const DROVE_RULES = ['SEG-03', 'SEG-06', 'SEG-09'] as const;
-export type DroveRule = (typeof DROVE_RULES)[number];
 export const isDroveRule = (rule: string): rule is DroveRule => (DROVE_RULES as readonly string[]).includes(rule);
-/** `car`: the user's own car; `other`: a taxi, another vehicle or on foot; `none`: the user went nowhere (never on SEG-09). */
-export type Drove = 'car' | 'other' | 'none';
-/** REV-08: a `kept` answer with `drove`; it always has a position, where the movement starts. */
-export interface DroveAnswer extends KeptKey { rule: DroveRule; drove: Drove }
 
 export const DROVE_BUTTONS: Readonly<Record<Drove, string>> = { car: YES_MY_CAR, other: NOT_MY_CAR, none: STAYED };
 const note = (d: Drove): string => `your answer: ${DROVE_BUTTONS[d]}`;
@@ -46,7 +39,7 @@ export const saidOwnCar = (t: Pick<Trip, 'evidence'>): boolean =>
 /** A raw point as a position carries its time and source, which are no part of an answer's key. */
 const plainKey = ({ start, end, position: { lat, lng } }: Required<KeptKey>): Required<KeptKey> => ({ start, end, position: { lat, lng } });
 /** The item whether there was a drive at `key`, over a gap (SEG-03) or lost movement (SEG-06); `meters` is the straight line of the movement. */
-export function gapReview(ctx: GoogleCtx, rule: 'SEG-03' | 'SEG-06', at: Required<KeptKey>, meters: number, insideStop = false): Review {
+export function gapReview(ctx: { timeZone: string; movedAt?: (r: TimeRange) => Silence | undefined }, rule: 'SEG-03' | 'SEG-06', at: Required<KeptKey>, meters: number, insideStop = false): Review {
   const key = plainKey(at);
   const zone = ctx.timeZone, range = rangeIn(key, zone, key.start), here = key.start === key.end;
   const s = ctx.movedAt?.(key);

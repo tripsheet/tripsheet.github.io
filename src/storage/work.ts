@@ -2,9 +2,9 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import type { DashcamSummary } from '../core/dashcam';
 import { gasStops } from '../core/gas';
+import type { Item } from '../core/items';
 import type { PipelineResult } from '../core/pipeline';
 import type { RoadPlan } from '../core/road';
-import type { Item } from '../core/segment';
 
 /** STO-01: a stored file the current parser rejected, left out of the run. */
 export interface RejectedSource { sha256: string; fileName: string; reason: string }

@@ -1,5 +1,5 @@
+import type { Item } from '../core/items';
 // FLX-01 (design 0036): the time range of a row selection in the day view. Pure.
-import type { Item } from '../core/segment';
 
 /**
  * The mark runs from the first selected stop's arrival to the last selected stop's departure.

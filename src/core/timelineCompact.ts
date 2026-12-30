@@ -1,7 +1,6 @@
 // SRC-11 (design 0028): reads a Timeline export as a stream of text chunks and builds the compact copy.
 // Pure: no DOM, network, storage, clock or randomness.
-import type { CutRange } from './cleanup';
-import { COPY_FORMAT, parseTime, readPosition } from './timeline';
+import { COPY_FORMAT, parseTime, readPosition, type CutRange } from './timeline';
 
 export type CompactResult =
   | { ok: true; text: string; kept: number; dropped: number; positions: number }

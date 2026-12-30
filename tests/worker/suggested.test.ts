@@ -1,7 +1,7 @@
 // STO-02, D-86 (4) (design 0064, 4.3): the mark `suggested` on a saved answer. It is shown to the user and changes no result.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { describe, expect, it } from 'vitest';
-import type { Review } from '../../src/core/segment';
+import type { Review } from '../../src/core/items';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import { addRawSource, migrateVault, putAnswer, readAnswers, type AnswerKind } from '../../src/storage/vault';
 import { SUGGESTED_KINDS } from '../../src/storage/vaultFile';

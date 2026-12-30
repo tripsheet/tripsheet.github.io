@@ -1,11 +1,11 @@
 // The synthetic scenario of the assistant's tests (design 0064, section 7): one item for every row of the table of 4.1, built by the real
 // queue code, with a marker in every field that must never be sent. Everything is invented.
 import type { ClockQuestion } from '../../src/core/dashcam';
-import type { Item, Review } from '../../src/core/segment';
 import type { StoredRow } from '../../src/storage/vault';
 import { workDays } from '../../src/worker/days';
 import type { QueueIndex, ReportIndex, WorkDayDetail } from '../../src/worker/protocol';
 import { buildQueue, type QueueInput } from '../../src/worker/queue';
+import type { Item, Review } from '../../src/core/items';
 
 /** In every text field that must not leave the browser. */
 export const MARK = 'ZQMARK';

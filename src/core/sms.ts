@@ -5,10 +5,10 @@ import { anchorFlags, answerMatches, chainsOf, type CategoryAnswer, type Chain, 
 import { measureInto, type DistCtx } from './distance';
 import type { Order } from './doordash';
 import { carAt, distanceText, type LatLng } from './geo';
+import { plainMeters, type DriveAnswer, type Evidence, type Item, type KnownPlace, type Stop, type Trip, type WTrip, type DoorDashText, type Offer, type TextKind } from './items';
 import { splitWay } from './roadMap';
 import { interpolate } from './segment-events';
 import { splitTrip } from './segment-google';
-import { plainMeters, type DriveAnswer, type Evidence, type Item, type KnownPlace, type Stop, type Trip, type WTrip } from './segment';
 import type { TimeRange } from './timeline';
 import { SESSION_GAP_MS, type Session } from './sessions';
 import { pointsIn, type TimedPoint } from './track';
@@ -22,18 +22,6 @@ export const RESEND_MS = 2 * MINUTE_MS;
 const PAIR_CONFIDENCE = 0.9;
 
 // ---- Types (design 0018, section 4) ----
-export type TextKind = 'offer' | 'cancel' | 'removed';
-export interface DoorDashText {
-  kind: TextKind;
-  /** Epoch ms UTC. */
-  time: number;
-  /** offer, cancel: untrusted text (CLAUDE.md rule 7); null for `removed`. */
-  store: string | null;
-  /** offer: n of "and n other store(s)"; 0 = unstacked. */
-  others: number;
-  /** SRC-05: the index is the message's place in the stored `listSms`. */
-  origin: { fileId: string; index: number };
-}
 export interface SmsCounts { otherSender: number; sent: number; unused: number }
 export interface SmsFile {
   fileId: string;
@@ -137,7 +125,6 @@ export function mergeSms(files: readonly SmsFile[]): DoorDashText[] {
 }
 
 // ---- EVT-08 (a): pairing ----
-export interface Offer { order: string; text: DoorDashText; confidence: number; evidence: Evidence[] }
 
 /** EVT-08 a: the words of a name: case and punctuation ignored, "and" and "&" dropped (D-73). */
 const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '' && w !== 'and');

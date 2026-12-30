@@ -1,13 +1,13 @@
 // DIST-12 (design 0079): distances from the road map, on invented days along an invented plane.
 import { describe, expect, it } from 'vitest';
 import { mapWay, missingWay, type MapInput } from '../../src/core/distance';
-import type { DroveAnswer } from '../../src/core/drove';
 import { parseDoorDash } from '../../src/core/doordash';
 import { haversineMeters, type LatLng } from '../../src/core/geo';
+import { plainMeters, type DroveAnswer, type Item, type Trip } from '../../src/core/items';
 import { NO_ANSWERS, runPipeline, type PipelineAnswers } from '../../src/core/pipeline';
 import { applyKeptDistances, applyRoadAnswers, keptOffer, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
 import { createRouter, packLine, RoadMapBuilder, routesInside } from '../../src/core/roadMap';
-import { buildTimeline, checkTimeline, plainMeters, type Item, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { readSmsFile } from '../../src/core/sms';
 import { parseTimeline } from '../../src/core/timeline';
 import { buildTracks } from '../../src/worker/days';

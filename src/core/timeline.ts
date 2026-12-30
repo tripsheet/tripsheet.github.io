@@ -25,6 +25,8 @@ const DRIVE_MODE = 'IN_PASSENGER_VEHICLE';
 export const MAX_POSITION_ACCURACY_M = 50;
 
 // ---- Types (design 0008, section 4) ----
+/** STO-15: what a cut removes, epoch ms, `from` included and `to` not; a prefix is `{ from: -Infinity, to }`. */
+export interface CutRange { from: number; to: number }
 /** SRC-05: where a fact came from. */
 export interface Origin { readonly fileId: string; readonly segment: number; readonly point?: number }
 export type WarningCode =

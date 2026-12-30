@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { flexBlocks } from '../../src/core/classify';
 import { markRange } from '../../src/app/flexMark';
-import type { Item } from '../../src/core/segment';
+import type { Item } from '../../src/core/items';
 
 const stop = (start: number, end: number): Item => ({ kind: 'stop', start, end, events: [], reviews: [] }) as unknown as Item;
 const trip = (start: number, end: number): Item => ({ kind: 'trip', start, end, reviews: [] }) as unknown as Item;

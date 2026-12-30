@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { classify, flexBlocks } from '../../src/core/classify';
 import { categoryButton } from '../../src/core/answer-words';
+import type { Item, Stop, Trip } from '../../src/core/items';
 import { buildSessions, sessionContext } from '../../src/core/sessions';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { at, expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 import { withSplits } from '../helpers/splits';
 import type { PinCircle, Venue } from '../../src/core/venues';

@@ -1,8 +1,8 @@
 // Golden readers (design 0016): period.json, day tables, notes.md and the draft joined into a Golden.
 // Pure: no DOM, storage, network or clock. All times are epoch ms; the script does the file I/O.
 import { CATEGORIES, STOP_KINDS, TRIP_KINDS, type Category, type Draft, type Status, type TripKind } from './golden';
+import type { LabelKind, StopKind } from './items';
 import type { PlaceLabel } from './places';
-import type { LabelKind, StopKind } from './segment';
 import type { TimeRange } from './timeline';
 
 export const FIELDS = ['structure', 'kind', 'car', 'category', 'miles'] as const;

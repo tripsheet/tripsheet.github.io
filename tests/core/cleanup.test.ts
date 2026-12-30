@@ -1,8 +1,8 @@
 // STO-15 (design 0051): cleanupChanges lists only what differs. Synthetic numbers, America/New_York.
 import { describe, expect, it } from 'vitest';
 import { cleanupChanges } from '../../src/core/cleanup';
+import type { Item } from '../../src/core/items';
 import { buildReport, type Report, type ReportInput } from '../../src/core/report';
-import type { Item } from '../../src/core/segment';
 import { utcFromLocal } from '../../src/core/time';
 import type { Vehicle } from '../../src/core/vehicles';
 

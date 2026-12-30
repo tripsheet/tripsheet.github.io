@@ -2,7 +2,7 @@
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
 import type { Order } from './doordash';
 import { placeHolds } from './geo';
-import type { Evidence, Item, KnownPlace } from './segment';
+import type { Evidence, Item, KnownPlace } from './items';
 import type { TimeRange } from './timeline';
 
 /** SES-01, SES-03: a gap over this long between the latest delivery and the next pickup ends a session. */

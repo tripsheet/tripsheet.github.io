@@ -1,12 +1,12 @@
 // STO-13 (design 0041): what stands in for removed history. Pure: no DOM, network, storage, clock or randomness.
 import { cutCard } from './card';
-import type { CutRange } from './cleanup';
-import { tooManyGlitches, type DashcamFacts, type DashcamFile, type DayOffset, type FixKey } from './dashcam';
+import { tooManyGlitches, type DashcamFacts, type DashcamFile, type PreservedClock } from './dashcam';
 import { cutDoorDash } from './doordash';
 import type { LatLng } from './geo';
 import { cutGpay } from './gpay';
 import type { PipelineResult } from './pipeline';
 import { startsAtNight } from './places';
+import type { CutRange } from './timeline';
 import { cutCopy, localYearStart } from './timelineCompact';
 import type { PickupObservation } from './venues';
 
@@ -20,17 +20,6 @@ export type HistorySourceKind = 'timeline' | 'doordash' | 'dashcam' | 'sms' | 'c
 export interface PreservedFile { fileId: string; kind: HistorySourceKind; fileName: string }
 /** LOC-01 reads only these fields of a visit. */
 export interface PreservedVisit { start: number; end: number; position: LatLng; semanticType: string | null }
-/**
- * SRC-06 (STO-13): the clock period that crossed the seam, as the full run found it. `key` is its first fix (what an answer is
- * keyed to); `lastKey` its last fix, which a cut never removes, so the period is found again after the cut.
- */
-export interface PreservedClock {
-  key: FixKey; lastKey: FixKey; winningBinMs: number;
-  /** The anchors of the days whose first vote is before the seam, as computed (`firstEpoch` included). */
-  anchors: DayOffset[];
-  /** The UTC day number (`epoch` / 86 400) of the last kept anchor's day: a later computed day must come after it. */
-  lastDay: number;
-}
 /** VEH-07, VEH-09, OUT-09 (STO-13): one counted drive trip before the seam. */
 export interface PreservedTrip { vehicle: string; start: number; miles: number; dashcam: boolean; business: boolean }
 

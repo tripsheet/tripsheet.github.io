@@ -1,8 +1,8 @@
 // DIST-09 (design 0004, section 7): the request, the reading of the answer and the accepted answers. Invented data only.
 import { describe, expect, it } from 'vitest';
+import type { KeptAnswer, Item, Stop, Trip } from '../../src/core/items';
 import { applyKeptDistances, applyRoadAnswers, decodePolyline6, keptOffer, matchRoutes, MAX_COORDINATES, MSG_NOT_FOLLOWED, readMatch, roadAnswer, roadPlan, validMatch, type RoadAnswer, type RoadPlan } from '../../src/core/road';
-import type { KeptAnswer } from '../../src/core/pipeline';
-import { buildTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline } from '../../src/core/segment';
 import type { TimedPoint } from '../../src/core/track';
 import { expandDay, plane, type DayScenario } from '../helpers/dayScenario';
 import * as partly from '../fixtures/synthetic/DIST-07-partly-covered.json';

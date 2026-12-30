@@ -1,10 +1,6 @@
 import { datedRangeIn } from '../../src/core/time';
 import { describe, expect, it } from 'vitest';
-import {
-  checkDashcamRetention, clockReviews, mergeDashcam, offsetText, parseDashcam, parseOffset,
-  type ClockAnswer, type ClockPeriod, type DashcamFacts, type DashcamFile,
-} from '../../src/core/dashcam';
-import type { PreservedClock } from '../../src/core/history';
+import { checkDashcamRetention, clockReviews, mergeDashcam, offsetText, parseDashcam, parseOffset, type ClockAnswer, type ClockPeriod, type DashcamFacts, type DashcamFile, type PreservedClock } from '../../src/core/dashcam';
 import type { Activity } from '../../src/core/timeline';
 import { expand, type Scenario } from '../helpers/dashcamScenario';
 import rejectedText from '../fixtures/synthetic/SRC-06-rejected.txt?raw';

@@ -1,8 +1,8 @@
 // SEG-18 (design 0074): the next drive starts where the last one ended. Synthetic days only; times in minutes, places in meters east.
 import { describe, expect, it } from 'vitest';
-import type { DroveAnswer } from '../../src/core/drove';
+import type { DroveAnswer, Item, Review, Stop, Trip } from '../../src/core/items';
 import { applyRoadAnswers, roadAnswer, roadPlan, type RoadAnswer } from '../../src/core/road';
-import { buildTimeline, checkTimeline, type Item, type Review, type Stop, type Trip } from '../../src/core/segment';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import type { PipelineResult } from '../../src/core/pipeline';
 import { buildTracks } from '../../src/worker/days';
 import { at, expandDay, type DayScenario } from '../helpers/dayScenario';

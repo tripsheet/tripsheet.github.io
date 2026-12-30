@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { OdometerReading } from '../../src/core/items';
 import { utcFromLocal } from '../../src/core/time';
-import {
-  answerDates, checkMiles, checkOdometerOrder, extendPeriods, checkRange, checkReading, checkVehicle, overlapRanges, readingsConflict,
-  type OdometerReading, type OverlapDefault, type Vehicle, type VehiclePeriod,
-} from '../../src/core/vehicles';
+import { answerDates, checkMiles, checkOdometerOrder, extendPeriods, checkRange, checkReading, checkVehicle, overlapRanges, readingsConflict, type OverlapDefault, type Vehicle, type VehiclePeriod } from '../../src/core/vehicles';
 
 const NY = 'America/New_York';
 const car = (id: string, name = id): Vehicle => ({ id, name, ownership: 'owned', inService: null, line34: null, line35: null, line36: null });

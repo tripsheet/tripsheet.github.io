@@ -1,8 +1,7 @@
 // Known places: home, regular places, labels, learned gas stations (design 0012; rules LOC-01 to LOC-05).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC.
-import type { PickedVenue } from './candidates';
 import { clusterWithin, distanceText, haversineMeters, placeHolds, type LatLng } from './geo';
-import type { Evidence, Inferred, KnownPlace, LabelKind, Review, Stop } from './segment';
+import type { PickedVenue, Evidence, Inferred, KnownPlace, LabelKind, Review, Stop } from './items';
 import type { TimeRange, Visit } from './timeline';
 
 // ---- Numbers (starting values, to check on golden data; design 0012) ----

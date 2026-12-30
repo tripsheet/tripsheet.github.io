@@ -4,7 +4,7 @@ import { askedQuestions, LIMITS, openQuestions, packDay, packQuestions, packYear
 import { ASK_RULES } from '../../src/ai/rules';
 import { gapReview, untypedReview } from '../../src/core/drove';
 import { distanceText, haversineMeters, type LatLng } from '../../src/core/geo';
-import type { Item, Review, Stop } from '../../src/core/segment';
+import type { Item, Review, Stop } from '../../src/core/items';
 import type { GoogleCtx } from '../../src/core/segment-google';
 import { at, dayInput, dayItems, daysOf, FILE_A, FILE_B, FILE_GONE, MARK, queueOf, reportOf, SECRET_NUMBERS, stop, STORE, trip, VEHICLES } from '../helpers/assistantDay';
 

@@ -1,7 +1,8 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { parseDoorDash, mergeDoorDash } from '../../src/core/doordash';
-import { checkTimeline, type Item } from '../../src/core/segment';
+import type { Item } from '../../src/core/items';
+import { checkTimeline } from '../../src/core/segment';
 import { MSG_TOO_LARGE } from '../../src/storage/importError';
 import { MSG_ARCHIVE_DAMAGED, MSG_ENTRY_DAMAGED, MSG_NESTED } from '../../src/storage/archive';
 import { concat, gzip, tar, zip } from '../helpers/archives';

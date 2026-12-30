@@ -1,6 +1,7 @@
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkTimeline, type Item } from '../../src/core/segment';
+import type { Item } from '../../src/core/items';
+import { checkTimeline } from '../../src/core/segment';
 import { pack, unpackText } from '../../src/storage/gzip';
 import { addRawSource, migrateVault, putAnswer, readExportState } from '../../src/storage/vault';
 import { readRawSources } from '../helpers/rawSources';

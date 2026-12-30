@@ -2,7 +2,7 @@
 // Pure text; the screen renders it as React text only (CLAUDE.md rule 7).
 import { DEDUCTIBLE, type Category } from './golden';
 import { distanceText } from './geo';
-import type { DriveAnswer } from './segment';
+import type { DriveAnswer } from './items';
 
 /** CLS-13, D-107 (3): each category in plain words, as questions quote it. */
 export const CATEGORY_NAMES: Readonly<Record<Category, string>> = {

@@ -1,6 +1,6 @@
 // Which stored answers a new one replaces, so the save (src/worker/queue.ts) and the assistant's panel, which names them first, agree. Pure.
 import { answerMatches, answerTargets } from './classify';
-import type { Item, Stop } from './segment';
+import type { Item, Stop } from './items';
 import { holds } from './vehicles';
 
 /** A stored answer of one kind; `value` holds its range. */

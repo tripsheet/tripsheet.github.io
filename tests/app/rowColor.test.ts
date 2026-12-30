@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rowColor } from '../../src/app/rowColor';
-import type { Item } from '../../src/core/segment';
+import type { Item } from '../../src/core/items';
 
 const stop = (events = 0): Item => ({ kind: 'stop', events: Array.from({ length: events }, () => ({})) }) as unknown as Item;
 const trip = (category: string | null): Item => ({ kind: 'trip', category: category === null ? null : { value: category } }) as unknown as Item;

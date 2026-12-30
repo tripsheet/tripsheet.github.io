@@ -1,8 +1,8 @@
 // LOC-04 (b), designs 0005 and 0062: candidate stops and what a suggestion says. Synthetic positions only.
 import { describe, expect, it } from 'vitest';
 import { gasMayAddMiles, gasStops, suggestGas, type Fuel } from '../../src/core/gas';
+import type { Item } from '../../src/core/items';
 import { learnStations } from '../../src/core/places';
-import type { Item } from '../../src/core/segment';
 
 const MIN = 60_000;
 const P = { lat: 40.05, lng: -90.05 };

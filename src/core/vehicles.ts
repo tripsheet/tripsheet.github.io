@@ -1,8 +1,8 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
 import { saidOwnCar } from './drove';
+import { ODOMETER_SOURCES, type Evidence, type Item, type Review, type Trip, type OdometerReading } from './items';
 import { asksDistance } from './road';
-import type { Evidence, Item, Review, Trip } from './segment';
 import { distanceText } from './geo';
 import { dateIn, listed, rangeIn, utcFromParts } from './time';
 
@@ -19,17 +19,6 @@ export interface Vehicle {
 export interface VehiclePeriod { id: string; vehicle: string; first: DateText; last: DateText | null }
 /** VEH-02: the overlap default, a local date range plus a vehicle. */
 export interface OverlapDefault { id: string; vehicle: string; first: DateText; last: DateText | null }
-export const ODOMETER_SOURCES = ['photo', 'service_record', 'manual'] as const;
-/** VEH-05: `at` is epoch ms UTC. */
-export interface OdometerReading { id: string; vehicle: string; at: number; miles: number; source: (typeof ODOMETER_SOURCES)[number]; note: string }
-/** VEH-09 (D-63): an answer about one interval, keyed to the vehicle and both reading times (design 0040); `computed` = "not explained, keep the computed factor". */
-export interface IntervalAnswer { vehicle: string; from: number; to: number; answer: 'explained' | 'computed' }
-/** VEH-09 (design 0040): an interval without its figures, small enough for the queue. */
-export interface IntervalFacts {
-  vehicle: string; from: OdometerReading; to: OdometerReading;
-  odometer: number; measured: number; trips: number; dashcam: number;
-  ratio: number | null; factor: number | null;
-}
 /** The pipeline's vehicle input, each list in save order, latest last (STO-02). */
 export interface VehicleInput { vehicles: readonly Vehicle[]; periods: readonly VehiclePeriod[]; defaults: readonly OverlapDefault[] }
 

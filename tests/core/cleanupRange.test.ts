@@ -1,11 +1,10 @@
 // STO-15 (e), design 0051: the cut of each kind by a date range keeps every original index. Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import type { CutRange } from '../../src/core/cleanup';
 import { mergeDashcam, parseDashcam, type DashcamFile } from '../../src/core/dashcam';
 import { parseDoorDash } from '../../src/core/doordash';
 import { cutDashcamText, cutDoorDashText, cutSmsText, cutTimelineText } from '../../src/core/history';
 import { readSmsFile } from '../../src/core/sms';
-import { parseTimeline } from '../../src/core/timeline';
+import { parseTimeline, type CutRange } from '../../src/core/timeline';
 import { expand } from '../helpers/dashcamScenario';
 import timelineText from '../fixtures/synthetic/STO-13-timeline.json?raw';
 import doordashText from '../fixtures/synthetic/STO-13-doordash.csv?raw';

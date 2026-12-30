@@ -1,12 +1,13 @@
 // "What was this stop?" (CAN-07 d) with its candidate places (VEN-06, design 0063): a tap on a place only marks it, and the answer tapped next
 // is saved with it (D-85). The map is asked only by the button. Names from files and the map are React text only (CLAUDE.md rule 7).
 import { useState } from 'react';
-import { MAP_RADIUS_METERS, rankCandidates, type MapPlace, type PickedVenue } from '../core/candidates';
+import { MAP_RADIUS_METERS, rankCandidates, type MapPlace } from '../core/candidates';
 import { distanceText } from '../core/geo';
 import { services } from '../services';
 import { placesPath, readPlaces } from '../services/overpass';
 import type { Offer, StopPlaces } from '../worker/protocol';
 import { OsmCredit } from './OsmCredit';
+import type { PickedVenue } from '../core/items';
 
 const FIRST = 8; // VEN-06 (e)
 

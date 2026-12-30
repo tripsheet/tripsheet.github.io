@@ -1,8 +1,8 @@
 // CAN-07, REV-05, REV-06, STO-02 (design 0050): the question of an unexplained stop, its four answers and their exclusivity.
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Item, Review } from '../../src/core/items';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
-import type { Item, Review } from '../../src/core/segment';
 import { migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { readWorkDay } from '../../src/worker/days';

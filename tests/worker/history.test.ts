@@ -2,8 +2,8 @@
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { runCutOff } from '../../src/storage/work';
+import type { Item } from '../../src/core/items';
 import { localYearStart } from '../../src/core/timelineCompact';
-import type { Item } from '../../src/core/segment';
 import { pack, unpackText } from '../../src/storage/gzip';
 import { addRawSource, listRawSources, migrateVault, putAnswer, readHistoryCutoff, readPreservedFacts } from '../../src/storage/vault';
 import { buildQueue, readQueue } from '../../src/worker/queue';

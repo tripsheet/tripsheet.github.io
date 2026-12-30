@@ -1,10 +1,10 @@
 // "Was there a drive?" (design 0071, D-107 (6)): SEG-03, SEG-06, SEG-09 and SEG-08's "No". Synthetic days only.
 import { describe, expect, it } from 'vitest';
-import { lostDenials, type DroveAnswer } from '../../src/core/drove';
-import { NO_ANSWERS, runPipeline, type KeptAnswer, type PipelineAnswers, type PipelineResult } from '../../src/core/pipeline';
+import { lostDenials } from '../../src/core/drove';
+import { keptKeyMatches, SEG12_ANSWERED, type DroveAnswer, type KeptAnswer, type Item, type Review, type Stop, type Trip } from '../../src/core/items';
+import { NO_ANSWERS, runPipeline, type PipelineAnswers, type PipelineResult } from '../../src/core/pipeline';
 import { clearDrive } from '../../src/core/report';
-import { buildTimeline, checkTimeline, type Item, type Review, type Stop, type Trip } from '../../src/core/segment';
-import { keptKeyMatches, SEG12_ANSWERED } from '../../src/core/segment-google';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import type { TimelineFile } from '../../src/core/timeline';
 import { at, expandDay, pattern, type DayScenario } from '../helpers/dayScenario';
 

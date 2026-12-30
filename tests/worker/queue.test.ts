@@ -1,10 +1,10 @@
 import { undoRequest } from '../../src/app/itemText';
+import type { Item, Trip } from '../../src/core/items';
 import type { RoadPlan } from '../../src/core/road';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
 import { clearDrive } from '../../src/core/report';
-import type { Item, Trip } from '../../src/core/segment';
 import { addRawSource, answerKey, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
 import { readItems, readWorkDays, roadRows } from '../../src/worker/days';

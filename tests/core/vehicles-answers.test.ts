@@ -1,6 +1,7 @@
 // VEH-03 (a), VEH-04 per-day block, REV-07 (c), SEG-12 (a) period gate (design 0033, D-60) on invented items.
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip } from '../../src/core/segment';
+import type { Item, Stop, Trip } from '../../src/core/items';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import type { ClockPeriod } from '../../src/core/dashcam';
 import {
   ASSUMED_CAR, assignParts, assignVehicles, piecesOf, drivesKeepingAnswer, vehicleGate, vehiclesOf, withAnswer, type TripVehicleAnswer, type Vehicle, type VehicleContext, type VehicleInput, type VehiclePeriod,

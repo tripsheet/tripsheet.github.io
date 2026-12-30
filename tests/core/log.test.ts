@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEDUCTIBLE, type Category } from '../../src/core/golden';
+import type { Item, Review, StopKind, TripChain } from '../../src/core/items';
 import { buildLog, csvCell, logCsv, PURPOSE, withPlace, type LogNames, type LogRow } from '../../src/core/log';
 import { buildReport, COMMUTE, type YearSettings } from '../../src/core/report';
-import type { Item, Review, StopKind, TripChain } from '../../src/core/segment';
 import { utcFromLocal } from '../../src/core/time';
 import type { Registry } from '../../src/core/venues';
 

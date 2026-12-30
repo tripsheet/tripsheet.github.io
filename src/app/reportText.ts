@@ -1,7 +1,7 @@
 // Words and numbers of the report screen (design 0034). Pure, so Node tests run them.
 // Everything here returns plain text; the screen renders it as React text only (CLAUDE.md rule 7).
+import type { OdometerReading } from '../core/items';
 import type { OdoValue, Rate } from '../core/report';
-import type { OdometerReading } from '../core/vehicles';
 import type { HistoryCutoff } from '../storage/vault';
 import type { ReportIndex, ReportYearIndex } from '../worker/protocol';
 

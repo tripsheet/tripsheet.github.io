@@ -3,7 +3,6 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { migrateVault, readAnswers, VAULT_MIGRATIONS, addRawSource } from '../../src/storage/vault';
 import { unpackText } from '../../src/storage/gzip';
-import type { Item } from '../../src/core/segment';
 import { readWorkDay, readWorkDays, stopAnswerRows } from '../../src/worker/days';
 import { finishImport, importPicked } from '../../src/worker/import';
 import { applyAnswer, readQueue } from '../../src/worker/queue';
@@ -11,6 +10,7 @@ import { recompute } from '../../src/worker/recompute';
 import { exportVault, loadVaultFile } from '../../src/storage/vaultFile';
 import { memoryDb, sqlite } from '../helpers/memoryDb';
 import { readRawSources } from '../helpers/rawSources';
+import type { Item } from '../../src/core/items';
 
 const NOW = Date.UTC(2032, 1, 1, 12);
 const iso = (h: number, m = 0): string => new Date(Date.UTC(2032, 0, 5, h, m)).toISOString();

@@ -3,8 +3,8 @@
 import type { ClockPeriod } from './dashcam';
 import { saidOwnCar } from './drove';
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
+import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WStop, type WTrip } from './items';
 import type { DrawnWay, RoadRoute } from './roadMap';
-import { plainMeters, type Distance, type Evidence, type MissingWay, type Review, type Silence, type Stop, type WStop, type WTrip } from './segment';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { activityMeters, DIST03_MIN_LINE_M, googleMeters, pathMeters, carPoints, movesIn, pointsIn, trackMeters, type TimedPoint } from './track';
 

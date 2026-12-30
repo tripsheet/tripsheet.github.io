@@ -1,5 +1,5 @@
+import type { Item, Stop } from '../core/items';
 // STO-16 (f): what the day view does with the open day when a run ends and the results are new. Pure, so a test can check it.
-import type { Item, Stop } from '../core/segment';
 
 export const CHANGED_NOTICE = 'This day just changed: your latest changes were applied.';
 

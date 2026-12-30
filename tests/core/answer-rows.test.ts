@@ -1,8 +1,9 @@
 // REV-05 (design 0066): the row each SEG-12 and SRC-07 answer acts on. Invented scenarios only.
 import { describe, expect, it } from 'vitest';
 import { answerRows } from '../../src/core/answer-rows';
+import type { Item } from '../../src/core/items';
 import { NO_ANSWERS, runPipeline } from '../../src/core/pipeline';
-import { buildTimeline, type Item } from '../../src/core/segment';
+import { buildTimeline } from '../../src/core/segment';
 import { driveAnswer } from '../../src/core/segment-google';
 import { parseTimeline, type ConflictStretch, type StretchAnswer, type TimelineFile } from '../../src/core/timeline';
 import { expandDay, type DayScenario } from '../helpers/dayScenario';

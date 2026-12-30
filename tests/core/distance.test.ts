@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Fix } from '../../src/core/dashcam';
 import { droppedIn, measureInto, measureTrip, type DistCtx } from '../../src/core/distance';
-import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
+import type { Item, Stop, Trip, WTrip } from '../../src/core/items';
+import { buildTimeline, checkTimeline } from '../../src/core/segment';
 import { activityMeters, googleMeters, movesIn, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 

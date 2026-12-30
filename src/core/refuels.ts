@@ -3,10 +3,8 @@
 import { gasAnswerAt, stopKey } from './classify';
 import type { FuelPayment } from './fuel';
 import { METERS_PER_MILE, type LatLng } from './geo';
-import type { KeptAnswer } from './pipeline';
+import { keptKeyMatches, type KeptAnswer, type Item, type Trip } from './items';
 import type { GasYes } from './places';
-import type { Item, Trip } from './segment';
-import { keptKeyMatches } from './segment-google';
 import type { Vehicle } from './vehicles';
 
 /** Starting values (LOC-08). */

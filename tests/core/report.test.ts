@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Category } from '../../src/core/golden';
+import type { Item, Review, Trip, TripChain, OdometerReading } from '../../src/core/items';
 import { buildReport, clearDrive, figuresOf, intervalReviews, rateOn, tripsToPreserve, type Report, type ReportInput, type YearSettings } from '../../src/core/report';
-import type { Item, Review, Trip, TripChain } from '../../src/core/segment';
 import { utcFromLocal } from '../../src/core/time';
-import type { OdometerReading, Vehicle, VehiclePeriod } from '../../src/core/vehicles';
+import type { Vehicle, VehiclePeriod } from '../../src/core/vehicles';
 
 const trip = (o: Partial<Record<string, unknown>> = {}): Item => ({
   kind: 'trip', start: 0, end: 1, mode: 'drive', parts: [], awaiting: null, reviews: [],
