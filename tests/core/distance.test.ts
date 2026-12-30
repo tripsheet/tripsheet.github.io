@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Fix } from '../../src/core/dashcam';
 import { droppedIn, measureInto, measureTrip, type DistCtx } from '../../src/core/distance';
 import { buildTimeline, checkTimeline, type Item, type Stop, type Trip, type WTrip } from '../../src/core/segment';
-import { activityMeters, googleMeters, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
+import { activityMeters, googleMeters, movesIn, pathMeters, timelineTrack, trackMeters } from '../../src/core/track';
 import { at, expandDay, pattern, plane, type DayScenario } from '../helpers/dayScenario';
 
 interface Case extends DayScenario { name: string; expect: string; reviews: string[] }
@@ -333,7 +333,8 @@ describe('DIST-06: route unknown, the straight line, one review item', () => {
     expectDistance(t, 2000, 'line', 0.5);
     expect(rules(t)).toEqual(['DIST-06']);
     // Design 0072: the item is made before the drive is measured; its text names the final distance.
-    expect(t.reviews[0]!.question).toBe('The app is not sure how long this drive was: the dashcam recorded nothing while the car moved, so the route is unknown. It uses 1.24 mi. Until this is settled the drive stays out of the IRS log.');
+    expect(t.reviews[0]!.question).toBe('The app is not sure how long this drive was: the dashcam recorded nothing while the car moved, so the route is unknown. It uses 1.24 mi. Until this is settled the drive stays out of the IRS log. If you did not drive your car then, for example because it was towed, answer that instead.');
+    expect(t.reviews[0]!.moved).toBe(true);
   });
   it('a Google drive then lost movement (D-37 Q1 joins them): both parts count, one review item', () => {
     const ts = trips(run('DIST-06-straight-line', 'a Google drive then lost').items);
@@ -368,6 +369,41 @@ describe('DIST-07: the dashcam distance', () => {
     expect(t.distance!.evidence.some((e) => e.rule === 'DIST-07' && e.note.includes('Google') && e.note.includes('reference only'))).toBe(true);
     // Google's 4 km is itself raised to the straight line between its ends by DIST-03; the reference shows that.
     expect(t.distance!.evidence.find((e) => e.note.includes('reference only'))!.note).toContain('3.11 mi');
+  });
+  it('D-123: a short move inside the stop before is measured along its track, with no stop of its own (issue #555)', () => {
+    const tl = run('DIST-07-covered', 'a short move with a bend');
+    const t = trips(tl.items)[0]!;
+    expect(t.lead).toHaveLength(1);
+    expectDistance(t, 5300, 'track', 0.95); // 150 m east and 150 m north, not the 212 m line, and 5 km
+    // 150 m or less from where the car first stood: the straight line, as before.
+    const near = drive('DIST-07-covered', 'a short move that ends 140 m away');
+    expect(near.lead).toBeUndefined();
+    expectDistance(near, 5140, 'track', 0.95);
+  });
+  it('D-123: the move that brought the car to the stop is not measured again when the camera started on the way (SEG-14 b)', () => {
+    const rest = [{ stand: 6 }, { drive: 0.5, north: 200 }, { stand: 6 }, { drive: 10, east: 5000 }, { stand: 6 }];
+    const last = (sc: DayScenario): Trip => trips(buildTimeline(expandDay(sc)).items).at(-1)!;
+    const fileStart = last({ car: [{ drive: 1, east: 400 }, ...rest] });
+    expect(fileStart.lead).toHaveLength(1);
+    expectDistance(fileStart, 5200, 'track', 0.95);
+    const afterSilence = last({ car: [{ stand: 6 }, { off: 10, east: 3000 }, { drive: 0.5, east: 140 }, ...rest] });
+    expect(afterSilence.lead).toHaveLength(1);
+    expectDistance(afterSilence, 5200, 'track', 0.95);
+  });
+  it('DIST-06, D-123: a move nobody recorded with a pickup inside was driven by the user, so "towed" is not offered', () => {
+    const car = [{ stand: 6 }, { off: 10, east: 4000 }, { stand: 6 }];
+    const items = (sc: DayScenario) => trips(buildTimeline(expandDay(sc)).items).flatMap((t) => t.reviews.filter((r) => r.rule === 'DIST-06'));
+    expect(items({ car }).map((r) => r.moved)).toEqual([true]);
+    const split = items({ car, orders: [{ pickup: 11, delivery: 21 }] });
+    expect(split.map((r) => r.moved)).toEqual([undefined, undefined]);
+    expect(split.some((r) => r.question.includes('towed'))).toBe(false);
+  });
+  it('D-123: GPS noise and a jump at an impossible speed are no move of the car', () => {
+    const fixes = (steps: number[]) => { let x = 0; return [0, ...steps].map((d, i) => ({ ...plane(x += d, 0), time: at(0) + i * 1000 })); };
+    const move = Array.from({ length: 20 }, () => 10);
+    expect(movesIn(fixes([0, 0, ...move, 0, 0]), at(0), at(5))).toEqual([{ first: 2, last: 22 }]);
+    expect(movesIn(fixes([0, 5, -5, 0]), at(0), at(5))).toEqual([]);
+    expect(movesIn(fixes([0, ...move, 900, 0]), at(0), at(5))).toEqual([]);
   });
   it('a 2 min camera gap: track_gaps, 0.9, no review', () => {
     const t = drive('DIST-07-partly-covered', 'a 2 min');

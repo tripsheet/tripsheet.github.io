@@ -14,7 +14,7 @@ import { applies, settle, touching, untypedReview, type DroveAnswer } from './dr
 import { absorbs, answerGaps, SEG12_ANSWERED, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, footTimes, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, parkBeforeGap, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type NoStop, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { FileShows, TimelineFacts, TimeRange } from './timeline';
-import { googleMeters, pointsIn, SHORT_METERS, trackMeters, type TimedPoint } from './track';
+import { googleMeters, MOVING_MPS, NOISE_METERS, pointsIn, SHORT_METERS, STEP_MAX_MS, trackMeters, type TimedPoint } from './track';
 import type { IntervalAnswer, IntervalFacts } from './vehicles';
 import { buildRegistry, learnedCenter, siteCount, type ManualVenue, type PickupObservation, type Registry } from './venues';
 
@@ -26,13 +26,8 @@ export { stopType, splitTrip };
 // ---- Numbers (starting values, to check on golden data; design 0011) ----
 const SECOND_MS = 1000;
 const MINUTE_MS = 60_000;
-/** SEG-11: a moving step joins two fixes at most this far apart in time, at over MOVING_MPS. */
-const STEP_MAX_MS = 5 * SECOND_MS;
-const MOVING_MPS = 2;
 /** SEG-11: a run covers at least this much track (DIST-07 b); it has no minimum duration (issue #95). */
 const RUN_MIN_METERS = 500;
-/** SEG-11 (D-42), as SEG-04 a: moving steps under this in both track and straight line are GPS noise at one place. */
-const NOISE_METERS = 20;
 /** SEG-11: the pause that ends a run, and the shorter one at a Timeline stop or order event. */
 const PAUSE_MS = 3 * MINUTE_MS;
 const PAUSE_AT_STOP_MS = 1 * MINUTE_MS;
@@ -91,7 +86,7 @@ export interface Review {
   mapOnly?: true;
   /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. `lost` (design 0071): a denied movement where the results now show a drive. */
   ask?: 'move' | 'part' | 'lost';
-  /** SEG-03, SEG-06 (design 0071): the camera shows that the car moved then, so "I did not go anywhere" is no answer. */
+  /** SEG-03, SEG-06 (design 0071): the camera shows that the car moved then, so "I did not go anywhere" is no answer. DIST-06 (D-123): nothing recorded how, so the item also offers "towed". */
   moved?: true;
   /** `ask: 'lost'`: the times of the drives the question names; "No" is a vehicle answer for each. */
   named?: { start: number; end: number }[];
@@ -216,6 +211,8 @@ export interface Trip {
   roadCounted?: number;
   /** EVT-08, CLS-13 (issue #487): the times of the offers inside this drive, where a split can cut it; absent when none. An answer that starts or ends at one is about that part. */
   offerTimes?: number[];
+  /** DIST-07 c (D-123): the car's recorded moves inside the stop before, which this drive measures; absent when none. */
+  lead?: { period: number; first: number; last: number }[];
   /** SEG-05, DIST-12: what `carryInMeters` is without the road map; absent when the same. */
   plainCarry?: number;
   /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
@@ -1459,7 +1456,7 @@ function silenceDrive(start: number, end: number, from: LatLng, to: LatLng, why:
     kind: 'trip', start, end, mode: 'drive', src: 'google', parts: [{ source: 'timeline', start, end }], activities: [], route: 'DIST-06',
     awaiting: null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null, confidence: REVIEW_CONFIDENCE,
     evidence: [evidence('SEG-13', why), evidence('DIST-06', 'route unknown')],
-    reviews: [{ rule: 'DIST-06', question: unsure(SILENCE_REASON, null), key: { start, end } }],
+    reviews: [{ rule: 'DIST-06', question: unsure(SILENCE_REASON, null), key: { start, end }, moved: true }],
     from, to, noMode: false, lost: false, meters: null,
   };
 }
@@ -1995,7 +1992,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
         carryMeters: it.carryMeters, ...(it.leave ? { leave: it.leave } : {}), ...(it.car ? { car: it.car } : {}), offer: null, offerPoint: false, personal: null, events: it.events, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews };
     }
     return { kind: 'trip', start: it.start, end: it.end, mode: it.mode, parts: it.parts, activities: it.activities, route: it.route,
-      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.foot ? { foot: it.foot } : {}), ...(it.way ? { way: it.way } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };
+      awaiting: it.awaiting, carryInMeters: it.carryInMeters, offerAt: null, distance: it.distance, category: null, chain: null, vehicle: null, confidence: it.confidence, evidence: it.evidence, reviews: it.reviews, ...(it.foot ? { foot: it.foot } : {}), ...(it.way ? { way: it.way } : {}), ...(it.lead ? { lead: it.lead } : {}), ...(it.closed ? { closed: it.closed } : {}), ...(it.roadCounted !== undefined ? { roadCounted: it.roadCounted } : {}), ...(it.plainCarry !== undefined ? { plainCarry: it.plainCarry } : {}) };
   });
   return { items: plain, registry };
 }

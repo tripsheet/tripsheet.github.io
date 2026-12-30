@@ -78,6 +78,15 @@ describe('CLS-15-offer-mid-trip', () => {
     expect(miles(r.items, (v) => v.startsWith('commute'))).toBeCloseTo(miles(plain.items, (v) => v.startsWith('commute')), 3);
     expect(r.markers.map((m) => [m.kind, m.store, m.time])).toEqual([['offered', 'Pizza Place', at(13)]]);
   });
+  it('DIST-07 c, D-123: the first part keeps the short move inside the stop before, also for the road check (issue #555)', () => {
+    const r = run({ ...c, places: [], car: [{ stand: 3 }, { drive: 0.5, east: 150 }, { drive: 0.5, north: 150 }, { stand: 6 }, { drive: 2, east: 1000 }, { off: 1.5, east: 750 }, { drive: 8.5, east: 4250 }, { stand: 10 }], orders: [{ pickup: 27, delivery: 45, store: 'Pizza Place' }], texts: [{ at: 17, store: 'Pizza Place' }] });
+    const i = r.items.findIndex((x) => x.kind === 'trip'), [a, b] = drives(r.items);
+    expect(r.items.filter((x) => x.kind === 'stop' && x.offerPoint)).toHaveLength(1);
+    expect([a!.lead?.length, b!.lead]).toEqual([1, undefined]);
+    expect(a!.distance!.value + b!.distance!.value).toBeCloseTo(6300, 0);
+    const plan = roadPlan(a!, r.items[i - 1], r.items[i + 1], { points: [], track: [] }, r.dist.periods)!;
+    expect(plan.kept).toBeCloseTo(a!.distance!.value - 750, 0);
+  });
   it('a stop on the way after the offer carries it as evidence, and nothing else changes', () => {
     const r = run(byName('CLS-15-offer-before-errand'));
     const second = drives(r.items)[1]!;

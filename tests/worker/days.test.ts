@@ -207,6 +207,14 @@ describe('STO-03 tracks: exact points', () => {
     expect(buildTracks(result(items, fixes, [])).get(1)).toEqual([{ source: 'dashcam', points: [[40.001, -90], [40.002, -90], [40.003, -90]] }]);
   });
 
+  it('D-123: a short move inside the stop before is drawn solid with the drive (issue #555)', async () => {
+    const fixes = [T(40, 0), T(40.001, 100), T(40.002, 200), T(40.002, 300), T(40.003, 400)];
+    const drive = { ...tripWith([{ source: 'dashcam', start: 300, end: 400, period: 0, first: 3, last: 4 }], 300, 400), lead: [{ period: 0, first: 0, last: 2 }] } as unknown as Item;
+    expect(buildTracks(result([stop(0, 300), drive, stop(400, 500)], fixes, [])).get(1)).toEqual([
+      { source: 'dashcam', points: [[40, -90], [40.001, -90], [40.002, -90]] }, { source: 'dashcam', points: [[40.002, -90], [40.003, -90]] },
+    ]);
+  });
+
   it('dashcam, an empty gap, dashcam: the gap is a dashed Timeline piece from the last fix to the next first fix', async () => {
     const fixes = [T(40, 0), T(40.001, 100), T(40.01, 500), T(40.011, 600)];
     const items = [stop(0, 0), tripWith([

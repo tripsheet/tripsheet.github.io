@@ -384,3 +384,15 @@ describe('DIST-04: the distances kept without a road check (D-110, design 0073)'
     expect(applyKeptDistances([one], [keep(one), keep(two, 900)]).map(rulesOf)).toEqual([[]]);
   });
 });
+
+describe('D-123: a short move inside the stop before a partly covered drive (issue #555)', () => {
+  it('its track is kept as measured, and the pieces to route start after it', () => {
+    const input = expandDay({ car: [{ stand: 6 }, { drive: 0.5, east: 150 }, { drive: 0.5, north: 150 }, { stand: 6 }, { drive: 5, east: 3000 }, { off: 2, east: 1000 }, { drive: 5, east: 3000 }, { stand: 6 }] });
+    const { items } = buildTimeline(input), i = items.findIndex((x) => x.kind === 'trip'), t = items[i] as Trip;
+    expect(t.distance).toMatchObject({ source: 'track_gaps' });
+    expect(t.distance!.value).toBeCloseTo(7300, 0);
+    const plan = roadPlan(t, items[i - 1], items[i + 1], pts([]), input.periods)!;
+    expect(plan.kept).toBeCloseTo(6300, 0);
+    expect(plan.pieces).toHaveLength(1);
+  });
+});

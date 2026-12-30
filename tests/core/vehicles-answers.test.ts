@@ -281,3 +281,10 @@ describe('SEG-12 a: seg12-period-gate (D-60)', () => {
     expect([g(ms('2026-03-05T15:00:00Z')), g(ms('2026-03-06T15:00:00Z')), g(ms('2026-03-10T15:00:00Z'))]).toEqual([true, false, false]);
   });
 });
+
+it('VEH-03 a, D-123: "no car" and "another vehicle" close the questions about the distance, and only those (issue #555)', () => {
+  const at = '2026-03-05T15:00:00Z', end = '2026-03-05T15:10:00Z', key = { start: ms(at), end: ms(end) };
+  const items = timeline([at], () => ({ reviews: [{ rule: 'DIST-06', question: 'how long?', key, moved: true as const }, { rule: 'EVT-02', question: 'where?', key }] }));
+  for (const vehicle of ['taxi', 'other']) expect(trips(run(items, undefined, [ans(at, end, vehicle)]).items)[0]).toMatchObject({ mode: vehicle, reviews: [{ rule: 'EVT-02' }] });
+  expect(trips(run(items, undefined, []).items)[0]!.reviews).toHaveLength(2);
+});

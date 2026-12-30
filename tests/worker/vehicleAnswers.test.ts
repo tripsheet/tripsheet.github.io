@@ -66,6 +66,14 @@ describe('design 0033, 5.4: offers and one item per key', () => {
     expect(at(items[1]!.end + 1)).toEqual([[3, '2026-03-06', 4]]);
     expect(at(items[3]!.end + 1)).toEqual([]);
   });
+  it('DIST-06, D-123: a move nobody recorded can be answered "towed"; any other distance question has the road check alone (issue #555)', () => {
+    const ask = (moved?: true): Review => ({ rule: 'DIST-06', question: 'how long?', key: { start: T0, end: T0 + H }, ...(moved ? { moved } : {}) });
+    const items = (r: Review) => [stopAt(0), trip(0, [r]), stopAt(1)];
+    const item = buildQueue(input(items(ask(true)))).items[0]!;
+    expect(item).toMatchObject({ approve: null, noAnswer: null });
+    expect(item.offers.map((o) => [o.label, o.kind, o.value])).toEqual([['I did not drive it: it was towed, or someone else moved it (no miles)', 'tripVehicles', { start: T0, end: T0 + H, vehicle: 'other' }]]);
+    expect(buildQueue(input(items(ask()))).items[0]!.offers).toEqual([]);
+  });
   it('SEG-12 a: a drive that waits at both edges of the camera record is one queue item (issue #377)', () => {
     const whole: Review = { rule: 'SEG-12', question: 'your car?', key: { start: T0, end: T0 + 3 * H } };
     const q = buildQueue(input([stopAt(0), trip(0, [whole]), stopAt(1), trip(1, [whole])]));
