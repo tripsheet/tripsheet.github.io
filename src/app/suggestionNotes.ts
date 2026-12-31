@@ -36,7 +36,7 @@ export function replacedBy(offer: Offer, item: QueueItem, day: NoteDay | null, a
 }
 
 /** The rules whose plain `kept` answer on a stop closes the question and changes nothing else (REV-08, LOC-04 d, FLX-02 "No"). */
-const CLOSES_ONLY: ReadonlySet<string> = new Set(['EVT-02', 'EVT-06', 'EVT-07', 'SEG-05', 'SEG-07', 'SEG-08', 'SEG-19', 'SRC-06', 'LOC-04', 'FLX-02']);
+const CLOSES_ONLY: ReadonlySet<string> = new Set(['EVT-06', 'EVT-07', 'SEG-05', 'SEG-08', 'SEG-19', 'SRC-06', 'LOC-04', 'FLX-02']);
 /** The questions about an old category answer: saving a new one can delete it, which can release other drives it was asking about (CLS-13). */
 const OLD_ANSWER: ReadonlySet<string> = new Set(['CLS-13', 'REV-07']);
 

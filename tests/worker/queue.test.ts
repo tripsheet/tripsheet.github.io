@@ -134,15 +134,15 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(loc.offers.map((o) => o.kind)).toEqual(['labels', 'notHome']);
   });
 
-  it('REV-05, REV-06: a SEG-07 item offers the stop and "one drive"; the approve is the first (design 0048)', () => {
+  it('REV-10: a SEG-07 item is a note that only offers "one drive"; it is asked nowhere and counted nowhere', () => {
     const position = { lat: 41, lng: -91 };
     writeSynthetic([{ rule: 'SEG-07', question: 'stop?', key: { start: at(5, 20), end: at(5, 30), position } }]);
-    const item = readQueue(vault, work).items.find((i) => i.rule === 'SEG-07')!;
+    const q = readQueue(vault, work), [item] = q.notes;
+    expect(q.items.map((i) => i.rule)).not.toContain('SEG-07');
+    expect(q.weeks.reduce((n, w) => n + w.open, 0) + q.unplaced).toBe(q.items.length);
     const value = { rule: 'SEG-07', start: at(5, 20), end: at(5, 30), position };
-    expect(item.offers.map((o) => [o.label, o.kind])).toEqual([['Yes, keep the stop', 'kept'], ['No, it was one drive', 'kept']]);
-    expect(item.offers[1]!.value).toEqual({ ...value, noStop: true });
-    expect(item.approve).toBe(item.offers[0]);
-    expect(item.approve!.value).toEqual(value);
+    expect(item).toMatchObject({ rule: 'SEG-07', approve: null, noAnswer: null, offers: [{ label: 'No, it was one drive', kind: 'kept', value: { ...value, noStop: true } }] });
+    expect(item!.offers).toHaveLength(1);
   });
 
   it('SEG-12, D-90: a disputed answer is shown with Undo and offers the two other choices under its own key; never approved in bulk (issue #345)', () => {
@@ -158,7 +158,7 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     expect(item.approve).toBeNull();
   });
 
-  it('bulk approve covers only approve-eligible items: SEG-09, FLX-03, SEG-12, SRC-07 and LOC-01 stay', async () => {
+  it('REV-06: only items with a computed answer have a suggested one: SEG-09, FLX-03, SEG-12, SRC-07 and LOC-01 stay', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     const approved = q.items.filter((i) => i.approve !== null).map((i) => i.rule);
@@ -381,7 +381,7 @@ describe('REV-05 answers through the worker path (design 0027, section 5)', () =
     await bad({ computedAt: 1000, put: [{ kind: 'labels', value: { kind: 'home', name: 'x'.repeat(201), center: { lat: 1, lng: 2 }, radius: 150 } }], remove: [] }, /wrong shape/);
   });
 
-  it('REV-06: bulk approve stores every approve in one request and recomputes once', async () => {
+  it('several answers in one request are stored together, one per key, and recomputed once', async () => {
     writeSynthetic();
     const q = readQueue(vault, work);
     const approves = q.items.flatMap((i) => (i.approve ? [i.approve] : []));

@@ -82,7 +82,6 @@ export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>(
   ['CAN-07', { about: 'a stop during a dash with no order event', kinds: STOP }],
   ['LOC-04', { about: 'a stop that may have been for gas', kinds: ['gas', 'kept'], question: () => 'Did you refuel at this stop?' }],
   ['LOC-07', { about: 'a possible gas station stop inside a drive', kinds: ['gas', 'kept'], question: () => 'Did you stop for gas at this time, during this drive?' }],
-  ['EVT-02', { about: 'an order event whose place the app had to guess', kinds: KEPT }],
   ['EVT-06', { about: 'two order events too far apart for their times', kinds: KEPT,
     question: () => 'Two pickups, or two deliveries, at different stops are too far apart to drive in the time between them. One of the times may be wrong. The app keeps both stops.' }],
   ['EVT-07', { about: 'an order event marked while the car was moving', kinds: KEPT }],
@@ -92,7 +91,6 @@ export const ASK_RULES: ReadonlyMap<string, AskRule> = new Map<string, AskRule>(
   ['SEG-06', { about: 'the recorded points are far apart, but no record shows a drive', kinds: ['kept', 'tripVehicles'],
     question: (i) => unexplained(i, i.question.startsWith('Your car moved ') ? 'Your car moved around this time while the camera was off, and Google shows no drive.'
       : 'The points recorded around this time are far apart, so the car may have moved, but no record shows a drive.') }],
-  ['SEG-07', { about: 'the car stood still during a drive', kinds: KEPT }],
   ['SEG-08', { about: 'a round trip that passed a known place', kinds: KEPT, question: () => 'This round trip passed a place the app knows. Did you stop there?' }],
   ['SEG-19', { about: 'an order picked up and delivered at one stop, with no drive found in between', kinds: KEPT }],
   ['SEG-09', { about: 'a movement Google shows without saying how the user moved', kinds: ['kept', 'tripVehicles'],

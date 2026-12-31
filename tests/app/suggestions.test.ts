@@ -1,4 +1,4 @@
-// AI-04, REV-06 (design 0064, 5.3): the mark, bulk approve, the lines above Accept, and the panel's list. Synthetic days only.
+// AI-04, REV-06 (design 0064, 5.3): the mark, the app's own suggested answers, the lines above Accept, and the panel's list. Synthetic days only.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +34,7 @@ describe('the mark of a saved offer', () => {
   });
 });
 
-describe('REV-06: bulk approve', () => {
+describe('REV-06: suggested answers', () => {
   const approvable = (items: readonly QueueItem[]): QueueItem[] => items.filter((i) => i.approve !== null);
   it('leaves out the item with a suggestion waiting, and a question the same answer would settle', () => {
     const cls = find('CLS-06'), item: QueueItem = { ...cls, approve: cls.offers[0]! }, twin: QueueItem = { ...item, rule: 'CLS-12' }, others = approvable(queue.items);
@@ -56,7 +56,7 @@ describe('the miles line', () => {
   /** For each kind an offer of the scenario. */
   const OFFERS: Record<string, [rule: string, label: string]> = {
     categories: ['CLS-09', 'Commute to the dash'], drives: ['SEG-12', 'Taxi'], stretches: ['SRC-07', ''], gas: ['CAN-07', 'Refueling'], flexMarks: ['FLX-02', 'Yes'], clock: ['SRC-06', ''],
-    labels: ['LOC-01', 'Yes'], notHome: ['LOC-01', 'No'], kept: ['SEG-07', 'No, it was one drive'], tripVehicles: ['VEH-03', 'No car'], odometerIntervals: ['VEH-09', ''],
+    labels: ['LOC-01', 'Yes'], notHome: ['LOC-01', 'No'], kept: ['SEG-08', 'No, it was one drive'], tripVehicles: ['VEH-03', 'No car'], odometerIntervals: ['VEH-09', ''],
   };
   it.each(SUGGESTED_KINDS)('shows on %s', (kind) => {
     const [rule, label] = OFFERS[kind]!, q = asked.find((x) => x.item.rule === rule && x.item.offers.some((o) => o.kind === kind && o.label.startsWith(label)))!;
@@ -70,7 +70,7 @@ describe('the miles line', () => {
     expect(says({ ...offerOf('FLX-02', 'No'), remove: [] }, find('FLX-02'))).toBe(true); // "remove the existing one"
   });
   it('does not show on an answer that only closes the question of a stop; on a trip it does', () => {
-    for (const [rule, label] of [['EVT-02', 'OK'], ['EVT-06', 'OK'], ['EVT-07', 'OK'], ['SEG-05', 'OK'], ['SEG-07', 'Yes'], ['SEG-08', 'Yes'], ['LOC-04', 'No'], ['FLX-02', 'No']] as const) expect([rule, says(offerOf(rule, label), find(rule))]).toEqual([rule, false]);
+    for (const [rule, label] of [['EVT-06', 'OK'], ['EVT-07', 'OK'], ['SEG-05', 'OK'], ['SEG-08', 'Yes'], ['LOC-04', 'No'], ['FLX-02', 'No']] as const) expect([rule, says(offerOf(rule, label), find(rule))]).toEqual([rule, false]);
     const item = find('SEG-05');
     expect(says(item.offers[0]!, { ...item, seq: item.seq! - 1 })).toBe(true);
   });
@@ -90,7 +90,7 @@ describe('what is said before Accept', () => {
   const saved = (kind: StoredAnswer['kind'], start: number, end: number, value: object): StoredAnswer => ({ kind, key: `${start}/${end}`, value: { start, end, ...value }, day: null });
   const A = { start: at(0), end: at(10) }, B = { start: at(20), end: at(30) };
   const NOTE: NoteDay = { first: 0, detail: { earlier: [], next: null, items: [trip(A.start, A.end), stop(A.end, B.start), trip(B.start, B.end)] } };
-  const item = (rule: string, extra: Partial<QueueItem> = {}): QueueItem => ({ day: 'd', seq: 0, rule, question: 'q', key: A, evidence: [], offers: [], approve: null, undo: [], noAnswer: null, place: null, road: null, low: [], answered: null, ...extra });
+  const item = (rule: string, extra: Partial<QueueItem> = {}): QueueItem => ({ day: 'd', seq: 0, rule, question: 'q', key: A, evidence: [], offers: [], approve: null, undo: [], noAnswer: null, road: null, low: [], answered: null, ...extra });
   const personal: Offer = { label: 'Personal', kind: 'categories', value: { ...A, category: 'personal' } };
   const lost = saved('categories', at(0), at(30), { category: 'delivery' });
 

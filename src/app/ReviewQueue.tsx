@@ -10,7 +10,7 @@ import { ApplyBar } from './ApplyBar';
 import { FuelLookup } from './FuelLookup';
 import { OsmCredit, fromOsm, pickedOnMap } from './OsmCredit';
 import { Confirm } from './Confirm';
-import { acceptText, changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, undoRequest } from './itemText';
+import { changedValue, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, undoRequest } from './itemText';
 import { pendingNote } from './pendingText';
 import { ItemLinks, ItemWhy } from './ItemWhy';
 import { questionsSubject, useShowsSubject } from './subject';
@@ -67,18 +67,17 @@ export function ReviewQueue() {
       .finally(() => setBusy(false));
   };
 
-  // REV-06: where a suggestion of the assistant waits, nothing is approved in bulk.
+  // REV-06: where a suggestion of the assistant waits, no answer has the app's own mark "suggested".
   const waiting = useWaiting();
   const items = useMemo(() => withoutHeld(queue?.items ?? [], waiting), [queue, waiting]);
   useShowsSubject(questionsSubject(dayFilter, ruleFilter)); // the assistant asks about the questions shown (design 0064)
   const shown = useMemo(() => items.filter((i) => (dayFilter === ALL || i.day === dayFilter) && (ruleFilter === ALL || i.rule === ruleFilter)), [items, dayFilter, ruleFilter]);
-  const listed = useMemo(() => shown.slice(0, limits.items), [shown, limits.items]); // the counts and the bulk buttons cover all of `shown`
+  const listed = useMemo(() => shown.slice(0, limits.items), [shown, limits.items]); // the counts and the button for many drives cover all of `shown`
   // By content, not by place in the list: a place marked on a row (VEN-06) must outlive items leaving or joining above it. Equal items are numbered.
   const rowKeys = useMemo(() => {
     const seen = new Map<string, number>();
     return listed.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
   }, [listed]);
-  const approvable = shown.flatMap((i) => (i.approve !== null && i.answered === null ? [i.approve] : [])); // STO-16 (e): an item with an answer waiting is left out
   // DIST-04 (D-110, D-114): the drives shown whose distance can be kept without a road check; the confirmation and the save use this same list.
   const low = lowOffers(shown);
   const lowValues = low.map((o) => o.value as Value);
@@ -115,9 +114,6 @@ export function ReviewQueue() {
               <option value={ALL}>All rules</option>
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable.flatMap((o) => [o, ...(o.also ?? [])]), [])}>
-              {acceptText(approvable.length)}
-            </button>
             {low.length > 0 && !keeping ? <button type="button" disabled={busy} onClick={() => setKeeping(true)}>{keepLowText(lowValues)}</button> : null}
           </div>
           {low.length > 0 && keeping ? <Confirm text={keepLowQuestion(lowValues)} action={keepLowText(lowValues)} busy={busy} onCancel={() => setKeeping(false)} onConfirm={() => { setKeeping(false); run(low, []); }} /> : null}

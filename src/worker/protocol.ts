@@ -266,7 +266,7 @@ export interface QueueItem {
   evidence: Evidence[];
   /** Exactly the answers the item's rule defines (REV-05); empty when it defines none. */
   offers: Offer[];
-  /** REV-06: the answer equal to what the app computed or suggested; null when none exists. */
+  /** REV-06: the answer equal to what the app computed or suggested, marked "suggested" on its button; null when none exists. */
   approve: Offer | null;
   /** CLS-13 (design 0027, Q3): stored category answers that overlap the item, each of which can be undone. */
   undo: StoredAnswer[];
@@ -274,8 +274,6 @@ export interface QueueItem {
   lost?: StoredAnswer;
   /** REV-05 (design 0045, D-67): why the item has no answer yet, in plain words; null when it has one. */
   noAnswer: string | null;
-  /** VEN-07 (design 0055): the store of an EVT-02 item whose stop can be placed by hand; else null. */
-  place: string | null;
   /** DIST-09, D-32: the trip's seq when the item doubts its distance and the trip offers the road check; else null. */
   road: number | null;
   /** DIST-04 (D-110, D-114): what the one answer for many drives stores for the drive of this item (`meters` is its distance now); both parts' when one item stands for a split drive (EVT-08); [] when the item is not part of it. */
@@ -288,13 +286,15 @@ export interface QueueItem {
   check?: { day: string; seq: number } | null;
   /** LOC-08 (design 0075): the stops the question is about, for their links. VEH-09 (design 0087): the first drive of each round trip it names. */
   stops?: { day: string; seq: number; at: number }[];
-  /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */
+  /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. */
   answered: StoredAnswer | null;
 }
 /** `pending`: STO-16 (e), not applied yet (present only when true). `file` (SRC-07): the chosen file in the words of its button, shown as text. */
 export interface StoredAnswer { kind: AnswerKind; key: string; value: unknown; day: string | null; /** STO-02: when it was last saved, in "Your answers" only; absent when unknown. */ savedAt?: number; pending?: true; file?: string; /** DIST-04 (design 0073): a kept distance the last run read and that closes no question now. */ unused?: true; /** Design 0071: what Undo sends where removing this one answer is not enough. */ undo?: { put: { kind: AnswerKind; value: unknown }[]; remove: { kind: AnswerKind; key: string }[] } }
 export interface QueueIndex {
   computedAt: number; timeZone: string; items: QueueItem[];
+  /** REV-10: what the day view says on a stop's row without asking; its offers, if any, correct the stop. */
+  notes: QueueItem[];
   /** The kinds this screen writes, newest first. */
   answers: StoredAnswer[];
   weeks: { week: string; monday: string; open: number }[];

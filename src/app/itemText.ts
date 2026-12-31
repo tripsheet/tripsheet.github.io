@@ -42,12 +42,9 @@ export const otherUndo = ({ undo, answered }: Pick<QueueItem, 'undo' | 'answered
 /** VEH-09: the link to the first drive of an interval, in the day view's form (dayHash.ts); the work days when no day shows one. */
 export const drivesLink = (check: NonNullable<QueueItem['check']> | null): string => (check === null ? '#days' : `#days/${encodeURIComponent(check.day)}/${check.seq}`);
 
-/** REV-06: whether bulk approve would store this offer of the item now; an item with an answer waiting is left out (STO-16 e). */
+/** REV-06: whether this offer has the mark "suggested"; none has it on an item with an answer waiting (STO-16 e). */
 export const isSuggested = (item: Pick<QueueItem, 'approve' | 'answered'>, o: Offer): boolean =>
   item.approve !== null && item.answered === null && o.label === item.approve.label && o.kind === item.approve.kind;
-
-/** REV-06: the bulk approve button. */
-export const acceptText = (n: number): string => `Accept ${n} suggested ${n === 1 ? 'answer' : 'answers'}`;
 
 /** REV-05: what Change under "Your answers" stores: the same range with the new choice. Kept facts (REV-07), the picked place (VEN-06) and the assistant's mark (STO-02) belong to the old one. */
 export function changedValue(value: unknown, field: 'category' | 'answer', pick: string): unknown {

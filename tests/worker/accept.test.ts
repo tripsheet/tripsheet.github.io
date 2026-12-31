@@ -36,7 +36,7 @@ const ASKS: Record<string, { on?: (it: Item) => boolean; review?: Review; real?:
   clock: { real: 'SRC-06' },
   labels: { review: review('LOC-01', { key: { ...TRIP, position: P } }) },
   notHome: { review: review('LOC-01', { key: { ...TRIP, position: P } }) },
-  kept: { on: isStop, review: review('EVT-02') },
+  kept: { on: isStop, review: review('EVT-06') },
   tripVehicles: { on: isTrip, review: review('VEH-03') },
   odometerIntervals: { real: 'VEH-09' },
 };
@@ -93,7 +93,7 @@ describe('AI-04: accepting a suggestion', () => {
     // After a reload the ids still match, and the question is answered (an odometer question is gone at once).
     expect(pasted(dbs, q.id, 'a1').kind).toBe('refused');
     const queue = readQueue(dbs.vault, dbs.work);
-    expect(withoutHeld(queue.items, waiting).filter((i) => i.approve !== null && i.answered === null && i.rule === rule)).toEqual([]); // nothing for "Accept N" to overwrite it with
+    expect(withoutHeld(queue.items, waiting).filter((i) => i.approve !== null && i.answered === null && i.rule === rule)).toEqual([]);
     await save(dbs, ...offerRequest(m.offer, now, waiting));
     expect(stored(dbs)).toHaveLength(1);
 

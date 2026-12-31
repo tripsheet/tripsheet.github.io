@@ -55,13 +55,13 @@ describe('VEN-07 which stops offer placing (design 0055, 5.3 and 5.4)', () => {
     expect(placeStore(split(2, 'interpolated', [pickup('Pizza'.padEnd(MAX_NAME_CHARS + 1, 'x'))], false))).toBeNull(); // over the limit: save would refuse it, so no button
   });
 
-  it('placeRows carries the store and the stored row; QueueItem.place is set only on the qualifying EVT-02 item', () => {
+  it('placeRows carries the store and the stored row; an EVT-02 item is a note with nothing to answer (REV-10)', () => {
     const stored = [{ kind: 'venues' as const, key: 'Taco', value: { store: 'Taco', position: pin } }];
     expect(placeRows([], items(), 0)).toEqual({ 2: { store: 'Taco', placed: null } });
     expect(placeRows(stored, items(), 10)[12]).toEqual({ store: 'Taco', placed: { kind: 'venues', key: 'Taco', value: stored[0]!.value, day: null } });
-    const q = readQueue(vault, work).items.filter((i) => i.rule === 'EVT-02');
-    expect(q.map((i) => [i.seq, i.place])).toEqual([[2, 'Taco'], [4, null], [6, null], [8, null]]);
-    expect(q.map((i) => i.offers.map((o) => o.label))).toEqual([['OK, keep the guess'], ['OK'], ['OK'], ['OK']]); // D-107 (4): next to the map link it says what "OK" does
+    const q = readQueue(vault, work).notes;
+    expect(q.map((i) => [i.rule, i.seq, i.offers, i.noAnswer])).toEqual([2, 4, 6, 8].map((seq) => ['EVT-02', seq, [], null]));
+    expect(readQueue(vault, work).items).toEqual([]);
     expect(readWorkDay(vault, work, { computedAt: 5000, first: 0, last: 10 })!.placeRows).toEqual({ 2: { store: 'Taco', placed: null } });
   });
 });

@@ -1377,7 +1377,7 @@ function splitDwell(ctx: GoogleCtx, items: readonly Item[], i: number, t: WTrip,
     stop.evidence = [ev('SEG-07', `a stay of ${mins} min at the known place ${b.place.id} inside a Google drive, at the mean position of ${run.length} waypoint(s)${b.gap ? '; its start or end was placed in a gap with no points, at 25 mph over the straight line to the nearest point' : ''}`)];
   }
   if (b.atStart || b.atEnd) stop.evidence.push(ev('SEG-07', 'the points stood here from the start or to the end of the Google drive; the time of the way to or from the stop next to it was taken from the stay, at 25 mph over the straight line; the stay keeps at least 5 min and its order events'));
-  stop.reviews.push({ rule: 'SEG-07', question: `The car stood still from ${timeIn(stop.start, ctx.timeZone, stop.start)} to ${timeIn(stop.end, ctx.timeZone, stop.start)} during this drive. Did you stop there?`, key: { start: stop.start, end: stop.end, position: mean } });
+  stop.reviews.push({ rule: 'SEG-07', question: `The car stood still from ${timeIn(stop.start, ctx.timeZone, stop.start)} to ${timeIn(stop.end, ctx.timeZone, stop.start)} during this drive, so the app shows a stop there.`, key: { start: stop.start, end: stop.end, position: mean } });
   const out = splitTrip(items, i, stop);
   // Issue #309: no point shows the way to or from a stay that reaches the drive's edge, so its route is unknown (DIST-06 asks).
   const [to, from] = [out[i], out[i + 2]] as [WTrip, WTrip];

@@ -81,7 +81,7 @@ export function suggestGas(stop: Pick<GasStop, 'position' | 'placeId' | 'paid' |
 }
 
 /**
- * REV-06 (design 0062): whether a "gas station" answer on this stop could add deductible miles, so it is never given in bulk. CLS-14 can only
+ * REV-06 (design 0062): whether a "gas station" answer on this stop could add deductible miles, so it is never marked "suggested". CLS-14 can only
  * act between two stops that are not home; there, every drive in and out must already be deductible with nothing in review.
  */
 export function gasMayAddMiles(items: readonly Item[], seq: number): boolean {

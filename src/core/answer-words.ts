@@ -46,11 +46,12 @@ export const STAYED = 'No, I did not go anywhere (no miles)';
 /** DIST-09 (D-107 (7), design 0072): the two answers a road check gives, with the distance each one uses. */
 export const useRoad = (meters: number): string => `Use the road distance (${distanceText(meters)})`;
 export const keepDistance = (meters: number): string => `Keep ${distanceText(meters)}`;
-/** D-107 (4), REV-08: a statement's one answer, and the same next to a link that places the store (EVT-02). */
+/** D-107 (4), REV-08: a statement's one answer. */
 export const OK = 'OK';
-export const KEEP_GUESS = 'OK, keep the guess';
 /** D-107 (4): the rules whose item is a statement with "OK"; stored as "Leave as computed" is. */
-export const STATEMENT_RULES: readonly string[] = ['EVT-02', 'EVT-06', 'EVT-07', 'SRC-06', 'SEG-05'];
+export const STATEMENT_RULES: readonly string[] = ['EVT-02', 'EVT-06', 'EVT-07', 'SRC-06', 'SEG-05', 'SEG-07'];
+/** REV-10 (D-130): the rules whose item is a note on the stop's row in the day view: nobody is asked, and it is in no count of open items. */
+export const NOTE_RULES: readonly string[] = ['EVT-02', 'SEG-07'];
 /** CAN-07 (d): the business answers of an unexplained stop. */
 export const CANCELLED_ORDER = 'Cancelled order (business)';
 export const REFUELING = 'Refueling (business)';

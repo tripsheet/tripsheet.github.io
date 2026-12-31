@@ -30,7 +30,6 @@ const OPENED: Record<Opened, string> = {
 };
 const keyFromHash = (): string | null => dayHash(window.location.hash)?.key ?? null;
 const seqFromHash = (): number | null => dayHash(window.location.hash)?.seq ?? null;
-const placeFromHash = (): boolean => dayHash(window.location.hash)?.place === true;
 /** Pick mode (VEN-07, design 0055): the row being placed and the pin. */
 /** `shown`: the pin is on the map; `moved`: the user moved it; `first`: the store has no hand-placed venue yet (VEN-07, design 0055). */
 interface Placing { seq: number; store: string; at: { lat: number; lng: number }; shown: boolean; moved: boolean; first: boolean }
@@ -73,7 +72,6 @@ export function WorkDays() {
   // FLX-01 (design 0036): marking mode. `old` is the key of the mark being edited.
   const [marking, setMarking] = useState<{ a: number | null; b: number | null; old: string | null } | null>(null);
   const [placing, setPlacing] = useState<Placing | null>(null);
-  const [wantPlace, setWantPlace] = useState(placeFromHash); // the Review page's link: start pick mode once the day has loaded
   const [busy, setBusy] = useState(false);
   // A save's refusal stays on screen after the reload that follows it.
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,7 +86,7 @@ export function WorkDays() {
   pendingNow.current = state.kind === 'ready' && state.status.pending;
   useEffect(() => {
     const on = (): void => {
-      setHashKey(keyFromHash()); setSelected(seqFromHash()); setWantPlace(placeFromHash());
+      setHashKey(keyFromHash()); setSelected(seqFromHash());
       if (window.location.hash !== ownHash.current) setCursor(null);
       ownHash.current = null;
     };
@@ -157,13 +155,6 @@ export function WorkDays() {
     setCursor(null); setSelected(seq); setMarking(null);
     setPlacing({ seq, store: row.store, at: it.position.value, shown: false, moved: false, first: row.placed === null }); // for a placed store the stop already sits at the placed point
   };
-  useEffect(() => { // after the clearing effect above, so the link wins
-    if (!wantPlace || !detail || detail.key !== day?.key) return;
-    setWantPlace(false);
-    const seq = seqFromHash();
-    if (seq !== null) startPlace(seq);
-    window.history.replaceState(null, '', window.location.hash.replace(/\/place$/, '')); // a later reload must not restart pick mode
-  }); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (seq: number): void => setMarking((m) => (m === null ? m : m.a === null || m.b !== null ? { ...m, a: seq, b: null } : { ...m, b: seq }));
   /** FLX-01, FLX-02: one answer request with the shown day's `computedAt`; a refusal reloads the day. */
   const send = (put: { kind: Offer['kind']; value: unknown }[], remove: { kind: Offer['kind']; key: string }[]): void => {
@@ -181,7 +172,7 @@ export function WorkDays() {
   /** REV-05 (design 0045): answers show only while the queue and the day come from one computation. */
   const live = detail !== null && queue !== null && queue.computedAt === detail.computedAt;
   const waiting = useWaiting();
-  const dayItems: QueueItem[] | null = live ? [...withoutHeld(queue.items.filter((i) => i.day === detail.key), waiting)] : null;
+  const dayItems: QueueItem[] | null = live ? [...withoutHeld(queue.items.filter((i) => i.day === detail.key), waiting), ...queue.notes.filter((i) => i.day === detail.key)] : null; // REV-10: a note shows on its row only
   const dayKeys = days.map((d) => d.key);
   // STO-16 (e): an item with an answer waiting for a run is not open.
   const open = queue === null ? [] : queue.items.filter((i) => i.answered === null && i.day !== null && dayKeys.includes(i.day));
