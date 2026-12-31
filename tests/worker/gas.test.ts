@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lookupTiles } from '../../src/app/fuelTiles';
 import type { Item, Review } from '../../src/core/items';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
-import { createServiceClient, type Clock, type ServiceStore } from '../../src/services/client';
+import { createServiceClient, type Clock, type ServiceFailure, type ServiceResult, type ServiceStore } from '../../src/services/client';
 import { fuelPath, readFuel } from '../../src/services/overpass';
 import { answerKey, readPipelineRows, migrateVault, putAnswer, readAnswers, reserveServiceQuery } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
@@ -102,6 +102,25 @@ describe('LOC-04 (c) tiles', () => {
     expect(ask).not.toHaveBeenCalled();
     expect(queue().gasTiles).toEqual([fuelPath(B)]);
     expect(gasItems()).toHaveLength(1);
+  });
+  it('a temporary failure is tried again after a pause; a tile that keeps failing is skipped, and the next one is still asked', async () => {
+    const busy: ServiceResult = { ok: false, failure: { kind: 'http', status: 504, message: 'm' } }, good: ServiceResult = { ok: true, text: osm(A), cached: false, fetchedAt: 1 };
+    const run = async (paths: string[], answers: ServiceResult[], stop = new AbortController(), sleeping = () => {}) => {
+      const asked: string[] = [], pauses: number[] = [], shown: boolean[] = [], failed = new Map<string, ServiceFailure>();
+      let got = 0;
+      const failure = await lookupTiles(paths, async (r) => { asked.push(r.path); return answers[asked.length - 1] ?? busy; }, () => { got++; }, stop.signal, failed,
+        (p) => shown.push(p), async (ms) => { pauses.push(ms); sleeping(); });
+      return { asked: asked.join(''), pauses, shown, got, failure, failed: [...failed.keys()].join('') };
+    };
+    expect(await run(['a', 'b'], [busy, good, good])).toEqual({ asked: 'aab', pauses: [15_000], shown: [true, false], got: 2, failure: null, failed: '' });
+    expect(await run(['a', 'b'], [busy, busy, busy, good])).toMatchObject({ asked: 'aaab', pauses: [15_000, 30_000], got: 1, failure: busy.failure, failed: 'a' });
+    // The service is down: it stops after three tiles, so the daily limit is not used up.
+    expect(await run(['a', 'b', 'c', 'd', 'e'], [])).toMatchObject({ asked: 'aaabbbccc', failure: busy.failure, failed: 'abc' });
+    // A refusal is not tried again and stops the loop.
+    expect(await run(['a', 'b'], [{ ok: false, failure: { kind: 'http', status: 403, message: 'm' } }])).toMatchObject({ asked: 'a', pauses: [], failure: { status: 403 }, failed: '' });
+    // The page is left during a pause: nothing more is sent.
+    const stop = new AbortController();
+    expect(await run(['a', 'b'], [], stop, () => stop.abort())).toMatchObject({ asked: 'a', failure: null });
   });
   it('readFuel: an area by its center, untrusted names cleaned, malformed answers refused', () => {
     const way = { type: 'way', id: 5, center: { lat: 40, lon: -90 }, tags: { amenity: 'fuel', name: ' Fuel\u202e\u061c \n Co ' } };
