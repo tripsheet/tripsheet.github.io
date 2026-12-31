@@ -4,7 +4,7 @@ import { STATEMENT_RULES } from '../core/answer-words';
 import { distanceText } from '../core/geo';
 import { isDroveRule } from '../core/drove';
 import { dateFormat } from '../core/time';
-import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
+import type { Offer, QueueItem, RefuelNear, RefuelsAround, StoredAnswer } from '../worker/protocol';
 
 type Asked = Pick<QueueItem, 'key' | 'clock'>;
 
@@ -23,6 +23,25 @@ export function itemWhen({ key, clock }: Asked, timeZone: string, computedAt: nu
   const from = `${date(key.start)}, ${time(key.start)}`;
   if (Math.floor(key.start / 60_000) === Math.floor(key.end / 60_000)) return `${from}${note}`;
   return `${from} - ${date(key.end) === date(key.start) ? '' : `${date(key.end)}, `}${time(key.end)}${note}`;
+}
+
+/** LOC-04 (b): one line of the refuels around a stop; `at` names the stop to open, null on a line about none. */
+export interface AroundLine { at: { when: string; day: string | null; seq: number } | null; text: string }
+/** LOC-04 (b): the refuels around the stop of "Did you refuel here?", in time order; a date shows its year when that is not the year of the stop (`asked`). */
+export function aroundLines({ before, after }: RefuelsAround, timeZone: string, asked: number): AroundLine[] {
+  const line = (n: RefuelNear, what: string, side: string): AroundLine => {
+    const far = n.miles < 1 ? (n.unknown ? `miles ${side} not known` : `less than 1 mi ${side}`) : `${n.unknown ? 'at least ' : ''}${Math.round(n.miles).toLocaleString('en-US')} mi ${side}`;
+    return { at: { when: itemWhen({ key: n }, timeZone, asked), day: n.day, seq: n.seq }, text: `${far}, ${what}` };
+  };
+  const sides = ([[before, 'before'], [after, 'after']] as const).map(([s, word]): AroundLine[] => {
+    const known = s.known === null ? { at: null, text: `No known refuel ${word} this stop` }
+      : line(s.known, `refueled (${[...(s.known.paid ? ['fuel payment'] : []), ...(s.known.confirmed ? ['your answer'] : [])].join(' and ')})`, word);
+    const more = s.more === 0 ? [] : [{ at: null, text: `${s.more} more not confirmed, farther ${word}` }];
+    const unread = s.unread ? [{ at: null, text: `Some stops ${word} are not checked for gas stations yet` }] : [];
+    const maybe = s.maybe.map((m) => line(m, `not confirmed${m.station === null ? '' : `, near ${m.station}`}`, word));
+    return word === 'before' ? [known, ...unread, ...more, ...maybe] : [...maybe, ...more, ...unread, known];
+  });
+  return sides.flat();
 }
 
 /** REV-09 (g): an item where nothing can be chosen is a statement; the SRC-06 clock item is a question. */

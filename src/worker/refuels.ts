@@ -2,12 +2,12 @@
 import type { FuelPayment } from '../core/fuel';
 import { keptKeyMatches, type KeptAnswer, type Evidence, type Item } from '../core/items';
 import type { GasYes } from '../core/places';
-import { refuelStretches, vehicleAt, type Stretch, type Visit } from '../core/refuels';
+import { drivenBetween, readRefuels, refuelStretches, vehicleAt, type Stretch, type Visit } from '../core/refuels';
 import type { Vehicle } from '../core/vehicles';
 import { answerKey, type AnswerTypes, type StoredRow } from '../storage/vault';
 import type { GasFound, GasIndex } from './gas';
 import { isUnapplied, type AppliedSet } from './pending';
-import type { Offer, QueueIndex, QueueItem, StoredAnswer } from './protocol';
+import type { Offer, QueueIndex, QueueItem, RefuelNear, RefuelsAround, RefuelSide, StoredAnswer } from './protocol';
 
 export interface RefuelQuestions { items: QueueItem[]; notes: QueueIndex['refuelNotes'] }
 
@@ -105,6 +105,51 @@ export function refuelQuestions(input: {
       stops: stops.flatMap(({ seq, at }) => { const day = input.dayOf(seq); return day === null ? [] : [{ day, seq, at }]; }),
     });
   }
+}
+
+/** LOC-04 (b): at most this many unconfirmed stops on each side of the question's stop. */
+const MAX_MAYBE = 5;
+
+/**
+ * LOC-04 (b): what a "Did you refuel here?" question shows about the refuels around its stop. Every saved answer counts, also one that no run applied
+ * yet: the user answers these questions one after another. Null when the vehicle at the stop is not known.
+ */
+export function refuelsAround(input: {
+  items: readonly Item[]; payments: readonly FuelPayment[]; vehicles: readonly Vehicle[]; stored: readonly StoredRow[];
+  gas: GasIndex; from: number | null; dayOf: (seq: number) => string | null;
+}): (seq: number) => RefuelsAround | null {
+  const { items, vehicles, gas } = input;
+  const yes = input.stored.filter((s) => s.kind === 'gas').map((s) => s.value as GasYes), kept = input.stored.filter((s) => s.kind === 'kept').map((s) => s.value as KeptAnswer);
+  const { refuels } = readRefuels({ items, payments: input.payments, vehicles, yes, kept, from: input.from });
+  const refueled = new Set(refuels.map((r) => r.seq)), no = kept.filter((k) => k.rule === 'LOC-04');
+  const open = (seq: number): boolean => { const it = items[seq]!; return !refueled.has(seq) && it.kind === 'stop' && !no.some((k) => keptKeyMatches(k, { start: it.start, end: it.end, position: it.position.value })); };
+  const maybe = [...gas.found.values()].filter((g) => open(g.stop.seq))
+    .map((g) => ({ ...g, vehicle: vehicleAt(items, g.stop.seq) })).sort((a, b) => a.stop.start - b.stop.start);
+  const unread = gas.waitingStops.filter(open).map((seq) => ({ start: items[seq]!.start, vehicle: vehicleAt(items, seq) }));
+  const driven = drivenBetween(items);
+
+  return (seq) => {
+    const vehicle = vehicleAt(items, seq), own = vehicles.find((v) => v.id === vehicle), at = items[seq]!;
+    if (own === undefined) return null;
+    const near = (s: number, start: number, end: number): RefuelNear => {
+      const { miles, unknown } = start < at.start ? driven(own.id, end, at.start) : driven(own.id, at.end, start);
+      return { seq: s, day: input.dayOf(s), start, end, miles, unknown };
+    };
+    const side = (before: boolean): RefuelSide => {
+      const on = (t: number): boolean => (before ? t < at.start : t > at.start);
+      // Single refuels, not LOC-08's visits: a visit can join one here with one at another stop.
+      const known = refuels.filter((r) => r.vehicle === own.id && r.seq !== seq && on(r.time)).at(before ? -1 : 0);
+      const inside = (t: number): boolean => on(t) && (known === undefined || (before ? t > known.time : t < known.time));
+      const all = maybe.filter((g) => g.vehicle === own.id && g.stop.seq !== seq && inside(g.stop.start));
+      const shown = before ? all.slice(-MAX_MAYBE) : all.slice(0, MAX_MAYBE);
+      return {
+        known: known === undefined ? null : { ...near(known.seq, known.time, known.time), paid: known.paid, confirmed: known.confirmed },
+        maybe: shown.map((g) => ({ ...near(g.stop.seq, g.stop.start, g.stop.end), station: g.station ?? null })), more: all.length - shown.length,
+        unread: unread.some((u) => u.vehicle === own.id && inside(u.start)),
+      };
+    };
+    return { vehicle: vehicles.length > 1 ? own.name : null, before: side(true), after: side(false) };
+  };
 }
 
 const visitLine = (which: string, v: Visit, when: (t: number) => string): Evidence =>

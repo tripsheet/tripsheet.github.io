@@ -256,6 +256,22 @@ export const MSG_BATCH_CUT = 'Applying your latest changes did not finish last t
 export const MSG_IMPORT_RUN_FAILED = 'The file was imported, but recomputing failed: ';
 /** One answer a button stores. `label` is fixed text (or a file name, shown as text). */
 export interface Offer { label: string; kind: AnswerKind; value: unknown; /** D-107 (3): shown under "Something else". */ more?: true; /** FLX-02 (D-106): the stored answers this one deletes in the same request. */ remove?: { kind: AnswerKind; key: string }[]; /** Design 0071: further answers stored in the same request. */ also?: { kind: AnswerKind; value: unknown }[] }
+/** LOC-04 (b): the refuels of the stop's vehicle around it. */
+export interface RefuelsAround {
+  /** The vehicle's name when the user has several, else null. */
+  vehicle: string | null;
+  before: RefuelSide; after: RefuelSide;
+}
+export interface RefuelSide {
+  /** The nearest known refuel (LOC-08 a) on this side, or null. */
+  known: RefuelNear & { paid: boolean; confirmed: boolean } | null;
+  /** The nearest stops between it and this one that the app also asks about, in time order; `more`: how many farther ones are left out. */
+  maybe: (RefuelNear & { /** Untrusted text from OpenStreetMap. */ station: string | null })[]; more: number;
+  /** LOC-04 (c): the map of a stop in between is not read yet, so the list can grow. */
+  unread: boolean;
+}
+/** `miles`: what the vehicle drove between it and the stop; `unknown`: a drive in between has no distance or vehicle or waits for an answer, so it is at least that. */
+export interface RefuelNear { seq: number; day: string | null; start: number; end: number; miles: number; unknown: boolean }
 export interface QueueItem {
   /** Work day key; null for an item outside every work day. */
   day: string | null;
@@ -286,6 +302,8 @@ export interface QueueItem {
   check?: { day: string; seq: number } | null;
   /** LOC-08 (design 0075): the stops the question is about, for their links. VEH-09 (design 0087): the first drive of each round trip it names. */
   stops?: { day: string; seq: number; at: number }[];
+  /** LOC-04 (b): only on "Did you refuel here?", when the car at the stop is known. */
+  around?: RefuelsAround;
   /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. */
   answered: StoredAnswer | null;
 }
