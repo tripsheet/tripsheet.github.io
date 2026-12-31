@@ -17,7 +17,8 @@ The map is not always the one that is wrong: Google's share of a longer drive ca
 2. **Do the recorded points show it?** Measure the path through the known places: the recorded points and the drive's stops, but not a stop placed by guess. The
    points show the detour when that path is nearer to the map's way than to the distance without the map, by ratio (path / without > map / path).
 3. **Shown:** the map's distance stays, no question.
-4. **Not shown:** the drive keeps the distance without the map and asks (rule DIST-12). "Keep D" is the suggested answer. A road check settles it too.
+4. **Not shown:** the drive keeps the distance without the map and asks (rule DIST-12). "Keep D" is the suggested answer. A road check settles it too,
+   and is the only answer where DIST-08, or DIST-04 with the ratio in doubt, asks as well. Where DIST-04 asks only for too few points, "Keep D" closes both, never in bulk.
 5. **The other drive at its guessed stop** keeps the distance without the map too, without a question: both sides start from the same wrong place.
 
 The stops are marked in one pass before the drives are measured, because the drive before a guessed stop is measured first and SEG-05 hands meters on from it.

@@ -338,7 +338,7 @@ export function placeOffers(input: PlaceInput): { items: Item[]; blocks: FlexBlo
     const cutItems = splitTrip([...cur.slice(0, k), wide, ...cur.slice(k + 1)], k, point);
     const parts = [k, k + 2].map((x): WTrip => cutItems[x] as WTrip);
     const stops = [before, point, next];
-    const noRoutes: DistCtx = ctx.map ? { ...ctx, map: { release: ctx.map.release, route: null } } : ctx; // DIST-12: also where the map did not measure the whole drive
+    const noRoutes: DistCtx = here.distance.map ? { ...ctx, map: { release: here.distance.map.release, route: null } } : ctx;
     parts.forEach((part, x) => { part.reviews = []; measureInto(part, stops[x]!, stops[x + 1]!, noRoutes, true); });
     // D-45 (3): the texts never change the review queue, and DIST-05's parts add up; otherwise the offer stays evidence only.
     const plain = parts.map((part) => plainMeters(part.distance!)), sum = plain[0]! + plain[1]!;
