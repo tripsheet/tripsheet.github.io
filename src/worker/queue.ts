@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { BOTH_RIGHT, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, OK, ONE_DRIVE, otherVehicle, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
+import { BOTH_RIGHT, COUNTS_AGAIN, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, OK, ONE_DRIVE, otherVehicle, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
 import { DROVE_RULES, KEPT_RULES, type DroveAnswer, type KeptAnswer, type IntervalFacts, type Evidence, type Item, type Review, type RoundTrip, type Trip } from '../core/items';
 import { replacedCategories, supersededVehicles, wholeDrive } from '../core/replaced';
 import { DROVE_BUTTONS, isDroveRule, itemOf } from '../core/drove';
@@ -158,15 +158,21 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
 
 /** VEH-09 (design 0087): "Another vehicle" for each round trip and "both are right" (`last`); each deletes the stored "other" answers the item gave for the others. */
 function roundTripOffers(found: readonly RoundTrip[], last: Offer, input: QueueInput): Offer[] {
-  const offers = found.map((t): Offer => ({
-    label: otherVehicle(`${datedRangeIn(t, input.timeZone)} (${t.drives} ${t.drives === 1 ? 'drive' : 'drives'}, ${distanceText(t.miles * METERS_PER_MILE)})`),
-    kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'other' },
-  }));
+  // A drive answered since the last run keeps its own answer (D-107 (8)); an "other" is this item's own, or says the same.
+  const trips = input.items.filter((it): it is Trip => it.kind === 'trip');
+  const own = input.stored.filter((s) => s.kind === 'tripVehicles').map((s) => s.value as TripVehicleAnswer).filter((a) => a.vehicle !== 'other').reverse();
+  const offers = found.map((t): Offer => {
+    const kept = drivesKeepingAnswer(own, vehiclesOf(input.vehicles), t, trips);
+    return {
+      label: otherVehicle(`${datedRangeIn(t, input.timeZone)} (${t.drives} ${t.drives === 1 ? 'drive' : 'drives'}, ${distanceText(t.miles * METERS_PER_MILE)}${kept === 0 ? '' : `; ${kept} of them ${kept === 1 ? 'keeps' : 'keep'} your own answer`})`),
+      kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'other' },
+    };
+  });
   const keys = offers.map((o) => answerKey('tripVehicles', o.value as TripVehicleAnswer));
   const stored = keys.filter((k) => input.stored.some((s) => s.kind === 'tripVehicles' && s.key === k && (s.value as TripVehicleAnswer).vehicle === 'other'));
   return [...offers, last].map((o, i) => {
     const remove = stored.filter((k) => k !== keys[i]).map((key) => ({ kind: 'tripVehicles' as const, key }));
-    return remove.length === 0 ? o : { ...o, remove };
+    return remove.length === 0 ? o : { ...o, ...(o === last ? { label: `${o.label}${COUNTS_AGAIN}` } : {}), remove };
   });
 }
 

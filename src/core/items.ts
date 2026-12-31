@@ -12,10 +12,6 @@ export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[
 /** D-107 (3): one of the first answers of a category question. */
 export interface LikelyAnswer { label: string; category: Category }
 /** key: what an answer is stored against (source facts, never an item index). */
-/** VEH-09 (design 0087): a round trip whose miles come to about the extra miles of an interval; `start` and `end` are the range of its VEH-03 (a) answer, `seq` its first drive. */
-export interface RoundTrip extends TimeRange { seq: number; drives: number; miles: number }
-/** VEH-09 (design 0087): the round trips, the closest first; `usual` is the median ratio of `from` other intervals, `excess` the extra miles against it. */
-export interface RoundTrips { usual: number; from: number; excess: number; found: RoundTrip[] }
 export interface Review {
   rule: string; question: string; key: TimeRange & { position?: LatLng };
   /** SRC-07: the Timeline files (SRC-05 file ids) to choose from, the latest import first. */
@@ -276,6 +272,8 @@ export const keptKeyMatches = (a: KeptKey, b: KeptKey): boolean =>
     : b.position !== undefined && haversineMeters(a.position, b.position) <= KEPT_RADIUS_METERS);
 /** SEG-12: the evidence note of a drive the user answered "my own car, camera off"; VEH-04 reads it. */
 export const SEG12_ANSWERED = 'the user answered the question about this drive';
+/** VEH-03 (a): how the evidence note of a drive's vehicle answer begins. */
+export const YOUR_ANSWER = 'your answer: ';
 /** The rules that ask whether the user drove. */
 export const DROVE_RULES = ['SEG-03', 'SEG-06', 'SEG-09'] as const;
 export type DroveRule = (typeof DROVE_RULES)[number];
@@ -313,6 +311,10 @@ export const ODOMETER_SOURCES = ['photo', 'service_record', 'manual'] as const;
 export interface OdometerReading { id: string; vehicle: string; at: number; miles: number; source: (typeof ODOMETER_SOURCES)[number]; note: string }
 /** VEH-09 (D-63): an answer about one interval, keyed to the vehicle and both reading times (design 0040); `computed` = "not explained, keep the computed factor". */
 export interface IntervalAnswer { vehicle: string; from: number; to: number; answer: 'explained' | 'computed' }
+/** VEH-09 (design 0087): a round trip whose miles come to about the extra miles of an interval; `start` and `end` are the range of its VEH-03 (a) answer, `seq` its first drive. */
+export interface RoundTrip extends TimeRange { seq: number; drives: number; miles: number }
+/** VEH-09 (design 0087): the round trips, the closest first; `usual` is the median ratio of `from` other intervals, `excess` the extra miles against it. */
+export interface RoundTrips { usual: number; from: number; excess: number; found: RoundTrip[] }
 /** VEH-09 (design 0040): an interval without its figures, small enough for the queue. */
 export interface IntervalFacts {
   vehicle: string; from: OdometerReading; to: OdometerReading;

@@ -1,12 +1,12 @@
 // Which trips may enter a report (design 0027; OUT-05, OUT-01, D-27). Pure.
-import { saidOwnCar } from './drove';
+import { answeredVehicle, saidOwnCar } from './drove';
 import { carAt, haversineMeters } from './geo';
 import { DEDUCTIBLE, type Category } from './golden';
 import { BOTH_RIGHT } from './answer-words';
 import type { PreservedTrip } from './history';
 import type { Distance, Inferred, Item, Review, Trip, IntervalAnswer, IntervalFacts, OdometerReading, RoundTrip, RoundTrips } from './items';
 import { utcFromLocal } from './time';
-import { answeredVehicle, covers, dateOf, localText, milesText, onlyCar, questionRange, type DateText, type Vehicle, type VehiclePeriod } from './vehicles';
+import { covers, dateOf, localText, milesText, onlyCar, questionRange, type DateText, type Vehicle, type VehiclePeriod } from './vehicles';
 
 /** A trip that passed `clearDrive`: its category and distance are set. */
 export type ClearDrive = Trip & { category: Inferred<Category>; distance: Distance };

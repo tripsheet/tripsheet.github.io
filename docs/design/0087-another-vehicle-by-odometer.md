@@ -47,7 +47,7 @@ Today's text says that the answer changes only the adjusted figure; that is not 
   (`seq` 0 or more), so they are the ones the ratio used. From each first drive the search stops once the miles pass the excess plus the tolerance. Nothing new is stored.
 - **Stored answer:** VEH-03 (a) `{start, end, vehicle: 'other'}`. The range comes from `questionRange` (src/core/vehicles.ts), which also holds a drive of no duration at the edge.
 - **Changing the mind before the next run:** each button removes the stored `other` answers of the other named ranges (`Offer.remove`); "both are right" removes those of all
-  named ranges. Only `other`: an answer the user gave for his own car on the same drive stays.
+  named ranges, and its words then say that those miles count again. Only `other`: an answer the user gave for his own car on the same drive stays, and a button over such a drive says that it keeps its answer.
 - **After the run** the drives leave the interval. If it still counts too much, the question comes back with what is left.
 - **Links:** `stops` holds each round trip's first drive, each drive once; none for a day hidden by the history cutoff. "Check the readings" and "See the drives" stay.
 - **Assistant (AI-01):** for VEH-09 it gets only the `odometerIntervals` answers and its fixed question, as today. It sees no rows for this question, so it could not choose between round trips.

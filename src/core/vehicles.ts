@@ -1,7 +1,7 @@
 // Vehicles, odometer readings and their write checks (design 0032; VEH-01 to VEH-06). Pure: no DOM, storage or clock.
 import type { ClockPeriod } from './dashcam';
 import { saidOwnCar } from './drove';
-import { ODOMETER_SOURCES, type Evidence, type Item, type Review, type Trip, type OdometerReading } from './items';
+import { ODOMETER_SOURCES, YOUR_ANSWER, type Evidence, type Item, type Review, type Trip, type OdometerReading } from './items';
 import { asksDistance } from './road';
 import { distanceText } from './geo';
 import { dateIn, listed, rangeIn, utcFromParts } from './time';
@@ -328,10 +328,6 @@ export function extendPeriods(vehicle: string, dates: readonly DateText[], perio
   }
   return mine.filter((p) => changed.has(p.id));
 }
-
-const YOUR_ANSWER = 'your answer: ';
-/** VEH-03 (a): whether the vehicle of a drive is the user's own answer. */
-export const answeredVehicle = (t: Trip): boolean => t.vehicle?.evidence.some((e) => e.rule === 'VEH-03' && e.note.startsWith(YOUR_ANSWER)) === true;
 
 /** The reasons of a VEH-04 exception, in the order the question lists them. */
 interface Why { camera: boolean; told: boolean; worked: boolean }

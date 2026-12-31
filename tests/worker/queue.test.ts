@@ -4,6 +4,7 @@ import type { RoadPlan } from '../../src/core/road';
 import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
+import { assignVehicles, type TripVehicleAnswer } from '../../src/core/vehicles';
 import { clearDrive } from '../../src/core/report';
 import { addRawSource, answerKey, migrateVault, putAnswer, readAnswers } from '../../src/storage/vault';
 import { writeWork } from '../../src/storage/work';
@@ -888,6 +889,7 @@ describe('VEH-09 "Another vehicle" for a round trip (design 0087)', () => {
     expect(veh09().answered).toMatchObject({ kind: 'tripVehicles', value: lot });
     await press(veh09().offers[1]!);
     expect(saved()).toEqual([home]);
+    expect(veh09().offers[2]!.label).toBe('I checked, both are right (takes back "Another vehicle": those miles count again)');
     await press(veh09().offers[2]!);
     expect(saved()).toEqual([]);
     expect(veh09()).toBeUndefined();
@@ -896,5 +898,18 @@ describe('VEH-09 "Another vehicle" for a round trip (design 0087)', () => {
     putAnswer(vault, 'tripVehicles', { ...home, vehicle: 'car' });
     await press(veh09().offers[0]!);
     expect(saved()).toHaveLength(2);
+  });
+  it('says that a drive answered since the last run keeps its answer', () => {
+    putAnswer(vault, 'tripVehicles', { start: lot.start, end: lot.start + HOUR, vehicle: 'car' });
+    expect(veh09().offers[0]!.label).toBe('Another vehicle: Apr 10, 2026, 02:00 - 05:00 (2 drives, 60.0 mi; 1 of them keeps your own answer)');
+  });
+  it('once the answer is applied, its miles are out of the totals and the interval asks nothing', async () => {
+    const miles = () => readReport(vault, work).years.find((y) => y.year === 2026)!.drive.miles;
+    expect(miles()).toBeCloseTo(3 * 196 + 61 + 195, 6);
+    await press(veh09().offers[0]!);
+    const { items: after } = assignVehicles(items, { vehicles: [car as never], periods: [], defaults: [] }, { timeZone: 'UTC', orderTimes: [], blocks: [], dashcam: [] }, saved() as TripVehicleAnswer[]);
+    writeWork(work, { items: after, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 3000, [], new Map());
+    expect(miles()).toBeCloseTo(3 * 196 + 1 + 195, 6);
+    expect(veh09()).toBeUndefined();
   });
 });
