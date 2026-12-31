@@ -200,7 +200,7 @@ describe('LOC-08, VEH-01 storage', () => {
   });
 });
 
-describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-132)', () => {
+describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-133)', () => {
   const own = (seq: number) => queue().items.find((i) => i.rule === 'LOC-04' && i.seq === seq)!;
   const lines = (seq: number) => aroundLines(own(seq).around!, 'UTC', own(seq).key.start).map((l) => (l.at === null ? l.text : `${l.at.when}: ${l.text}`));
   it('main path: the known refuel on each side, the unconfirmed stop in between, dates and miles', () => {
