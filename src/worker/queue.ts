@@ -276,6 +276,11 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   }
   // DIST-06 (D-123): the car moved and nothing recorded how; the distance itself is answered by the road check.
   if (r.rule === 'DIST-06' && r.moved) return { offers: [{ label: 'I did not drive it: it was towed, or someone else moved it (no miles)', kind: 'tripVehicles', value: { ...range, vehicle: 'other' } }], approve: null };
+  if (r.rule === 'DIST-12') { // issue #565: keeping the distance without the map is the suggested answer
+    const keep = lowOffer(carrier);
+    // REV-06: never in bulk where the same answer would also close a DIST-04 question, which asks first (D-110).
+    return keep === null ? none : { offers: [keep], approve: (keep.value as KeptAnswer).closes!.length === 1 ? keep : null };
+  }
   if (r.rule === 'DIST-04') return none; // DIST-09's road check, or `low`: one answer for many drives (designs 0073, 0079)
   if (isDroveRule(r.rule)) return { offers: droveOffers(r), approve: null }; // design 0071: no default, so never approved in bulk (REV-06)
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
@@ -407,10 +412,14 @@ export function buildQueue(input: QueueInput): QueueIndex {
         const shown = other === null ? undefined : queue.find((q) => q.rule === r.rule && q.key.start === r.key.start && q.key.end === r.key.end);
         if (other === null || shown === undefined) return;
         const saved = waiting.get(`kept/${answerKey('kept', other.value as KeptAnswer)}`);
-        if (saved !== undefined && shown.low.length === 0) shown.answered ??= { ...saved, day: day?.key ?? null };
+        if (saved !== undefined && shown.low.length === 0 && shown.offers.length === 0) shown.answered ??= { ...saved, day: day?.key ?? null };
         // Until the next run, Undo on the one item takes back the answers of both parts.
         else if (saved !== undefined && shown.answered?.kind === 'kept') shown.answered.undo = { put: [], remove: [shown.answered, saved].map((a) => ({ kind: a.kind, key: a.key })) };
-        shown.low.push(other);
+        if (r.rule === 'DIST-12') { // its own button keeps both parts, and names their sum as the question does
+          const keep = shown.offers[0];
+          if (keep !== undefined) { keep.also = [...(keep.also ?? []), { kind: other.kind, value: other.value }]; keep.label = keepDistance([keep, ...keep.also].reduce((sum, o) => sum + (o.value as KeptAnswer).meters!, 0)); }
+        }
+        else shown.low.push(other);
         return;
       }
       seen.add(once); }
@@ -423,7 +432,8 @@ export function buildQueue(input: QueueInput): QueueIndex {
     // REV-05 (design 0045, D-67): an item with no answer says why. (A VEH-04 item with no carrier has the offer to mark all as no car.)
     // DIST-09, D-32: the distance items of a trip that offers the road check, and a stale answer's item, carry the button.
     const road = seq !== null && input.roads?.has(seq) === true && asksDistance(r) ? seq : null;
-    const low = asksDistance(r) ? lowOffer(carrier) : null;
+    const keep = asksDistance(r) ? lowOffer(carrier) : null;
+    const low = keep !== null && (keep.value as KeptAnswer).closes?.includes('DIST-12') ? null : keep; // issue #565: that answer has its own button, on the DIST-12 item
     // STO-16 (e): the answer of this item that is saved and not applied yet (an offer's kind and key), shown instead of the question.
     // LOC-01: a home label's key is the id it got when stored, so the offer finds it by its place.
     const keyOf = (o: Offer): string | undefined => (o.kind === 'labels' ? sameHome([...waiting.values()], o.value as PlaceLabel)[0]?.key : answerKey(o.kind, o.value as AnswerTypes[typeof o.kind]));
@@ -431,7 +441,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
       // SRC-06 (e), issue #441: a typed offset is no offer, but it has the item's key.
       // DIST-09 (design 0072): a road check's answer is no offer either; it has the trip's own times.
       ?? (carrier?.kind === 'trip' && asksDistance(r) ? waiting.get(`roads/${answerKey('roads', { start: carrier.start, end: carrier.end } as AnswerTypes['roads'])}`) : undefined)
-      ?? (low !== null ? waiting.get(`kept/${answerKey('kept', low.value as KeptAnswer)}`) : undefined) // design 0073
+      ?? (keep !== null ? waiting.get(`kept/${answerKey('kept', keep.value as KeptAnswer)}`) : undefined) // design 0073
       ?? (r.clock !== undefined ? waiting.get(`clock/${about!.key}`) : undefined) ?? null;
     // Design 0071: until the next run a waiting answer to a lost denial can be changed or taken back whole: the denial and the drives' vehicle answers.
     if (r.ask === 'lost' && r.about?.kind === 'kept' && answered !== null) {

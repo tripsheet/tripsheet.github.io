@@ -22,18 +22,23 @@ const RADIUS_M = { stop: 40, point: 40, fix: 25 } as const;
 const MATCH_MS = 2 * 60_000;
 const MATCH_M = 200;
 /** The review items about the trip's distance that an accepted road distance resolves (DIST-09; SEG-13 is its d item). */
-export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'SEG-13'] as const;
+export const ROAD_RESOLVES = ['DIST-04', 'DIST-06', 'DIST-07', 'DIST-08', 'DIST-12', 'SEG-13'] as const;
 /** DIST-09 (design 0072): the item asks about the trip's distance, so a road check's two answers settle it: one of those rules, or an old answer that no longer fits. */
 export const asksDistance = (r: Pick<Review, 'rule' | 'road'>): boolean => (ROAD_RESOLVES as readonly string[]).includes(r.rule) || r.road !== undefined;
 /**
  * DIST-04 (D-110, D-114): what the one answer for many drives keeps of this one, or null when it is not part of it. On a drive the road map measures
  * (DIST-12): any open distance question, `closes` naming their rules. On any other: only a DIST-04 question whose one reason is too few route points,
- * with nothing else that doubts the distance (design 0073); no `closes`. Never a drive with an old road answer that no longer fits.
+ * with nothing else that doubts the distance (design 0073); no `closes`. Beside or instead of it the question about a detour of the map (DIST-12,
+ * issue #565) can be kept too, and `closes` then names it. Never a drive with an old road answer that no longer fits.
  */
 export function keptOffer(it: Item): { meters: number; closes?: KeptCloses[] } | null {
   if (it.kind !== 'trip' || it.distance === null) return null;
   const asked = it.reviews.filter(asksDistance), meters = it.distance.value;
-  if (it.distance.source !== 'map') return asked.length === 1 && asked[0]!.rule === 'DIST-04' && asked[0]!.low === true ? { meters } : null;
+  const detour = asked.some((r) => r.rule === 'DIST-12');
+  if (it.distance.source !== 'map') {
+    if (asked.length === 0 || !asked.every((r) => r.rule === 'DIST-12' || (r.rule === 'DIST-04' && r.low === true))) return null;
+    if (!detour) return { meters };
+  }
   const closes = KEPT_CLOSES.filter((rule) => asked.some((r) => r.rule === rule));
   return closes.length > 0 && asked.every((r) => closable(r, closes)) ? { meters, closes } : null;
 }
@@ -455,7 +460,8 @@ export function applyRoadAnswers(items: readonly Item[], answers: readonly RoadA
 /**
  * DIST-04, REV-08 (D-110, D-114; designs 0073, 0079): the distances the user kept without a road check. Each answer is about the one drive whose times
  * are the closest within REV-08's match; of several about one drive the closest applies, the latest on a tie. An answer with `closes` was about the road
- * map's distance, one without it about the distance without the map; the two are never compared across. It closes the drive's distance questions while
+ * map's distance, one without it about the distance without the map; the two are never compared across. With DIST-12
+ * in `closes` it was about the distance without the map too, kept although the map finds a detour (issue #565). It closes the drive's distance questions while
  * the distance reads as it did and it covers every open one; else they stay, and one of them names the old distance. The distance and its low confidence
  * stay as computed.
  */
@@ -474,15 +480,15 @@ export function applyKeptDistances(items: readonly Item[], kept: readonly KeptAn
   return items.map((it): Item => {
     const old = about.get(it);
     if (old === undefined || it.kind !== 'trip' || it.distance === null) return it;
-    const { closes } = old, mapped = it.distance.source === 'map';
-    const asked = it.reviews.filter((r) => (closes === undefined ? r.rule === 'DIST-04' : asksDistance(r)));
+    const { closes } = old, mapped = it.distance.source === 'map', ofMap = closes !== undefined && !closes.includes('DIST-12');
+    const asked = it.reviews.filter((r) => (closes === undefined ? r.rule === 'DIST-04' || r.rule === 'DIST-12' : asksDistance(r)));
     if (asked.length === 0) return it;
     const was = distanceText(old.meters!);
     const unseen = asked.find((r) => (closes === undefined ? r.low !== true : !closable(r, closes)));
-    const why = mapped && closes === undefined ? 'the road map measures this drive now'
-      : !mapped && closes !== undefined ? 'that distance came from the road map, which does not measure this drive now'
+    const why = mapped && !ofMap ? 'the road map measures this drive now'
+      : !mapped && ofMap ? 'that distance came from the road map, which does not measure this drive now'
       : distanceText(it.distance.value) !== was ? 'this drive changed since'
-      : unseen === undefined ? null : closes === undefined ? 'this drive changed since' : 'this question was not open then';
+      : unseen === undefined ? null : closes === undefined && unseen.rule !== 'DIST-12' ? 'this drive changed since' : 'this question was not open then';
     if (why !== null) {
       const at = unseen ?? asked[0]!;
       return { ...it, reviews: it.reviews.map((r) => (r === at ? { ...r, question: `${r.question} You kept ${was} before, but ${why}.` } : r)) };
@@ -491,6 +497,7 @@ export function applyKeptDistances(items: readonly Item[], kept: readonly KeptAn
     return { ...it, reviews: it.reviews.filter((r) => !asked.includes(r)), closed: [...(it.closed ?? []), { rule: 'DIST-04', key: { start: it.start, end: it.end } }],
       distance: { ...it.distance, evidence: [...it.distance.evidence, closes === undefined
         ? { rule: 'DIST-04', note: `kept by you without a road check: ${was}, a low estimate, because the route has too few recorded points` }
+        : !ofMap ? { rule: 'DIST-12', note: `kept by you without a road check: ${was}, the distance without the road map, because nothing recorded shows the map's detour` }
         : { rule: 'DIST-12', note: `kept by you without a road check: ${was}, an estimate, the fastest way near the recorded points; you were asked about it by ${asked.map((r) => r.rule).join(', ')}` }] } };
   });
 }

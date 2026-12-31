@@ -112,14 +112,14 @@ describe('DIST-12: the questions', () => {
     expect(t!.distance!.confidence).toBe(0.5);
   });
   it('DIST-08 still asks when only the distance without the map is slow, and says so', () => {
-    const [t] = drives(day(loop(200), meters(3000)));
+    const [t] = drives(day(loop(200), meters(590)));
     expect(asks(t!)).toEqual(['DIST-08']);
     expect(t!.reviews[0]!.mapOnly).toBeUndefined();
     expect(t!.reviews[0]!.question).toContain('without the road map it averages under 2 mph, so its times or its way may be wrong');
   });
   it('DIST-08: a dense track excuses only the distance it measured', () => {
     expect(asks(drives(day(loop(200, true)))[0]!)).toEqual([]);
-    expect(asks(drives(day(loop(200, true), meters(3000)))[0]!)).toEqual([]);
+    expect(asks(drives(day(loop(200, true), meters(590)))[0]!)).not.toContain('DIST-08'); // issue #565: the detour is asked instead
     expect(asks(drives(day(loop(200, true), meters(120)))[0]!)).toEqual(['DIST-08']);
   });
 });
@@ -232,6 +232,15 @@ describe('DIST-12, EVT-08: an offer splits a drive as without the map', () => {
     expect(a!.value + b!.value).toBeCloseTo(4080, 0);
     expect(a!.value / b!.value).toBeCloseTo(plainMeters(a!) / plainMeters(b!), 5);
     expect(checkTimeline(r.items)).toEqual([]);
+  });
+  it('a drive whose carried meters the map changed is split as without it (issue #565)', () => {
+    const later = parseDoorDash('in2', 'ORDER_CREATED_TIME,ACTUAL_PICKUP_TIME,ACTUAL_DELIVERY_TIME,STORE_NAME,TOTAL_ITEM_COUNT,SUBTOTAL_IN_CENTS,ORDER_STATUS\n2026-03-02 08:44:00,2026-03-02 08:55:00,2026-03-02 09:15:00,Sample Tacos,1,900,Order Delivered\n');
+    const offer = readSmsFile(JSON.stringify({ listSms: [{ adress: '+15550000000', body: 'New Order: Go to Sample Tacos', time: ms(45), type: 1 }] }), 'in3');
+    if (!later.ok || !offer.ok) throw new Error('fixture');
+    const file = parsed([visit(0, 10, -3000), ...drive(10, 20, -3000, 0, 3600), ...drive(22, 24, 0, 400, 400), visit(24, 40, 400), ...drive(40, 50, 400, 3400, 3100), visit(50, 65, 3400), ...drive(65, 75, 3400, 6400, 3100), visit(75, 90, 6400)]);
+    const go = (route?: Route) => runPipeline({ timeline: [file], doordash: [later.file], dashcam: [], sms: [offer.file], given: { timeZone: 'UTC', labels: [], flexMarks: [] }, answers: NO_ANSWERS, ...(route ? { map: mapOf(route) } : {}) }).items;
+    expect(drives(go())).toHaveLength(4);
+    expect(plain(go(times(1.2)))).toEqual(plain(go()));
   });
   it('the parts of a drive the map does not measure still say why', () => {
     const parts = drives(run(shortMove, { offer: true, route: () => 'outside' }).items);

@@ -30,6 +30,9 @@ const SUPPORT_ROUTE_POINTS = 6;
 const SUPPORT_RATIO = 1.8;
 /** DIST-03 (D-104, issue #330): with no recorded points, raising Google's distance to the straight line by more than this goes to review. */
 const RAISE_REVIEW_M = 300;
+/** DIST-12 (issue #565): a way on the map this many times the distance without it, and this much longer (0.25 mi), is a detour; Kirill's limit. */
+const DETOUR_RATIO = 3;
+const DETOUR_MIN_M = 402.336;
 /** An activity lies whole inside a trip when it reaches out by at most this long (EVT-03's edge). */
 const EDGE_MS = 60 * SECOND_MS;
 const TRACK_CONFIDENCE = 0.95;
@@ -183,8 +186,10 @@ export function leadPath(A: LatLng, lead: WTrip['lead'], periods: readonly { fix
   return { meters, end };
 }
 
+/** A stop at an end of a drive, with what the build knows of its place (DIST-12, issue #565). */
+type End = Stop & Pick<WStop, 'atStore' | 'offRoad'>;
 /** The stop a drive leads into; while the timeline is built it knows where an absorbed drive began (SEG-05). */
-type Into = Stop & Pick<WStop, 'arrive'>;
+type Into = End & Pick<WStop, 'arrive'>;
 
 /**
  * DIST-08 (issue #563): a drive averaging over 80 mph asks, whatever measured it: its distance or its times are wrong. As the slow
@@ -304,8 +309,23 @@ const overlapsDashcam = (t: WTrip, ctx: DistCtx): boolean => ctx.dashcamTime.som
 const startOf = (t: WTrip, from: Stop, ctx: DistCtx): LatLng =>
   t.way?.from ?? (t.cut?.start ? pointsIn(ctx.facts.track, t.start, t.end)[0] ?? t.from : from.leave ?? carAt(from));
 
-/** DIST-01 to DIST-08 and DIST-12 for one finished drive trip between its two stops. `noWay`: why the road map did not measure a drive it could have. */
-export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { distance: Distance; reviews: Review[]; noWay?: string } {
+/** EVT-02: the stop stands at a place guessed between recorded points, not at a store's center (VEN-03). */
+const guessed = (s: End): boolean => s.position.source === 'interpolated' && s.atStore !== true;
+
+/**
+ * DIST-12 (issue #565): marks the guessed stops next to a drive for which the road map finds a detour that the recorded points do not show, so
+ * every drive around them is measured without the map. Run once before the drives are measured: the drive before such a stop comes first.
+ */
+export function markOffRoad(t: WTrip, from: WStop, to: WStop, ctx: DistCtx): void {
+  if (!ctx.map?.route || t.mode !== 'drive' || t.way || !(guessed(from) || guessed(to)) || !measureTrip(t, from, to, ctx).detour) return;
+  for (const s of [from, to]) if (guessed(s)) s.offRoad = true;
+}
+
+/**
+ * DIST-01 to DIST-08 and DIST-12 for one finished drive trip between its two stops. `noWay`: why the road map did not measure a drive it could have.
+ * `detour`: the map's way is a detour that the recorded points do not show (issue #565).
+ */
+export function measureTrip(t: WTrip, from: End, to: Into, ctx: DistCtx): { distance: Distance; reviews: Review[]; noWay?: string; detour?: true } {
   // SEG-05 (issue #314): after an absorbed drive that ended away from the stop's position, the drive is measured from
   // where that one ended, so its carried meters are not part of this path too.
   // SEG-17 (6): an own-car drive that a move that waits cuts is measured from or to its own point there: the way to the camera's place is the move's.
@@ -405,6 +425,30 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
     }
   }
 
+  // DIST-12 (issue #565): a way many times longer than the distance without the map needs the recorded points to show it. They do when the path through
+  // the places that are known (the points, and the stops not placed by guess) is nearer to the map's way than to that distance, by ratio.
+  let shown: string | null = null;
+  if (ctx.map !== undefined && way !== null && !t.way) {
+    const plainOnly: DistCtx = { ...ctx, map: { release: ctx.map.release, route: null } };
+    const both = `its fastest way is ${distanceText(way.meters)}, the distance without it ${distanceText(d.value)}`;
+    if (way.meters >= DETOUR_RATIO * d.value && way.meters - d.value >= DETOUR_MIN_M) {
+      const known = pathMeters([...(guessed(from) ? [] : [A]), ...inside, ...(guessed(to) ? [] : [B])]);
+      const path = `the path through the recorded places is ${distanceText(known)}`;
+      if (known * known <= way.meters * Math.max(d.value, 1)) {
+        const kept = measureTrip(t, from, to, plainOnly);
+        // As DIST-08's: a drive that waits for another answer asks that first, and one of unknown route asks about its distance already.
+        if (t.awaiting === null && !routeUnknown) {
+          kept.reviews.push({ rule: 'DIST-12', key, mapOnly: true, question: unsure(`the way on the road map is ${distanceText(way.meters)}, several times the distance without the map, and the recorded points do not show such a detour`, kept.distance.value) });
+          kept.distance.confidence = Math.min(kept.distance.confidence, REVIEW_CONFIDENCE);
+        }
+        return { ...kept, detour: true, noWay: `the road map is not used for this drive: ${both}, and nothing recorded shows such a detour (${path})` };
+      }
+      shown = `the road map's way is several times the distance without it, but the recorded points show it: ${path}`;
+    } else if (from.offRoad || to.offRoad) {
+      return { ...measureTrip(t, from, to, plainOnly), noWay: `the road map is not used for this drive: ${both}. The stop ${from.offRoad ? 'before' : 'after'} it was placed by guess, and from there the map finds a long detour that nothing recorded shows` };
+    }
+  }
+
   // SEG-05: absorbed drives carry their meters into this one.
   const stopLine = from.leave && !t.way ? haversineMeters(carAt(from), B) : 0;
   const bare = d.value, plain = Math.max(bare + plainCarry, stopLine), total = (way?.meters ?? bare) + t.carryInMeters;
@@ -413,6 +457,7 @@ export function measureTrip(t: WTrip, from: Stop, to: Into, ctx: DistCtx): { dis
   d.value = Math.max(total, stopLine);
   if (ctx.map !== undefined && way !== null) {
     d.evidence.unshift(ev('DIST-12', `fastest way on the road map (Overture Maps ${ctx.map.release}), ${distanceText(way.meters)}; ${plural(t.way ? 0 : inside.length, 'recorded point')}, led past ${way.via}, ${way.ignored} ignored; without the map ${distanceText(bare)} (${d.evidence[0]!.rule})`));
+    if (shown !== null) d.evidence.push(ev('DIST-12', shown));
     d.map = { release: ctx.map.release, meters: plain, source: d.source, way: way.drawn };
     d.source = 'map';
   } else if (ctx.map !== undefined && t.plainCarry !== undefined) {

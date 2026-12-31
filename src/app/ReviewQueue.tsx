@@ -109,7 +109,7 @@ export function ReviewQueue() {
               <option value={ALL}>All rules</option>
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable, [])}>
+            <button type="button" disabled={busy || approvable.length === 0} onClick={() => run(approvable.flatMap((o) => [o, ...(o.also ?? [])]), [])}>
               {acceptText(approvable.length)}
             </button>
             {low.length > 0 && !keeping ? <button type="button" disabled={busy} onClick={() => setKeeping(true)}>{keepLowText(lowValues)}</button> : null}

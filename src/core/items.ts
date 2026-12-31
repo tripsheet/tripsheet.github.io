@@ -33,7 +33,7 @@ export interface Review {
   road?: { start: number; end: number; meters: number };
   /** DIST-04 (D-110): the item asks only because the route has too few points; the one answer for all such drives may close it. */
   low?: true;
-  /** DIST-08, DIST-12: only the road map makes the drive this slow, so the item never decides whether an offer splits it (EVT-08). */
+  /** DIST-08, DIST-12: only the road map raises the question (the drive is this slow by it, or its way is a long detour), so the item never decides whether an offer splits it (EVT-08). */
   mapOnly?: true;
   /** REV-09: which button words the item needs. `move` (SEG-12): it asks who moved the car. `part` (REV-07 c): the answer covers less than half of a recorded drive and is not applied to it. `lost` (design 0071): a denied movement where the results now show a drive. */
   ask?: 'move' | 'part' | 'lost';
@@ -196,6 +196,10 @@ export interface WStop extends Stop {
   src: Src; synthetic: boolean;
   /** EVT-02, EVT-07: a zero-length stop made by splitting a trip at an order event. */
   split: boolean;
+  /** VEN-03: the stop was moved to its store's center, so its place is no guess (DIST-12, issue #565). */
+  atStore?: true;
+  /** DIST-12 (issue #565): a guessed stop next to a detour of the road map: the drives around it keep the distance without the map. */
+  offRoad?: true;
   /** SEG-05: where the car came to this stop, when an absorbed drive began away from `position`; absent means at `position`. */
   arrive?: LatLng;
   /** SEG-18 (issue #487): the missing way this stop lies on holds its absorbed drives up to these meters, shared by the stops on it. */
@@ -276,12 +280,12 @@ export type Drove = 'car' | 'other' | 'none';
 /** REV-08: a `kept` answer with `drove`; it always has a position, where the movement starts. */
 export interface DroveAnswer extends KeptKey { rule: DroveRule; drove: Drove }
 /** DIST-04, DIST-12 (design 0079, 5): the questions a distance kept without a road check can close on a drive the road map measures (`KeptAnswer.closes`). */
-export const KEPT_CLOSES = ['DIST-04', 'DIST-06', 'DIST-08', 'SEG-13'] as const;
+export const KEPT_CLOSES = ['DIST-04', 'DIST-06', 'DIST-08', 'DIST-12', 'SEG-13'] as const;
 export type KeptCloses = (typeof KEPT_CLOSES)[number];
 /** REV-08: the rules whose review item "Leave as computed", or "OK" on a statement (D-107 (4)), closes (FLX-02: "No, not a Flex block"; CAN-07: "Personal stop", design 0050; LOC-04: "Not a gas station", design 0062, and LOC-07: "No" to a gas station stop, design 0065, which only the queue reads; SEG-03, SEG-06, SEG-09: "did you drive?", design 0071, which only the timeline build reads; DIST-04: the app's distance kept without a road check, designs 0073 and 0079). */
 export const KEPT_RULES = [...DROVE_RULES, 'EVT-02', 'EVT-06', 'EVT-07', 'CAN-01', 'CAN-02', 'CAN-05', 'VEN-04', 'SEG-05', 'SEG-07', 'SEG-08', 'SEG-19', 'SRC-06', 'FLX-02', 'CAN-07', 'LOC-04', 'LOC-07', 'LOC-08', 'DIST-04'] as const;
 /** `noStop` (design 0048), `waiting` (design 0050): "No, it was one drive", only with rule SEG-07 or SEG-08 (design 0071) and a position; that rule does not make the stop. */
-export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; /** The kept distance (design 0073): always on DIST-04, and only there. */ meters?: number; /** The distance questions open when a distance from the road map was kept (DIST-12, design 0079): only on DIST-04, absent when the distance was not the map's. */ closes?: KeptCloses[]; /** SEG-19 (design 0085): "Yes, a drive is missing", only on SEG-19. */ missing?: true; /** "I don't know", only on LOC-08 (design 0075). */ unsure?: true; noStop?: true; /** "Did you drive?" (design 0071): always on SEG-03, SEG-06 and SEG-09, with a position, and only there. */ drove?: Drove; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (h), design 0082: only on "Personal stop": whether it split the dash when it was given; absent on older answers. */ split?: boolean; /** CAN-07 (g): "Cancelled order" at a stop no drive leads into; as `waiting`, and never with it. */ cancelled?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
+export interface KeptAnswer extends TimeRange { rule: (typeof KEPT_RULES)[number]; position?: LatLng; /** The kept distance (design 0073): always on DIST-04, and only there. */ meters?: number; /** The distance questions open when a distance from the road map was kept (DIST-12, design 0079): only on DIST-04. With DIST-12 among them the distance is the one without the map (issue #565); absent when it was not the map's and the map raised no question. */ closes?: KeptCloses[]; /** SEG-19 (design 0085): "Yes, a drive is missing", only on SEG-19. */ missing?: true; /** "I don't know", only on LOC-08 (design 0075). */ unsure?: true; noStop?: true; /** "Did you drive?" (design 0071): always on SEG-03, SEG-06 and SEG-09, with a position, and only there. */ drove?: Drove; /** CAN-07 (design 0050 Q2 b): "Waiting for the next order", a CAN-07 answer with a position; it replaces "Personal stop" of the same key. */ waiting?: true; /** CAN-07 (h), design 0082: only on "Personal stop": whether it split the dash when it was given; absent on older answers. */ split?: boolean; /** CAN-07 (g): "Cancelled order" at a stop no drive leads into; as `waiting`, and never with it. */ cancelled?: true; /** CAN-07 (d), VEN-06 (design 0063): only with rule CAN-07. */ venue?: PickedVenue }
 
 /** CAN-07 (d): the place the user marked, saved with the answer. `id`: the OpenStreetMap element (`node/1`); null for a registry store. */
 export interface PickedVenue { name: string; id: string | null }

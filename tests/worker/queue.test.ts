@@ -187,6 +187,36 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     for (const rule of ['FLX-03', 'SEG-08', 'CLS-07', 'SEG-03', 'SEG-09']) expect(by(rule).noAnswer, rule).toBeNull();
   });
 
+  it('DIST-12, EVT-08 (issue #565): the detour question has a suggested answer that keeps both parts of a split drive, and one Undo', async () => {
+    const items = synthetic(), whole = { start: at(5, 8), end: at(5, 10) };
+    for (const [i, h] of [[1, 8], [3, 9]] as const) {
+      const t = trip(at(5, h), at(5, h + 1), { rules: ['DIST-12'] }) as Trip;
+      items[i] = { ...t, distance: { ...t.distance!, source: 'activity' }, reviews: t.reviews.map((r) => ({ ...r, key: whole, mapOnly: true as const })) };
+    }
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const asked = () => readQueue(vault, work).items.filter((i) => i.rule === 'DIST-12'), [q] = asked();
+    expect(asked()).toHaveLength(1);
+    expect(q!.low).toEqual([]);
+    expect(q!.offers).toHaveLength(1);
+    expect(q!.approve).toEqual(q!.offers[0]);
+    expect(q!.offers[0]!.label, 'both parts').toBe('Keep 1.24 mi');
+    const both = [q!.approve!, ...q!.approve!.also!].map(({ kind, value }) => ({ kind, value }));
+    expect(both.map((o) => o.value)).toEqual([8, 9].map((h) => ({ rule: 'DIST-04', start: at(5, h), end: at(5, h + 1), meters: 1000, closes: ['DIST-12'] })));
+    await save(vault, work, 6000, () => 'x', { computedAt: 5000, put: both, remove: [] });
+    const [put, remove] = undoRequest(asked()[0]!.answered!);
+    await save(vault, work, 7000, () => 'x', { computedAt: 5000, put, remove });
+    expect(readAnswers(vault, ['kept'])).toEqual([]);
+  });
+
+  it('DIST-12, DIST-04 (issue #565): one answer closes both questions of a drive, but never in bulk', () => {
+    const items = synthetic(), t = trip(at(5, 8), at(5, 9), { rules: ['DIST-04', 'DIST-12'] }) as Trip;
+    items[1] = { ...t, distance: { ...t.distance!, source: 'points' }, reviews: t.reviews.map((r) => ({ ...r, ...(r.rule === 'DIST-04' ? { low: true as const } : { mapOnly: true as const }) })) };
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 5000, [], new Map());
+    const by = (rule: string) => readQueue(vault, work).items.find((i) => i.rule === rule && i.seq === 1)!;
+    expect(by('DIST-12')).toMatchObject({ approve: null, low: [], offers: [{ kind: 'kept', value: { closes: ['DIST-04', 'DIST-12'] } }] });
+    expect(by('DIST-04').low).toEqual([]);
+  });
+
   it('DIST-12, EVT-08 (design 0079): the map\'s one question of a split drive offers the kept distance of both parts, and both are stored', async () => {
     const items = synthetic(), whole = { start: at(5, 8), end: at(5, 10) };
     for (const [i, h] of [[1, 8], [3, 9]] as const) {
