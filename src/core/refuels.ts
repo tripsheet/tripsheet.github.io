@@ -60,14 +60,38 @@ const median = (values: readonly number[]): number => {
 
 export interface RefuelInput {
   items: readonly Item[]; payments: readonly FuelPayment[]; vehicles: readonly Vehicle[];
-  /** Applied answers only (STO-16). */
+  /** Applied answers only for LOC-08's questions (STO-16); every saved one for the list on a LOC-04 question. */
   yes: readonly GasYes[]; kept: readonly KeptAnswer[];
   /** STO-13: refuels before it are ignored. */
   from: number | null;
 }
 
+export type Way = Pick<Stretch, 'miles' | 'drives' | 'unknown'>;
+/** (b): a vehicle's drives in a time range; a drive that holds an end of the range counts by its share of time. */
+export function drivenBetween(items: readonly Item[]): (vehicle: string, start: number, end: number) => Way {
+  const drives = items.filter(isDrive);
+  return (vehicle, start, end) => {
+    let meters = 0, count = 0, unknown = false;
+    // The first drive not over before `start`; the drives are in time order.
+    let lo = 0, hi = drives.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1, d = drives[mid]!; if (d.end <= start && d.start < start) lo = mid + 1; else hi = mid; }
+    for (let i = lo; i < drives.length; i++) {
+      const d = drives[i]!;
+      if (d.start >= end) break;
+      if (d.awaiting !== null || d.distance === null || d.vehicle === null) { unknown = true; continue; }
+      if (d.vehicle.value !== vehicle) continue;
+      meters += d.distance.value * (d.end > d.start ? (Math.min(d.end, end) - Math.max(d.start, start)) / (d.end - d.start) : 1);
+      count++;
+    }
+    return { miles: meters / METERS_PER_MILE, drives: count, unknown };
+  };
+}
+
 /** LOC-08 (a) to (c), (e): every stretch, in time order per vehicle. */
-export function refuelStretches({ items, payments, vehicles, yes, kept, from }: RefuelInput): Stretch[] {
+export const refuelStretches = (input: RefuelInput): Stretch[] => readRefuels(input).stretches;
+
+/** LOC-08 (a) to (c): every visit and every stretch between two of them, in time order per vehicle. */
+export function readRefuels({ items, payments, vehicles, yes, kept, from }: RefuelInput): { visits: Visit[]; stretches: Stretch[] } {
   type One = Omit<Visit, 'last' | 'denials' | 'seqs'> & { seq: number; denial: KeptAnswer | null };
   const noStop = kept.filter((k) => k.rule === 'LOC-04'), noTap = kept.filter((k) => k.rule === 'LOC-07');
   const known = new Set(vehicles.map((v) => v.id));
@@ -99,22 +123,8 @@ export function refuelStretches({ items, payments, vehicles, yes, kept, from }: 
   }
   all.sort((x, y) => x.time - y.time);
 
-  const drives = items.filter(isDrive);
-  /** (b): a drive that holds an end of the range counts by its share of time. */
-  const between = (vehicle: string, start: number, end: number): Pick<Stretch, 'miles' | 'drives' | 'unknown'> => {
-    let meters = 0, count = 0, unknown = false;
-    for (const d of drives) {
-      if (d.start >= end) break;
-      if (d.end <= start && d.start < start) continue;
-      if (d.awaiting !== null || d.distance === null || d.vehicle === null) { unknown = true; continue; }
-      if (d.vehicle.value !== vehicle) continue;
-      meters += d.distance.value * (d.end > d.start ? (Math.min(d.end, end) - Math.max(d.start, start)) / (d.end - d.start) : 1);
-      count++;
-    }
-    return { miles: meters / METERS_PER_MILE, drives: count, unknown };
-  };
-
-  const out: Stretch[] = [];
+  const between = drivenBetween(items);
+  const out: Stretch[] = [], allVisits: Visit[] = [];
   for (const v of vehicles) {
     const visits: Visit[] = [];
     const stretches: Stretch[] = [];
@@ -144,6 +154,7 @@ export function refuelStretches({ items, payments, vehicles, yes, kept, from }: 
       s.kind = limit !== null && s.miles > limit.miles ? 'long' : s.miles < SHORT_MILES && !s.unknown ? 'short' : null;
     }
     out.push(...stretches);
+    allVisits.push(...visits);
   }
-  return out;
+  return { visits: allVisits, stretches: out };
 }

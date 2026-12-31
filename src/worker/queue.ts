@@ -26,7 +26,7 @@ import { MAX_NAME_CHARS, categoryOffers, computedAt, flexOffers, flexQuestion, l
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
 import { fuelQuestions, gasCarrier, readGas, type GasIndex } from './gas';
-import { refuelQuestions } from './refuels';
+import { refuelQuestions, refuelsAround } from './refuels';
 import { STOP_RULES, gasExclusions, isStopAnswer, opposites, replacedLows, sameHome, stopExclusions, widenCancelled } from './replaced';
 import { isUnapplied, marked, readAppliedSet, type AppliedSet } from './pending';
 
@@ -513,6 +513,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
   // LOC-08 (design 0075): held by the queue only, with no work day.
   const refuels = input.gas === undefined ? { items: [], notes: [] } : refuelQuestions({ items, payments: input.payments ?? [], vehicles: vehiclesOf(input.vehicles), stored: input.stored, applied: input.applied,
     gas: input.gas, from: input.historyFrom ?? null, timeZone: input.timeZone, dayOf: (seq) => dayOfSeq(seq)?.key ?? null });
+  if (input.gas !== undefined && queue.some((q) => q.rule === 'LOC-04')) { // LOC-04 (b)
+    const around = refuelsAround({ items, payments: input.payments ?? [], vehicles: vehiclesOf(input.vehicles), stored: input.stored, gas: input.gas, from: input.historyFrom ?? null, dayOf: (seq) => dayOfSeq(seq)?.key ?? null });
+    for (const q of queue) if (q.rule === 'LOC-04' && q.seq !== null) { const found = around(q.seq); if (found !== null) q.around = found; }
+  }
   queue.push(...refuels.items);
   queue.sort((a, b) => a.key.start - b.key.start || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
 

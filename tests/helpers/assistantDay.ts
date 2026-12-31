@@ -96,7 +96,7 @@ export function dayInput(items: Item[] = dayItems(), over: Partial<QueueInput> =
     ],
     sources: new Map([[FILE_A, { fileName: `${MARK}-a.json`, importedAt: at(0) }], [FILE_B, { fileName: `${MARK}-b.json`, importedAt: at(1) }]]),
     vehicles: VEHICLES.map((v) => ({ ...v, ownership: 'owned', inService: null, line34: null, line35: null, line36: null })), periods: [],
-    gas: { found: new Map([[2 * ON_STOPS.length + 2, { station: `${MARK} Fuel`, evidence, stop: { seq: 2 * ON_STOPS.length + 2, start: at(270), end: at(280), position, placeId: MARK } }]]), waiting: [MARK] } as unknown as NonNullable<QueueInput['gas']>,
+    gas: { found: new Map([[2 * ON_STOPS.length + 2, { station: `${MARK} Fuel`, evidence, stop: { seq: 2 * ON_STOPS.length + 2, start: at(270), end: at(280), position, placeId: MARK } }]]), waiting: [MARK], waitingStops: [] } as unknown as NonNullable<QueueInput['gas']>,
     fuel: [{ time: at(3), cents: 7654, position, seq: 1, atStop: false, row: { date: '', cents: 7654, merchant: MARK }, confidence: 1, evidence, ask: true }],
     registry: { venues: Array.from({ length: 10 }, (_, i) => ({ store: `Store ${String(i).padStart(2, '0')}`, center: position, radius: 100, folded: [] })), pins: [] } as unknown as NonNullable<QueueInput['registry']>,
     ...over,

@@ -3,7 +3,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
 import { fromOsm } from '../../src/app/OsmCredit';
-import { undoRequest } from '../../src/app/itemText';
+import { aroundLines, undoRequest } from '../../src/app/itemText';
 import type { FuelPayment } from '../../src/core/fuel';
 import type { Item } from '../../src/core/items';
 import { PIPELINE_VERSION, type PipelineResult } from '../../src/core/pipeline';
@@ -197,5 +197,47 @@ describe('LOC-08, VEH-01 storage', () => {
     expect(readAnswers(vault, ['vehicles'])[0]!.value).toEqual({ ...car, refuelMiles: 450 });
     await op({});
     expect(readAnswers(vault, ['vehicles'])[0]!.value).toEqual(car);
+  });
+});
+
+describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-132)', () => {
+  const own = (seq: number) => queue().items.find((i) => i.rule === 'LOC-04' && i.seq === seq)!;
+  const lines = (seq: number) => aroundLines(own(seq).around!, 'UTC', own(seq).key.start).map((l) => (l.at === null ? l.text : `${l.at.when}: ${l.text}`));
+  it('main path: the known refuel on each side, the unconfirmed stop in between, dates and miles', () => {
+    tile([A, B]);
+    expect(own(2).around!.vehicle).toBeNull(); // one car: no name
+    expect(lines(2)).toEqual([
+      'Mon, Jan 5, 00:30: 200 mi before, refueled (fuel payment)',
+      'Mon, Jan 5, 05:00 - 05:08: 200 mi after, not confirmed, near Imaginary Fuel 2',
+      'Mon, Jan 5, 07:30: 400 mi after, refueled (fuel payment)',
+    ]);
+    expect(lines(4)).toEqual([
+      'Mon, Jan 5, 00:30: 400 mi before, refueled (fuel payment)',
+      'Mon, Jan 5, 03:00 - 03:06: 200 mi before, not confirmed, near Imaginary Fuel 1',
+      'Mon, Jan 5, 07:30: 200 mi after, refueled (fuel payment)',
+    ]);
+  });
+  it('a saved answer counts before a run applies it: "Yes" is the nearest refuel, "No" leaves the list', async () => {
+    tile([A, B]);
+    const [yes, no] = own(4).offers as [Offer, Offer];
+    await save([{ kind: yes.kind, value: yes.value }]);
+    expect(lines(2).slice(1)).toEqual(['Mon, Jan 5, 05:00: 200 mi after, refueled (your answer)']);
+    await save([{ kind: no.kind, value: no.value }]);
+    expect(lines(2).slice(1)).toEqual(['Mon, Jan 5, 07:30: 400 mi after, refueled (fuel payment)']);
+  });
+  it('failure path: no known refuel, a drive that waits, more stops than fit and a map not read are all said', () => {
+    tile([A]);
+    const items = Array.from({ length: 8 }, (_, i) => [stop(at(2 * i), at(2 * i, 6), A), drive(at(2 * i, 6), at(2 * i + 2), 10)]).flat();
+    (items[1] as { awaiting: string | null }).awaiting = 'SEG-12';
+    items.push(stop(at(16), at(16, 6), FAR), drive(at(16, 6), at(17), 10), stop(at(17), at(18)));
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] }, facts: { visits: [] }, fuelPayments: [],
+      gasStops: items.flatMap((it, seq) => (it.kind === 'stop' && it.end - it.start === 6 * MIN ? [{ seq, start: it.start, end: it.end, position: it.position.value, placeId: null, paid: [], long: false }] : [])),
+    } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
+    expect(lines(2)).toEqual([
+      'No known refuel before this stop', 'Mon, Jan 5, 00:00 - 00:06: miles before not known, not confirmed, near Imaginary Fuel 1',
+      ...[4, 6, 8, 10, 12].map((h, i) => `Mon, Jan 5, ${String(h).padStart(2, '0')}:00 - ${String(h).padStart(2, '0')}:06: ${10 * (i + 1)} mi after, not confirmed, near Imaginary Fuel 1`),
+      '1 more not confirmed, farther after', 'Some stops after are not checked for gas stations yet', 'No known refuel after this stop',
+    ]);
+    expect(lines(4)[1]).toContain('at least 10 mi before');
   });
 });

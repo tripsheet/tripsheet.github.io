@@ -11,7 +11,7 @@ import type { RoadAnswer } from '../core/road';
 import { dateFormat } from '../core/time';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { HomeQuestionMap } from './HomeMap';
-import { drivesLink, isSuggested, itemWhen, otherUndo, undoText } from './itemText';
+import { aroundLines, drivesLink, isSuggested, itemWhen, otherUndo, undoText } from './itemText';
 import { pendingNote } from './pendingText';
 import { GAS_ANSWER, buttonWords } from './rowAnswers';
 import { StopQuestion } from './StopQuestion';
@@ -86,6 +86,20 @@ export function ItemQuestion({ item, zone, computedAt }: { item: Pick<QueueItem,
   return <><strong>{itemWhen(item, zone, computedAt)}</strong> {item.question}</>;
 }
 
+/** LOC-04 (b): the refuels around the stop, under its question. Station and vehicle names are shown as text. */
+function RefuelsAroundList({ around, zone, at: asked }: { around: NonNullable<QueueItem['around']>; zone: string; at: number }) {
+  return (
+    <div className="around">
+      <p>Refuels{around.vehicle === null ? '' : ` of ${around.vehicle}`} around this stop:</p>
+      <ul>
+        {aroundLines(around, zone, asked).map(({ at, text }, k) => (
+          <li key={k}>{at === null ? text : <>{at.day === null ? at.when : <a href={drivesLink({ day: at.day, seq: at.seq })}>{at.when}</a>}: {text}</>}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** The words of the button that stores this answer; null when the item has none for it. */
 function answerButton(item: Pick<QueueItem, 'offers'>, a: StoredAnswer): string | null {
   const low = a.kind === 'kept' ? (a.value as Value).meters : undefined; // design 0073
@@ -120,6 +134,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
   return (
     <>
       {item.rule === 'LOC-01' && item.key.position !== undefined ? <HomeQuestionMap lat={item.key.position.lat} lng={item.key.position.lng} /> : null}
+      {item.around !== undefined ? <RefuelsAroundList around={item.around} zone={zone} at={item.key.start} /> : null}
       {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it, the one given has no button (a stop's answers keep theirs: a place can be added). */}
       {item.answered !== null ? <p>Your answer: {waitingText(item, item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
       {item.places !== undefined && item.offers.length > 0 ? <StopQuestion key={JSON.stringify(item.key)} places={item.places} offers={item.offers} busy={busy} onOffer={onOffer} /> : null}
