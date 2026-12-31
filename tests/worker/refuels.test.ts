@@ -240,6 +240,23 @@ describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-13
     close([tap(at(5, 3), 2), tap(at(5, 30), 6)]);
     expect(lines(4)).toEqual(['Mon, Jan 5, 05:03: 8 mi before, refueled (fuel payment)', 'Mon, Jan 5, 05:30: 6 mi after, refueled (fuel payment)']);
   });
+  /** Stops at A every `miles`, all unconfirmed; the question is on the middle one (seq 24), 12 on each side. */
+  const row = (miles: number) => {
+    tile([A]);
+    const t = (i: number) => at(0, 20 * i), items = Array.from({ length: 25 }, (_, i) => [stop(t(i), t(i) + 6 * MIN, A), drive(t(i) + 6 * MIN, t(i + 1), miles)]).flat();
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] }, facts: { visits: [] }, fuelPayments: [],
+      gasStops: items.flatMap((it, seq) => (it.kind === 'stop' ? [{ seq, start: it.start, end: it.end, position: A, placeId: null, paid: [], long: false }] : [])),
+    } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
+    const { before, after } = own(24).around!;
+    return [before, after].map((s) => [s.maybe.map((m) => Math.round(m.miles)), s.more]);
+  };
+  it('the unconfirmed stops reach as far as a usual refuel (D-135): the entered 500 mi, else 600; the nearest one when all are farther; 10 at most', () => {
+    expect(row(200)).toEqual([[[400, 200], 10], [[200, 400], 10]]);
+    expect(row(900)).toEqual([[[900], 11], [[900], 11]]);
+    expect(row(10)).toEqual([[[100, 90, 80, 70, 60, 50, 40, 30, 20, 10], 2], [[10, 20, 30, 40, 50, 60, 70, 80, 90, 100], 2]]);
+    putAnswer(vault, 'vehicles', { id: 'my-car', name: 'Blue car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
+    expect(row(200)).toEqual([[[600, 400, 200], 9], [[200, 400, 600], 9]]);
+  });
   it('two cars: the car is named, and a refuel of the other one is left out', () => {
     tile([A]);
     putAnswer(vault, 'vehicles', { id: 'red-car', name: 'Red car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
@@ -257,8 +274,8 @@ describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-13
     } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
     expect(lines(2)).toEqual([
       'No known refuel before this stop', 'Mon, Jan 5, 00:00 - 00:06: miles before not known, not confirmed, near Imaginary Fuel 1',
-      ...[4, 6, 8, 10, 12].map((h, i) => `Mon, Jan 5, ${String(h).padStart(2, '0')}:00 - ${String(h).padStart(2, '0')}:06: ${10 * (i + 1)} mi after, not confirmed, near Imaginary Fuel 1`),
-      '1 more not confirmed, farther after', 'Some stops after are not checked for gas stations yet', 'No known refuel after this stop',
+      ...[4, 6, 8, 10, 12, 14].map((h, i) => `Mon, Jan 5, ${String(h).padStart(2, '0')}:00 - ${String(h).padStart(2, '0')}:06: ${10 * (i + 1)} mi after, not confirmed, near Imaginary Fuel 1`),
+      'Some stops after are not checked for gas stations yet', 'No known refuel after this stop',
     ]);
     expect(lines(4)[1]).toContain('at least 10 mi before');
   });
