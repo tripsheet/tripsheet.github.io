@@ -27,6 +27,8 @@ export interface Visit {
   /** The "not a refuel" answers that take the whole visit away; null when a tap has neither a stop nor a place to answer about. */
   denials: KeptAnswer[] | null;
 }
+/** (a): one refuel, before those of one visit are joined. */
+export type Refuel = Omit<Visit, 'last' | 'denials' | 'seqs'> & { seq: number; denial: KeptAnswer | null };
 /** (c): `entered`: the user's own number, else learned from `from` stretches. */
 export interface Limit { miles: number; entered: boolean; from: number }
 /** (b): two visits in a row of one vehicle. */
@@ -90,12 +92,11 @@ export function drivenBetween(items: readonly Item[]): (vehicle: string, start: 
 /** LOC-08 (a) to (c), (e): every stretch, in time order per vehicle. */
 export const refuelStretches = (input: RefuelInput): Stretch[] => readRefuels(input).stretches;
 
-/** LOC-08 (a) to (c): every visit and every stretch between two of them, in time order per vehicle. */
-export function readRefuels({ items, payments, vehicles, yes, kept, from }: RefuelInput): { visits: Visit[]; stretches: Stretch[] } {
-  type One = Omit<Visit, 'last' | 'denials' | 'seqs'> & { seq: number; denial: KeptAnswer | null };
+/** LOC-08 (a) to (c): every single refuel in time order, and the stretches between visits. */
+export function readRefuels({ items, payments, vehicles, yes, kept, from }: RefuelInput): { refuels: Refuel[]; stretches: Stretch[] } {
   const noStop = kept.filter((k) => k.rule === 'LOC-04'), noTap = kept.filter((k) => k.rule === 'LOC-07');
   const known = new Set(vehicles.map((v) => v.id));
-  const all: One[] = [];
+  const all: Refuel[] = [];
   type Key = { start: number; end: number; position: LatLng };
   const add = (seq: number, time: number, key: Key | null, rule: 'LOC-04' | 'LOC-07', confirmed: boolean, paid: boolean): void => {
     if (from !== null && time < from) return;
@@ -124,7 +125,7 @@ export function readRefuels({ items, payments, vehicles, yes, kept, from }: Refu
   all.sort((x, y) => x.time - y.time);
 
   const between = drivenBetween(items);
-  const out: Stretch[] = [], allVisits: Visit[] = [];
+  const out: Stretch[] = [];
   for (const v of vehicles) {
     const visits: Visit[] = [];
     const stretches: Stretch[] = [];
@@ -154,7 +155,6 @@ export function readRefuels({ items, payments, vehicles, yes, kept, from }: Refu
       s.kind = limit !== null && s.miles > limit.miles ? 'long' : s.miles < SHORT_MILES && !s.unknown ? 'short' : null;
     }
     out.push(...stretches);
-    allVisits.push(...visits);
   }
-  return { visits: allVisits, stretches: out };
+  return { refuels: all, stretches: out };
 }

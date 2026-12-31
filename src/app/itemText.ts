@@ -34,9 +34,8 @@ export function aroundLines({ before, after }: RefuelsAround, timeZone: string, 
     return { at: { when: itemWhen({ key: n }, timeZone, asked), day: n.day, seq: n.seq }, text: `${far}, ${what}` };
   };
   const sides = ([[before, 'before'], [after, 'after']] as const).map(([s, word]): AroundLine[] => {
-    // A visit's two times are its first and last payment; one time says enough.
     const known = s.known === null ? { at: null, text: `No known refuel ${word} this stop` }
-      : line({ ...s.known, end: s.known.start }, `refueled (${[...(s.known.paid ? ['fuel payment'] : []), ...(s.known.confirmed ? ['your answer'] : [])].join(' and ')})`, word);
+      : line(s.known, `refueled (${[...(s.known.paid ? ['fuel payment'] : []), ...(s.known.confirmed ? ['your answer'] : [])].join(' and ')})`, word);
     const more = s.more === 0 ? [] : [{ at: null, text: `${s.more} more not confirmed, farther ${word}` }];
     const unread = s.unread ? [{ at: null, text: `Some stops ${word} are not checked for gas stations yet` }] : [];
     const maybe = s.maybe.map((m) => line(m, `not confirmed${m.station === null ? '' : `, near ${m.station}`}`, word));

@@ -225,6 +225,28 @@ describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-13
     await save([{ kind: no.kind, value: no.value }]);
     expect(lines(2).slice(1)).toEqual(['Mon, Jan 5, 07:30: 400 mi after, refueled (fuel payment)']);
   });
+  /** Paid stop, 100 mi, S2, 8 mi, S4, 6 mi, S6, 100 mi, paid stop, all within minutes around S4. */
+  const close = (fuelPayments: FuelPayment[], vehicle = 'my-car') => {
+    const items = [stop(at(0), at(1)), drive(at(1), at(5), 100), stop(at(5), at(5, 5), B), drive(at(5, 5), at(5, 15), 8), stop(at(5, 15), at(5, 20), A), drive(at(5, 20), at(5, 28), 6), stop(at(5, 28), at(5, 35), B),
+      drive(at(5, 35), at(8), 100), stop(at(8), at(9))];
+    (items[7] as { vehicle: { value: string } }).vehicle.value = vehicle;
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] }, facts: { visits: [] }, fuelPayments,
+      gasStops: [{ seq: 4, start: at(5, 15), end: at(5, 20), position: A, placeId: null, paid: [], long: false }] } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
+  };
+  it('refuels that LOC-08 joins into one visit stay apart here: at the stop itself, and on both sides of it', () => {
+    tile([A]);
+    close([tap(at(0, 30), 0), tap(at(5, 3), 2), tap(at(5, 17), 4)]);
+    expect(lines(4)).toEqual(['Mon, Jan 5, 05:03: 8 mi before, refueled (fuel payment)', 'No known refuel after this stop']);
+    close([tap(at(5, 3), 2), tap(at(5, 30), 6)]);
+    expect(lines(4)).toEqual(['Mon, Jan 5, 05:03: 8 mi before, refueled (fuel payment)', 'Mon, Jan 5, 05:30: 6 mi after, refueled (fuel payment)']);
+  });
+  it('two cars: the car is named, and a refuel of the other one is left out', () => {
+    tile([A]);
+    putAnswer(vault, 'vehicles', { id: 'red-car', name: 'Red car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
+    close([tap(at(5, 3), 2), tap(at(8, 30), 8)], 'red-car');
+    expect(own(4).around!.vehicle).toBe('Blue car');
+    expect(lines(4)).toEqual(['Mon, Jan 5, 05:03: 8 mi before, refueled (fuel payment)', 'No known refuel after this stop']);
+  });
   it('failure path: no known refuel, a drive that waits, more stops than fit and a map not read are all said', () => {
     tile([A]);
     const items = Array.from({ length: 8 }, (_, i) => [stop(at(2 * i), at(2 * i, 6), A), drive(at(2 * i, 6), at(2 * i + 2), 10)]).flat();

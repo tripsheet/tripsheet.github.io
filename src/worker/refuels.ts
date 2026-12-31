@@ -120,11 +120,12 @@ export function refuelsAround(input: {
 }): (seq: number) => RefuelsAround | null {
   const { items, vehicles, gas } = input;
   const yes = input.stored.filter((s) => s.kind === 'gas').map((s) => s.value as GasYes), kept = input.stored.filter((s) => s.kind === 'kept').map((s) => s.value as KeptAnswer);
-  const { visits } = readRefuels({ items, payments: input.payments, vehicles, yes, kept, from: input.from });
-  const refueled = new Set(visits.flatMap((v) => v.seqs)), no = kept.filter((k) => k.rule === 'LOC-04');
-  const maybe = [...gas.found.values()].filter((g) => !refueled.has(g.stop.seq) && !no.some((k) => keptKeyMatches(k, g.stop)))
+  const { refuels } = readRefuels({ items, payments: input.payments, vehicles, yes, kept, from: input.from });
+  const refueled = new Set(refuels.map((r) => r.seq)), no = kept.filter((k) => k.rule === 'LOC-04');
+  const open = (seq: number): boolean => { const it = items[seq]!; return !refueled.has(seq) && it.kind === 'stop' && !no.some((k) => keptKeyMatches(k, { start: it.start, end: it.end, position: it.position.value })); };
+  const maybe = [...gas.found.values()].filter((g) => open(g.stop.seq))
     .map((g) => ({ ...g, vehicle: vehicleAt(items, g.stop.seq) })).sort((a, b) => a.stop.start - b.stop.start);
-  const unread = gas.waitingStops.filter((seq) => !refueled.has(seq)).map((seq) => ({ start: items[seq]!.start, vehicle: vehicleAt(items, seq) }));
+  const unread = gas.waitingStops.filter(open).map((seq) => ({ start: items[seq]!.start, vehicle: vehicleAt(items, seq) }));
   const driven = drivenBetween(items);
 
   return (seq) => {
@@ -136,12 +137,13 @@ export function refuelsAround(input: {
     };
     const side = (before: boolean): RefuelSide => {
       const on = (t: number): boolean => (before ? t < at.start : t > at.start);
-      const visit = visits.filter((v) => v.vehicle === own.id && !v.seqs.includes(seq) && on(v.time)).at(before ? -1 : 0);
-      const inside = (t: number): boolean => on(t) && (visit === undefined || (before ? t > visit.last : t < visit.time));
+      // Single refuels, not LOC-08's visits: a visit can join one here with one at another stop.
+      const known = refuels.filter((r) => r.vehicle === own.id && r.seq !== seq && on(r.time)).at(before ? -1 : 0);
+      const inside = (t: number): boolean => on(t) && (known === undefined || (before ? t > known.time : t < known.time));
       const all = maybe.filter((g) => g.vehicle === own.id && g.stop.seq !== seq && inside(g.stop.start));
       const shown = before ? all.slice(-MAX_MAYBE) : all.slice(0, MAX_MAYBE);
       return {
-        known: visit === undefined ? null : { ...near(visit.seqs[0]!, visit.time, visit.last), paid: visit.paid, confirmed: visit.confirmed },
+        known: known === undefined ? null : { ...near(known.seq, known.time, known.time), paid: known.paid, confirmed: known.confirmed },
         maybe: shown.map((g) => ({ ...near(g.stop.seq, g.stop.start, g.stop.end), station: g.station ?? null })), more: all.length - shown.length,
         unread: unread.some((u) => u.vehicle === own.id && inside(u.start)),
       };
