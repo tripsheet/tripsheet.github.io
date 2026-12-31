@@ -34,8 +34,8 @@ export async function lookupTiles(paths: readonly string[], ask: (r: ServiceRequ
     const send = (): Promise<ServiceResult> => ask({ service: 'overpass', path, valid: (t) => readFuel(t) !== null });
     let res = await send();
     for (const ms of PAUSES_MS) {
-      if (signal.aborted) return null;
       if (res.ok || !isTemporary(res.failure)) break;
+      if (signal.aborted) return null;
       onPause(true);
       await sleep(ms, signal);
       if (signal.aborted) return null;
