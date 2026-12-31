@@ -264,6 +264,10 @@ describe('rule details', () => {
     expect(shape(day({}, 160))).toBe('S T S T S T S'); // too far from the car
     expect(shape(day({ orders: [] }))).toBe('S T S T S T S'); // no delivery
     expect(shape(day({ orders: [{ pickup: 49.5, delivery: 75 }] }))).toBe('S T S T S T S'); // a pickup
+    // The next order's pickup where the walk ended: the customer stop reaches to the delivery, the store stays a stop of its own.
+    const store = build(day({ orders: [{ pickup: 5, delivery: 35 }, { pickup: 55, delivery: 85 }], google: [...day().google!.slice(0, 3), { visit: [50, 60], at: [3140, 0] },
+      { drive: [60, 70], from: [3140, 0], to: [6000, 0] }, { visit: [70, 90], at: [6000, 0] }] })).items;
+    expect(stops(store).map((x) => [x.type.value, x.start, x.end])).toEqual([['venue', at(0), at(10)], ['customer', at(20), at(35)], ['venue', at(50), at(60)], ['customer', at(70), at(90)]]);
     expect(shape(day({ orders: [{ pickup: 5, delivery: 20 }, { pickup: 4, delivery: 49.5 }] }))).toBe('S T S T S T S'); // the first stop has its own order
     expect(shape(day({ places: [{ kind: 'home', id: 'home', at: [3000, 0] }] }, 0))).not.toBe('S T S T S'); // parked at home
     const g = day().google!;
@@ -272,12 +276,14 @@ describe('rule details', () => {
   });
 
   it('SEG-05 (D-134): the same in a halt of the camera (issue #589)', () => {
-    const sc = (delivery: number): DayScenario => ({ car: [{ stand: 10 }, { drive: 5, east: 2000 }, { stand: 20 }, { drive: 5, east: 2000 }, { stand: 10 }],
-      google: [{ walk: [16, 30], from: [2000, 0], to: [2000, 0], meters: 900 }], orders: [{ pickup: 5, delivery }] });
+    const sc = (delivery: number, x = 2000): DayScenario => ({ car: [{ stand: 10 }, { drive: 5, east: 2000 }, { stand: 20 }, { drive: 5, east: 2000 }, { stand: 10 }],
+      google: [{ walk: [16, 30], from: [2000, 0], to: [x, 0], meters: 900 }], orders: [{ pickup: 5, delivery }] });
     const { items } = build(sc(29.5));
     expect(pattern(items)).toBe('S T S T S');
     expect(items[2]).toMatchObject({ type: { value: 'customer' }, reviews: [] });
+    expect(items[2]!.evidence.map((e) => e.note)).toContainEqual(expect.stringContaining('a walk of 14 min'));
     expect(pattern(build(sc(45)).items)).toBe('S T S T S T S');
+    expect(pattern(build(sc(29.5, 2900)).items)).toBe('S T S T S T S'); // ended 900 m from the car
   });
 
   it('SEG-05: a drive is carried into the next drive; none later means a review naming it', () => {

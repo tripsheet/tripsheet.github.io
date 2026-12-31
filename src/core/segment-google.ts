@@ -347,14 +347,20 @@ export const overStretch = (i: { start: number; end: number }, st: { start: numb
 export const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): boolean =>
   ctx.facts.stretches.some((st) => st.resolution === 'pending' && overStretch(i, st));
 
+/** SEG-05 (D-134): does a walk that ended at `end` count as next to the car? */
+export const nearCar = (car: LatLng, end: LatLng): boolean => haversineMeters(car, end) <= SAME_PLACE_METERS;
+/** SEG-05 (D-134): why a longer walk belongs to the stop. */
+export const onFootEvidence = (t: TimeRange, car: LatLng, end: LatLng): Evidence =>
+  ev('SEG-05', `the order was handed over on foot next to the parked car: a walk of ${Math.round((t.end - t.start) / MINUTE_MS)} min that ended ${distanceText(haversineMeters(car, end))} from it belongs to the stop`);
+
 /**
  * SEG-05 (D-134, issue #589): an order handed over on foot next to the parked car, however long the walk: it ends within
- * 150 m of the car and holds a delivery, or the stop after it does. Never a walk with a pickup, or from a stop that was more than a place to park.
+ * 150 m of the car and holds a delivery, or the stop after it does. Never a walk with a pickup, to a venue stop, or from a stop that was more than a place to park.
  */
 function deliveredOnFoot(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): boolean {
   if (t.mode !== 'walk' || t.noMode || t.untyped || a.end - a.start >= SHORT_MS || holdsEvent(ctx, a, t, 'start')) return false;
-  if (placeAt(ctx, a) !== null || placeAt(ctx, b) !== null) return false;
-  if (haversineMeters(a.leave ?? carAt(a), b.position.value) > SAME_PLACE_METERS) return false;
+  if (placeAt(ctx, a) !== null || placeAt(ctx, b) !== null || typeOfStop(ctx, b).value === 'venue') return false;
+  if (!nearCar(a.leave ?? carAt(a), b.position.value)) return false;
   const walked = eventsIn(ctx.events, t.start, t.end);
   return walked.every((e) => e.kind === 'delivery') && (walked.length > 0 || eventsIn(ctx.events, b.start, b.end).some((e) => e.kind === 'delivery'));
 }
@@ -857,9 +863,7 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
           if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: from };
           if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: to };
         }
-        before.evidence.push(ev(rule, drove && deliveredOnFoot(ctx, before, last, s)
-          ? `the order was handed over on foot next to the parked car: a walk of ${Math.round((last.end - last.start) / MINUTE_MS)} min that ended ${distanceText(haversineMeters(from, s.position.value))} from it belongs to the stop`
-          : 'a short movement between two stops belongs to the stop'));
+        before.evidence.push(absorbs(ctx, before, last, s, false) === null ? onFootEvidence(last, from, s.position.value) : ev(rule, 'a short movement between two stops belongs to the stop'));
         if (!last.whole && absorbed > (last.meters ?? absorbed)) before.evidence.push(ev('DIST-03', `Google's distance for that movement, ${distanceText(last.meters!)}, is under the straight line ${distanceText(absorbed)}; that line is carried`));
         // SEG-05 (D-105, issue #417): the drive ended where Google saw no visit, and the way from there to this visit was without the car.
         const parked = last.mode !== 'drive' && !last.noMode && !last.untyped && before.synthetic && !s.synthetic && before.src !== 'dash' && s.src !== 'dash' && !before.split
