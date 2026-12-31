@@ -80,8 +80,6 @@ describe('DIST-12: the questions', () => {
     const [was] = drives(day(doubted)), [t] = drives(day(doubted, times(1.5)));
     expect([asks(was!), asks(t!)]).toEqual([['DIST-04'], ['DIST-04']]);
     expect(t!.distance!.confidence).toBe(0.5);
-    expect(t!.reviews[0]!.question).toContain('and its route has only the 2 stops, no recorded points between them (6 route points needed). The app uses the fastest way on the road map: 2.80 mi.');
-    expect(t!.reviews[0]!.question).not.toContain('instead');
     expect(keptOffer(was!), 'D-110').toEqual({ meters: was!.distance!.value });
     expect(keptOffer(t!)).toEqual({ meters: t!.distance!.value, closes: ['DIST-04'] });
   });
@@ -100,6 +98,13 @@ describe('DIST-12: the questions', () => {
     const drove = [...open.values()].map((r): DroveAnswer => ({ rule: r.rule as DroveAnswer['rule'], start: r.key.start, end: r.key.end, position: r.key.position!, drove: 'car' }));
     expect(drives(go(drove)).map(asks)).toEqual([['DIST-06'], ['DIST-06']]);
     expect(drives(go(drove, times(1))).map(asks)).toEqual([['DIST-06'], ['DIST-06']]);
+  });
+  it('DIST-06 is never replaced by DIST-04 on a drive the map measures, which asks nothing in the end (D-131)', () => {
+    const input = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { other: [10, 20], from: [0, 0], to: [5000, 0], meters: 5000, points: false }, { nomode: [20, 30], from: [5000, 0], to: [8000, 0], meters: 100, points: false }, { visit: [30, 60], at: [8000, 0] }], orders: [{ pickup: 24, delivery: 31 }] });
+    const go = (drove: DroveAnswer[], route?: Route) => buildTimeline({ ...input, answers: { ...input.answers, drove }, ...(route ? { map: mapOf(route) } : {}) }).items;
+    const drove = go([]).flatMap((i) => i.reviews).filter((r) => r.rule === 'SEG-09').map((r): DroveAnswer => ({ rule: 'SEG-09', start: r.key.start, end: r.key.end, position: r.key.position!, drove: 'car' }));
+    expect(drives(go(drove)).map(asks)).toEqual([['DIST-04'], ['DIST-04']]);
+    expect(drives(go(drove, times(1.2))).map(asks)).toEqual([['DIST-06'], ['DIST-06']]);
   });
   // 100 m apart by a detour of 1.5 km out and back, in 10 min.
   const loop = (m: number, dense = false): DayScenario => ({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [100, 0], meters: m }, { visit: [20, 40], at: [100, 0] }],

@@ -623,7 +623,7 @@ function fromActivities(
       evidence.push(ev('DIST-04', `not well supported: ${note}`));
       reviews.push({
         rule: 'DIST-04', key, ...(why.length === few ? { low: true as const } : {}), // D-110: no doubt about the ratio
-        question: `${rejected.replace(/^The|^This/, (w) => w.toLowerCase())}, ${mapped ? `and ${note}` : `so the app used ${inside.length === 0 ? 'the straight line between the stops' : between === 0 ? 'the path between the stops' : `the path through the ${plural(between, 'recorded point')} between the stops`} instead, but ${note}`}`,
+        question: `${rejected.replace(/^The|^This/, (w) => w.toLowerCase())}, so the app used ${inside.length === 0 ? 'the straight line between the stops' : between === 0 ? 'the path between the stops' : `the path through the ${plural(between, 'recorded point')} between the stops`} instead, but ${note}`,
       });
     }
   }
