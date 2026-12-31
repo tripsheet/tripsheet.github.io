@@ -86,8 +86,8 @@ first calls it.
 - Each service has one policy: base URL, method, interval, daily budget, cache lifetime, timeout, headers. A
   request to a service without a policy is refused.
 - Requests of one service run one at a time, at least the interval apart. Every request sends the page origin
-  as Referer to identify the app (a page cannot set User-Agent), omits credentials and refuses redirects. No
-  retries and no background work.
+  as Referer to identify the app (a page cannot set User-Agent), omits credentials and refuses redirects. The
+  client never retries and does no background work; only the gas station lookup asks again after a pause (LOC-04 c).
 - Overpass's daily budget is counted per UTC day in the vault table `service_budget`, so a reload keeps it;
   over it, a request is refused with a reason the caller can show.
 - Successful answers of GET services are cached in the vault table `service_cache`, keyed by the SHA-256 of
