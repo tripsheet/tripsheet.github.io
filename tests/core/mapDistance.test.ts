@@ -76,12 +76,10 @@ describe('DIST-12: a drive without the camera takes the way on the road map', ()
 });
 
 describe('DIST-12: the questions', () => {
-  it('DIST-04 stays with its confidence, and names the way on the map', () => {
+  it('DIST-04 stays on the built drive (EVT-08 reads it), with its confidence; the run takes it away at the end (D-131)', () => {
     const [was] = drives(day(doubted)), [t] = drives(day(doubted, times(1.5)));
     expect([asks(was!), asks(t!)]).toEqual([['DIST-04'], ['DIST-04']]);
     expect(t!.distance!.confidence).toBe(0.5);
-    expect(t!.reviews[0]!.question).toContain('and its route has only the 2 stops, no recorded points between them (6 route points needed). The app uses the fastest way on the road map: 2.80 mi.');
-    expect(t!.reviews[0]!.question).not.toContain('instead');
     expect(keptOffer(was!), 'D-110').toEqual({ meters: was!.distance!.value });
     expect(keptOffer(t!)).toEqual({ meters: t!.distance!.value, closes: ['DIST-04'] });
   });
@@ -100,6 +98,13 @@ describe('DIST-12: the questions', () => {
     const drove = [...open.values()].map((r): DroveAnswer => ({ rule: r.rule as DroveAnswer['rule'], start: r.key.start, end: r.key.end, position: r.key.position!, drove: 'car' }));
     expect(drives(go(drove)).map(asks)).toEqual([['DIST-06'], ['DIST-06']]);
     expect(drives(go(drove, times(1))).map(asks)).toEqual([['DIST-06'], ['DIST-06']]);
+  });
+  it('DIST-06 is never replaced by DIST-04 on a drive the map measures, which asks nothing in the end (D-131)', () => {
+    const input = expandDay({ google: [{ visit: [0, 10], at: [0, 0] }, { other: [10, 20], from: [0, 0], to: [5000, 0], meters: 5000, points: false }, { nomode: [20, 30], from: [5000, 0], to: [8000, 0], meters: 100, points: false }, { visit: [30, 60], at: [8000, 0] }], orders: [{ pickup: 24, delivery: 31 }] });
+    const go = (drove: DroveAnswer[], route?: Route) => buildTimeline({ ...input, answers: { ...input.answers, drove }, ...(route ? { map: mapOf(route) } : {}) }).items;
+    const drove = go([]).flatMap((i) => i.reviews).filter((r) => r.rule === 'SEG-09').map((r): DroveAnswer => ({ rule: 'SEG-09', start: r.key.start, end: r.key.end, position: r.key.position!, drove: 'car' }));
+    expect(drives(go(drove)).map(asks)).toEqual([['DIST-04'], ['DIST-04']]);
+    expect(drives(go(drove, times(1.2))).map(asks)).toEqual([['DIST-06'], ['DIST-06']]);
   });
   // 100 m apart by a detour of 1.5 km out and back, in 10 min.
   const loop = (m: number, dense = false): DayScenario => ({ google: [{ visit: [0, 10], at: [0, 0] }, { drive: [10, 20], from: [0, 0], to: [100, 0], meters: m }, { visit: [20, 40], at: [100, 0] }],
@@ -148,6 +153,27 @@ const checked = (r: Run, n: number, m: number, keep = false): RoadAnswer => {
   return roadAnswer(roadPlan(r.items[i]!, r.items[i - 1], r.items[i + 1], r.facts, r.dashcam.periods)!, { ok: true, meters: m, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, '0'.repeat(64), n, keep);
 };
 const shortMove = parsed([visit(0, 10, -3000), ...drive(10, 20, -3000, 0, 3600), ...drive(22, 24, 0, 400, 400), visit(24, 40, 400), ...drive(40, 50, 400, 3400, 3100), visit(50, 60, 3400)]);
+
+describe('DIST-04: no question on a drive the map measures (D-131, issue #582)', () => {
+  const file = parsed([visit(0, 10, 0), ...drive(10, 20, 0, 3000, 1000).slice(0, 1), visit(20, 60, 3000)]);
+  it('the drive counts at once with the way on the map, and the reason and the low confidence stay', () => {
+    const [t] = drives(run(file, { route: times(1.5) }).items);
+    expect(asks(t!)).toEqual([]);
+    expect(t!.distance).toMatchObject({ source: 'map', confidence: 0.5 });
+    expect(notes(t!)).toContain('DIST-04: not well supported');
+  });
+  it('without a map, or where it has no way or finds a detour nothing shows, the drive still asks (critical failure path)', () => {
+    for (const route of [undefined, () => null, times(4)] as (Route | undefined)[]) {
+      const [t] = drives(run(file, route ? { route } : {}).items);
+      expect(t!.distance!.source).not.toBe('map');
+      expect(asks(t!)).toContain('DIST-04');
+    }
+  });
+  it('another question about the distance stays', () => {
+    const slow = parsed([visit(0, 10, 0), ...drive(10, 80, 0, 3000, 1000).slice(0, 1), visit(80, 100, 3000)]);
+    expect(asks(drives(run(slow, { route: times(1.2) }).items)[0]!).filter((r) => r.startsWith('DIST'))).toEqual(['DIST-08']);
+  });
+});
 
 describe('DIST-12, SEG-05: the meters of an absorbed drive count once', () => {
   const x = times(1.2);

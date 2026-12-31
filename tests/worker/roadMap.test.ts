@@ -149,11 +149,11 @@ describe('DIST-12: the stored map in a run', () => {
 });
 
 describe('DIST-04, DIST-12: "Keep the app\'s distance" on a map distance, and the credit (design 0079, 5)', () => {
-  const asked = () => readQueue(vault, work).items.filter((i) => i.rule === 'DIST-04');
+  const asked = () => readQueue(vault, work).items.filter((i) => i.rule === 'DIST-08');
   const send = (value: unknown) => applyAnswer(vault, work, 2000, () => 'x', { computedAt: computedAt(work), put: [{ kind: 'kept', value }], remove: [] });
   beforeEach(async () => {
-    // Google gave the first drive no distance and no points: DIST-04 asks.
-    const f = JSON.parse(day) as { semanticSegments: { activity?: { distanceMeters?: number }; timelinePath?: unknown }[] };
+    // Google gave the first drive no distance and no points, and it lasts from 06:00 to 08:45: DIST-08 asks (with the map DIST-04 does not, D-131).
+    const f = JSON.parse(day.replace('2026-03-02T08:00:00Z', '2026-03-02T05:00:00Z').replaceAll('2026-03-02T08:30:00Z', '2026-03-02T06:00:00Z')) as { semanticSegments: { activity?: { distanceMeters?: number }; timelinePath?: unknown }[] };
     f.semanticSegments = f.semanticSegments.filter((s) => s.timelinePath === undefined);
     delete f.semanticSegments.find((s) => s.activity)!.activity!.distanceMeters;
     const bytes = enc(JSON.stringify(f));
@@ -164,18 +164,18 @@ describe('DIST-04, DIST-12: "Keep the app\'s distance" on a map distance, and th
   });
   it('one answer closes the question, the drive\'s row shows it, and without the map it comes back', async () => {
     const [q] = asked(), value = q!.low[0]!.value as { meters: number; closes: string[] };
-    expect(value.closes).toEqual(['DIST-04']);
+    expect(value.closes).toEqual(['DIST-08']);
     expect(value.meters).toBe((readItems(work)[q!.seq!] as Trip).distance!.value);
     await send(value);
     expect(asked()[0]).toMatchObject({ answered: { kind: 'kept', pending: true } });
     await run();
     expect(asked()).toEqual([]);
     const detail = readWorkDay(vault, work, { computedAt: computedAt(work)!, first: 0, last: readItems(work).length - 1 })!;
-    expect(detail.undoRows[q!.seq!]).toMatchObject([{ kind: 'kept', value: { closes: ['DIST-04'] } }]);
+    expect(detail.undoRows[q!.seq!]).toMatchObject([{ kind: 'kept', value: { closes: ['DIST-08'] } }]);
     expect(readQueue(vault, work).answers.find((a) => a.kind === 'kept')).not.toHaveProperty('unused');
     removeRoadMap(vault);
     await run();
-    expect(asked()[0]!.question).toContain('does not measure this drive now');
+    expect(readQueue(vault, work).items.filter((i) => i.question.includes('does not measure this drive now'))).toHaveLength(1);
     expect(readQueue(vault, work).answers.find((a) => a.kind === 'kept')).toMatchObject({ unused: true });
   });
   it('an answer naming other questions than the open ones, or none, is refused (critical failure path)', async () => {

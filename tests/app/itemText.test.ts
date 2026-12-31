@@ -135,7 +135,7 @@ describe('stored answers repeat their button (REV-05, REV-09)', () => {
   });
   it('design 0079: with a road map distance the question calls them estimates, and never says that they are rarely too long', () => {
     const text = keepLowQuestion([{ meters: 1609.344, closes: ['DIST-04'] }, { meters: 1609.344 }]);
-    expect(text).toMatch(/^2 drives \(2\.00 mi\)\. These distances are estimates\..*1 in 10 by more than 20%/);
+    expect(text).toMatch(/^2 drives \(2\.00 mi\)\. These distances are estimates\..*A single one can be much too long\./);
     expect(text).not.toContain('almost never');
     expect(text).toContain('check it before you keep it'); // D-117: a drive with no open distance question has no button
     expect(text).not.toContain('afterwards');

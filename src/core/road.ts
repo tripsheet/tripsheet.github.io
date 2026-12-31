@@ -43,6 +43,12 @@ export function keptOffer(it: Item): { meters: number; closes?: KeptCloses[] } |
   return closes.length > 0 && asked.every((r) => closable(r, closes)) ? { meters, closes } : null;
 }
 const closable = (r: Review, closes: readonly KeptCloses[]): boolean => r.road === undefined && (closes as readonly string[]).includes(r.rule);
+/**
+ * DIST-04 (D-131, issue #582): on a drive the road map measures it asks nothing: it doubts a distance the drive no longer has. Its evidence and the low
+ * confidence stay. Run after EVT-08 and classification, so that a split at an offer is decided as without the map (D-45).
+ */
+export const withoutSettled = (it: Item): Item =>
+  (it.kind === 'trip' && it.distance?.source === 'map' && it.reviews.some((r) => r.rule === 'DIST-04') ? { ...it, reviews: it.reviews.filter((r) => r.rule !== 'DIST-04') } : it);
 /** Plausibility caps on an accepted answer: no drive is longer than this, and the service never measures more points. */
 export const MAX_ROAD_METERS = 2_000_000;
 
