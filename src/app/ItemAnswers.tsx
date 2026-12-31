@@ -8,6 +8,7 @@ import type { Category } from '../core/golden';
 import { distanceText } from '../core/geo';
 import type { Drove, PickedVenue } from '../core/items';
 import type { RoadAnswer } from '../core/road';
+import { dateFormat } from '../core/time';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 import { HomeQuestionMap } from './HomeMap';
 import { drivesLink, isSuggested, itemWhen, otherUndo, undoText } from './itemText';
@@ -19,7 +20,7 @@ export const words = (c: string): string => c.replaceAll('_', ' ');
 export const DRIVE_CHOICES = DRIVE_WORDS.map((w) => [w.answer, w.button] as const);
 /** A time the Date range cannot hold (a camera clock read years off, SRC-06 a) shows as text instead of throwing. */
 const format = (f: Intl.DateTimeFormat, ms: number): string => (Number.isFinite(new Date(ms).getTime()) ? f.format(ms) : 'an impossible date');
-export const when = (ms: number, timeZone: string): string => format(new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
+export const when = (ms: number, timeZone: string): string => format(dateFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), ms);
 
 /** `keptFacts` (REV-07): a changed answer is a new claim, so it starts with none. */
 export interface Value { keptFacts?: string[]; vehicle?: string; start?: number; end?: number; category?: string; answer?: string; drove?: Drove; meters?: number; closes?: string[]; epoch?: number; offsetMs?: number | null; name?: string; kind?: string; store?: string; lat?: number; lng?: number; venue?: PickedVenue }
@@ -59,7 +60,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       return `${STATEMENT_RULES.includes((a.value as { rule?: string }).rule ?? '') ? OK : 'Leave as computed'} (${LEFT[(a.value as { rule?: string }).rule ?? ''] ?? 'an earlier question'}): ${span}`;
     case 'gas': return (a.value as { tap?: true }).tap === true ? `Yes, add the gas station stop: ${when(v.start!, timeZone)}` : `${GAS_ANSWER}${venueText(v)}: ${span}`; // LOC-07; // CAN-07 (design 0050); LOC-04 d
     case 'clock': { // SRC-06 (e): the camera's own reading of the period's first fix, in UTC
-      const at = typeof v.epoch === 'number' ? format(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
+      const at = typeof v.epoch === 'number' ? format(dateFormat('en-GB', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }), v.epoch * 1000) : '';
       return `Dashcam clock from camera time ${at} UTC: ${typeof v.offsetMs === 'number' ? `offset ${offsetText(v.offsetMs)}` : USE_TIMES}`;
     }
     case 'odometerIntervals': { // VEH-09: a vehicle's name is the user's text, shown as text

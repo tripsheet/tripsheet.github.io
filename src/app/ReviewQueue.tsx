@@ -23,6 +23,8 @@ import './golden.css';
 import './days.css';
 
 const ALL = '';
+/** REV-05: how many questions, and how many saved answers, the page adds at a time; thousands at once run a phone out of memory (issue #577). */
+const PAGE = 50;
 /** D-52: every category but `unknown` is offered. */
 const CATEGORY_CHOICES = CATEGORIES.filter((c) => c !== 'unknown');
 
@@ -35,6 +37,7 @@ export function ReviewQueue() {
   const [ruleFilter, setRuleFilter] = useState(ALL);
   const [applied, setApplied] = useState(false);
   const [keeping, setKeeping] = useState(false); // DIST-04: the question before the one answer for many drives
+  const [limits, setLimits] = useState({ items: PAGE, answers: PAGE }); // how much of each list is on the page
   const read = useRef<number | null>(null); // the `computedAt` of the list on screen
 
   useEffect(() => watchStorage(setState), []);
@@ -50,6 +53,8 @@ export function ReviewQueue() {
   useEffect(() => { if (state.kind === 'ready') reload(); }, [state.kind, computedAt, reload]);
 
   useEffect(() => watchSaves(reload), [reload]); // a save here, or in the assistant's panel
+
+  const filter = (set: (v: string) => void, v: string): void => { setKeeping(false); setLimits({ items: PAGE, answers: PAGE }); set(v); };
 
   /** One request: the changes, saved at once and applied by a later run (STO-16). The list is read again whether it worked or not. */
   const run = (put: Offer[] | { kind: AnswerKind; value: unknown }[], remove: { kind: AnswerKind; key: string }[]): void => {
@@ -67,11 +72,12 @@ export function ReviewQueue() {
   const items = useMemo(() => withoutHeld(queue?.items ?? [], waiting), [queue, waiting]);
   useShowsSubject(questionsSubject(dayFilter, ruleFilter)); // the assistant asks about the questions shown (design 0064)
   const shown = useMemo(() => items.filter((i) => (dayFilter === ALL || i.day === dayFilter) && (ruleFilter === ALL || i.rule === ruleFilter)), [items, dayFilter, ruleFilter]);
+  const listed = useMemo(() => shown.slice(0, limits.items), [shown, limits.items]); // the counts and the bulk buttons cover all of `shown`
   // By content, not by place in the list: a place marked on a row (VEN-06) must outlive items leaving or joining above it. Equal items are numbered.
   const rowKeys = useMemo(() => {
     const seen = new Map<string, number>();
-    return shown.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
-  }, [shown]);
+    return listed.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
+  }, [listed]);
   const approvable = shown.flatMap((i) => (i.approve !== null && i.answered === null ? [i.approve] : [])); // STO-16 (e): an item with an answer waiting is left out
   // DIST-04 (D-110, D-114): the drives shown whose distance can be kept without a road check; the confirmation and the save use this same list.
   const low = lowOffers(shown);
@@ -101,11 +107,11 @@ export function ReviewQueue() {
       {queue ? (
         <>
           <div className="bar">
-            <select aria-label="Work day" value={dayFilter} onChange={(e) => { setKeeping(false); setDayFilter(e.target.value); }}>
+            <select aria-label="Work day" value={dayFilter} onChange={(e) => filter(setDayFilter, e.target.value)}>
               <option value={ALL}>All work days</option>
               {dayKeys.map((k) => <option key={k} value={k}>{k}</option>)}
             </select>
-            <select aria-label="Rule" value={ruleFilter} onChange={(e) => { setKeeping(false); setRuleFilter(e.target.value); }}>
+            <select aria-label="Rule" value={ruleFilter} onChange={(e) => filter(setRuleFilter, e.target.value)}>
               <option value={ALL}>All rules</option>
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
@@ -115,9 +121,9 @@ export function ReviewQueue() {
             {low.length > 0 && !keeping ? <button type="button" disabled={busy} onClick={() => setKeeping(true)}>{keepLowText(lowValues)}</button> : null}
           </div>
           {low.length > 0 && keeping ? <Confirm text={keepLowQuestion(lowValues)} action={keepLowText(lowValues)} busy={busy} onCancel={() => setKeeping(false)} onConfirm={() => { setKeeping(false); run(low, []); }} /> : null}
-          {items.length === 0 ? <p>Nothing to review.</p> : <p>{shown.length} of {items.length} items shown.</p>}
+          {items.length === 0 ? <p>Nothing to review.</p> : <p>{shown.length === items.length ? `${items.length} items.` : `${shown.length} of ${items.length} items match.`}{listed.length < shown.length ? ` The first ${listed.length} are listed below.` : ''}</p>}
           <ul className="rows">
-            {shown.map((i, n) => (
+            {listed.map((i, n) => (
               <li key={rowKeys[n]} className="row">
                 <p><ItemQuestion item={i} zone={zone} computedAt={queue.computedAt} /></p>
                 <ItemWhy item={i} zone={zone} vehicles={queue.vehicles} open />
@@ -130,7 +136,8 @@ export function ReviewQueue() {
               </li>
             ))}
           </ul>
-          {fromOsm(shown) ? <OsmCredit /> : null}
+          <ShowMore left={shown.length - listed.length} what="questions" onMore={() => setLimits((l) => ({ ...l, items: l.items + PAGE }))} />
+          {fromOsm(listed) ? <OsmCredit /> : null}
           <h2>Your answers</h2>
           {answers.some(pickedOnMap) ? <OsmCredit what="Places" /> : null}
           {answers.length === 0 ? <p>None yet.</p> : (
@@ -144,14 +151,20 @@ export function ReviewQueue() {
                   </div>
                 </li>
               ) : null}
-              {otherAnswers.map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} vehicles={queue?.vehicles ?? []} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}
+              {otherAnswers.slice(0, limits.answers).map((a) => <AnswerRow key={`${a.kind}/${a.key}`} a={a} zone={zone} vehicles={queue?.vehicles ?? []} busy={busy} onUndo={() => run([], [{ kind: a.kind, key: a.key }])}
                 onChange={(value) => run([{ kind: a.kind, value }], [{ kind: a.kind, key: a.key }])} />)}
             </ul>
           )}
+          <ShowMore left={otherAnswers.length - limits.answers} what="answers" onMore={() => setLimits((l) => ({ ...l, answers: l.answers + PAGE }))} />
         </>
       ) : null}
     </div>
   );
+}
+
+/** REV-05: adds the next part of a list that is not all on the page. */
+function ShowMore({ left, what, onMore }: { left: number; what: string; onMore: () => void }) {
+  return left > 0 ? <p><button type="button" onClick={onMore}>Show {Math.min(PAGE, left)} more {what} ({left} left)</button></p> : null;
 }
 
 /** REV-05: undo for every kind; change for categories and drives, with the same range and a new choice (a picked place belongs to the old one, VEN-06). */

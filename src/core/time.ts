@@ -12,14 +12,21 @@ export function utcFromParts(y: number, mo: number, d: number, h = 0, mi = 0, s 
   return ms;
 }
 
-const localFormats = new Map<string, Intl.DateTimeFormat>();
+const formats = new Map<string, Intl.DateTimeFormat>();
+/**
+ * One shared formatter per locale and options. A formatter holds far more memory than the JavaScript heap shows, so a new one
+ * for each date of a long list runs a phone out of memory (issue #577). Use this wherever dates are written per row or per item.
+ */
+export function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale, options]);
+  let f = formats.get(key);
+  if (f === undefined) formats.set(key, f = new Intl.DateTimeFormat(locale, options));
+  return f;
+}
+
 /** Milliseconds to add to a UTC instant to get the wall clock of `timeZone` read as if it were UTC. */
 function offsetAt(ms: number, timeZone: string): number {
-  let f = localFormats.get(timeZone);
-  if (f === undefined) {
-    f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-    localFormats.set(timeZone, f);
-  }
+  const f = dateFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
   const p: Record<string, number> = {};
   for (const x of f.formatToParts(ms)) if (x.type !== 'literal') p[x.type] = Number(x.value);
   return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - Math.floor(ms / 1000) * 1000;
@@ -43,15 +50,15 @@ export function utcFromLocal(date: string, time: string, timeZone: string): numb
 
 /** REV-09 (e): a time inside a question, "14:02"; its date goes first ("Mar 4, 00:10") when it is not the local date of `near`, which the item shows. */
 export function timeIn(ms: number, timeZone: string, near: number): string {
-  const date = (t: number): string => new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(t);
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  const date = (t: number): string => dateFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(t);
+  const time = dateFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
   return date(ms) === date(near) ? time : `${date(ms)}, ${time}`;
 }
 /** REV-09 (e): a time range inside a question, "14:02 - 14:20", with dates as `timeIn`. */
 export const rangeIn = (r: { start: number; end: number }, timeZone: string, near: number): string => `${timeIn(r.start, timeZone, near)} - ${timeIn(r.end, timeZone, r.start)}`;
 /** REV-09 (e): a date with its year, "Mar 3, 2026"; a time no date can hold (a camera clock years off, SRC-06 a) shows as text. */
 export const dateIn = (ms: number, timeZone: string): string =>
-  (Number.isFinite(new Date(ms).getTime()) ? new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric' }).format(ms) : 'an impossible date');
+  (Number.isFinite(new Date(ms).getTime()) ? dateFormat('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric' }).format(ms) : 'an impossible date');
 /** The same for a time range: "Mar 3, 2026, 14:02 - 15:10". */
 export const datedRangeIn = (r: { start: number; end: number }, timeZone: string): string => {
   const from = dateIn(r.start, timeZone);
