@@ -286,7 +286,7 @@ export interface QueueItem {
   clock?: ClockQuestion;
   /** VEH-09: only on an interval with more drive miles than odometer miles, which the user checks: its first drive, or null when no day shows one. */
   check?: { day: string; seq: number } | null;
-  /** LOC-08 (design 0075): the stops the question is about, for their links. */
+  /** LOC-08 (design 0075): the stops the question is about, for their links. VEH-09 (design 0087): the first drive of each round trip it names. */
   stops?: { day: string; seq: number; at: number }[];
   /** STO-16 (e): a stored answer not applied yet of the kind and key of one of the offers; the item stays until a run applies it. Never approved in bulk. */
   answered: StoredAnswer | null;

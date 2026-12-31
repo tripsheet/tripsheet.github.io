@@ -850,3 +850,51 @@ describe('VEH-09, OUT-09, REV-05: the odometer interval item in the queue (desig
     expect(readAnswers(vault, ['odometerIntervals'])).toEqual([]);
   });
 });
+
+describe('VEH-09 "Another vehicle" for a round trip (design 0087)', () => {
+  const MI = 1609.344;
+  const car = { id: 'car', name: 'Blue car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null };
+  const months = [0, 1, 2, 3, 4].map((m) => Date.UTC(2026, m, 1));
+  const own = { value: 'car', confidence: 1, evidence: [] };
+  const drive = (start: number, end: number, mi: number): Item => ({ ...trip(start, end), vehicle: own, distance: { value: mi * MI, confidence: 1, evidence: [], source: 'line' } }) as unknown as Item;
+  const halt = (start: number, end: number, lat: number): Item => ({ ...stop(start, end), position: { value: { lat, lng: -90 }, confidence: 1, evidence: [], source: 'visit' } }) as unknown as Item;
+  const HOUR = 3_600_000;
+  /** Drives of an hour with stops of an hour between, from a stop at latitude 40. */
+  const chain = (start: number, legs: [mi: number, lat: number][]): Item[] => [halt(start - HOUR, start, 40), ...legs.flatMap(([mi, lat], i) => [drive(start + 2 * i * HOUR, start + (2 * i + 1) * HOUR, mi), halt(start + (2 * i + 1) * HOUR, start + (2 * i + 2) * HOUR, lat)])];
+  const april = Date.UTC(2026, 3, 10);
+  /** Out from home over the lot; the loop from the lot (60 mi) and the one from home (61 mi) both fit 60 extra miles. */
+  const items = [...[0, 1, 2].flatMap((m) => chain(Date.UTC(2026, m, 10), [[196, 41]])), ...chain(april, [[0.5, 40.1], [30, 40.3], [30, 40.1], [0.5, 40]]), ...chain(Date.UTC(2026, 3, 12), [[195, 41]])];
+  const lot = { start: april + 2 * HOUR, end: april + 5 * HOUR, vehicle: 'other' }, home = { start: april, end: april + 7 * HOUR, vehicle: 'other' };
+  const veh09 = () => readQueue(vault, work).items.find((i) => i.rule === 'VEH-09')!;
+  const press = (o: Offer) => save(vault, work, 2000, () => 'id', { computedAt: 1000, put: [o], remove: o.remove ?? [] });
+  const saved = () => readAnswers(vault, ['tripVehicles']).map((r) => r.value);
+  beforeEach(() => {
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] } } as unknown as PipelineResult, [], PIPELINE_VERSION, 1000, [], new Map());
+    putAnswer(vault, 'vehicles', car as never);
+    months.forEach((at, i) => putAnswer(vault, 'odometer', { id: `r${i}`, vehicle: 'car', at, miles: 1000 + i * 200, source: 'manual', note: '' }));
+  });
+
+  it('offers each round trip, closest first, with links and no default; the odometer answer stays', () => {
+    const q = veh09();
+    expect(q.offers.map((o) => o.label)).toEqual(['Another vehicle: Apr 10, 2026, 02:00 - 05:00 (2 drives, 60.0 mi)', 'Another vehicle: Apr 10, 2026, 00:00 - 07:00 (4 drives, 61.0 mi)', 'I checked, both are right']);
+    expect(q.offers.map((o) => o.value)).toMatchObject([lot, home, { answer: 'explained' }]);
+    expect(q.approve).toBeNull();
+    expect(q.stops!.map((s) => s.at)).toEqual([home.start, lot.start]);
+    expect(q.question).not.toMatch(/already ha/);
+    expect(q.evidence.map((e) => e.note).join('\n')).toMatch(/usual ratio of Blue car: 0\.98 \(the median of 3 other intervals\), so about 60 mi are extra/);
+  });
+  it('a second choice before the next run leaves one answer, and "both are right" leaves none', async () => {
+    await press(veh09().offers[0]!);
+    expect(veh09().answered).toMatchObject({ kind: 'tripVehicles', value: lot });
+    await press(veh09().offers[1]!);
+    expect(saved()).toEqual([home]);
+    await press(veh09().offers[2]!);
+    expect(saved()).toEqual([]);
+    expect(veh09()).toBeUndefined();
+  });
+  it('keeps an answer for the user\'s own car over the same range', async () => {
+    putAnswer(vault, 'tripVehicles', { ...home, vehicle: 'car' });
+    await press(veh09().offers[0]!);
+    expect(saved()).toHaveLength(2);
+  });
+});

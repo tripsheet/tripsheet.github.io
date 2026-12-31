@@ -12,6 +12,10 @@ export interface Inferred<T> { value: T; confidence: number; evidence: Evidence[
 /** D-107 (3): one of the first answers of a category question. */
 export interface LikelyAnswer { label: string; category: Category }
 /** key: what an answer is stored against (source facts, never an item index). */
+/** VEH-09 (design 0087): a round trip whose miles come to about the extra miles of an interval; `start` and `end` are the range of its VEH-03 (a) answer, `seq` its first drive. */
+export interface RoundTrip extends TimeRange { seq: number; drives: number; miles: number }
+/** VEH-09 (design 0087): the round trips, the closest first; `usual` is the median ratio of `from` other intervals, `excess` the extra miles against it. */
+export interface RoundTrips { usual: number; from: number; excess: number; found: RoundTrip[] }
 export interface Review {
   rule: string; question: string; key: TimeRange & { position?: LatLng };
   /** SRC-07: the Timeline files (SRC-05 file ids) to choose from, the latest import first. */
@@ -28,7 +32,7 @@ export interface Review {
   /** SRC-06 (e): the clock period this item asks about (design 0039). */
   clock?: ClockQuestion;
   /** VEH-09 (design 0040): the answer "Explained" stores, with the interval's numbers; `interval` null for a stored answer no interval matches. */
-  odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null };
+  odometer?: { answer: IntervalAnswer; interval: IntervalFacts | null; /** Design 0087: absent when none fits. */ round?: RoundTrips };
   /** DIST-09: the stored road answer (its time range, the answer's key) this stale item is about, and its accepted meters. */
   road?: { start: number; end: number; meters: number };
   /** DIST-04 (D-110): the item asks only because the route has too few points; the one answer for all such drives may close it. */

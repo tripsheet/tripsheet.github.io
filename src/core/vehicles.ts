@@ -247,7 +247,7 @@ export function holds(a: Range, t: Range): boolean {
   return a.start <= t.start && (t.start + 1 < a.end || t.end <= a.end);
 }
 /** VEH-04: the range of one question about several drives in time order: the first one's start to the last one's end, holding each of them. */
-function questionRange(drives: readonly Range[]): Range {
+export function questionRange(drives: readonly Range[]): Range {
   const first = drives[0]!, last = drives.at(-1)!;
   if (drives.length === 1) return { start: first.start, end: first.end };
   return { start: first.start === first.end ? first.start - 1 : first.start, end: last.start === last.end ? last.end + 1 : last.end };
@@ -328,6 +328,10 @@ export function extendPeriods(vehicle: string, dates: readonly DateText[], perio
   }
   return mine.filter((p) => changed.has(p.id));
 }
+
+const YOUR_ANSWER = 'your answer: ';
+/** VEH-03 (a): whether the vehicle of a drive is the user's own answer. */
+export const answeredVehicle = (t: Trip): boolean => t.vehicle?.evidence.some((e) => e.rule === 'VEH-03' && e.note.startsWith(YOUR_ANSWER)) === true;
 
 /** The reasons of a VEH-04 exception, in the order the question lists them. */
 interface Why { camera: boolean; told: boolean; worked: boolean }
@@ -424,7 +428,7 @@ export function assignVehicles(items: Item[], input: VehicleInput | undefined, c
     const a = gov.get(idx);
     if (a !== undefined) {
       const was = t.kind === 'trip' && t.vehicle !== null ? nameOf(t.vehicle.value) : t.kind === 'trip' && t.mode === 'taxi' ? 'no car' : 'a question';
-      const ev = [note('VEH-03', `your answer: ${nameOf(a.vehicle)}`), note('VEH-03', `without your answer: ${was}`)];
+      const ev = [note('VEH-03', `${YOUR_ANSWER}${nameOf(a.vehicle)}`), note('VEH-03', `without your answer: ${was}`)];
       if (!isReserved(a.vehicle)) return { ...it, vehicle: { value: a.vehicle, confidence: 1, evidence: ev } };
       // D-123: it was not the user's car, so how long the drive was matters no more.
       return { ...it, mode: a.vehicle === 'taxi' ? 'taxi' : 'other', vehicle: null, evidence: [...it.evidence, ...ev], reviews: it.reviews.filter((r) => !asksDistance(r)) };

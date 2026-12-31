@@ -1,9 +1,12 @@
 // Which trips may enter a report (design 0027; OUT-05, OUT-01, D-27). Pure.
+import { saidOwnCar } from './drove';
+import { carAt, haversineMeters } from './geo';
 import { DEDUCTIBLE, type Category } from './golden';
+import { BOTH_RIGHT } from './answer-words';
 import type { PreservedTrip } from './history';
-import type { Distance, Inferred, Item, Review, Trip, IntervalAnswer, IntervalFacts, OdometerReading } from './items';
+import type { Distance, Inferred, Item, Review, Trip, IntervalAnswer, IntervalFacts, OdometerReading, RoundTrip, RoundTrips } from './items';
 import { utcFromLocal } from './time';
-import { covers, dateOf, localText, milesText, onlyCar, type DateText, type Vehicle, type VehiclePeriod } from './vehicles';
+import { answeredVehicle, covers, dateOf, localText, milesText, onlyCar, questionRange, type DateText, type Vehicle, type VehiclePeriod } from './vehicles';
 
 /** A trip that passed `clearDrive`: its category and distance are set. */
 export type ClearDrive = Trip & { category: Inferred<Category>; distance: Distance };
@@ -443,6 +446,50 @@ export const lowRatio = (iv: { ratio: number | null }): boolean => iv.ratio !== 
 
 const intervalKey = (a: { vehicle: string; from: number; to: number }): string => `${a.vehicle}/${a.from}/${a.to}`;
 
+/** VEH-09 (design 0087): the least odometer miles and number of the other intervals that tell a vehicle's usual ratio. */
+const USUAL_MIN_MILES = 100, USUAL_MIN_INTERVALS = 3;
+/** VEH-09 (design 0087): a round trip ends this near its start, and its miles are this near the extra ones: 2 mi or 1% of the odometer miles, the larger. */
+const ROUND_TRIP_METERS = 150, FIT_MILES = 2, FIT_SHARE = 0.01;
+
+/**
+ * VEH-09 (design 0087): the round trips that may have been in another vehicle, for an interval that counts more miles than its
+ * odometer shows: drives in a row that end where they started and whose miles come to about the extra ones. Null when none fits.
+ */
+function roundTrips(iv: Interval, intervals: readonly Interval[], items: readonly Item[]): RoundTrips | null {
+  const ratios = intervals.filter((x) => x !== iv && x.vehicle === iv.vehicle && !x.check && !x.gap && x.odometer >= USUAL_MIN_MILES).map((x) => x.ratio!).sort((a, b) => a - b);
+  if (ratios.length < USUAL_MIN_INTERVALS) return null;
+  const mid = ratios.length >> 1;
+  const usual = ratios.length % 2 === 1 ? ratios[mid]! : (ratios[mid - 1]! + ratios[mid]!) / 2;
+  const excess = iv.drive.miles - usual * iv.odometer, fit = Math.max(FIT_MILES, FIT_SHARE * iv.odometer);
+  if (excess <= fit) return null; // else any short drive would fit
+  // The drives the ratio counts, but not those the camera recorded (it is in the user's own car) or the user spoke about.
+  const milesOf = new Map(iv.drive.trips.filter((r) => {
+    if (r.seq < 0) return false; // STO-13: removed history
+    const t = items[r.seq] as Trip;
+    return !t.parts.some((p) => p.source === 'dashcam') && !answeredVehicle(t) && !saidOwnCar(t);
+  }).map((r) => [r.seq, r.miles] as const));
+  const found: RoundTrip[] = [];
+  for (const seq of milesOf.keys()) {
+    const from = items[seq - 1];
+    if (from?.kind !== 'stop' || from.end <= from.start) continue;
+    const drives: Item[] = [];
+    let miles = 0;
+    for (let i = seq; i + 1 < items.length; i += 2) {
+      const t = items[i]!, to = items[i + 1]!, own = milesOf.get(i);
+      if (t.kind !== 'trip' || to.kind !== 'stop' || (own === undefined && t.mode !== 'walk')) break;
+      if (own !== undefined) {
+        drives.push(t);
+        miles += own;
+        if (miles > excess + fit) break;
+        if (miles >= excess - fit && to.end > to.start && haversineMeters(carAt(from), carAt(to)) <= ROUND_TRIP_METERS) found.push({ ...questionRange(drives), seq, drives: drives.length, miles });
+      }
+      if (to.events.length > 0) break; // no order event inside
+    }
+  }
+  const off = (r: RoundTrip): number => Math.abs(r.miles - excess);
+  return found.length === 0 ? null : { usual, from: ratios.length, excess, found: found.sort((a, b) => off(a) - off(b) || a.start - b.start) };
+}
+
 /**
  * VEH-09 (design 0040), REV-05: one review per interval still in review (key = both reading times), and one per stored
  * answer that matches no interval. Computed from the report's intervals; nothing is stored.
@@ -456,16 +503,19 @@ export function intervalReviews(report: Report, input: ReportInput): Review[] {
     if (!iv.inReview) continue;
     const who = name(iv.vehicle), o = milesText(iv.odometer), m = milesText(iv.drive.miles);
     const span = `from ${at(iv.from.at)} to ${at(iv.to.at)}`;
+    const round = lowRatio(iv) || iv.ratio === 0 ? null : roundTrips(iv, report.intervals, input.items);
+    const n = round?.found.length ?? 0;
     const only = 'Your answer changes only the odometer-adjusted figure.';
     // No drive at all is a statement (REV-09 g): "my trips are missing" is no stored answer there (D-63), so the text says what to do.
     const question = iv.ratio === 0
       ? `The odometer of ${who} went up ${o} mi ${span}, but the app counts no drives in it yet. If you drove these miles, import the files for that time and answer the open questions about its drives. Your answer here only closes this question.`
       : iv.ratio !== null && iv.ratio < 0.75
         ? `The odometer of ${who} went up ${o} mi ${span}, but the app counts only ${m} mi of drives. Were the missing miles yours? ${only}`
+        : n > 0 ? `The app counts ${m} mi in ${who} ${span}, but its odometer went up only ${o} mi. ${n === 1 ? 'One round trip comes to about the extra miles. If it' : `${n} round trips each come to about the extra miles. If one of them`} was in another vehicle, choose it below, and its miles are not counted. If not, check the readings. "${BOTH_RIGHT}" changes only the odometer-adjusted figure.`
         : `The app counts ${m} mi in ${who} ${span}, but its odometer went up only ${o} mi. Check the readings, and whether some drives were in another vehicle. ${only}`;
     out.push({
       rule: 'VEH-09', question, key: { start: iv.from.at, end: iv.to.at },
-      odometer: { answer: { vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at, answer: 'explained' }, interval: factsOf(iv) },
+      odometer: { answer: { vehicle: iv.vehicle, from: iv.from.at, to: iv.to.at, answer: 'explained' }, interval: factsOf(iv), ...(round === null ? {} : { round }) },
     });
   }
   for (const a of input.explained) {

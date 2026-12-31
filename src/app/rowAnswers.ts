@@ -22,8 +22,9 @@ const CHOICE = ['vehicle', 'category', 'answer', 'fileId', 'offsetMs', 'noStop',
 export function buttonWords(offers: readonly { label: string; kind: string; value: unknown }[], a: { kind: string; value: unknown }): string | null {
   const field = (v: unknown, k: string): unknown => (v as Record<string, unknown>)[k];
   const match = offers.filter((o) => o.kind === a.kind && CHOICE.every((k) => field(o.value, k) === field(a.value, k)));
-  // LOC-08: buttons that differ only in their stop are told apart by its time.
-  return (match.find((o) => field(o.value, 'start') === field(a.value, 'start') && field(o.value, 'rule') === field(a.value, 'rule')) ?? match[0])?.label ?? null;
+  // LOC-08: buttons that differ only in their stop are told apart by its time; VEH-09 (design 0087): two round trips can also share their start.
+  const near = match.filter((o) => field(o.value, 'start') === field(a.value, 'start') && field(o.value, 'rule') === field(a.value, 'rule'));
+  return (near.find((o) => field(o.value, 'end') === field(a.value, 'end')) ?? near[0] ?? match[0])?.label ?? null;
 }
 
 /** REV-05 (design 0066): a review item on the row already has the Undo of this saved answer (REV-07). */

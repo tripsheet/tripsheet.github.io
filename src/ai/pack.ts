@@ -119,10 +119,12 @@ function nearRows(rows: readonly Row[], r: { start: number; end: number }): Row[
 }
 
 // ---- Questions ----
+/** AI-01 (design 0087): the answers sent; for VEH-09 not "Another vehicle" for a round trip, whose drives the text does not hold. */
+const offersOf = (item: QueueItem): Offer[] => (item.rule === 'VEH-09' ? item.offers.filter((o) => o.kind === 'odometerIntervals') : item.offers);
 /** Whether the assistant can be asked about an item: a rule and answer kinds of the table (4.1), and a time a date can hold. */
 const isAskable = (item: QueueItem): boolean => {
   const rule = ASK_RULES.get(item.rule);
-  return rule !== undefined && item.offers.length > 0 && item.offers.every((o) => rule.kinds.includes(o.kind)) && valid(item.key.start) && valid(item.key.end);
+  return rule !== undefined && offersOf(item).length > 0 && offersOf(item).every((o) => rule.kinds.includes(o.kind)) && valid(item.key.start) && valid(item.key.end);
 };
 /** The questions still waiting for an answer, in the order the texts ask them; the ones the text can hardly decide come last. */
 export function openQuestions(queue: Pick<QueueIndex, 'items'>, day?: string): QueueItem[] {
@@ -138,7 +140,7 @@ export const offerId = (o: Pick<Offer, 'kind' | 'value' | 'remove'>): string =>
 /** The answers in the words that are sent, each once; those with neutral names in the order of the names, so the order tells nothing. */
 function answersOf(item: QueueItem, vehicles: Vehicles): { offer: Offer; words: string; name: Neutral | null }[] {
   const files = fileNames(item.offers);
-  const out = item.offers.map((offer): { offer: Offer; words: string; name: Neutral | null; rank: number } => {
+  const out = offersOf(item).map((offer): { offer: Offer; words: string; name: Neutral | null; rank: number } => {
     const v = offer.value as Record<string, unknown>;
     const named = (name: Neutral, rank: number) => ({ offer, words: name.name, name, rank });
     if (offer.kind === 'stretches') { const at = files.findIndex((f) => f.id === v.fileId); return named(files[at]!, at); }
@@ -157,7 +159,7 @@ function answersOf(item: QueueItem, vehicles: Vehicles): { offer: Offer; words: 
 function questionOf(item: QueueItem, rows: Row[], stamp: Stamp, vehicles: Vehicles): AskedQuestion {
   const rule = ASK_RULES.get(item.rule)!;
   const answers = answersOf(item, vehicles).map((a, i) => ({ ...a, key: `a${i + 1}` }));
-  const about = item.rule === 'VEH-09' ? vehicles.of(String((item.offers[0]!.value as { vehicle: unknown }).vehicle)) : null;
+  const about = item.rule === 'VEH-09' ? vehicles.of(String((offersOf(item)[0]!.value as { vehicle: unknown }).vehicle)) : null;
   const stores = [...(item.places?.stores ?? [])].sort((a, b) => a.meters - b.meters || (a.store < b.store ? -1 : a.store > b.store ? 1 : 0))
     .flatMap((s) => { const name = cleanName(s.store); return name === null ? [] : [{ name, miles: milesOf(s.meters) }]; }).slice(0, LIMITS.stores);
   const body = {
