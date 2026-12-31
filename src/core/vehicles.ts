@@ -4,7 +4,7 @@ import { saidOwnCar } from './drove';
 import { ODOMETER_SOURCES, YOUR_ANSWER, type Evidence, type Item, type Review, type Trip, type OdometerReading } from './items';
 import { asksDistance } from './road';
 import { distanceText } from './geo';
-import { dateIn, listed, rangeIn, utcFromParts } from './time';
+import { dateFormat, dateIn, listed, rangeIn, utcFromParts } from './time';
 
 /** A local calendar date `YYYY-MM-DD` (OUT-08's time zone). */
 export type DateText = string;
@@ -91,7 +91,7 @@ export function checkReading(r: { vehicle: string; miles: unknown; source: unkno
 /** "Mar 3, 2026, 2:15 PM", built by hand so the text does not depend on the ICU version's spaces. */
 export function localText(ms: number, timeZone: string): string {
   const p: Record<string, string> = {};
-  for (const x of new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(ms)) {
+  for (const x of dateFormat('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(ms)) {
     if (x.type !== 'literal') p[x.type] = x.value;
   }
   return `${p.month} ${p.day}, ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod}`;
@@ -224,7 +224,7 @@ export function restateBulk(reviews: readonly Review[], items: readonly Item[], 
 }
 
 export function dateOf(timeZone: string): (ms: number) => DateText {
-  const f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const f = dateFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   return (ms) => {
     const p: Record<string, string> = {};
     for (const x of f.formatToParts(ms)) p[x.type] = x.value;

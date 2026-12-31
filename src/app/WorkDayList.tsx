@@ -2,6 +2,7 @@
 // Text from files (names, stores, notes, questions) is rendered as React text only (CLAUDE.md rule 7).
 import { useEffect, useRef } from 'react';
 import type { Category } from '../core/golden';
+import { dateFormat } from '../core/time';
 import type { Offer, QueueIndex, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
 import { describe, ItemAnswers, ItemQuestion, venueText } from './ItemAnswers';
 import { buttonWords, controlHidden, stopAnswerText, undoHidden } from './rowAnswers';
@@ -23,11 +24,11 @@ const pct = (c: number): string => `${Math.round(c * 100)}%`;
 const label = (c: Category): string => c.replaceAll('_', ' ');
 
 export function timeText(ms: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  return dateFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
 }
 export function dayText(date: string): string {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  return `${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(Date.UTC(y, m - 1, d))} ${date}`;
+  return `${dateFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(Date.UTC(y, m - 1, d))} ${date}`;
 }
 
 /** Every evidence line as `RULE: note`, in order. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listed, rangeIn, utcFromParts } from '../../src/core/time';
+import { dateFormat, listed, rangeIn, utcFromParts } from '../../src/core/time';
 
 describe('utcFromParts', () => {
   it('returns the UTC instant of a real date and time', () => {
@@ -15,6 +15,14 @@ describe('utcFromParts', () => {
     expect(utcFromParts(2024, 1, 1, 10, 60, 0)).toBeNull();
     expect(utcFromParts(2024, 1, 1, 24, 0, 0)).toBeNull();
     expect(utcFromParts(99, 1, 1)).toBeNull();
+  });
+});
+
+describe('dateFormat', () => {
+  it('shares one formatter per locale and options (issue #577)', () => {
+    const make = (timeZone: string) => dateFormat('en-US', { timeZone, year: 'numeric' });
+    expect(make('UTC')).toBe(make('UTC'));
+    expect(make('UTC')).not.toBe(make('America/Chicago'));
   });
 });
 

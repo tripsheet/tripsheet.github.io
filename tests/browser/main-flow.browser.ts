@@ -144,3 +144,25 @@ test('answer a review question, apply it and undo it', async ({ page }, testInfo
   await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expectBusinessMiles(page, '6.2 mi');
 });
+
+test('a long review list is shown in parts', async ({ page }, testInfo) => {
+  // Issue #577: thousands of questions at once ran a phone out of memory. 60 days with one question each.
+  const move = (json: string, days: number): string => json.replaceAll(DAY, new Date(Date.parse(DAY) - days * 86_400_000).toISOString().slice(0, 10));
+  const days = Array.from({ length: 60 }, (_, k) => 59 - k);
+  const timeline = testInfo.outputPath('timeline.json');
+  const orders = testInfo.outputPath('orders.csv');
+  writeFileSync(timeline, JSON.stringify({ semanticSegments: days.flatMap((d) => JSON.parse(move(JSON.stringify(TIMELINE_WITH_QUESTION.semanticSegments), d)) as unknown[]) }));
+  const [header, ...rows] = DOORDASH_TWO.split('\n');
+  writeFileSync(orders, [header, ...days.flatMap((d) => rows.map((r) => move(r, d)))].join('\n'));
+
+  await page.goto('/');
+  await pick(page, 'Import files', [timeline, orders]);
+  await expect(page.getByText('orders.csv: added (DoorDash)')).toBeVisible();
+  await page.goto('/#review');
+  const questions = page.getByText('What was this stop?');
+  await expect(page.getByText('60 items. The first 50 are listed below.')).toBeVisible();
+  await expect(questions).toHaveCount(50);
+  await page.getByRole('button', { name: 'Show 10 more questions (10 left)' }).click();
+  await expect(questions).toHaveCount(60);
+  await expect(page.getByRole('button', { name: /more questions/ })).toHaveCount(0);
+});

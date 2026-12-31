@@ -3,6 +3,7 @@
 import { STATEMENT_RULES } from '../core/answer-words';
 import { distanceText } from '../core/geo';
 import { isDroveRule } from '../core/drove';
+import { dateFormat } from '../core/time';
 import type { Offer, QueueItem, StoredAnswer } from '../worker/protocol';
 
 type Asked = Pick<QueueItem, 'key' | 'clock'>;
@@ -15,10 +16,10 @@ export function itemWhen({ key, clock }: Asked, timeZone: string, computedAt: nu
   const valid = (ms: number): boolean => Number.isFinite(new Date(ms).getTime());
   const note = clock === undefined ? '' : ' (camera clock not confirmed)';
   if (!valid(key.start) || !valid(key.end)) return `An impossible date${note}`;
-  const year = (ms: number): string => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(ms);
+  const year = (ms: number): string => dateFormat('en-US', { timeZone, year: 'numeric' }).format(ms);
   const withYear = [key.start, key.end].some((ms) => year(ms) !== year(computedAt));
-  const date = (ms: number): string => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } as const : {}) }).format(ms);
-  const time = (ms: number): string => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  const date = (ms: number): string => dateFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } as const : {}) }).format(ms);
+  const time = (ms: number): string => dateFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
   const from = `${date(key.start)}, ${time(key.start)}`;
   if (Math.floor(key.start / 60_000) === Math.floor(key.end / 60_000)) return `${from}${note}`;
   return `${from} - ${date(key.end) === date(key.start) ? '' : `${date(key.end)}, `}${time(key.end)}${note}`;
@@ -78,7 +79,7 @@ export const keptLowText = (values: readonly { meters?: number }[]): string => `
 export function savedNote(answers: readonly Pick<StoredAnswer, 'savedAt'>[], timeZone: string): string {
   const times = answers.flatMap((a) => (a.savedAt === undefined ? [] : [a.savedAt])).sort((a, b) => a - b);
   if (times.length === 0) return '';
-  const date = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium' });
+  const date = dateFormat('en-US', { timeZone, dateStyle: 'medium' });
   const first = date.format(times[0]!), last = date.format(times[times.length - 1]!);
   return ` Saved ${first === last ? first : `${first} to ${last}`}.`;
 }
