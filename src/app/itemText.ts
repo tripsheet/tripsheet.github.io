@@ -67,7 +67,7 @@ export const drivesText = (values: readonly { meters?: number }[]): string =>
   `${values.length} ${values.length === 1 ? 'drive' : 'drives'} (${distanceText(values.reduce((sum, v) => sum + (v.meters ?? 0), 0))})`;
 /** The button, and its question before anything is saved. */
 export const keepLowText = (values: readonly { meters?: number }[]): string => `Keep the app's distance for ${values.length === 1 ? drivesText(values).replace('1 drive', 'this drive') : `these ${drivesText(values)}`}`;
-export const keepLowQuestion = (values: readonly { meters?: number; closes?: unknown }[]): string => (values.some((v) => v.closes !== undefined)
+export const keepLowQuestion = (values: readonly { meters?: number; closes?: unknown }[]): string => (values.some((v) => Array.isArray(v.closes) && !v.closes.includes('DIST-12'))
   // `closes`: the distance is the road map's (DIST-12). Measured in design 0079, 5: 18 of 186 drives that ask were over by more than 20%.
   ? `${drivesText(values)}. These distances are estimates. Those from the road map are the fastest way near your recorded points. A single one can be too long: about 1 in 10 by more than 20%. A drive measured on the road map can be checked by road only while it asks about its distance, so check it before you keep it. `
   : `${drivesText(values)}: the app asks about the distance only because the route has too few recorded points. Where the dashcam could check such distances, they were too short, almost never too long, so keeping them may give some miles away. You can still check a drive by road afterwards. `)

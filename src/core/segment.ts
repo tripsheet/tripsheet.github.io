@@ -1,7 +1,7 @@
 // Timeline builder: stop -> trip -> stop, dashcam first (design 0011; rules SEG-01 to SEG-14).
 // Pure: no DOM, network, storage, clock or randomness. Times are epoch ms UTC; ranges are [start, end].
 import type { ClockPeriod } from './dashcam';
-import { absorbedGoogle, absorbedShare, countedBefore, measureInto, SILENCE_REASON, unsure, type DistCtx, type MapInput } from './distance';
+import { absorbedGoogle, absorbedShare, countedBefore, markOffRoad, measureInto, SILENCE_REASON, unsure, type DistCtx, type MapInput } from './distance';
 import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import { SEG12_ANSWERED, contradiction, type DroveAnswer, type NoStop, type DriveAnswer, type Evidence, type HaltAnswer, type Item, type KnownPlace, type MoveResult, type PositionSource, type Review, type Run, type Silence, type Src, type TripPart, type Untyped, type WItem, type WStop, type WTrip } from './items';
@@ -1879,6 +1879,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
     if (centers.size !== 1) continue;
     const [[store, c]] = [...centers.entries()] as [[string, NonNullable<ReturnType<typeof learnedCenter>>]];
     s.position = { value: c.value, confidence: c.confidence, evidence: [...c.evidence, evidence('VEN-03', `the learned center of ${store}`)], source: 'interpolated' };
+    s.atStore = true;
     delete s.car; // issue #461: the car went to the store, not along its straight line
     // The EVT-02 question keeps its place but names the new position.
     for (const r of s.reviews) if (r.rule === 'EVT-02') r.key = { ...r.key, position: c.value };
@@ -1942,6 +1943,12 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
     stop.confidence = Math.min(stop.confidence, REVIEW_CONFIDENCE);
     stop.reviews.push({ rule: 'SEG-05', question: `${distanceText(meters)} of Google's distance around ${several ? `the stops of ${rangeIn({ start, end }, ctx.timeZone, start)}` : 'this stop'} is not counted, because the app cannot tell whether your car drove it.`, key: { start, end } });
   }
+  items.forEach((it, i) => {
+    if (it.kind !== 'trip') return;
+    const foot = footTimes(ctx.facts, it);
+    if (foot.length > 0) it.foot = foot;
+    markOffRoad(it, items[i - 1] as WStop, items[i + 1] as WStop, dist);
+  });
   // DIST-10, DIST-01 to DIST-08: the last step, after every split and every stop position is final (design 0014).
   // In time order: SEG-05's carry reads the measured drive before the stop and goes into a drive not measured yet.
   items.forEach((it, i) => {
@@ -1955,8 +1962,6 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
       if (it.carryMeters > 0) carryOn(items, i, it, dist, road);
       return;
     }
-    const foot = footTimes(ctx.facts, it);
-    if (foot.length > 0) it.foot = foot;
     measureInto(it, items[i - 1] as WStop, items[i + 1] as WStop, dist);
   });
   const plain = items.map((it): Item => {

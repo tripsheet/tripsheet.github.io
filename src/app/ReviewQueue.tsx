@@ -72,7 +72,7 @@ export function ReviewQueue() {
     const seen = new Map<string, number>();
     return shown.map((i) => { const k = JSON.stringify([i.rule, i.key, i.question]), c = seen.get(k) ?? 0; seen.set(k, c + 1); return `${k}${c}`; });
   }, [shown]);
-  const approvable = shown.flatMap((i) => (i.approve !== null && i.answered === null ? [i.approve] : [])); // STO-16 (e): an item with an answer waiting is left out
+  const approvable = shown.flatMap((i) => (i.approve !== null && i.answered === null ? [i.approve, ...(i.approve.also ?? [])] : [])); // STO-16 (e): an item with an answer waiting is left out
   // DIST-04 (D-110, D-114): the drives shown whose distance can be kept without a road check; the confirmation and the save use this same list.
   const low = lowOffers(shown);
   const lowValues = low.map((o) => o.value as Value);

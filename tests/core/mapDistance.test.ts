@@ -112,14 +112,14 @@ describe('DIST-12: the questions', () => {
     expect(t!.distance!.confidence).toBe(0.5);
   });
   it('DIST-08 still asks when only the distance without the map is slow, and says so', () => {
-    const [t] = drives(day(loop(200), meters(3000)));
+    const [t] = drives(day(loop(200), meters(590)));
     expect(asks(t!)).toEqual(['DIST-08']);
     expect(t!.reviews[0]!.mapOnly).toBeUndefined();
     expect(t!.reviews[0]!.question).toContain('without the road map it averages under 2 mph, so its times or its way may be wrong');
   });
   it('DIST-08: a dense track excuses only the distance it measured', () => {
     expect(asks(drives(day(loop(200, true)))[0]!)).toEqual([]);
-    expect(asks(drives(day(loop(200, true), meters(3000)))[0]!)).toEqual([]);
+    expect(asks(drives(day(loop(200, true), meters(590)))[0]!)).not.toContain('DIST-08'); // issue #565: the detour is asked instead
     expect(asks(drives(day(loop(200, true), meters(120)))[0]!)).toEqual(['DIST-08']);
   });
 });
