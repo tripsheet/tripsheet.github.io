@@ -364,7 +364,7 @@ function deliveredOnFoot(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): boolean 
   if (placeAt(ctx, a) !== null || placeAt(ctx, b) !== null || typeOfStop(ctx, b).value === 'venue') return false;
   const car = a.leave ?? carAt(a), whole = ctx.facts.activities[t.activities.at(-1)!]!;
   // A piece EVT-02 cuts at a delivery ends at a guessed point: the end of the whole walk decides.
-  if (!nearCar(car, b.position.value) || (t.end < whole.end && !nearCar(car, whole.to))) return false;
+  if (!nearCar(car, b.position.value) || (b.split && !nearCar(car, whole.to))) return false;
   const walked = eventsIn(ctx.events, t.start, t.end);
   return walked.every((e) => e.kind === 'delivery') && (walked.length > 0 || eventsIn(ctx.events, b.start, b.end).some((e) => e.kind === 'delivery'));
 }

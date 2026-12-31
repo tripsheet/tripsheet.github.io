@@ -286,6 +286,11 @@ describe('rule details', () => {
     expect(items[2]!.evidence.map((e) => e.note)).toContainEqual(expect.stringContaining('a walk of 14 min'));
     expect(pattern(build(sc(45)).items)).toBe('S T S T S T S');
     expect(pattern(build(sc(29.5, 2180)).items)).toBe('S T S T S');
+    // Google's walk runs into the next drive: the last point in the halt is its end.
+    const late = sc(25);
+    late.google = [{ walk: [16, 37], from: [2000, 0], to: [2800, 0], meters: 900 }];
+    late.points = [[34, 2020, 0]];
+    expect(pattern(build(late).items)).toBe('S T S T S');
     expect(pattern(build(sc(29.5, 2900)).items)).toBe('S T S T S T S'); // ended 900 m from the car
   });
 
