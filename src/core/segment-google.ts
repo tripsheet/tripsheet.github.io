@@ -181,6 +181,8 @@ export const typeOfStop = (ctx: GoogleCtx, s: WStop): Stop['type'] => {
   return stopType(s, extra.length > 0 ? [...inside, ...extra] : inside, ctx.eventTimes, ctx.places);
 };
 
+/** A drive of the car that waits for no answer. */
+const isCarDrive = (t: WItem | undefined): t is WTrip => t?.kind === 'trip' && t.mode === 'drive' && t.awaiting === null;
 const isVenue = (k: string) => k === 'venue' || k === 'venue+customer';
 const isCustomer = (k: string) => k === 'customer' || k === 'venue+customer';
 const placeAt = (ctx: GoogleCtx, s: WStop): string | null => {
@@ -345,13 +347,32 @@ export const overStretch = (i: { start: number; end: number }, st: { start: numb
 export const inPending = (ctx: GoogleCtx, i: { start: number; end: number }): boolean =>
   ctx.facts.stretches.some((st) => st.resolution === 'pending' && overStretch(i, st));
 
+/** SEG-05 (D-134): does a walk that ended at `end` count as next to the car? */
+export const nearCar = (car: LatLng, end: LatLng): boolean => haversineMeters(car, end) <= SAME_PLACE_METERS;
+/** SEG-05 (D-134): why a longer walk belongs to the stop. */
+export const onFootEvidence = (t: TimeRange, car: LatLng, end: LatLng): Evidence =>
+  ev('SEG-05', `the order was handed over on foot next to the parked car: a walk of ${Math.round((t.end - t.start) / MINUTE_MS)} min that ended ${distanceText(haversineMeters(car, end))} from it belongs to the stop`);
+
+/**
+ * SEG-05 (D-134, issue #589): an order handed over on foot next to the parked car, however long the walk: it ends within
+ * 150 m of the car and holds a delivery, or the stop after it does. Never a walk with a pickup, to a venue stop, or from a stop that was more than a place to park.
+ */
+function deliveredOnFoot(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): boolean {
+  if (t.mode !== 'walk' || t.noMode || t.untyped || a.end - a.start >= SHORT_MS || holdsEvent(ctx, a, t, 'start')) return false;
+  if (placeAt(ctx, a) !== null || placeAt(ctx, b) !== null || typeOfStop(ctx, b).value === 'venue') return false;
+  if (!nearCar(a.leave ?? carAt(a), b.position.value)) return false;
+  const walked = eventsIn(ctx.events, t.start, t.end);
+  return walked.every((e) => e.kind === 'delivery') && (walked.length > 0 || eventsIn(ctx.events, b.start, b.end).some((e) => e.kind === 'delivery'));
+}
+
 /**
  * SEG-04 a and SEG-05: does the trip between two stops belong to the stop? Returns the rule or null.
  * Short movement (under 5 min and 500 m; a drive also by the line between its stops) of any mode, except between a venue stop and a customer stop; inside a
  * session any non-drive movement under 5 min; a non-drive loop at home or one labeled place. Never a drive between
- * two stops that each hold an order event (D-42).
+ * two stops that each hold an order event (D-42). `drove`: a drive of the car ended at `a`; then a walk that hands over
+ * an order next to the car belongs to the stop too (D-134).
  */
-export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | null {
+export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop, drove: boolean): string | null {
   // Only movement Google reported is short movement; gap trips (SEG-03) and built drives are not (design 0011).
   if (t.activities.length === 0) return null;
   // SEG-14: distances are measured between the stops' positions, not Google's activity endpoints (issue #94).
@@ -376,6 +397,7 @@ export function absorbs(ctx: GoogleCtx, a: WStop, t: WTrip, b: WStop): string | 
   }
   if ((isVenue(ta) && isCustomer(tb)) || (isCustomer(ta) && isVenue(tb))) return null;
   if (t.mode !== 'drive' && dur < SHORT_MS && ctx.sessions.some((s) => s.start <= t.start && t.end <= s.end)) return 'SEG-05';
+  if (drove && deliveredOnFoot(ctx, a, t, b)) return 'SEG-05';
   // SEG-05 (issue #311): a drive is never shorter than the line from where the car left the one stop to where it came to the other (DIST-03), whatever Google's distance.
   const line = haversineMeters(a.leave ?? carAt(a), b.arrive ?? carAt(b));
   const meters = t.mode === 'drive' && !ctx.byGoogleDistance ? Math.max(t.meters ?? straight, line) : t.meters ?? straight;
@@ -721,7 +743,6 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     const k = ctx.places.find((x) => x.kind !== 'venue' && placeHolds(x, s.position.value, s.start, s.end));
     return k ? `at ${k.kind === 'home' ? 'home' : k.label} ` : '';
   };
-  const isCarDrive = (t: WItem | undefined): t is WTrip => t?.kind === 'trip' && t.mode === 'drive' && t.awaiting === null;
   // The camera's stops beside a time between two files, with the first and the last such time of each: a file may be one stop.
   const cam = new Map<number, { first: number; last: number }>();
   dashcamTime.forEach((d, k) => {
@@ -829,7 +850,8 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
   if (last?.kind === 'trip') {
     const before = out[out.length - 2];
     if (before?.kind === 'stop') {
-      const rule = absorbs(ctx, before, last, s);
+      const drove = isCarDrive(out[out.length - 3]);
+      const rule = absorbs(ctx, before, last, s, drove);
       if (rule !== null) {
         out.pop();
         const from = before.leave ?? carAt(before), to = s.arrive ?? carAt(s);
@@ -841,7 +863,7 @@ export function joinStops(ctx: GoogleCtx, out: WItem[], s: WStop): void {
           if (!last.whole.head || last.start < last.whole.head.time) last.whole.head = { time: last.start, p: from };
           if (!last.whole.tail || last.end >= last.whole.tail.time) last.whole.tail = { time: last.end, p: to };
         }
-        before.evidence.push(ev(rule, 'a short movement between two stops belongs to the stop'));
+        before.evidence.push(absorbs(ctx, before, last, s, false) === null ? onFootEvidence(last, from, s.position.value) : ev(rule, 'a short movement between two stops belongs to the stop'));
         if (!last.whole && absorbed > (last.meters ?? absorbed)) before.evidence.push(ev('DIST-03', `Google's distance for that movement, ${distanceText(last.meters!)}, is under the straight line ${distanceText(absorbed)}; that line is carried`));
         // SEG-05 (D-105, issue #417): the drive ended where Google saw no visit, and the way from there to this visit was without the car.
         const parked = last.mode !== 'drive' && !last.noMode && !last.untyped && before.synthetic && !s.synthetic && before.src !== 'dash' && s.src !== 'dash' && !before.split

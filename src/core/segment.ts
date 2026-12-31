@@ -8,7 +8,7 @@ import { SEG12_ANSWERED, contradiction, type DroveAnswer, type NoStop, type Driv
 import { roadReaches, type RoadAnswer } from './road';
 import { attachEvents, checkCloseEvents, askOneStopOrders, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview } from './drove';
-import { absorbs, answerGaps, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, footTimes, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, parkBeforeGap, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type SeamSide, type SeamTime } from './segment-google';
+import { absorbs, nearCar, onFootEvidence, answerGaps, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, footTimes, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, parkBeforeGap, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
 import type { TimelineFacts, TimeRange } from './timeline';
 import { googleMeters, MOVING_MPS, NOISE_METERS, pointsIn, SHORT_METERS, STEP_MAX_MS, trackMeters, type TimedPoint } from './track';
@@ -1253,7 +1253,7 @@ function buildStop({ input: { facts }, ctx, blocks }: Build, rb: RangeBuild, { h
   const items: WItem[] = [];
   const walks = facts.activities.map((a, idx) => ({ a, idx })).filter(({ a }) => a.mode !== 'IN_PASSENGER_VEHICLE' && a.start < p.end && a.end > p.start && a.end > a.start)
     .sort((x, y) => x.a.start - y.a.start);
-  let tailStart = p.start;
+  let tailStart = p.start, onFoot: Evidence[] = [];
   for (const { a, idx } of walks) {
     const ws = Math.max(a.start, tailStart), we = Math.min(a.end, p.end);
     if (we <= ws) continue;
@@ -1266,11 +1266,21 @@ function buildStop({ input: { facts }, ctx, blocks }: Build, rb: RangeBuild, { h
       evidence: [evidence('SEG-11', 'a Google movement inside a halt is a trip of its own mode')], reviews: [],
       from: pos, to: pos, noMode: false, lost: false, meters,
     };
-    if (absorbs(ctx, before, trip, after) !== null) continue;
+    // SEG-05 (D-134): both stops stand at the car here, so Google's own end of the walk says how far from it the walk ended.
+    const walkEnd = (we < a.end ? pointsIn(facts.points, ws, we).at(-1) : undefined) ?? a.to;
+    if (absorbs(ctx, before, trip, after, false) !== null) continue;
+    if (startsAfterRun && items.length === 0 && nearCar(pos, walkEnd) && absorbs(ctx, before, trip, after, true) !== null) {
+      onFoot.push(onFootEvidence(trip, pos, walkEnd));
+      continue;
+    }
+    before.evidence.push(...onFoot);
+    onFoot = [];
     items.push(before, trip);
     tailStart = we;
   }
-  items.push(mkStop(tailStart, p.end));
+  const rest = mkStop(tailStart, p.end);
+  rest.evidence.push(...onFoot);
+  items.push(rest);
   noteSilences(rb, sils, p, items);
   blocks.push({ kind: 'dash', start: p.start, end: p.end, items });
 }
