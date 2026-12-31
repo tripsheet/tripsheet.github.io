@@ -1266,7 +1266,7 @@ function buildStop({ input: { facts }, ctx, blocks }: Build, rb: RangeBuild, { h
       evidence: [evidence('SEG-11', 'a Google movement inside a halt is a trip of its own mode')], reviews: [],
       from: pos, to: pos, noMode: false, lost: false, meters,
     };
-    if (absorbs(ctx, before, trip, after) !== null) continue;
+    if (absorbs(ctx, before, trip, after, startsAfterRun && items.length === 0) !== null) continue;
     items.push(before, trip);
     tailStart = we;
   }
