@@ -230,7 +230,8 @@ export function measureInto(t: WTrip, from: Stop, to: Into, ctx: DistCtx, offerP
   // Design 0071: after "Yes, in my car" the distance is asked on its own, once: not while another item of the same question or of the distance is open.
   if (t.guessed?.length || t.estimated) {
     // A question only the map raises (DIST-08) never takes the place of this one: DIST-06 is the one question about such a distance.
-    const asked = (r: Review): boolean => r.mapOnly !== true && (r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-'));
+    // Nor does DIST-04, which asks nothing on a drive the map measures (D-131).
+    const asked = (r: Review): boolean => r.mapOnly !== true && !(mapped && r.rule === 'DIST-04') && (r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'SEG-13' || r.rule.startsWith('DIST-'));
     if (t.awaiting !== 'SEG-12' && ![...t.reviews, ...reviews].some(asked)) reviews.splice(0, reviews.length, { rule: 'DIST-06', question: unsure(unknownReason(distance.map?.source ?? distance.source, t.way !== undefined, mapped), distance.value, mapped), key: { start: t.start, end: t.end } });
   }
   if (reviews.length > 0) { t.confidence = Math.min(t.confidence, REVIEW_CONFIDENCE); t.reviews.push(...reviews); }

@@ -14,7 +14,7 @@ import { mergeSms, offerMarkers, pairOffers, placeOffers, type OfferMarker, type
 import { findHome, knownPlaces, type GasYes, type HomeResult, type PlaceLabel } from './places';
 import { buildSessions, type Session } from './sessions';
 import type { PreservedFacts } from './history';
-import { applyKeptDistances, applyRoadAnswers, type RoadAnswer } from './road';
+import { applyKeptDistances, applyRoadAnswers, withoutSettled, type RoadAnswer } from './road';
 import { isDroveRule, lostDenials } from './drove';
 import { buildTimeline, findRuns, type Timeline } from './segment';
 import { assignParts, assignVehicles, partOnly, piecesOf, restateBulk, vehicleGate, type TripVehicleAnswer, type VehicleInput } from './vehicles';
@@ -25,7 +25,7 @@ import type { ManualVenue } from './venues';
  * STO-03: goes up in every change that can change the pipeline's output for some input, or the working DB's
  * tables; the stored working DB is then rebuilt at the next start.
  */
-export const PIPELINE_VERSION = 84;
+export const PIPELINE_VERSION = 85;
 
 /** The vault's answers; all empty in golden runs. */
 export interface PipelineAnswers {
@@ -182,7 +182,7 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     answers: answers.categories, points: { facts, periods: dashcam.periods }, info, offers, kept: stopAnswers, splits,
   });
   // 10. REV-08: the last step. Closed items leave; their stop or trip keeps its values and says why. Nothing after reads reviews.
-  const closing = applyKeptDistances(classified, answers.kept).map((it): Item => {
+  const closing = applyKeptDistances(classified.map(withoutSettled), answers.kept).map((it): Item => {
     const gone = it.reviews.filter((r) => isKept(r, answers.kept));
     if (gone.length === 0) return it;
     // REV-08 (design 0052): the carrier keeps the closed items' rule and key, so the day view can show the answer on its row.

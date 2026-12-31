@@ -76,7 +76,7 @@ describe('DIST-12: a drive without the camera takes the way on the road map', ()
 });
 
 describe('DIST-12: the questions', () => {
-  it('DIST-04 stays with its confidence, and names the way on the map', () => {
+  it('DIST-04 stays on the built drive (EVT-08 reads it), with its confidence; the run takes it away at the end (D-131)', () => {
     const [was] = drives(day(doubted)), [t] = drives(day(doubted, times(1.5)));
     expect([asks(was!), asks(t!)]).toEqual([['DIST-04'], ['DIST-04']]);
     expect(t!.distance!.confidence).toBe(0.5);
@@ -148,6 +148,27 @@ const checked = (r: Run, n: number, m: number, keep = false): RoadAnswer => {
   return roadAnswer(roadPlan(r.items[i]!, r.items[i - 1], r.items[i + 1], r.facts, r.dashcam.periods)!, { ok: true, meters: m, confidence: 1, sent: 2, ignored: 0, empty: 0, routes: [] }, '0'.repeat(64), n, keep);
 };
 const shortMove = parsed([visit(0, 10, -3000), ...drive(10, 20, -3000, 0, 3600), ...drive(22, 24, 0, 400, 400), visit(24, 40, 400), ...drive(40, 50, 400, 3400, 3100), visit(50, 60, 3400)]);
+
+describe('DIST-04: no question on a drive the map measures (D-131, issue #582)', () => {
+  const file = parsed([visit(0, 10, 0), ...drive(10, 20, 0, 3000, 1000).slice(0, 1), visit(20, 60, 3000)]);
+  it('the drive counts at once with the way on the map, and the reason and the low confidence stay', () => {
+    const [t] = drives(run(file, { route: times(1.5) }).items);
+    expect(asks(t!)).toEqual([]);
+    expect(t!.distance).toMatchObject({ source: 'map', confidence: 0.5 });
+    expect(notes(t!)).toContain('DIST-04: not well supported');
+  });
+  it('without a map, or where it has no way or finds a detour nothing shows, the drive still asks (critical failure path)', () => {
+    for (const route of [undefined, () => null, times(4)] as (Route | undefined)[]) {
+      const [t] = drives(run(file, route ? { route } : {}).items);
+      expect(t!.distance!.source).not.toBe('map');
+      expect(asks(t!)).toContain('DIST-04');
+    }
+  });
+  it('another question about the distance stays', () => {
+    const slow = parsed([visit(0, 10, 0), ...drive(10, 80, 0, 3000, 1000).slice(0, 1), visit(80, 100, 3000)]);
+    expect(asks(drives(run(slow, { route: times(1.2) }).items)[0]!).filter((r) => r.startsWith('DIST'))).toEqual(['DIST-08']);
+  });
+});
 
 describe('DIST-12, SEG-05: the meters of an absorbed drive count once', () => {
   const x = times(1.2);
