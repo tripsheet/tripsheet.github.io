@@ -166,6 +166,16 @@ describe('AI-01 which questions and answers are sent (design 0064, 4.1)', () => 
   });
 });
 
+describe('VEH-09 with round trips (design 0087)', () => {
+  it('is asked with the same text as without them: "Another vehicle" is not sent', () => {
+    const other = { label: `Another vehicle: ${MARK}`, kind: 'tripVehicles' as const, value: { start: 1, end: 2, vehicle: 'other' } };
+    const named = { ...queue, items: queue.items.map((q) => (q.check !== undefined ? { ...q, offers: [other, ...q.offers] } : q)) };
+    const lines = (all: AskedQuestion[]): string[] => all.filter((q) => q.item.rule === 'VEH-09').map((q) => q.line);
+    expect(lines(asked)).toHaveLength(3);
+    expect(lines(askedQuestions(named, days))).toEqual(lines(asked));
+  });
+});
+
 describe('the leak test (design 0064, section 7)', () => {
   const texts = (): string[] => [
     ...pages().map((p) => p.text), packDay(queue, days, DAY, true, NONE)!.text, packDay(queue, days, DAY, false, NONE)!.text, packYear(reportOf(), 2026, NONE)!.text, ...asked.map((q) => q.line),

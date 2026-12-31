@@ -1,7 +1,7 @@
 // "Was there a drive?": the user's answers to SEG-03, SEG-06 and SEG-09 (design 0071, D-107 (6)). Pure.
 import { NOT_MY_CAR, STAYED, YES_MY_CAR } from './answer-words';
 import { distanceText, haversineMeters } from './geo';
-import { keptKeyMatches, SEG12_ANSWERED, DROVE_RULES, type Evidence, type Item, type Review, type Silence, type Trip, type WTrip, type KeptKey, type Drove, type DroveAnswer, type DroveRule } from './items';
+import { keptKeyMatches, YOUR_ANSWER, SEG12_ANSWERED, DROVE_RULES, type Evidence, type Item, type Review, type Silence, type Trip, type WTrip, type KeptKey, type Drove, type DroveAnswer, type DroveRule } from './items';
 import { listed, rangeIn, timeIn } from './time';
 import type { TimeRange } from './timeline';
 
@@ -32,6 +32,8 @@ export function droveAnswer(drove: readonly DroveAnswer[], r: Review, all: reado
   return best;
 }
 
+/** VEH-03 (a): whether the vehicle of a drive is the user's own answer. */
+export const answeredVehicle = (t: Trip): boolean => t.vehicle?.evidence.some((e) => e.rule === 'VEH-03' && e.note.startsWith(YOUR_ANSWER)) === true;
 /** SEG-12, VEH-04: the user said that this drive was their own car's, so it is never silently a taxi. */
 export const saidOwnCar = (t: Pick<Trip, 'evidence'>): boolean =>
   t.evidence.some((e) => (e.rule === 'SEG-12' && e.note === SEG12_ANSWERED) || (isDroveRule(e.rule) && e.note === note('car')));
@@ -89,7 +91,7 @@ export function lostDenials(items: readonly Item[], drove: readonly DroveAnswer[
       return d.end === d.start ? it.start < d.start && it.end > d.end : shared > Math.min(LOST_SHARE_MS, Math.min(it.end - it.start, d.end - d.start) / 2);
     };
     const at = items.flatMap((it, i) => (it.kind === 'trip' && it.mode === 'drive' && it.awaiting === null && says(it) && !saidOwnCar(it)
-      && !it.reviews.some((r) => isDroveRule(r.rule)) && !(it.vehicle?.evidence.some((e) => e.rule === 'VEH-03' && e.note.startsWith('your answer: ')) ?? false) ? [i] : []));
+      && !it.reviews.some((r) => isDroveRule(r.rule)) && !answeredVehicle(it) ? [i] : []));
     if (at.length === 0) continue;
     const key = { start: items[at[0]!]!.start, end: items[at.at(-1)!]!.end };
     const denied = d.start === d.end ? `at ${timeIn(d.start, timeZone, key.start)}` : rangeIn(d, timeZone, key.start);

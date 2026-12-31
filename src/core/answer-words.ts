@@ -70,6 +70,10 @@ export const ENDS_WAIT = ' (the drives count again as the app works them out)';
 export const NOT_MY_MILES = 'No, someone else drove';
 export const SOMEONE_ELSE = 'Someone else drove these miles';
 export const BOTH_RIGHT = 'I checked, both are right';
+/** VEH-09 (design 0087): added to `BOTH_RIGHT` when it takes back an "Another vehicle" answer. */
+export const COUNTS_AGAIN = ' (takes back "Another vehicle": those miles count again)';
+/** VEH-09 (design 0087): the button of one round trip; `what` is its time, drives and miles. */
+export const otherVehicle = (what: string): string => `Another vehicle: ${what}`;
 export const TRIPS_MISSING = 'Yes, my trips are missing here';
 /** SRC-06 (e): the app's own correction is right. */
 export const USE_TIMES = 'Yes, use these times';

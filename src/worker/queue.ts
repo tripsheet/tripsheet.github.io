@@ -1,8 +1,8 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { BOTH_RIGHT, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, OK, ONE_DRIVE, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
-import { DROVE_RULES, KEPT_RULES, type DroveAnswer, type KeptAnswer, type IntervalFacts, type Evidence, type Item, type Review, type Trip } from '../core/items';
+import { BOTH_RIGHT, COUNTS_AGAIN, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, OK, ONE_DRIVE, otherVehicle, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
+import { DROVE_RULES, KEPT_RULES, type DroveAnswer, type KeptAnswer, type IntervalFacts, type Evidence, type Item, type Review, type RoundTrip, type Trip } from '../core/items';
 import { replacedCategories, supersededVehicles, wholeDrive } from '../core/replaced';
 import { DROVE_BUTTONS, isDroveRule, itemOf } from '../core/drove';
 import { offsetText, type ClockQuestion } from '../core/dashcam';
@@ -15,7 +15,7 @@ import { keptMatches } from '../core/pipeline';
 import { asksDistance, keptOffer } from '../core/road';
 import { answerDates, answerFor, checkRange, covers, drivesKeepingAnswer, extendPeriods, isVehicleTrip, keepsPlace, onlyCar, validAnswers, vehiclesOf, withAnswer, localText, milesText, type TripVehicleAnswer, type Vehicle, type VehiclePeriod } from '../core/vehicles';
 import { gasMayAddMiles, type GasStop } from '../core/gas';
-import { distanceText } from '../core/geo';
+import { distanceText, METERS_PER_MILE } from '../core/geo';
 import { HOME_RADIUS_METERS, type HomeResult, type PlaceLabel } from '../core/places';
 import type { Registry } from '../core/venues';
 import type { FileShows } from '../core/timeline';
@@ -148,7 +148,32 @@ function intervalEvidence(r: NonNullable<Review['odometer']>, input: QueueInput)
     e(f.ratio === null ? 'the odometer did not move' : `ratio measured / odometer: ${f.ratio.toFixed(2)}; expected 0.75 to 1.03 (Timeline alone gives about 0.85, the dashcam about 0.97)`),
     e(f.factor === null ? 'no drive miles here to scale' : `odometer-adjusted figure: factor ${f.factor.toFixed(3)} here, marked provisional; "${f.ratio === 0 ? SOMEONE_ELSE : lowRatio(f) ? NOT_MY_MILES : BOTH_RIGHT}" makes it factor 1${lowRatio(f) ? `, "${TRIPS_MISSING}" keeps this factor; either ends the mark` : ''}. The primary figure does not change.`, 'OUT-09'),
   ];
+  if (r.round !== undefined) { // design 0087
+    const { usual, from, excess, found } = r.round;
+    out.splice(4, 0, e(`usual ratio of ${name}: ${usual.toFixed(2)} (the median of ${from} other intervals), so about ${milesText(excess)} mi are extra`),
+      ...found.map((t) => e(`round trip ${datedRangeIn(t, input.timeZone)}: ${milesText(t.miles)} mi, ${milesText(Math.abs(t.miles - excess))} mi from the extra miles; it ends where it started, with no order inside`)));
+  }
   return out;
+}
+
+/** VEH-09 (design 0087): "Another vehicle" for each round trip and "both are right" (`last`); each deletes the stored "other" answers the item gave for the others. */
+function roundTripOffers(found: readonly RoundTrip[], last: Offer, input: QueueInput): Offer[] {
+  // A drive answered since the last run keeps its own answer (D-107 (8)); an "other" is this item's own, or says the same.
+  const trips = input.items.filter((it): it is Trip => it.kind === 'trip');
+  const own = input.stored.filter((s) => s.kind === 'tripVehicles').map((s) => s.value as TripVehicleAnswer).filter((a) => a.vehicle !== 'other').reverse();
+  const offers = found.map((t): Offer => {
+    const kept = drivesKeepingAnswer(own, vehiclesOf(input.vehicles), t, trips);
+    return {
+      label: otherVehicle(`${datedRangeIn(t, input.timeZone)} (${t.drives} ${t.drives === 1 ? 'drive' : 'drives'}, ${distanceText(t.miles * METERS_PER_MILE)}${kept === 0 ? '' : `; ${kept} of them ${kept === 1 ? 'keeps' : 'keep'} your own answer`})`),
+      kind: 'tripVehicles', value: { start: t.start, end: t.end, vehicle: 'other' },
+    };
+  });
+  const keys = offers.map((o) => answerKey('tripVehicles', o.value as TripVehicleAnswer));
+  const stored = keys.filter((k) => input.stored.some((s) => s.kind === 'tripVehicles' && s.key === k && (s.value as TripVehicleAnswer).vehicle === 'other'));
+  return [...offers, last].map((o, i) => {
+    const remove = stored.filter((k) => k !== keys[i]).map((key) => ({ kind: 'tripVehicles' as const, key }));
+    return remove.length === 0 ? o : { ...o, ...(o === last ? { label: `${o.label}${COUNTS_AGAIN}` } : {}), remove };
+  });
 }
 
 /** FLX-02: the ranges of every suggested block, as mark keys. */
@@ -259,7 +284,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     if (f === null) return none;
     const offers: Offer[] = [{ label: f.ratio === 0 ? SOMEONE_ELSE : lowRatio(f) ? NOT_MY_MILES : BOTH_RIGHT, kind: 'odometerIntervals', value: r.odometer.answer }];
     if (lowRatio(f)) offers.push({ label: TRIPS_MISSING, kind: 'odometerIntervals', value: { ...r.odometer.answer, answer: 'computed' } });
-    return { offers, approve: null };
+    return { offers: r.odometer.round === undefined ? offers : roundTripOffers(r.odometer.round.found, offers[0]!, input), approve: null };
   }
   if (CATEGORY_RULES.has(r.rule)) {
     if (carrier?.kind !== 'trip' || carrier.mode !== 'drive') return none; // a category answer applies to a drive
@@ -377,15 +402,23 @@ export function buildQueue(input: QueueInput): QueueIndex {
   };
   const trips = items.filter((it): it is Trip => it.kind === 'trip');
   const vehicleAnswers = input.stored.filter((s) => s.kind === 'tripVehicles').map((s) => s.value as TripVehicleAnswer).reverse(); // save order
+  /** STO-13 (i): the key of an item's work day; null when it has none or the day view hides it, as one that ends before the cutoff. */
+  const shownDay = (seq: number): string | null => {
+    const day = dayOfSeq(seq);
+    return day !== null && (input.historyFrom === undefined || items[day.last]!.end >= input.historyFrom) ? day.key : null;
+  };
   /** VEH-09: the first drive an interval counts, for the item's link to the days; null when none is on a day (history kept from before the cutoff). */
   const firstDrive = (f: IntervalFacts): { day: string; seq: number } | null => {
     for (const [seq, it] of items.entries()) {
       if (it.kind !== 'trip' || it.mode !== 'drive' || it.vehicle?.value !== f.vehicle || it.awaiting !== null || it.distance === null || it.start < f.from.at || it.start >= f.to.at) continue;
-      const day = dayOfSeq(seq); // STO-13 (i): the day view hides a day that ends before the cutoff
-      if (day !== null && (input.historyFrom === undefined || items[day.last]!.end >= input.historyFrom)) return { day: day.key, seq };
+      const day = shownDay(seq);
+      if (day !== null) return { day, seq };
     }
     return null;
   };
+  /** VEH-09 (design 0087): the first drive of each round trip, each drive once, in time order. */
+  const roundTripLinks = (found: readonly RoundTrip[]): NonNullable<QueueItem['stops']> =>
+    [...new Set(found.map((t) => t.seq))].sort((a, b) => a - b).flatMap((seq) => { const day = shownDay(seq); return day === null ? [] : [{ day, seq, at: items[seq]!.start }]; });
   /** STO-13 (i): out of history, by the end of the item's work day, else of its own range (an odometer interval has no work day). */
   const outOfHistory = (r: Review, day: WorkDaySummary | null): boolean => input.historyFrom !== undefined && (day === null ? r.key.end : items[day.last]!.end) < input.historyFrom;
   const add = (r: Review, seq: number | null, evidence: Evidence[]): void => {
@@ -449,13 +482,14 @@ export function buildQueue(input: QueueInput): QueueIndex {
       answered.undo = answered.kind === 'kept' ? { put: [denial], remove: [] } : { put: [], remove: yes.remove! };
       if (answered.kind === 'kept') no.also = [...(no.also ?? []), denial];
     }
-    const kept = answers.offers.some((o) => o.kind === 'tripVehicles') ? keptDrivesText(r, vehicleAnswers, vehiclesOf(input.vehicles), trips) : '';
+    const kept = r.odometer === undefined && answers.offers.some((o) => o.kind === 'tripVehicles') ? keptDrivesText(r, vehicleAnswers, vehiclesOf(input.vehicles), trips) : '';
     const asked = kept === '' || /[.?!]$/.test(r.question) ? r.question : `${r.question}.`;
     const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
     queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, ...(lost === undefined ? {} : { lost: { kind: lost.kind, key: lost.key, value: lost.value, day: day?.key ?? null } }), answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
       place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, low: low === null ? [] : [low], ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
-      ...(r.odometer?.interval && !lowRatio(r.odometer.interval) && r.odometer.interval.ratio !== 0 ? { check: firstDrive(r.odometer.interval) } : {}) });
+      ...(r.odometer?.interval && !lowRatio(r.odometer.interval) && r.odometer.interval.ratio !== 0 ? { check: firstDrive(r.odometer.interval) } : {}),
+      ...(r.odometer?.round === undefined ? {} : { stops: roundTripLinks(r.odometer.round.found) }) });
   };
   items.forEach((it, seq) => {
     const gas = it.kind === 'stop' ? input.gas?.found.get(seq) : undefined;

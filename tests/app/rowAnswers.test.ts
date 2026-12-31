@@ -11,6 +11,10 @@ describe('buttonWords (REV-05, REV-09)', () => {
     expect(buttonWords(offers, answer)).toBe('Mark all as no car');
     expect(buttonWords(offers, { ...answer, value: { ...answer.value, vehicle: 'gone' } })).toBeNull();
   });
+  it('VEH-09 (design 0087): tells round trips with one first drive apart by their end', () => {
+    const trips = [3, 9].map((end) => ({ label: `to ${end}`, kind: 'tripVehicles', value: { start: 1, end, vehicle: 'other' } }));
+    expect(trips.map((o) => buttonWords(trips, o))).toEqual(['to 3', 'to 9']);
+  });
   it('tells answers with one key apart, and ignores the place and kept facts saved with one', () => {
     const v = { rule: 'SEG-07', start: 1, end: 2 };
     const stop = [{ label: 'Leave as computed', kind: 'kept', value: v }, { label: 'No stop here', kind: 'kept', value: { ...v, noStop: true } }];

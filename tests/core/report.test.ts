@@ -395,6 +395,75 @@ describe('VEH-09, OUT-09 report-out09-explained', () => {
   });
 });
 
+// ---- Design 0087: round trips that may have been in another vehicle (issue #567) ----
+describe('VEH-09 round trips in another vehicle', () => {
+  const HOME = { lat: 40, lng: -75 }, LOT = { lat: 40.1, lng: -75 }, SHOP = { lat: 40.2, lng: -75 }, FAR = { lat: 40.3, lng: -75 };
+  type P = typeof HOME;
+  const halt = (start: number, end: number, at: P, o: object = {}): Item => ({ kind: 'stop', start, end, position: { value: at, confidence: 1, evidence: [] }, type: { value: 'stop', place: null }, events: [], reviews: [], ...o }) as unknown as Item;
+  /** Stops of 30 min joined by drives of 10 min: the first stop, then each drive's miles and the stop it ends at. */
+  const chain = (day: string, first: P, legs: [mi: number, to: P, drive?: object, stop?: object][]): Item[] => {
+    let t = utc(day, '08:00');
+    const out = [halt(t - 1_800_000, t, first)];
+    for (const [mi, to, drive, stop] of legs) {
+      out.push({ ...tr({ day, mi }), start: t, end: t + 600_000, ...drive } as Item, halt(t + 600_000, t + 2_400_000, to, stop));
+      t += 2_400_000;
+    }
+    return out;
+  };
+  // Three usual months at 0.98 of 200 mi, then April: 200 odometer mi, of which 136 + 20 the car's own and 60 the loop's.
+  const months = ['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01', '2026-05-01'];
+  const usual = [1, 2, 3].flatMap((m) => chain(`2026-0${m}-10`, HOME, [[196, SHOP]]));
+  const readings = months.map((d, i) => reading('car', d, 1000 + i * 200));
+  const loop = (drive: object = {}, stop: object = {}, back: P = LOT, mi = 30): Item[] =>
+    [...chain('2026-04-10', HOME, [[10, LOT], [30, FAR, {}, stop], [mi, back, drive], [10, HOME]]), ...chain('2026-04-12', HOME, [[176, SHOP]])];
+  const ask = (april: Item[], rs = readings, before = usual) => {
+    const i: ReportInput = { items: [...before, ...april], timeZone: TZ, vehicles: [veh('car')], periods: [], readings: rs, explained: [], settings: new Map(), homeUnconfirmed: false };
+    const all = intervalReviews(buildReport(i), i);
+    return all.find((r) => r.key.start === utc('2026-04-01', '00:00'));
+  };
+  const start = utc('2026-04-10', '08:40'), end = utc('2026-04-10', '09:30');
+
+  it('names the loop from the place where the car was left, with the excess against the usual ratio', () => {
+    const r = ask(loop())!;
+    expect(r.odometer!.round).toMatchObject({ usual: expect.closeTo(0.98, 6), from: 3, excess: expect.closeTo(60, 6) });
+    expect(r.odometer!.round!.found).toEqual([{ start, end, seq: usual.length + 3, drives: 2, miles: expect.closeTo(60, 6) }]);
+    expect(r.question).toMatch(/^The app counts 256 mi in car from .*, but its odometer went up only 200 mi\. One round trip comes to about the extra miles\. If it was in another vehicle, choose it below/);
+  });
+  it('names overlapping round trips, the closest first', () => {
+    const items = [...chain('2026-04-10', HOME, [[0.5, LOT], [30, FAR], [30, LOT], [0.5, HOME]]), ...chain('2026-04-12', HOME, [[195, SHOP]])];
+    const r = ask(items)!;
+    expect(r.odometer!.round!.found.map((x) => [x.drives, Math.round(x.miles)])).toEqual([[2, 60], [4, 61]]);
+    expect(r.question).toContain('2 round trips each come to about the extra miles. If one of them was in another vehicle');
+  });
+  it.each<[string, Item[]]>([
+    ['an order event inside', loop({}, { events: [{ kind: 'delivery' }] })],
+    ['a drive the dashcam recorded', loop({ parts: [{ source: 'dashcam' }] })],
+    ['a drive the user already gave a vehicle', loop({ vehicle: { value: 'car', confidence: 1, evidence: [{ rule: 'VEH-03', note: 'your answer: car' }] } })],
+    ['ends far apart', loop({}, {}, SHOP)],
+    ['miles off by more than the tolerance', loop({}, {}, LOT, 36)],
+  ])('names nothing with %s, and the question stays as before', (_name, items) => {
+    // The 36 mi case: 6 more miles in the loop, and 6 more in the excess unless the last drive gives them back.
+    const r = ask(_name.startsWith('miles') ? items.map((x) => (x.kind === 'trip' && x.distance!.value === 176 * MI ? { ...x, distance: { ...x.distance!, value: 170 * MI } } : x)) : items)!;
+    expect(r.odometer!.round).toBeUndefined();
+    expect(r.question).toMatch(/Check the readings, and whether some drives were in another vehicle\./);
+  });
+  it('names nothing with fewer than 3 usual intervals', () => {
+    expect(ask(loop(), readings.slice(1), usual)!.odometer!.round).toBeUndefined();
+  });
+  it('names nothing while the excess is within the tolerance, however short a loop is', () => {
+    const high = [1, 2, 3].flatMap((m) => chain(`2026-0${m}-10`, HOME, [[206, SHOP]])); // usual ratio 1.03
+    const april = [...chain('2026-04-10', HOME, [[0.5, FAR], [0.5, HOME]]), ...chain('2026-04-12', HOME, [[206, SHOP]])]; // excess 1 mi
+    const r = ask(april, readings, high)!;
+    expect(r.question).toMatch(/^The app counts 207 mi/);
+    expect(r.odometer!.round).toBeUndefined();
+  });
+  it('names the round trip of an interval whose odometer did not move', () => {
+    const still = [...readings.slice(0, 4), reading('car', '2026-05-01', 1600)];
+    const r = ask(chain('2026-04-10', HOME, [[60, FAR], [60, HOME]]), still)!;
+    expect(r.odometer!.round!.found).toMatchObject([{ drives: 2, miles: expect.closeTo(120, 6) }]);
+  });
+});
+
 describe('STO-13, VEH-09 an interval across the seam', () => {
   it('about 50 fractional trips, half of them preserved: the interval, its factor and the year equal the full run to the last bit', () => {
     const days = Array.from({ length: 50 }, (_, i) => `2026-0${1 + Math.floor(i / 10)}-${String(1 + (i % 10) * 2).padStart(2, '0')}`);
