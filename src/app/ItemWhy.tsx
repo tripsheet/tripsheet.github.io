@@ -13,14 +13,9 @@ export function ItemWhy({ item, zone, vehicles, open = false }: { item: QueueIte
   );
 }
 
-/** To the item's day, and to placing its store there. */
+/** To the item's day. */
 export function ItemLinks({ item, onOpen }: { item: QueueItem; onOpen?: () => void }) {
   if (item.day === null) return null;
   const day = `#days/${encodeURIComponent(item.day)}`;
-  return (
-    <>
-      {item.place !== null && item.seq !== null ? <a href={`${day}/${item.seq}/place`} onClick={onOpen}>Place {item.place} on the map</a> : null}
-      <a href={item.seq === null ? day : `${day}/${item.seq}`} onClick={onOpen}>Open day</a>
-    </>
-  );
+  return <a href={item.seq === null ? day : `${day}/${item.seq}`} onClick={onOpen}>Open day</a>;
 }

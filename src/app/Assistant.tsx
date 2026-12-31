@@ -107,7 +107,7 @@ export function Assistant({ page }: { page: Page }) {
 
   const pasted = useDeferredValue(reply.text);
   const suggestions = useMemo(() => { const r = pasted.trim() === '' ? null : readReply(pasted); return r?.ok ? r.suggestions : NO_SUGGESTIONS; }, [pasted]);
-  // Suggestions are checked again after each run and each save, also while the panel is closed: the pages leave their questions out of "Accept N".
+  // Suggestions are checked again after each run and each save, also while the panel is closed: the pages drop the app's own mark "suggested" from their questions (REV-06).
   const { state, lists, error: listError } = useLists(page !== 'golden' && (open || suggestions.length > 0), opened);
   const computedAt = state.kind === 'ready' ? state.status.computedAt : null;
   const pending = state.kind === 'ready' && state.status.pending;

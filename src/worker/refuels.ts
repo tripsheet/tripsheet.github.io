@@ -101,7 +101,7 @@ export function refuelQuestions(input: {
       if (given.kind !== 'gas') for (const o of offers) if (o !== given) o.remove = rows;
     }
     out.items.push({
-      day: null, seq: null, rule: 'LOC-08', question, key: { start: s.a.time, end: s.b.time }, evidence: why, offers, approve: null, undo: [], noAnswer: null, place: null, road: null, low: [], answered,
+      day: null, seq: null, rule: 'LOC-08', question, key: { start: s.a.time, end: s.b.time }, evidence: why, offers, approve: null, undo: [], noAnswer: null, road: null, low: [], answered,
       stops: stops.flatMap(({ seq, at }) => { const day = input.dayOf(seq); return day === null ? [] : [{ day, seq, at }]; }),
     });
   }

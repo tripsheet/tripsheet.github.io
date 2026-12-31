@@ -1,7 +1,7 @@
 // The review queue and its answers (design 0027; REV-05, REV-06, STO-02, STO-03).
 // `buildQueue` is pure; `readQueue` and `applyAnswer` take sqlite-wasm databases, so Node tests run them.
 import type { Database } from '@sqlite.org/sqlite-wasm';
-import { BOTH_RIGHT, COUNTS_AGAIN, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_GUESS, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, OK, ONE_DRIVE, otherVehicle, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
+import { BOTH_RIGHT, COUNTS_AGAIN, DRIVE_MISSING, DRIVE_WORDS, categoryWords, HOME_NO, HOME_YES, keepDistance, KEEP_STOP, MOVE_WORDS, NO_DRIVE_THEN, NOT_MY_MILES, NOTE_RULES, OK, ONE_DRIVE, otherVehicle, SOMEONE_ELSE, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES } from '../core/answer-words';
 import { DROVE_RULES, KEPT_RULES, type DroveAnswer, type KeptAnswer, type IntervalFacts, type Evidence, type Item, type Review, type RoundTrip, type Trip } from '../core/items';
 import { replacedCategories, supersededVehicles, wholeDrive } from '../core/replaced';
 import { DROVE_BUTTONS, isDroveRule, itemOf } from '../core/drove';
@@ -22,7 +22,7 @@ import type { FileShows } from '../core/timeline';
 import { SHAPES } from '../storage/vaultFile';
 import { roadSeqs } from '../storage/work';
 import { MAX_TRIP_VEHICLE_ANSWERS, answerKey, cutoffMs, deleteAnswer, ofKind, putAnswer, typed, updateAnswer, readAnswers, readSourceNames, readVaultInputs, type Answer, type AnswerKind, type AnswerTypes, type StoredRow } from '../storage/vault';
-import { MAX_NAME_CHARS, categoryOffers, computedAt, placeStore, flexOffers, flexQuestion, localDate, NOT_OFFERED, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
+import { MAX_NAME_CHARS, categoryOffers, computedAt, flexOffers, flexQuestion, localDate, NOT_OFFERED, stopOffers, noCarOffer, otherOffer, vehicleOffer, otherReviews, outputOf, readItems, readWorkDays, registryOf, reportInput, stopPlaces, fileText, withFile, type SourceNames } from './days';
 import { MSG_CHANGED, type Offer, type QueueIndex, type QueueItem, type StorageStatus, type StoredAnswer, type WorkDaySummary } from './protocol';
 import { readStatus } from './recompute';
 import { fuelQuestions, gasCarrier, readGas, type GasIndex } from './gas';
@@ -34,7 +34,7 @@ import { isUnapplied, marked, readAppliedSet, type AppliedSet } from './pending'
 const WRITTEN: readonly AnswerKind[] = ['categories', 'drives', 'stretches', 'flexMarks', 'labels', 'notHome', 'kept', 'tripVehicles', 'clock', 'odometerIntervals', 'gas', 'venues']; // 'gas': CAN-07 "Refueling" (design 0050), LOC-04
 /** REV-05: rules whose item a CLS-13 category answer resolves (design 0027, table). */
 const CATEGORY_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02', 'CLS-07', 'CLS-09', 'FLX-03', 'CLS-13']);
-/** REV-06: of those, the rules with a computed category to approve. CLS-07, CLS-09, FLX-03 have none. */
+/** REV-06: of those, the rules whose computed category is the suggested answer. CLS-07, CLS-09, FLX-03 have none. */
 const APPROVE_RULES: ReadonlySet<string> = new Set(['CLS-03', 'CLS-06', 'CLS-12', 'CAN-04', 'REV-02']);
 /** Design 0033, 5.4: rules whose item sits on several trips with one key; the queue keeps one. */
 const ONE_PER_KEY: ReadonlySet<string> = new Set(['VEH-03', 'VEH-04', 'REV-07', 'SRC-07', 'CAN-07', 'SEG-12', ...DROVE_RULES]);
@@ -75,7 +75,7 @@ const KEEP_DRIVE: Readonly<Record<string, string>> = { own_car: 'Yes, keep my ow
 
 /**
  * REV-07 (a) to (c), REV-05: keep the answer (its kept facts gain the item's facts), or change it: the computed value
- * one tap away, then the other answers of the original question. Never approved in bulk (REV-06).
+ * one tap away, then the other answers of the original question. No suggested answer (REV-06).
  */
 function contradictionOffers(about: NonNullable<Review['about']>, facts: readonly string[], computed: string | null, ask: Review['ask']): Offer[] {
   const range = { start: about.value.start, end: about.value.end };
@@ -182,7 +182,7 @@ const suggestedBlocks = (items: readonly Item[]): ReadonlySet<string> =>
 
 /**
  * FLX-02 (D-106): the stored marks, applied or not, that overlap the suggested range, by start. A mark of exactly that range is the
- * "Yes" itself; once it is stored, a "Yes" to another overlapping suggestion is no conflict either (bulk approve stores both).
+ * "Yes" itself; once it is stored, a "Yes" to another overlapping suggestion is no conflict either.
  */
 function marksInside(r: Review, input: QueueInput): { key: string; start: number; end: number }[] {
   const own = answerKey('flexMarks', { start: r.key.start, end: r.key.end });
@@ -261,23 +261,23 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   const range = { start: r.key.start, end: r.key.end };
   const gas = seq === null || carrier?.kind !== 'stop' ? undefined : input.gas?.found.get(seq);
   const isGas: Offer | null = gas === undefined ? null : { label: 'Gas station', kind: 'gas', value: { start: gas.stop.start, end: gas.stop.end, position: gas.stop.position, placeId: gas.stop.placeId } };
-  if (r.rule === 'LOC-04' && isGas !== null) { // LOC-04 (d), REV-06: "Yes" is the suggested answer, so it can be approved in bulk, unless it could add miles
+  if (r.rule === 'LOC-04' && isGas !== null) { // LOC-04 (d), REV-06: "Yes" is the suggested answer, unless it could add miles
     const yes: Offer = { ...isGas, label: 'Yes, I refueled (a refuel between orders counts as business)' };
     return { offers: [yes, { label: 'No', kind: 'kept', value: { rule: 'LOC-04', ...range, position: r.key.position } }], approve: gasMayAddMiles(input.items, seq!) ? null : yes };
   }
-  if (r.rule === 'LOC-07') { // LOC-07 step 10: never in bulk (REV-06)
+  if (r.rule === 'LOC-07') { // LOC-07 step 10: no suggested answer (REV-06)
     const at = r.key.position!;
     return { offers: [
       { label: 'Yes, add the stop (splits this drive in two)', kind: 'gas', value: { ...range, position: at, placeId: null, tap: true } },
       { label: 'No, leave the drive as it is', kind: 'kept', value: { rule: 'LOC-07', ...range, position: at } },
     ], approve: null };
   }
-  if (STOP_RULES.has(r.rule)) { // designs 0050, 0070: before the REV-08 branch; no default, never bulk (REV-06)
+  if (STOP_RULES.has(r.rule)) { // designs 0050, 0070: before the REV-08 branch; no default (REV-06)
     return { offers: carrier?.kind === 'stop' && seq !== null ? stopOffers(carrier, input.items[seq - 1]) : [], approve: null };
   }
   if (r.rule === 'REV-07' && r.about !== undefined) return { offers: contradictionOffers(r.about, r.facts ?? [], r.computed ?? null, r.ask), approve: null };
-  if (r.clock !== undefined) return { offers: clockOffers(r.clock, input.timeZone), approve: null }; // SRC-06 e: no default, so never approved in bulk (REV-06)
-  // VEH-09 (design 0040, 5.4; D-63): no default, so never approved in bulk (REV-06); a stale answer has Undo only. "My trips are
+  if (r.clock !== undefined) return { offers: clockOffers(r.clock, input.timeZone), approve: null }; // SRC-06 e: no default, so no suggested answer (REV-06)
+  // VEH-09 (design 0040, 5.4; D-63): no default, so no suggested answer (REV-06); a stale answer has Undo only. "My trips are
   // missing" only below ratio 0.75: missed trips cannot explain measuring more than the odometer.
   if (r.odometer !== undefined) {
     const f = r.odometer.interval;
@@ -294,7 +294,7 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
     const first = likely.map((a): Offer => ({ label: a.label, kind: 'categories', value: { ...range, category: a.category } }));
     const rest = categoryOffers(range).filter((o) => !likely.some((a) => a.category === (o.value as { category: string }).category)).map((o): Offer => ({ ...o, more: true }));
     const computed = carrier.category?.value;
-    // REV-06 (D-52): a drive that also carries a CLS-13 item has a lost answer of the user's; bulk approve never replaces it.
+    // REV-06 (D-52): a drive that also carries a CLS-13 item has a lost answer of the user's, so no suggested answer.
     const hasLostAnswer = carrier.reviews.some((x) => x.rule === 'CLS-13');
     const approvable = APPROVE_RULES.has(r.rule) && !hasLostAnswer && computed !== undefined && computed !== 'unknown' && computed !== 'cancelled_order';
     return { offers: [...first, ...rest], approve: approvable ? first[likely.findIndex((a) => a.category === computed)] ?? null : null };
@@ -303,11 +303,11 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
   if (r.rule === 'DIST-06' && r.moved) return { offers: [{ label: 'I did not drive it: it was towed, or someone else moved it (no miles)', kind: 'tripVehicles', value: { ...range, vehicle: 'other' } }], approve: null };
   if (r.rule === 'DIST-12') { // issue #565: keeping the distance without the map is the suggested answer
     const keep = lowOffer(carrier);
-    // REV-06: never in bulk where the same answer would also close a DIST-04 question, which asks first (D-110).
+    // REV-06: not suggested where the same answer would also close a DIST-04 question, which asks first (D-110).
     return keep === null ? none : { offers: [keep], approve: (keep.value as KeptAnswer).closes!.length === 1 ? keep : null };
   }
   if (r.rule === 'DIST-04') return none; // DIST-09's road check, or `low`: one answer for many drives (designs 0073, 0079)
-  if (isDroveRule(r.rule)) return { offers: droveOffers(r), approve: null }; // design 0071: no default, so never approved in bulk (REV-06)
+  if (isDroveRule(r.rule)) return { offers: droveOffers(r), approve: null }; // design 0071: no default, so no suggested answer (REV-06)
   if ((KEPT_RULES as readonly string[]).includes(r.rule)) {
     // REV-08: "Leave as computed", on a statement "OK" (D-107 (4)), closes the item and changes nothing else.
     const value: KeptAnswer = { rule: r.rule as KeptAnswer['rule'], ...range, ...(r.key.position ? { position: r.key.position } : {}) };
@@ -316,10 +316,11 @@ function offersOf(r: Review, carrier: Item | null, input: QueueInput, seq: numbe
       return { offers, approve: marked.length > 0 ? null : offers[0]! };
     }
     if (r.rule === 'SEG-19') return { offers: [{ label: NO_DRIVE_THEN, kind: 'kept', value }, { label: DRIVE_MISSING, kind: 'kept', value: { ...value, missing: true } }], approve: null }; // design 0085: no default (REV-06)
-    const oneDrive = r.rule === 'SEG-07' || r.rule === 'SEG-08'; // designs 0048, 0071
-    const keepLabel = oneDrive ? KEEP_STOP : !STATEMENT_RULES.includes(r.rule) ? 'Leave as computed' : r.rule === 'EVT-02' && carrier !== null && placeStore(carrier) !== null ? KEEP_GUESS : OK;
+    if (NOTE_RULES.includes(r.rule)) return { offers: r.rule === 'SEG-07' && r.key.position ? [{ label: ONE_DRIVE, kind: 'kept', value: { ...value, noStop: true } }] : [], approve: null }; // REV-10; design 0048
+    const oneDrive = r.rule === 'SEG-08'; // design 0071
+    const keepLabel = oneDrive ? KEEP_STOP : STATEMENT_RULES.includes(r.rule) ? OK : 'Leave as computed';
     const kept: Offer = { label: keepLabel, kind: 'kept', value };
-    // REV-05, REV-06 (designs 0048, 0071): a SEG-07 or SEG-08 item also offers "one drive"; approve stays the stop as computed.
+    // REV-05, REV-06 (design 0071): a SEG-08 item also offers "one drive"; approve stays the stop as computed.
     if (oneDrive && r.key.position) return { offers: [kept, { label: ONE_DRIVE, kind: 'kept', value: { ...value, noStop: true } }], approve: kept };
     return { offers: [kept], approve: kept };
   }
@@ -384,7 +385,7 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const mark = (a: StoredAnswer): StoredAnswer => withFile(input.applied === undefined ? a : marked(input.applied, a), input.sources, input.timeZone);
   const waiting = new Map<string, StoredAnswer>();
   if (input.applied !== undefined) for (const s of input.stored) if (isUnapplied(input.applied, s)) waiting.set(`${s.kind}/${s.key}`, { kind: s.kind, key: s.key, value: s.value, day: null, pending: true });
-  const queue: QueueItem[] = [];
+  const queue: QueueItem[] = [], notes: QueueItem[] = [];
   const seen = new Set<string>();
   // FLX-02 (D-106): two suggestions can overlap (two visits to the station). A waiting "Yes" to one that covers another answers both.
   const suggested = suggestedBlocks(items);
@@ -484,10 +485,10 @@ export function buildQueue(input: QueueInput): QueueIndex {
     }
     const kept = r.odometer === undefined && answers.offers.some((o) => o.kind === 'tripVehicles') ? keptDrivesText(r, vehicleAnswers, vehiclesOf(input.vehicles), trips) : '';
     const asked = kept === '' || /[.?!]$/.test(r.question) ? r.question : `${r.question}.`;
-    const answerless = covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
-    queue.push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
+    const answerless = !NOTE_RULES.includes(r.rule) && covering === null && answers.offers.length === 0 && undo.length === 0 && r.clock === undefined && road === null;
+    (NOTE_RULES.includes(r.rule) ? notes : queue).push({ day: day?.key ?? null, seq, rule: r.rule, question: marked.length > 0 ? flexQuestion(r, marked, input.timeZone) : `${asked}${kept}`, key: r.key, evidence: r.clock !== undefined ? clockEvidence(r.clock, input) : r.odometer !== undefined ? intervalEvidence(r.odometer, input) : evidence,
       ...answers, undo, ...(lost === undefined ? {} : { lost: { kind: lost.kind, key: lost.key, value: lost.value, day: day?.key ?? null } }), answered: answered === null ? null : { ...answered, day: day?.key ?? null }, noAnswer: answerless ? noAnswerText(r.rule) : null,
-      place: r.rule === 'EVT-02' && carrier !== null ? placeStore(carrier) : null, road, low: low === null ? [] : [low], ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
+      road, low: low === null ? [] : [low], ...(STOP_RULES.has(r.rule) && carrier?.kind === 'stop' ? { places: stopPlaces(carrier, input.registry ?? { venues: [], pins: [] }) } : {}), ...(r.clock !== undefined ? { clock: r.clock } : {}),
       ...(r.odometer?.interval && !lowRatio(r.odometer.interval) && r.odometer.interval.ratio !== 0 ? { check: firstDrive(r.odometer.interval) } : {}),
       ...(r.odometer?.round === undefined ? {} : { stops: roundTripLinks(r.odometer.round.found) }) });
   };
@@ -533,14 +534,14 @@ export function buildQueue(input: QueueInput): QueueIndex {
   const hiddenDay = (key: string): boolean => { const d = days.find((x) => x.key === key); return input.historyFrom !== undefined && d !== undefined && items[d.last]!.end < input.historyFrom; };
   const weeks = input.weeks.filter((w) => !w.keys.every(hiddenDay)).map((w) => ({ week: w.week, monday: w.monday, open: w.keys.reduce((n, k) => n + (open.get(k) ?? 0), 0) }));
   const unplaced = queue.filter((q) => q.day === null && q.answered === null).length;
-  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })), gasTiles: input.gas?.waiting ?? [], refuelNotes: refuels.notes };
+  return { computedAt: input.computedAt, timeZone: input.timeZone, items: queue, notes, answers, weeks, unplaced, vehicles: input.vehicles.map((v) => ({ id: v.id, name: v.name })), gasTiles: input.gas?.waiting ?? [], refuelNotes: refuels.notes };
 }
 
 /** The queue of the working DB and the vault; empty when the working DB was never written. */
 export function readQueue(vault: Database, work: Database, now = Date.now()): QueueIndex {
   const items = readItems(work);
   const index = readWorkDays(vault, work, items, false);
-  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], answers: [], weeks: [], vehicles: [], unplaced: 0, gasTiles: [], refuelNotes: [] };
+  if (index.computedAt === 0) return { computedAt: 0, timeZone: index.timeZone, items: [], notes: [], answers: [], weeks: [], vehicles: [], unplaced: 0, gasTiles: [], refuelNotes: [] };
   const homes = outputOf<HomeResult>(work, 'home')?.homes ?? [];
   const vaultInputs = readVaultInputs(vault);
   const veh = vaultInputs.vehicles;

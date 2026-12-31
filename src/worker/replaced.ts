@@ -53,7 +53,7 @@ export function widenCancelled(items: readonly Item[], put: readonly Answer[]): 
 export function stopExclusions(items: readonly Item[], stored: readonly StoredRow[], put: readonly Answer[]): { kind: AnswerKind; key: string }[] {
   const stopOf = stopFinder(items);
   const out = new Map<string, { kind: AnswerKind; key: string }>();
-  // Each stored answer's stop is found once: a bulk approve can hold hundreds of answers (LOC-04).
+  // Each stored answer's stop is found once: one request can hold hundreds of answers (DIST-04).
   const own = put.some(isStopAnswer) ? stored.flatMap((s) => {
     const a = typed(s);
     return isStopAnswer(a) || (a.kind === 'kept' && STOP_RULES.has(a.value.rule)) ? [{ s, stop: stopOf(a) }] : [];

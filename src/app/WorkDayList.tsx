@@ -1,6 +1,7 @@
 // Rows of one work day: stop, trip, stop, with category, miles, confidence and the rules behind them (design 0026).
 // Text from files (names, stores, notes, questions) is rendered as React text only (CLAUDE.md rule 7).
 import { useEffect, useRef } from 'react';
+import { NOTE_RULES } from '../core/answer-words';
 import type { Category } from '../core/golden';
 import { dateFormat } from '../core/time';
 import type { Offer, QueueIndex, QueueItem, StoredAnswer, TripAnswers, WorkDayDetail } from '../worker/protocol';
@@ -153,7 +154,7 @@ export function WorkDayList({ detail, first, timeZone, selected, onSelect, onOpe
             <button type="button" className="rowbtn" onClick={() => (marking ? onPick(seq) : onSelect(seq))}>
               <span className="num">{seq}</span>{' '}
               {it.kind === 'stop' ? <StopRow it={it} detail={detail} timeZone={timeZone} /> : <>{timeText(it.start, timeZone)} – {timeText(it.end, timeZone)} <TripRow it={it} /></>}
-              {it.reviews.length > 0 || rowItems.some((q) => (q.rule === 'LOC-04' || q.rule === 'LOC-07') && q.answered === null) ? <span className="tag review">To review</span> : null}
+              {it.reviews.some((r) => !NOTE_RULES.includes(r.rule)) || rowItems.some((q) => (q.rule === 'LOC-04' || q.rule === 'LOC-07') && q.answered === null) ? <span className="tag review">To review</span> : null}
               {rules.map((r) => <span key={r} className="tag">{r}</span>)}
             </button>
             {it.kind === 'stop' && it.events.length > 0 ? (

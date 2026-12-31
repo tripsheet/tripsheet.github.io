@@ -18,7 +18,7 @@ export function setWaiting(w: WaitingList): void {
   now = w.list.length === 0 ? NONE : w;
   for (const l of listeners) l();
 }
-/** Until the next `setWaiting` nothing is approved in bulk. */
+/** Until the next `setWaiting` no answer has the app's own mark "suggested" (REV-06). */
 export function holdAll(): void {
   if (now.checking) return;
   now = { ...now, checking: true };
@@ -38,7 +38,7 @@ export function offerRequest(o: Offer, computedAt: number, waiting: WaitingList 
 }
 
 /**
- * REV-06: the items with nothing to approve in bulk where a suggestion waits: on the item itself, on a question the same answer would settle
+ * REV-06: the items without the app's own mark "suggested" where a suggestion of the assistant waits: on the item itself, on a question the same answer would settle
  * (two questions on one drive), and on one of the same rule over the same time (FLX-02: a wider block answers both).
  */
 export function withoutHeld(items: readonly QueueItem[], { list, checking }: WaitingList): readonly QueueItem[] {

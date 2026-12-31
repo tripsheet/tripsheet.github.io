@@ -1,7 +1,7 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
 import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
-import { acceptText, drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
+import { drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import { dayHash } from '../../src/app/dayHash';
 import { categoryButton } from '../../src/core/answer-words';
 import { CATEGORIES, DEDUCTIBLE } from '../../src/core/golden';
@@ -40,9 +40,8 @@ describe('the rule and the suggested answer (REV-05, REV-06)', () => {
     expect(askedBy({ rule: 'SEG-05' })).toBe('SEG-05: says this'); // D-107 (4): a statement
     expect(askedBy({ rule: 'SRC-06', clock: {} })).toBe('SRC-06: asks this question');
     expect(askedOnRow({ rule: 'EVT-07', question: 'The app put it there.' })).toBe('EVT-07: says "The app put it there."');
-    expect(askedBy({ rule: 'SEG-07' })).toBe('SEG-07: asks this question');
-    expect(askedOnRow({ rule: 'SEG-07', question: 'Was there a stop?' })).toBe('SEG-07: asks "Was there a stop?"');
-    expect([0, 1, 2].map(acceptText)).toEqual(['Accept 0 suggested answers', 'Accept 1 suggested answer', 'Accept 2 suggested answers']);
+    expect(askedBy({ rule: 'SEG-08' })).toBe('SEG-08: asks this question');
+    expect(askedOnRow({ rule: 'SEG-08', question: 'Was there a stop?' })).toBe('SEG-08: asks "Was there a stop?"');
   });
 });
 
@@ -56,7 +55,7 @@ it('the Undo of the waiting answer shows once, and the link to an interval\'s dr
   const [a, b] = ['a', 'b'].map((key): StoredAnswer => ({ kind: 'clock', key, value: {}, day: null }));
   expect(otherUndo({ undo: [a!, b!], answered: a! })).toEqual([b]);
   expect(otherUndo({ undo: [a!], answered: null })).toEqual([a]);
-  expect(dayHash(drivesLink({ day: '2026-01-05', seq: 7 }))).toEqual({ key: '2026-01-05', seq: 7, place: false });
+  expect(dayHash(drivesLink({ day: '2026-01-05', seq: 7 }))).toEqual({ key: '2026-01-05', seq: 7 });
   expect(drivesLink(null)).toBe('#days');
 });
 

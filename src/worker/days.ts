@@ -5,7 +5,7 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { answerTargets, gasAnswerAt, stopKey } from '../core/classify';
 import { itemOf } from '../core/drove';
 import { CATEGORIES, type Category } from '../core/golden';
-import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, ENDS_WAIT, NO_CHANGE, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
+import { CANCELLED_NAME, CANCELLED_ORDER, categoryButton, DECIDES_AGAIN, ENDS_WAIT, NO_CHANGE, NOTE_RULES, PERSONAL_NAME, REFUELING, REFUELING_MAYBE, UNDOES_SPLIT, WAITING, WAITING_NAME } from '../core/answer-words';
 import { carAt, distanceText, haversineMeters, type LatLng } from '../core/geo';
 import { keptKeyMatches, type DroveAnswer, type KeptAnswer, type Item, type Review, type Stop, type IntervalAnswer, type OdometerReading, type DoorDashText, type Offer as PairedOffer } from '../core/items';
 import { clearDrive, type ReportInput, type YearSettings } from '../core/report';
@@ -133,7 +133,7 @@ export function workDays(items: readonly Item[], homeKnown: boolean, timeZone: s
       key: d, date: d, opened: opened.get(first)!,
       first, last, start, end,
       stops: slice.filter((x) => x.kind === 'stop').length, trips: slice.filter((x) => x.kind === 'trip').length,
-      reviews: slice.reduce((s, x) => s + x.reviews.length, 0) + others,
+      reviews: slice.reduce((s, x) => s + x.reviews.filter((r) => !NOTE_RULES.includes(r.rule)).length, 0) + others, // REV-10
       totals: totals(slice),
     };
   });
@@ -276,7 +276,7 @@ export function flexQuestion(r: Review, marked: readonly Range[], timeZone: stri
 }
 
 type Range = { start: number; end: number };
-/** D-52: `unknown` is never offered; `cancelled_order` is, but never approved in bulk (OUT-02, REV-06). */
+/** D-52: `unknown` is never offered; `cancelled_order` is, but never as the suggested answer (OUT-02, REV-06). */
 export const NOT_OFFERED: readonly Category[] = ['unknown'];
 /** CLS-13 (D-52, design 0045): the category answers of a drive over `r`, every category but `unknown`; the queue and the day view show these. */
 export const categoryOffers = (r: Range): Offer[] =>
