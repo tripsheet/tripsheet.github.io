@@ -257,6 +257,17 @@ describe('LOC-04 (b): the refuels around a "Did you refuel here?" question (D-13
     putAnswer(vault, 'vehicles', { id: 'my-car', name: 'Blue car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
     expect(row(200)).toEqual([[[600, 400, 200], 9], [[200, 400, 600], 9]]);
   });
+  it('the reach learned from the known refuels: 1.5 times their usual 300 mi (D-135)', () => {
+    tile([A]);
+    putAnswer(vault, 'vehicles', { id: 'my-car', name: 'Blue car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
+    // Six paid stops 300 mi apart (seq 0 to 10), then ten unconfirmed ones 100 mi apart; the question is on the first of those.
+    const t = (i: number) => at(0, 40 * i), items = Array.from({ length: 16 }, (_, i) => [stop(t(i), t(i) + 6 * MIN, A), drive(t(i) + 6 * MIN, t(i + 1), i < 5 ? 300 : 100)]).flat();
+    writeWork(work, { items, home: { homes: [], warnings: [], reviews: [] }, timeline: { unattached: [] }, facts: { visits: [] }, fuelPayments: [0, 2, 4, 6, 8, 10].map((seq) => tap(items[seq]!.start + MIN, seq)),
+      gasStops: items.flatMap((it, seq) => (it.kind === 'stop' && seq > 10 ? [{ seq, start: it.start, end: it.end, position: A, placeId: null, paid: [], long: false }] : [])),
+    } as unknown as PipelineResult, [], PIPELINE_VERSION, ++computedAt, [], new Map(), new Map(), { inputs: 'x', applied: readPipelineRows(vault) });
+    const { after } = own(12).around!;
+    expect([after.maybe.map((m) => Math.round(m.miles)), after.more]).toEqual([[100, 200, 300, 400], 5]);
+  });
   it('two cars: the car is named, and a refuel of the other one is left out', () => {
     tile([A]);
     putAnswer(vault, 'vehicles', { id: 'red-car', name: 'Red car', ownership: 'owned', inService: null, line34: null, line35: null, line36: null });
