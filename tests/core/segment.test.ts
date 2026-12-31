@@ -261,7 +261,9 @@ describe('rule details', () => {
       // D-105: the car did not move, so both drives run to and from where it stands.
       expect(haversineMeters(carAt(stops(items)[1]!), plane(3000, 0))).toBeLessThan(1);
     }
-    expect(shape(day({}, 160))).toBe('S T S T S T S'); // too far from the car
+    expect(shape(day({}, 190))).toBe('S T S T S');
+    expect(shape(day({}, 210))).toBe('S T S T S T S'); // too far from the car
+    expect(shape(day({ orders: [{ pickup: 5, delivery: 35 }] }, 210))).toBe('S T S T S T S T S'); // the delivery's guessed place is near, the walk's end is not (D-136)
     expect(shape(day({ orders: [] }))).toBe('S T S T S T S'); // no delivery
     expect(shape(day({ orders: [{ pickup: 49.5, delivery: 75 }] }))).toBe('S T S T S T S'); // a pickup
     // The next order's pickup where the walk ended: the customer stop reaches to the delivery, the store stays a stop of its own.
@@ -283,6 +285,7 @@ describe('rule details', () => {
     expect(items[2]).toMatchObject({ type: { value: 'customer' }, reviews: [] });
     expect(items[2]!.evidence.map((e) => e.note)).toContainEqual(expect.stringContaining('a walk of 14 min'));
     expect(pattern(build(sc(45)).items)).toBe('S T S T S T S');
+    expect(pattern(build(sc(29.5, 2180)).items)).toBe('S T S T S');
     expect(pattern(build(sc(29.5, 2900)).items)).toBe('S T S T S T S'); // ended 900 m from the car
   });
 
