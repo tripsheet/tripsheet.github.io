@@ -2,7 +2,7 @@
 
 Issue #566. Rules: SEG-19 (new), EVT-02, DIST-04, REV-08. Decision: D-127. Builds on designs 0011, 0013, 0071 and 0074.
 
-**Status: accepted** (Kirill's answers of 2026-12-30 in #566), except the question in section 7.
+**Status: accepted** (Kirill's answers of 2026-12-30 in #566 and of 2026-12-31 in #572).
 
 ## 1. Context
 
@@ -62,9 +62,10 @@ Left as they are: 6 stops of 2026 with a step of over 1 km at over 10 mph and no
 - **Move the end of a visit whenever its last points are away.** 60 visits have such points; before a Google drive that drive's own way already covers them.
 - **Raw positions** (D-69): they still build nothing.
 
-## 7. Open question
+## 7. After "Yes, a drive is missing"
 
-What "Yes, a drive is missing" should lead to. The customer's place is unknown, so the app cannot measure the way. It adds no miles now, which can only be too low.
+Kirill, 2026-12-31 (#572): leave it as it is. The answer adds no miles, and the driver is not asked to place the customer on the map. With no record of a drive the stop is only
+marked: its evidence says that the order was picked up and delivered at this one stop.
 
 ## 8. Tests
 
