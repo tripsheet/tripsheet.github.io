@@ -1,6 +1,6 @@
 // Design 0068, 5.1 (D-107): the texts every review item shares (REV-05, REV-06, REV-09).
 import { describe, expect, it } from 'vitest';
-import { describe as answerText, waitingText } from '../../src/app/ItemAnswers';
+import { describe as answerText, offersLeft, waitingText } from '../../src/app/ItemAnswers';
 import { drivesLink, isKeptLow, keepLowQuestion, keepLowText, keptLowText, lowOffers, savedNote, otherUndo, askedBy, askedOnRow, isSuggested, itemWhen, undoText } from '../../src/app/itemText';
 import { dayHash } from '../../src/app/dayHash';
 import { categoryButton } from '../../src/core/answer-words';
@@ -25,6 +25,22 @@ describe('itemWhen (REV-05)', () => {
     const clock = {} as NonNullable<Parameters<typeof itemWhen>[0]['clock']>;
     expect(itemWhen({ ...key('2026-03-03T19:02:00Z', '2026-03-03T19:20:00Z'), clock }, TZ, now)).toBe('Tue, Mar 3, 14:02 - 14:20 (camera clock not confirmed)');
     expect(itemWhen({ key: { start: 9e15, end: 9e15 }, clock }, TZ, now)).toBe('An impossible date (camera clock not confirmed)');
+  });
+});
+
+describe('the buttons beside an answer that waits (REV-05, issue #581)', () => {
+  const given = (o: Offer): StoredAnswer => ({ kind: o.kind, key: 'k', value: o.value, day: null, pending: true });
+  it('leaves out the one already given: none for a statement, the others for a choice, all again after Undo', () => {
+    const ok: Offer = { label: 'OK', kind: 'kept', value: { rule: 'SEG-05', start: 1, end: 2 } };
+    expect(offersLeft({ offers: [ok], answered: given(ok) })).toEqual([]);
+    expect(offersLeft({ offers: [ok], answered: null })).toEqual([ok]);
+    const [a, b] = ['delivery', 'personal'].map((category): Offer => ({ label: category, kind: 'categories', value: { category } })) as [Offer, Offer];
+    expect(offersLeft({ offers: [a, b], answered: given(b) })).toEqual([a]);
+  });
+  it('keeps the button of a distance that differs from the one kept', () => {
+    const keep = (meters: number): Offer => ({ label: `Keep ${(meters / 1609.344).toFixed(2)} mi`, kind: 'kept', value: { rule: 'DIST-04', start: 1, end: 2, meters } });
+    expect(offersLeft({ offers: [keep(1609.344)], answered: given(keep(1609.344)) })).toEqual([]);
+    expect(offersLeft({ offers: [keep(3218.688)], answered: given(keep(1609.344)) })).toHaveLength(1);
   });
 });
 

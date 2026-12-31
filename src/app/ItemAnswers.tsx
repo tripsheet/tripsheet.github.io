@@ -86,10 +86,16 @@ export function ItemQuestion({ item, zone, computedAt }: { item: Pick<QueueItem,
   return <><strong>{itemWhen(item, zone, computedAt)}</strong> {item.question}</>;
 }
 
+/** The words of the button that stores this answer; null when the item has none for it. */
+function answerButton(item: Pick<QueueItem, 'offers'>, a: StoredAnswer): string | null {
+  const low = a.kind === 'kept' ? (a.value as Value).meters : undefined; // design 0073
+  // DIST-12 (EVT-08): the button for both parts of a split drive names their sum, its answer the first part.
+  return low !== undefined ? item.offers.find((o) => o.kind === 'kept' && (o.value as Value).meters === low)?.label ?? keepDistance(low) : a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
+}
+
 /** REV-05, STO-16 (e): the answer waiting on an item, in the words of the item's button, with the place saved with it (VEN-06). */
 export function waitingText(item: Pick<QueueItem, 'offers'>, a: StoredAnswer, zone: string, vehicles: readonly { id: string; name: string }[]): string {
-  const low = a.kind === 'kept' ? (a.value as Value).meters : undefined; // design 0073
-  const button = low !== undefined ? keepDistance(low) : a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
+  const button = answerButton(item, a);
   return button === null ? describe(a, zone, vehicles) : `${button}${venueText(a.value)}`;
 }
 
@@ -99,20 +105,26 @@ export const moreText = (offers: readonly Offer[]): string => {
   return first.length > 0 && first.every((o) => o.label.startsWith('Yes, ')) ? 'No, something else' : 'Something else';
 };
 
+/** REV-05: the offers still worth a button: without the one already given, which waits with its own Undo (issue #581). */
+export function offersLeft(item: Pick<QueueItem, 'offers' | 'answered'>): Offer[] {
+  const given = item.answered === null ? null : answerButton(item, item.answered);
+  return item.offers.filter((o) => o.label !== given);
+}
+
 /** REV-05 (design 0045): the buttons of one item: its offers, Undo, the typed clock offset, the VEH-04 setup link, the kept note, and why there is no answer. */
 export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onClock, children }: {
   item: QueueItem; zone: string; vehicles: readonly { id: string; name: string }[]; busy: boolean;
   onOffer: (o: Offer) => void; onRemove: (a: StoredAnswer) => void; onClock: (offsetMs: number) => void; children?: ReactNode;
 }) {
-  const more = item.offers.filter((o) => o.more);
+  const left = offersLeft(item), more = left.filter((o) => o.more);
   return (
     <>
       {item.rule === 'LOC-01' && item.key.position !== undefined ? <HomeQuestionMap lat={item.key.position.lat} lng={item.key.position.lng} /> : null}
-      {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it. */}
+      {/* STO-16 (e): the answer saved for this item and not applied yet; another offer below replaces it, the one given has no button (a stop's answers keep theirs: a place can be added). */}
       {item.answered !== null ? <p>Your answer: {waitingText(item, item.answered, zone, vehicles)}{pendingNote(item.answered)}{' '}<button type="button" disabled={busy} onClick={() => onRemove(item.answered!)}>Undo</button></p> : null}
       {item.places !== undefined && item.offers.length > 0 ? <StopQuestion key={JSON.stringify(item.key)} places={item.places} offers={item.offers} busy={busy} onOffer={onOffer} /> : null}
       <div className="bar">
-        {item.places !== undefined ? null : item.offers.filter((o) => !o.more).map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}{isSuggested(item, o) ? <> <span className="tag">suggested</span></> : null}</button>)}
+        {item.places !== undefined ? null : left.filter((o) => !o.more).map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}{isSuggested(item, o) ? <> <span className="tag">suggested</span></> : null}</button>)}
         {/* REV-07, SEG-12, DIST-09 (design 0004, 5.6): the question names the answer, so the button only removes it. */}
         {otherUndo(item).map((u) => <button key={u.key} type="button" disabled={busy} onClick={() => onRemove(u)}>{undoText(item) ?? `Undo my old answer: ${describe(u, zone, vehicles)}`}</button>)}
         {item.rule === 'VEH-04' && item.seq === null ? <a href="#setup">Add a vehicle or its dates</a> : null}
@@ -122,7 +134,7 @@ export function ItemAnswers({ item, zone, vehicles, busy, onOffer, onRemove, onC
       </div>
       {/* D-107 (3): the unlikely categories; open when the question has no likely one. */}
       {more.length > 0 ? (
-        <details className="more" open={more.length === item.offers.length}>
+        <details className="more" open={item.offers.every((o) => o.more)}>
           <summary>{moreText(item.offers)}</summary>
           <div className="bar">{more.map((o, k) => <button key={k} type="button" disabled={busy} onClick={() => onOffer(o)}>{o.label}</button>)}</div>
         </details>
