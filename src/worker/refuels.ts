@@ -107,8 +107,8 @@ export function refuelQuestions(input: {
   }
 }
 
-/** LOC-04 (b): at most this many unconfirmed stops on each side of the question's stop. */
-const MAX_MAYBE = 5;
+/** LOC-04 (b): at most this many unconfirmed stops on each side of the question's stop, and how far they reach while the vehicle has no LOC-08 (c) limit. */
+const MAX_MAYBE = 10, REACH_MILES = 600;
 
 /**
  * LOC-04 (b): what a "Did you refuel here?" question shows about the refuels around its stop. Every saved answer counts, also one that no run applied
@@ -120,7 +120,7 @@ export function refuelsAround(input: {
 }): (seq: number) => RefuelsAround | null {
   const { items, vehicles, gas } = input;
   const yes = input.stored.filter((s) => s.kind === 'gas').map((s) => s.value as GasYes), kept = input.stored.filter((s) => s.kind === 'kept').map((s) => s.value as KeptAnswer);
-  const { refuels } = readRefuels({ items, payments: input.payments, vehicles, yes, kept, from: input.from });
+  const { refuels, stretches } = readRefuels({ items, payments: input.payments, vehicles, yes, kept, from: input.from });
   const refueled = new Set(refuels.map((r) => r.seq)), no = kept.filter((k) => k.rule === 'LOC-04');
   const open = (seq: number): boolean => { const it = items[seq]!; return !refueled.has(seq) && it.kind === 'stop' && !no.some((k) => keptKeyMatches(k, { start: it.start, end: it.end, position: it.position.value })); };
   const maybe = [...gas.found.values()].filter((g) => open(g.stop.seq))
@@ -135,16 +135,24 @@ export function refuelsAround(input: {
       const { miles, unknown } = start < at.start ? driven(own.id, end, at.start) : driven(own.id, at.end, start);
       return { seq: s, day: input.dayOf(s), start, end, miles, unknown };
     };
+    const reach = stretches.find((s) => s.vehicle === own.id)?.limit?.miles ?? own.refuelMiles ?? REACH_MILES;
     const side = (before: boolean): RefuelSide => {
       const on = (t: number): boolean => (before ? t < at.start : t > at.start);
       // Single refuels, not LOC-08's visits: a visit can join one here with one at another stop.
       const known = refuels.filter((r) => r.vehicle === own.id && r.seq !== seq && on(r.time)).at(before ? -1 : 0);
       const inside = (t: number): boolean => on(t) && (known === undefined || (before ? t > known.time : t < known.time));
       const all = maybe.filter((g) => g.vehicle === own.id && g.stop.seq !== seq && inside(g.stop.start));
-      const shown = before ? all.slice(-MAX_MAYBE) : all.slice(0, MAX_MAYBE);
+      // D-135: those the car could have reached since a usual refuel; when none is that near, the nearest one alone.
+      const shown: RefuelSide['maybe'] = [];
+      for (const g of before ? all.reverse() : all) {
+        const n = near(g.stop.seq, g.stop.start, g.stop.end);
+        if (shown.length === MAX_MAYBE || (shown.length > 0 && n.miles > reach)) break;
+        shown.push({ ...n, station: g.station ?? null });
+      }
+      if (before) shown.reverse();
       return {
         known: known === undefined ? null : { ...near(known.seq, known.time, known.time), paid: known.paid, confirmed: known.confirmed },
-        maybe: shown.map((g) => ({ ...near(g.stop.seq, g.stop.start, g.stop.end), station: g.station ?? null })), more: all.length - shown.length,
+        maybe: shown, more: all.length - shown.length,
         unread: unread.some((u) => u.vehicle === own.id && inside(u.start)),
       };
     };
