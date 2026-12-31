@@ -89,7 +89,8 @@ export function ItemQuestion({ item, zone, computedAt }: { item: Pick<QueueItem,
 /** The words of the button that stores this answer; null when the item has none for it. */
 function answerButton(item: Pick<QueueItem, 'offers'>, a: StoredAnswer): string | null {
   const low = a.kind === 'kept' ? (a.value as Value).meters : undefined; // design 0073
-  return low !== undefined ? keepDistance(low) : a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
+  // DIST-12 (EVT-08): the button for both parts of a split drive names their sum, its answer the first part.
+  return low !== undefined ? item.offers.find((o) => o.kind === 'kept' && (o.value as Value).meters === low)?.label ?? keepDistance(low) : a.kind === 'roads' ? roadWords(a) : buttonWords(item.offers, a);
 }
 
 /** REV-05, STO-16 (e): the answer waiting on an item, in the words of the item's button, with the place saved with it (VEN-06). */

@@ -1,3 +1,4 @@
+import { offersLeft, waitingText } from '../../src/app/ItemAnswers';
 import { undoRequest } from '../../src/app/itemText';
 import type { Item, Trip } from '../../src/core/items';
 import type { RoadPlan } from '../../src/core/road';
@@ -204,6 +205,9 @@ describe('REV-05, REV-06 the queue (design 0027, item table)', () => {
     const both = [q!.approve!, ...q!.approve!.also!].map(({ kind, value }) => ({ kind, value }));
     expect(both.map((o) => o.value)).toEqual([8, 9].map((h) => ({ rule: 'DIST-04', start: at(5, h), end: at(5, h + 1), meters: 1000, closes: ['DIST-12'] })));
     await save(vault, work, 6000, () => 'x', { computedAt: 5000, put: both, remove: [] });
+    const waits = asked()[0]!;
+    expect(waitingText(waits, waits.answered!, 'UTC', []), 'issue #581: the words of its button').toBe('Keep 1.24 mi');
+    expect(offersLeft(waits), 'issue #581').toEqual([]);
     const [put, remove] = undoRequest(asked()[0]!.answered!);
     await save(vault, work, 7000, () => 'x', { computedAt: 5000, put, remove });
     expect(readAnswers(vault, ['kept'])).toEqual([]);
