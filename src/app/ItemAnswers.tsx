@@ -1,7 +1,7 @@
 // One review item's answers, shared by the Review page and the day view (design 0045; REV-05, D-67).
 // Text from files and questions is rendered as React text only (CLAUDE.md rule 7). The component never decides; the worker stores.
 import { useState, type ReactNode } from 'react';
-import { CANCELLED_NAME, categoryButton, DRIVE_WORDS, HOME_NO, HOME_YES, keepDistance, KEEP_STOP, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, useRoad, WAITING_NAME } from '../core/answer-words';
+import { CANCELLED_NAME, categoryButton, DRIVE_MISSING, DRIVE_WORDS, HOME_NO, HOME_YES, keepDistance, KEEP_STOP, NO_DRIVE_THEN, OK, ONE_DRIVE, PERSONAL_NAME, STATEMENT_RULES, TRIPS_MISSING, USE_TIMES, useRoad, WAITING_NAME } from '../core/answer-words';
 import { offsetText, parseOffset, type ClockQuestion } from '../core/dashcam';
 import { DROVE_BUTTONS } from '../core/drove';
 import type { Category } from '../core/golden';
@@ -53,6 +53,7 @@ export function describe(a: StoredAnswer, timeZone: string, vehicles: readonly {
       if ((a.value as { rule?: string }).rule === 'LOC-08') return `${(a.value as { unsure?: true }).unsure === true ? "Refuels: I don't know" : 'Refuels: both are right and none is missing between them'}: ${span}`; // design 0075
       if ((a.value as { rule?: string }).rule === 'FLX-02') return `Suggested Flex block declined: ${span}`; // D-106: true for both "No" answers
       if (['SEG-07', 'SEG-08'].includes((a.value as { rule?: string }).rule ?? '')) return `${(a.value as { noStop?: boolean }).noStop === true ? ONE_DRIVE : KEEP_STOP}: ${span}`; // designs 0048, 0071
+      if ((a.value as { rule?: string }).rule === 'SEG-19') return `${(a.value as { missing?: true }).missing === true ? DRIVE_MISSING : NO_DRIVE_THEN}: ${span}`; // design 0085
       if (v.meters !== undefined) return `${keepDistance(v.meters)} (without a road check): ${span}`; // design 0073
       if (v.drove !== undefined) return `${DROVE_BUTTONS[v.drove]}: ${span}`; // design 0071
       return `${STATEMENT_RULES.includes((a.value as { rule?: string }).rule ?? '') ? OK : 'Leave as computed'} (${LEFT[(a.value as { rule?: string }).rule ?? ''] ?? 'an earlier question'}): ${span}`;

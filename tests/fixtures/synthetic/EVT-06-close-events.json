@@ -53,7 +53,8 @@
    ],
    "expect": "S T S",
    "reviews": [
-    "EVT-06"
+    "EVT-06",
+    "SEG-19"
    ]
   },
   {
@@ -107,7 +108,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "SEG-19"
+   ]
   },
   {
    "name": "pickups exactly 3 min apart at two stops",
@@ -160,7 +163,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "SEG-19"
+   ]
   },
   {
    "name": "deliveries 2 min apart at stops 300 m apart",
@@ -213,7 +218,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "SEG-19"
+   ]
   }
  ]
 }

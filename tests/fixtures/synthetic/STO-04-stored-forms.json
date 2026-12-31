@@ -71,6 +71,8 @@
     {"schema":7,"kind":"kept","key":"SEG-05/1735829400000/1735829700000/40.7/-74","value":{"rule":"SEG-05","start":1735829400000,"end":1735829700000,"position":{"lat":40.7,"lng":-74}}},
     {"schema":7,"kind":"kept","key":"CAN-07/1735830000000/1735830300000/40.7/-74","value":{"rule":"CAN-07","start":1735830000000,"end":1735830300000,"position":{"lat":40.7,"lng":-74},"cancelled":true}},
     {"schema":7,"kind":"kept","key":"SEG-08/1735830600000/1735830900000/40.7/-74","value":{"rule":"SEG-08","start":1735830600000,"end":1735830900000,"position":{"lat":40.7,"lng":-74},"noStop":true}},
+    {"schema":9,"kind":"kept","key":"SEG-19/1735840600000/1735840900000/40.7/-74","value":{"rule":"SEG-19","start":1735840600000,"end":1735840900000,"position":{"lat":40.7,"lng":-74}}},
+    {"schema":9,"kind":"kept","key":"SEG-19/1735841600000/1735841900000/40.7/-74","value":{"rule":"SEG-19","start":1735841600000,"end":1735841900000,"position":{"lat":40.7,"lng":-74},"missing":true}},
     {"schema":7,"kind":"kept","key":"SEG-03/1735831200000/1735831500000/40.7/-74","value":{"rule":"SEG-03","start":1735831200000,"end":1735831500000,"position":{"lat":40.7,"lng":-74},"drove":"car"}},
     {"schema":7,"kind":"kept","key":"SEG-03/1735831800000/1735832100000/40.7/-74","value":{"rule":"SEG-03","start":1735831800000,"end":1735832100000,"position":{"lat":40.7,"lng":-74},"drove":"other"}},
     {"schema":7,"kind":"kept","key":"SEG-03/1735832400000/1735832700000/40.7/-74","value":{"rule":"SEG-03","start":1735832400000,"end":1735832700000,"position":{"lat":40.7,"lng":-74},"drove":"none"}},

@@ -2285,7 +2285,7 @@ describe('GPS acquiring at silence edges (SEG-11, SEG-13, SEG-14, DIST-06, DIST-
   it('SEG-13 b: the stop at a pickup after a stand keeps the stop whole; the 3 min cut is only at the right side', () => {
     const tl = build(fixture(F, 'pickup at the parked car after a stand'));
     expect(pattern(tl.items)).toBe('S T S');
-    expect(reviewsOf(tl.items)).toEqual([]);
+    expect(reviewsOf(tl.items)).toEqual(['SEG-19']); // the order is delivered at the same stop
     const [s0, s1] = stops(tl.items);
     expect(s0!.end).toBe(at(5));
     expect([trips(tl.items)[0]!.start, trips(tl.items)[0]!.end]).toEqual([at(5), at(10)]);

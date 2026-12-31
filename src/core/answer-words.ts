@@ -36,6 +36,9 @@ export const HOME_NO = 'No, not my home';
 /** SEG-07. */
 export const KEEP_STOP = 'Yes, keep the stop';
 export const ONE_DRIVE = 'No, it was one drive';
+/** SEG-19 (design 0085): one order's pickup and delivery on one stop. */
+export const NO_DRIVE_THEN = 'No, I did not drive then (the customer was here, or the order was closed later)';
+export const DRIVE_MISSING = 'Yes, a drive is missing (no miles are added)';
 /** SEG-03, SEG-06, SEG-09 (design 0071): did you drive? */
 export const YES_MY_CAR = 'Yes, in my car';
 export const NOT_MY_CAR = 'Taxi, another vehicle or on foot (no miles)';

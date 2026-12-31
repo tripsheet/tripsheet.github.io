@@ -336,20 +336,20 @@ describe('EVT-06: close events at different stops', () => {
   it('2 min apart at two stops: the later stop and event drop to 0.5 with a review; same stop or 3 min: none', () => {
     const tl = run('EVT-06-close-events', 'pickups 2 min apart at two stops');
     const later = stops(tl.items)[1]!;
-    expect(later.reviews.map((r) => r.rule)).toEqual(['EVT-06']);
+    expect(later.reviews.map((r) => r.rule)).toEqual(['EVT-06', 'SEG-19']); // the scenario's order is delivered where it was picked up
     expect(later.confidence).toBe(0.5);
     expect(later.events.find((e) => e.kind === 'pickup')).toMatchObject({ confidence: 0.5 });
     expect(later.reviews[0]!.question).toBe('Two pickups, at 12:09 and 12:11, are 1.24 mi apart, too far to drive in that time. One of the times may be wrong. The app keeps both stops.');
     const oneMinute = build({ google: [{ visit: [0, 10.1], at: [0, 0] }, { drive: [10.1, 10.9], from: [0, 0], to: [2000, 0] }, { visit: [10.9, 40], at: [2000, 0] }], orders: [{ pickup: 10.1, delivery: 35 }, { pickup: 10.9, delivery: 36 }] });
-    expect(stops(oneMinute.items)[1]!.reviews.map((r) => r.question)).toEqual(['Two pickups, both at 12:10, are 1.24 mi apart, too far to drive in that time. One of the times may be wrong. The app keeps both stops.']);
+    expect(stops(oneMinute.items)[1]!.reviews.filter((r) => r.rule === 'EVT-06').map((r) => r.question)).toEqual(['Two pickups, both at 12:10, are 1.24 mi apart, too far to drive in that time. One of the times may be wrong. The app keeps both stops.']);
     expect(stops(tl.items)[0]!.reviews).toEqual([]);
-    expect(reviewsOf(run('EVT-06-close-events', 'pickups 2 min apart at one stop').items)).toEqual([]);
-    expect(reviewsOf(run('EVT-06-close-events', 'pickups exactly 3 min').items)).toEqual([]);
+    expect(reviewsOf(run('EVT-06-close-events', 'pickups 2 min apart at one stop').items)).toEqual(['SEG-19']);
+    expect(reviewsOf(run('EVT-06-close-events', 'pickups exactly 3 min').items)).toEqual(['SEG-19']);
   });
 
   it('deliveries 2 min apart at stops 300 m apart (an easy drive, issue #229): evidence only, no review, confidence kept', () => {
     const tl = run('EVT-06-close-events', 'deliveries 2 min apart at stops 300 m');
-    expect(reviewsOf(tl.items)).toEqual([]);
+    expect(reviewsOf(tl.items)).toEqual(['SEG-19']); // one order was delivered where it was picked up
     const d = stops(tl.items)[1]!.events.find((e) => e.kind === 'delivery' && e.evidence.some((x) => x.rule === 'EVT-06'))!;
     expect(d.confidence).toBe(1);
     expect(d.evidence.find((x) => x.rule === 'EVT-06')!.note).toContain('0.19 mi away, 120 s after leaving it (27 s at 25 mph): the move is plausible');

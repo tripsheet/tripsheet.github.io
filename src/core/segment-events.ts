@@ -7,7 +7,7 @@ import { carAt, distanceText, haversineMeters, placeHolds, type LatLng } from '.
 import type { AttachedEvent, AttachRule, Evidence, PositionSource, Review, Src, WItem, WStop, WTrip } from './items';
 import { addStanding, addVia, clipTrip, footTimes, EVENT_EDGE_MS as EDGE_MS, joinStops, splitTrip, travelMs, type GoogleCtx } from './segment-google';
 import { listed, timeIn } from './time';
-import { carPoints, pathMeters, pointsIn, type TimedPoint } from './track';
+import { carPoints, pathMeters, pointsIn, type TimedPoint, SHORT_METERS } from './track';
 
 // ---- Numbers (starting values, to check on golden data; design 0013) ----
 const MINUTE_MS = 60_000;
@@ -129,6 +129,20 @@ export function interpolate(wps: readonly TimedPoint[], t: number, from: LatLng,
   if (prev === next) return { pos: { lat: prev.lat, lng: prev.lng }, why: null, note: 'at the waypoint with the event time' };
   const why = next.time - prev.time > WAYPOINT_GAP_MS ? 'the recorded points around that time are more than 5 minutes apart' : null;
   return { pos: lerp(prev, next, frac(prev.time, next.time)), why, note: 'by time between the bracketing waypoints' };
+}
+
+/** SEG-19 (issue #566): a stop that holds the pickup and the delivery of one order asks whether a drive is missing; nothing is built or moved. */
+export function askOneStopOrders(items: readonly WItem[], timeZone: string): void {
+  for (const s of items) {
+    if (s.kind !== 'stop') continue;
+    const pairs = s.events.flatMap((d) => {
+      const p = d.kind === 'delivery' ? s.events.find((x) => x.kind === 'pickup' && x.order === d.order) : undefined;
+      return p ? [`picked up at ${timeIn(p.time, timeZone, s.start)} and delivered at ${timeIn(d.time, timeZone, s.start)}`] : [];
+    });
+    if (pairs.length === 0) continue; // the stop itself is not in doubt, so it keeps its confidence
+    s.evidence.push(ev('SEG-19', `${pairs.length} order(s) picked up and delivered at this one stop, with no drive between`));
+    s.reviews.push({ rule: 'SEG-19', question: `${pairs.length === 1 ? 'An order was' : 'Orders were'} ${listed([...new Set(pairs)])}, both at this stop, and the app found no drive in between. Did you drive to the customer?`, key: { start: s.start, end: s.end, position: s.position.value } });
+  }
 }
 
 /**
@@ -291,7 +305,11 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
 
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
   function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
-    const p = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
+    // SEG-19: such a drive often starts and ends at one place, so a time outside its points away from there takes the nearest of them, never the way back to that place.
+    const far = trip.left ? waypoints.filter((w) => haversineMeters(w, trip.from) > SHORT_METERS) : [];
+    const guess = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
+    const near = far.length === 0 ? undefined : t <= far[0]!.time ? far[0]! : t >= far.at(-1)!.time ? far.at(-1)! : undefined;
+    const p = near ? { pos: { lat: near.lat, lng: near.lng }, why: near.time === t ? null : 'no point was recorded at that time, only one shortly before or after', note: 'at the nearest recorded point away from the stop' } : guess;
     const about = eventsText(evs, ctx.timeZone, t);
     const stop = splitStop(trip.src, t, p.pos, 'interpolated', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `${p.note} (${waypoints.length} waypoints)`,
       'EVT-02', p.why ? REVIEW_CONFIDENCE : INTERPOLATED_CONFIDENCE, `an order event inside a trip: split ${p.note}`,

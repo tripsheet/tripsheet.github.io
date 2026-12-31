@@ -6,7 +6,7 @@ import { orderEvents, type Order, type OrderEvent } from './doordash';
 import { carAt, distanceText, haversineMeters, type LatLng } from './geo';
 import { SEG12_ANSWERED, contradiction, type DroveAnswer, type NoStop, type DriveAnswer, type Evidence, type HaltAnswer, type Item, type KnownPlace, type MoveResult, type PositionSource, type Review, type Run, type Silence, type Src, type TripPart, type Untyped, type WItem, type WStop, type WTrip } from './items';
 import { roadReaches, type RoadAnswer } from './road';
-import { attachEvents, checkCloseEvents, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
+import { attachEvents, checkCloseEvents, askOneStopOrders, INTERPOLATED_CONFIDENCE, type EventCtx } from './segment-events';
 import { applies, settle, touching, untypedReview } from './drove';
 import { absorbs, answerGaps, addVia, buildGoogleRange, type CameraMove, CAMERA_INIT_MS, clipTrip, driveAnswer, driveQuestion, DWELL_MIN_MS, EVENT_EDGE_MS, eventsIn, driveToCamera, followCar, footTimes, joinStops, KNOWN_DWELL_MIN_MS, knownPlaceAt, inPending, MERGE_DRIVE_METERS, mergeStops, overStretch, parkBeforeGap, seamEvidence, seamTime, splitTrip, stopType, travelMs, typeOfStop, walkToDeparture, WHY_EDGE, WHY_SILENCE, WHY_STANDING, type GoogleCtx, type SeamSide, type SeamTime } from './segment-google';
 import { listed, rangeIn, timeIn } from './time';
@@ -846,7 +846,7 @@ function buildOutside(b: Build, span: { lo: number; hi: number }): { blocks: Blo
     && taxis.some(({ a: t }) => rangesOut.some((r) => hasSay(Math.min(a.end, t.end, r.end) - Math.max(a.start, t.start, r.start), a, t, r)))).map(({ idx }) => idx));
   const why = (idx: number): string => (besideTaxi.has(idx) ? whyBeside(facts.activities[idx]!) : skipped.has(idx) ? WHY_STANDING : WHY_EDGE);
   for (const r of rangesOut) {
-    const items = buildGoogleRange({ ...r, leftClosed: false, rightClosed: false, awaiting, disputed, besideTaxi, why }, ctx);
+    const items = buildGoogleRange({ ...r, outside: true, leftClosed: false, rightClosed: false, awaiting, disputed, besideTaxi, why }, ctx);
     for (const it of items) {
       if (it.kind !== 'trip') continue;
       for (const idx of it.activities) { const why = skipped.get(idx); if (why) it.evidence.push(evidence('SEG-12', `Google drive: ${why}`)); }
@@ -1899,6 +1899,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
     }
   }
   checkCloseEvents(items, ctx.timeZone); // EVT-06: every stop position is final here
+  askOneStopOrders(items, ctx.timeZone); // SEG-19
   for (const s of stops) {
     const v = visitOf(s);
     s.visit = v;

@@ -172,7 +172,9 @@
     }
    ],
    "expect": "S T S T S T S T S T S",
-   "reviews": []
+   "reviews": [
+    "SEG-19"
+   ]
   }
  ]
 }

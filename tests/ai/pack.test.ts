@@ -43,7 +43,7 @@ describe('AI-01 which questions and answers are sent (design 0064, 4.1)', () => 
 
   it.each([
     ['CLS-06', 13], ['CLS-13', 13], ['CAN-07', 4], ['CAN-01', 4], ['CAN-02', 4], ['CAN-05', 4], ['LOC-04', 2], ['LOC-07', 2], ['EVT-02', 1], ['EVT-06', 1], ['EVT-07', 1], ['SEG-05', 1],
-    ['SEG-06', 3], ['SEG-07', 2], ['SEG-08', 2], ['SEG-09', 2], ['SEG-12', 3], ['FLX-02', 2], ['LOC-01', 2],
+    ['SEG-06', 3], ['SEG-07', 2], ['SEG-08', 2], ['SEG-09', 2], ['SEG-19', 2], ['SEG-12', 3], ['FLX-02', 2], ['LOC-01', 2],
   ])('%s sends its %i answers in the words of the buttons', (rule, n) => {
     const q = asked.find((x) => x.item.rule === rule)!;
     expect(q.answers).toHaveLength(n);

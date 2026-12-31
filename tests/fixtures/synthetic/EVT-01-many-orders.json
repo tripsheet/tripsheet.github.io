@@ -57,7 +57,9 @@
     }
    ],
    "expect": "S T S",
-   "reviews": []
+   "reviews": [
+    "SEG-19"
+   ]
   },
   {
    "name": "an event at the end of the stop is on it",
