@@ -423,15 +423,15 @@ export function measureTrip(t: WTrip, from: End, to: Into, ctx: DistCtx): { dist
     // EVT-08 b (issue #252): a parent bringing its own Google share keeps it; positions did not measure it.
     d = (t.whole?.total === undefined ? coveredByPositions(t, A, B, line, ctx) : null) ?? fromActivities(t, A, B, line, to.arrive && !t.cut?.end ? Math.min(line, Math.max(haversineMeters(A, to.arrive), line - to.carryMeters)) : line, inside, padded, ctx, key, reviews, mapped);
   } else {
-    // SEG-03, SEG-19: a drive shown by raw points alone.
-    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev(t.left ? 'SEG-19' : 'SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };
-    // SEG-19 with DIST-04's support test: Google gave no distance, and SEG-03's own question is not there to doubt it.
+    // SEG-03, SEG-19, SEG-20: a drive shown by raw points alone.
+    d = { value: Math.max(paddedT, line), source: 'points', confidence: POINTS_CONFIDENCE, evidence: [ev(t.left === 'walk' ? 'SEG-20' : t.left ? 'SEG-19' : 'SEG-03', `path through ${insideT.length} raw points between the stops, ${distanceText(paddedT)}`)] };
+    // SEG-19 and SEG-20 with DIST-04's support test: Google gave no distance, and SEG-03's own question is not there to doubt it.
     const between = inside.filter((p) => p.time > t.start && p.time < t.end).length;
     if (t.left && between + 2 < SUPPORT_ROUTE_POINTS) {
       const note = `its route has only ${between + 2} points counting both stops (${SUPPORT_ROUTE_POINTS} route points needed)`;
       d.confidence = REVIEW_CONFIDENCE;
       d.evidence.push(ev('DIST-04', `not well supported: ${note}`));
-      reviews.push({ rule: 'DIST-04', key, low: true, question: `Google shows no drive here, only a stop, and ${note}` });
+      reviews.push({ rule: 'DIST-04', key, low: true, question: `Google shows no drive here, only a ${t.left === 'walk' ? 'walk' : 'stop'}, and ${note}` });
     }
   }
 

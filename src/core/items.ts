@@ -211,8 +211,8 @@ export interface Untyped { start: number; end: number; from: LatLng; to: LatLng;
 export interface WTrip extends Trip {
   src: Src; from: LatLng; to: LatLng;
   noMode: boolean; lost: boolean; meters: number | null;
-  /** SEG-19: a drive out of a visit that only recorded points show; `from` is the visit's place. */
-  left?: true;
+  /** SEG-19, SEG-20: a drive that only recorded points show, out of a Google visit (`from` is the visit's place) or inside a Google walk. */
+  left?: 'visit' | 'walk';
   /** SEG-09: the movements without a type inside a trip that also holds one whose type is known; absent when the whole trip has none (`noMode`). */
   untyped?: Untyped[];
   /** SEG-05, SEG-12 c: a drive the user answered about; never absorbed into a stop. */

@@ -7,7 +7,7 @@ import { rangeIn, timeIn } from './time';
 import { applies, gapReview, settle } from './drove';
 import type { Activity, PathPoint, TimelineFacts, TimeRange } from './timeline';
 import { missingWay, routeUnknownOf, type MapInput } from './distance';
-import { DIST03_MIN_LINE_M, dist02Applies, googleMeters, pathMeters, pointsIn, SHORT_METERS, SHORT_MS } from './track';
+import { DIST03_MIN_LINE_M, dist02Applies, googleMeters, pathMeters, pointsIn, PATH_TIME_STEP_MS, SHORT_METERS, SHORT_MS, type TimedPoint } from './track';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -70,6 +70,9 @@ const POSITION_CONFIDENCE = 0.7;
 /** SEG-19 */
 const LEFT_CONFIDENCE = 0.7;
 const WALK_MPS = (3 * 1609.344) / 3600;
+/** SEG-20: steps of a walk at this speed or faster are not on foot; the two ends of such a stretch are at least this far apart. */
+const HIDDEN_MPS = 12 / 3.6;
+const HIDDEN_METERS = 1000;
 
 /** SEG-12, REV-09: the question about a Google drive with no answer; `why` says what makes the app ask. */
 export const driveQuestion = (drive: TimeRange, why: string, timeZone: string): string => `Google shows a drive ${rangeIn(drive, timeZone, drive.start)}, but ${why}. How did you travel?`;
@@ -899,8 +902,10 @@ interface ActC {
   mode: WTrip['mode']; noMode: boolean; lost: boolean; meters: number | null; prio: number; awaiting: boolean;
   /** SEG-12: the user answered "my own car, camera off" for this drive. */
   ownCar: boolean;
-  /** SEG-19: a drive out of a visit, shown by the points; says what showed it. */
-  left?: string;
+  /** SEG-19, SEG-20: a drive out of a visit or inside a walk, shown by the points; says what showed it. */
+  left?: Evidence;
+  /** SEG-20: what is left of a walk around the drives inside it. */
+  cut?: true;
 }
 interface VisC { kind: 'visit'; idx: number; start: number; end: number; pos: LatLng; prio: number }
 type Cand = ActC | VisC;
@@ -970,6 +975,35 @@ function drivesOutOf(ctx: GoogleCtx, v: { start: number; end: number; position: 
 }
 
 /**
+ * SEG-20 (issue #597): the drives hidden inside a Google walk over [s, e]: runs of steps between its points at HIDDEN_MPS or faster, with
+ * HIDDEN_METERS between their ends. In time order. Not where Google shows anything else then: the points are that record's.
+ * Between two of them the points are at a walk's pace, so a drive that starts within a mile (SEG-06's limit) of where the last one ended starts
+ * at the car, which stood there.
+ */
+function drivesInside(ctx: GoogleCtx, a: Activity, s: number, e: number): { start: number; end: number; from: LatLng; to: LatLng; why: string }[] {
+  const { facts } = ctx;
+  // Google's own ends count only where the range does not cut the walk, and not within a minute of a point: Google can put an end of a walk over 1 km from a point 2 s away.
+  const pts = pointsIn(facts.points, s, e);
+  const steps: TimedPoint[] = [...(s === a.start && !(pts[0] && pts[0].time - s < MINUTE_MS) ? [{ ...a.from, time: s }] : []), ...pts,
+    ...(e === a.end && !(pts.length > 0 && e - pts.at(-1)!.time < MINUTE_MS) ? [{ ...a.to, time: e }] : [])];
+  const fast = (i: number): boolean => i < steps.length && haversineMeters(steps[i - 1]!, steps[i]!) >= HIDDEN_MPS * (Math.max(PATH_TIME_STEP_MS, steps[i]!.time - steps[i - 1]!.time) / 1000);
+  const out: ReturnType<typeof drivesInside> = [];
+  for (let i = 1; i < steps.length; i++) {
+    if (!fast(i)) continue;
+    const first = steps[i - 1]!;
+    while (fast(i + 1)) i++;
+    const last = steps[i]!, meters = haversineMeters(first, last);
+    if (meters < HIDDEN_METERS) continue;
+    const during = (x: TimeRange): boolean => x.start < last.time && x.end > first.time;
+    if (facts.activities.some((x) => x !== a && during(x)) || facts.visits.some(during)) continue;
+    const car = out.at(-1)?.to, atCar = car !== undefined && haversineMeters(car, first) <= LOST_MIN_METERS;
+    // `first` is then a point on foot, so the drive starts after it and its distance does not run through it.
+    out.push({ start: first.time + (atCar ? 1000 : 0), end: last.time, from: atCar ? car : first, to: last, why: `Google shows one walk here, but its points go ${distanceText(meters)} in ${Math.round((last.time - first.time) / MINUTE_MS)} min, too fast for a walk` });
+  }
+  return out;
+}
+
+/**
  * SEG-02 to SEG-10 over the facts clipped to one range. The result alternates stop and trip; it starts or ends
  * with a trip only at a side that meets the dashcam ("seam"), where the build joins it.
  */
@@ -1003,7 +1037,16 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
       prio: drive ? driveRank(a, idx, disputed, ans !== undefined) : 1, awaiting: disputed || (drive && (spec.awaiting.has(idx) || spec.besideTaxi?.has(idx) === true) && !ans), ownCar: ans?.answer === 'own_car',
     };
     if (!whole) { c.from = s === a.start ? a.from : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, s); c.to = e === a.end ? a.to : actAt({ ...c, from: a.from, to: a.to, start: a.start, end: a.end }, e); }
-    cands.push(c);
+    // SEG-20: a walk that hides drives becomes the drives and the time on foot around them.
+    const hidden = spec.outside && mode === 'walk' ? drivesInside(ctx, a, s, e) : [];
+    let at = { time: s, p: c.from };
+    for (const d of hidden) {
+      if (d.start > at.time) cands.push({ ...c, start: at.time, end: d.start, from: at.p, to: d.from, meters: null, cut: true });
+      cands.push({ ...c, idx: -1, start: d.start, end: d.end, from: d.from, to: d.to, mode: 'drive', lost: true, left: ev('SEG-20', d.why), meters: null });
+      at = { time: d.end, p: d.to };
+    }
+    if (hidden.length === 0) cands.push(c);
+    else if (e > at.time) cands.push({ ...c, start: at.time, from: at.p, meters: null, cut: true });
   });
   const stays: { v: TimelineFacts['visits'][number]; idx: number; start: number; end: number }[] = [];
   facts.visits.forEach((v, idx) => {
@@ -1020,7 +1063,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     for (const d of drivesOutOf(ctx, v, start, end)) {
       if (left.some((x) => x.start < d.end && x.end > d.start)) continue;
       left.push({ start: d.start, end: d.end, from: v.position });
-      cands.push({ kind: 'act', idx: -1, start: d.start, end: d.end, from: v.position, to: d.to, mode: 'drive', noMode: false, lost: true, left: d.why, meters: null, prio: 1, awaiting: false, ownCar: false });
+      cands.push({ kind: 'act', idx: -1, start: d.start, end: d.end, from: v.position, to: d.to, mode: 'drive', noMode: false, lost: true, left: ev('SEG-19', d.why), meters: null, prio: 1, awaiting: false, ownCar: false });
     }
   }
   left.sort((a, b) => a.start - b.start);
@@ -1073,9 +1116,9 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     kind: 'trip', start, end, mode: c.mode, src: 'google', parts: [{ source: 'timeline', start, end }],
     activities: c.idx >= 0 ? [c.idx] : [], route: c.lost && !c.left ? 'DIST-06' : null, awaiting: c.awaiting ? 'SEG-12' : null, carryInMeters: 0, offerAt: null, distance: null, category: null, chain: null, vehicle: null,
     confidence: c.left ? LEFT_CONFIDENCE : c.lost || c.awaiting ? REVIEW_CONFIDENCE : GOOGLE_CONFIDENCE,
-    evidence: [c.left ? ev('SEG-19', c.left) : ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
+    evidence: [c.left ?? ev(c.lost ? 'SEG-06' : 'SEG-02', c.lost ? 'consecutive raw points far apart in time and space: the driver moved' : 'a Google activity')],
     reviews: [], from: actAt(c, start), to: actAt(c, end), noMode: c.noMode, lost: c.lost, meters: c.meters,
-    ...(spec.kept?.has(c.idx) ? { kept: true } : {}), ...(c.left ? { left: true } : {}),
+    ...(spec.kept?.has(c.idx) ? { kept: true } : {}), ...(c.left ? { left: c.left.rule === 'SEG-20' ? 'walk' : 'visit' } : {}),
   });
   // SEG-12: the one place that records an own-car answer; VEH-04 reads it so such a drive is never silently taxi.
   const withAnswer = (t: WTrip, c: ActC): WTrip => { if (c.ownCar) t.evidence.push(ev('SEG-12', SEG12_ANSWERED)); return t; };
@@ -1115,7 +1158,7 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
         }
         last.reviews.push(...trip.reviews.filter((r) => !last.reviews.some((x) => x.rule === r.rule && x.key.start === r.key.start && x.key.end === r.key.end))); // two pieces of one waiting drive ask once
         last.noMode = last.noMode || trip.noMode; last.lost = last.lost && trip.lost;
-        if (!trip.lost) delete last.left; // SEG-19: the joined drive holds Google's own way
+        if (!trip.lost) delete last.left; // SEG-19, SEG-20: the joined drive holds Google's own way
         if (trip.kept) last.kept = true;
         if (trip.guessed) last.guessed = [...(last.guessed ?? []), ...trip.guessed];
         if (trip.closed) { last.closed = [...(last.closed ?? []), ...trip.closed]; last.evidence.push(...trip.evidence.filter((e) => e.rule === 'SEG-06')); }
