@@ -904,8 +904,6 @@ interface ActC {
   ownCar: boolean;
   /** SEG-19, SEG-20: a drive out of a visit or inside a walk, shown by the points; says what showed it. */
   left?: Evidence;
-  /** SEG-20: what is left of a walk around the drives inside it. */
-  cut?: true;
 }
 interface VisC { kind: 'visit'; idx: number; start: number; end: number; pos: LatLng; prio: number }
 type Cand = ActC | VisC;
@@ -990,10 +988,12 @@ function drivesInside(ctx: GoogleCtx, a: Activity, s: number, e: number): { star
   const out: ReturnType<typeof drivesInside> = [];
   for (let i = 1; i < steps.length; i++) {
     if (!fast(i)) continue;
-    const first = steps[i - 1]!;
+    const first = steps[i - 1]!, step = i;
     while (fast(i + 1)) i++;
     const last = steps[i]!, meters = haversineMeters(first, last);
     if (meters < HIDDEN_METERS) continue;
+    // One stray point: a single step away, and the next point is back.
+    if (i === step && steps[i + 1] && haversineMeters(first, steps[i + 1]!) < HIDDEN_METERS) continue;
     const during = (x: TimeRange): boolean => x.start < last.time && x.end > first.time;
     if (facts.activities.some((x) => x !== a && during(x)) || facts.visits.some(during)) continue;
     const car = out.at(-1)?.to, atCar = car !== undefined && haversineMeters(car, first) <= LOST_MIN_METERS;
@@ -1041,12 +1041,12 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     const hidden = spec.outside && mode === 'walk' ? drivesInside(ctx, a, s, e) : [];
     let at = { time: s, p: c.from };
     for (const d of hidden) {
-      if (d.start > at.time) cands.push({ ...c, start: at.time, end: d.start, from: at.p, to: d.from, meters: null, cut: true });
+      if (d.start > at.time) cands.push({ ...c, start: at.time, end: d.start, from: at.p, to: d.from, meters: null });
       cands.push({ ...c, idx: -1, start: d.start, end: d.end, from: d.from, to: d.to, mode: 'drive', lost: true, left: ev('SEG-20', d.why), meters: null });
       at = { time: d.end, p: d.to };
     }
     if (hidden.length === 0) cands.push(c);
-    else if (e > at.time) cands.push({ ...c, start: at.time, from: at.p, meters: null, cut: true });
+    else if (e > at.time) cands.push({ ...c, start: at.time, from: at.p, meters: null });
   });
   const stays: { v: TimelineFacts['visits'][number]; idx: number; start: number; end: number }[] = [];
   facts.visits.forEach((v, idx) => {
@@ -1146,8 +1146,8 @@ export function buildGoogleRange(spec: RangeSpec, ctx: GoogleCtx): WItem[] {
     if (c.awaiting && !spec.disputed?.has(c.idx)) trip.reviews.push({ rule: 'SEG-12', question: driveQuestion(facts.activities[c.idx]!, spec.why?.(c.idx) ?? WHY_EDGE, ctx.timeZone), key: { start: facts.activities[c.idx]!.start, end: facts.activities[c.idx]!.end } }); // the whole drive's time, not the part in this range: an answer matches on it (issue #377)
     const last = seq[seq.length - 1];
     if (last?.kind === 'trip') {
-      if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting && !last.denied && !trip.denied) {
-        // Q1 (D-37): the same mode back to back with no visit between is one trip.
+      if (last.mode === trip.mode && p.start <= last.end && last.awaiting === trip.awaiting && !last.denied && !trip.denied && last.left !== 'walk' && trip.left !== 'walk') {
+        // Q1 (D-37): the same mode back to back with no visit between is one trip. Not a SEG-20 drive: Google's distance for the other would stand for both.
         // SEG-09: joined to a movement whose type is known, only the untyped time asks "did you drive?".
         if (last.noMode !== trip.noMode || last.untyped) last.untyped = [...untypedOf(last), ...untypedOf(trip)];
         last.parts = tileParts([...last.parts, ...trip.parts]);

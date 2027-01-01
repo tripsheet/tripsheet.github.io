@@ -13,7 +13,9 @@ was left to where it was next.
 
 - The walk is cut where the candidates of SEG-02 are made, as SEG-19 does with a visit. Nothing is repaired later.
 - A run of steps at 12 km/h or faster, 1 km or more between its ends, is a drive. It counts at once (D-138), with confidence 0.7 and its evidence.
-- No second record is needed, unlike SEG-19. During a visit a far point is common noise; here a point that jumps away and back leaves no distance between the run's ends.
+- No second record is needed, unlike SEG-19. During a visit a far point is common noise; here a point that jumps away and fast back leaves no distance between the run's ends,
+  and a single far point with a slow way back is left out by its own test.
+- The drive is not joined with a Google drive next to it: Google's distance for that one would stand for both, and the hidden miles would be lost.
 
 ## 3. Three limits that real data asked for
 
@@ -28,7 +30,7 @@ One walk of 91 is cut: 2 more drives, 2 more DIST-04 questions (without a road m
 
 ## 5. Left as it is
 
-Short drives under 1 km, walks without points that show the speed (SEG-18), and the hole that remains if the driver rode in another car: "Which car was this?" on the row corrects it (VEH-03).
+Short drives under 1 km, a drive out and back with no slow step between (its ends are close together), walks without points that show the speed (SEG-18), and the hole that remains if the driver rode in another car: "Which car was this?" on the row corrects it (VEH-03).
 
 ## 6. Tests
 

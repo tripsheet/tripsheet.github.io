@@ -43,7 +43,7 @@ describe('SEG-20: a Google walk that hides drives', () => {
   });
 
   it('scattered points while walking around make no drive', () => {
-    for (const points of [[...AROUND], [[60, 300, 0], [61, 1200, 0], [64, 1150, 0]], [[60, 300, 0], [63, 1600, 0], [66, 350, 0]]] as P[][]) {
+    for (const points of [[...AROUND], [[60, 300, 0], [61, 1200, 0], [64, 1150, 0]], [[60, 300, 0], [63, 1600, 0], [66, 350, 0]], [[60, 200, 0], [62, 1900, 0], [85, 250, 0]]] as P[][]) {
       const g = day(points).google!.map((x) => (x.walk ? { ...x, to: [500, 0] as [number, number] } : x));
       const items = build({ google: g, points: points.map(([t, x, y]) => [t, points.length === AROUND.length && x > 3000 ? x - 3900 : x, y]) });
       expect(items.flatMap((i) => i.evidence).filter((e) => e.rule === 'SEG-20')).toEqual([]);
@@ -64,7 +64,10 @@ describe('SEG-20: a Google walk that hides drives', () => {
   it('back to back with a Google drive, the miles of both count once', () => {
     const before: DayScenario = { google: [{ visit: [0, 20], at: [-4000, 0] }, { drive: [20, 30], from: [-4000, 0], to: [0, 0] }, { walk: [30, 200], from: [0, 0], to: [4100, 0] }, { visit: [200, 220], at: [4100, 0] }], points: [...OUT, ...AROUND] };
     const after: DayScenario = { google: [{ visit: [0, 30], at: [4000, 0] }, { walk: [30, 200], from: [4000, 0], to: [9000, 0] }, { drive: [200, 210], from: [9000, 0], to: [13_000, 0] }, { visit: [210, 230], at: [13_000, 0] }], points: [...AROUND, [189, 3900, 0]] };
-    for (const [sc, m] of [[before, 8000], [after, 9100]] as const) {
+    // The same with the hidden drive turning back, where no straight line can hide a loss.
+    const turn = (sc: DayScenario, f: (x: number) => number, meters: number): DayScenario => ({ points: sc.points!.map(([t, x, y]) => [t, f(x), y]),
+      google: sc.google!.map((g) => (g.walk ? { ...g, from: [f(g.from![0]), 0], to: [f(g.to![0]), 0] } : g.visit ? { ...g, at: [g.at![0] === 4100 || g.at![0] === 4000 ? f(g.at![0]) : g.at![0], 0] } : { ...g, meters })) });
+    for (const [sc, m] of [[turn(before, (x) => x, 4000), 8000], [turn(after, (x) => x, 4000), 9100], [turn(before, (x) => -x, 4000), 8000], [turn(after, (x) => 18_000 - x, 4000), 9100]] as const) {
       const sum = trips(build(sc)).filter((t) => t.mode === 'drive').reduce((n, t) => n + t.distance!.value, 0);
       expect(Math.round(sum / 100) * 100).toBe(m);
     }
