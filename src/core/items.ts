@@ -87,7 +87,7 @@ export interface Silence {
 }
 
 /** SEG-18: the missing way of the car. `or`, only with a road map: the other way it could be, the whole one or the movement's own; by road the shorter of the two counts (DIST-12). */
-export interface MissingWay { from: LatLng; to: LatLng; or?: { from: LatLng; to: LatLng } }
+export interface MissingWay { from: LatLng; to: LatLng; /** Inside a dash session (D-137): counted without a question, so its length is not asked either. */ dash?: true; or?: { from: LatLng; to: LatLng } }
 
 export type StopKind = 'home' | 'venue' | 'customer' | 'venue+customer' | 'place' | 'stop';
 export type PositionSource = 'dashcam_arrival' | 'dashcam_fix' | 'timeline_visit'
@@ -172,7 +172,7 @@ export interface Trip {
   plainCarry?: number;
   /** EVT-08 b: T', set on the trip into a session's first pickup that starts at or after it; null otherwise. */
   offerAt: number | null;
-  /** SEG-18: the missing way of the car, set by "Yes"; the drive is measured and routed between these places, not its stops. Absent on every other trip. */
+  /** SEG-18: the missing way of the car, set by "Yes", or without a question inside a dash session; the drive is measured and routed between these places, not its stops. Absent on every other trip. */
   way?: MissingWay;
   /** Issue #461: the times when the driver moved without the car inside this drive of unknown route; the points recorded then are not the car's (`carPoints`). */
   foot?: TimeRange[];

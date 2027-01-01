@@ -2,7 +2,7 @@
 
 Issue #471. Rules: SEG-18 (new), SEG-03, SEG-09, SEG-13 (d). Decision: D-111 (extends D-108). Builds on design 0071.
 
-**Status: accepted** (Kirill's answer of 2026-12-24, option a: add the check, it only asks).
+**Status: accepted** (Kirill's answer of 2026-12-24, option a: add the check, it only asks). Since D-137 (issue #590) the missing way counts without the question inside a dash session.
 
 ## 1. Context
 

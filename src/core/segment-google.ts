@@ -64,6 +64,8 @@ const EVENT_NEAR_MS = 2 * MINUTE_MS;
 const ANSWER_TOLERANCE_MS = 2 * MINUTE_MS;
 const GOOGLE_CONFIDENCE = 0.8;
 const REVIEW_CONFIDENCE = 0.5;
+/** SEG-18, D-137: a missing way counted inside a dash session; over REV-01's 0.65. */
+const DASH_WAY_CONFIDENCE = 0.7;
 const POSITION_CONFIDENCE = 0.7;
 /** SEG-19 */
 const LEFT_CONFIDENCE = 0.7;
@@ -730,6 +732,7 @@ export function parkBeforeGap(out: readonly WItem[], cam: number): void {
  * SEG-18 (D-111, design 0074): the place where a drive of the car ends is the place where its next one starts. When the two are over
  * 150 m apart, less what other movements between them ask or were answered about, one SEG-03 item goes on the movement that joins them
  * best. It adds no miles until answered; "Yes" makes that movement a drive over the missing way. Then the answers apply.
+ * D-137 (issue #590): inside a dash session (SES-01, no visit home on the way) the car's path never breaks: the missing way counts without the question.
  * Issue #463: the camera's stops at the two sides of a time between two files are places of the car too. Not its other stops: inside
  * dashcam time SEG-13 decides.
  */
@@ -766,14 +769,14 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     if (!left || p === q || p?.kind !== 'stop' || q?.kind !== 'stop') return false;
     const from = leftAt(p), to = q.arrive ?? carAt(q);
     const meters = haversineMeters(from, to);
-    let known = 0;
+    let known = 0, other = false;
     let on: { t: WTrip; a: WStop; b: WStop; off: number } | null = null;
     for (let k = left.at + 1; k < at; k += 2) {
       const t = items[k] as WTrip, a = items[k - 1] as WStop, b = items[k + 1] as WStop;
       if (b !== q) known += b.carryMeters; // SEG-05: a drive absorbed on the way counts already, in the next drive
       const free = t.awaiting === null && t.activities.length > 0 && t.activities.every((x) => ctx.facts.activities[x]!.mode !== DRIVE_MODE)
         && !t.closed?.length && !t.reviews.some((r) => r.rule === 'SEG-03');
-      if (!free) { known += haversineMeters(carAt(a), carAt(b)); continue; }
+      if (!free) { other = true; known += haversineMeters(carAt(a), carAt(b)); continue; }
       const off = haversineMeters(from, a.position.value) + haversineMeters(b.position.value, to);
       if (!on || off < on.off) on = { t, a, b, off };
     }
@@ -782,7 +785,11 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
     // Beside a movement with its own question or answer "Yes" is about this movement alone, but never more than the missing way.
     const alone = { from: leftAt(a), to: b.arrive ?? carAt(b) };
     const whole = { from, to }, less = known > 0 && haversineMeters(alone.from, alone.to) < meters;
-    const way = { ...(less ? alone : whole), ...(ctx.map && known > 0 ? { or: less ? whole : alone } : {}) }, yes = adds(way);
+    // D-137. Another movement on the way with its own question or answer, or a drive beside it that waits for a file answer (SRC-07), leaves a doubt, so that still asks.
+    const since = left.time, dash = !other && ctx.sessions.some((x) => x.start <= since && time <= x.end)
+      && ![items[left.at - 1], items[at + 1]].some((x) => x && inPending(ctx, x))
+      && !items.slice(left.at, at + 1).some((x) => x.kind === 'stop' && x.events.length === 0 && ctx.places.some((k) => k.kind === 'home' && placeHolds(k, x.position.value, x.start, x.end)));
+    const way: NonNullable<Trip['way']> = { ...(less ? alone : whole), ...(dash ? { dash } : {}), ...(ctx.map && known > 0 ? { or: less ? whole : alone } : {}) }, yes = adds(way);
     // Issue #487: the whole way holds the short drives absorbed on it (SEG-05), so "Yes" takes their meters off the drive that carries them.
     const within = same(yes.from, from) && same(yes.to, to) ? items.slice(left.at + 1, at).filter((x): x is WStop => x.kind === 'stop' && x.carryMeters > 0) : [];
     // With no drive after them they count nowhere yet, so "Yes" adds the whole way. A piece of a split drive gets its share of the distance only in `finish`.
@@ -822,14 +829,17 @@ export function followCar(ctx: GoogleCtx, items: readonly WItem[], dashcamTime: 
   const all = items.flatMap((t) => (t.kind === 'trip' ? [...t.reviews, ...(t.closed ?? [])].filter((r) => r.rule === 'SEG-03') : []));
   for (const { t, a, b, r, way, meters, within } of asks) {
     const given = applies(ctx.drove, r, all);
-    if (!given) continue;
-    if (given.drove === 'car') {
-      if (!confirmGap(ctx, t, a, b)) { noTime(r, given, t); continue; }
+    if (!given && (!way.dash || r.about)) continue; // `about`: an answer the camera contradicts
+    if (!given || given.drove === 'car') {
+      if (!confirmGap(ctx, t, a, b)) { if (given) noTime(r, given, t); continue; }
       t.way = way;
+      if (way.dash) t.confidence = DASH_WAY_CONFIDENCE;
       const inWay = { by: t, meters };
       for (const s of within) s.inWay = inWay; // `finish` takes them off, once the shares are final
     }
-    settle(t, r, given, { start: t.start, end: t.end });
+    if (given) { settle(t, r, given, way.dash ? undefined : { start: t.start, end: t.end }); continue; }
+    t.reviews = t.reviews.filter((x) => x !== r);
+    t.evidence.push(ev('SEG-18', 'counted without a question: during a dash the car gets from one place to the other only by driving (D-137)'));
   }
 }
 
