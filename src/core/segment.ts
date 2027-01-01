@@ -1967,7 +1967,7 @@ function finish(items: WItem[], ctx: GoogleCtx, overlaps: readonly Overlap[], or
       if (it.inWay && it.inWay.by.awaiting === null && it.carryMeters > 0) {
         const held = Math.min(it.carryMeters, it.inWay.meters);
         it.inWay.meters -= held; it.carryMeters -= held;
-        it.evidence.push(evidence('SEG-05', `${distanceText(held)} of an absorbed drive is part of the missing way you confirmed (SEG-18), so the next drive does not count it too`));
+        it.evidence.push(evidence('SEG-05', `${distanceText(held)} of an absorbed drive is part of the missing way of the car (SEG-18), so the next drive does not count it too`));
       }
       if (it.carryMeters > 0) carryOn(items, i, it, dist, road);
       return;

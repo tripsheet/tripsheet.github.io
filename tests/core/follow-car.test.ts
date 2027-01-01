@@ -69,6 +69,31 @@ describe('SEG-18: follow the car', () => {
     expect(after.items[i]).toMatchObject({ distance: { value: 260, source: 'road' }, reviews: [] });
   });
 
+  it('inside a dash session the missing way counts without a question (D-137, issue #590); "other" still takes it out', () => {
+    const dash: DayScenario = { ...walked, sessions: [[5, 65]] };
+    const items = build(dash), way = trips(items)[1]!;
+    expect(trips(items).flatMap((t) => t.reviews)).toEqual([]);
+    expect(way).toMatchObject({ mode: 'drive', confidence: 0.7, distance: { source: 'line', confidence: 0.7 } });
+    expect(way.evidence.filter((e) => e.rule === 'SEG-18')).toHaveLength(2);
+    expect(Math.round(miles(items) - miles(build(walked)))).toBe(1000);
+    // The answers of the question that no longer shows keep working.
+    const r = asks(build(walked))[0]!;
+    expect(Math.round(miles(items) - miles(build(dash, [answer(r, 'other')])))).toBe(1000);
+    const yes = build(dash, [answer(r, 'car')]);
+    expect(miles(yes)).toBeCloseTo(miles(items), 6);
+    expect(trips(yes).flatMap((t) => t.reviews)).toEqual([]);
+    expect(trips(yes)[1]!.confidence).toBe(0.7);
+  });
+
+  it('outside the session, after a visit home or beside a movement that asks itself, the question stays (D-137)', () => {
+    const sessions: [number, number][] = [[5, 65]];
+    for (const s of [[25, 65], [5, 55]] as [number, number][]) expect(asks(build({ ...walked, sessions: [s] }))).toHaveLength(1);
+    expect(asks(build({ ...walked, sessions, places: [{ kind: 'home', id: 'h', at: [3000, 0] }] }))).toHaveLength(1);
+    for (const pending of [[10, 20], [60, 70]] as [number, number][]) expect(trips(build({ ...walked, sessions, pending: [pending] })).filter((t) => t.way)).toEqual([]);
+    const beside = day(5000, [visit(20, 30, 3000), move('walk', 30, 38, 3000, 3600), visit(38, 45, 3600), move('drive', 45, 55, 3600, 5000), visit(55, 60, 5000)], { sessions, drives: [{ start: 45, end: 55, answer: 'taxi' }] });
+    expect(asks(build(beside))).toHaveLength(1);
+  });
+
   it('several walks: one question, and "Yes" adds the whole way once', () => {
     const back = day(3900, [visit(20, 24, 3000), move('walk', 24, 32, 3000, 3900), visit(32, 36, 3900), move('walk', 36, 44, 3900, 3000), visit(44, 48, 3000), move('walk', 48, 56, 3000, 3900), visit(56, 60, 3900)]);
     expect(trips(build(back)).map((t) => t.reviews.length)).toEqual([0, 1, 0, 0, 0]);

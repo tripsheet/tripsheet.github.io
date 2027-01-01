@@ -64,10 +64,18 @@ export function mapWay(route: MapInput['route'], from: LatLng, to: LatLng, point
   return r === null || r === 'outside' ? r : { meters: Math.max(r.meters, haversineMeters(from, to)), via: r.via, ignored: r.ignored, drawn: { from: at(from), to: at(to), line: r.line } };
 }
 
-/** SEG-18, DIST-12: the missing way of the car by the road map: the shorter by road of the two ways it could be, so never more than the way between its places. */
-export function missingWay(route: MapInput['route'], way: MissingWay): ReturnType<typeof mapWay> {
+/** DIST-12 (D-128): is the map's way a detour next to the distance without the map? */
+const isDetour = (way: number, plain: number): boolean => way >= DETOUR_RATIO * plain && way - plain >= DETOUR_MIN_M;
+
+/**
+ * SEG-18, DIST-12: the missing way of the car by the road map: the shorter by road of the two ways it could be, so never more than the way between its places.
+ * `detour` (D-137): counted without a question, and nothing recorded shows a detour of the map, so the straight line counts.
+ */
+export function missingWay(route: MapInput['route'], way: MissingWay): ReturnType<typeof mapWay> | 'detour' {
   const a = mapWay(route, way.from, way.to, []), b = way.or && mapWay(route, way.or.from, way.or.to, []);
-  return typeof a === 'object' && a !== null && typeof b === 'object' && b !== null && b.meters < a.meters ? { ...b, meters: Math.max(b.meters, haversineMeters(way.from, way.to)) } : a;
+  const line = haversineMeters(way.from, way.to);
+  const r = typeof a === 'object' && a !== null && typeof b === 'object' && b !== null && b.meters < a.meters ? { ...b, meters: Math.max(b.meters, line) } : a;
+  return way.dash && typeof r === 'object' && r !== null && isDetour(r.meters, line) ? 'detour' : r;
 }
 
 const ev = (rule: string, note: string): Evidence => ({ rule, note });
@@ -400,7 +408,8 @@ export function measureTrip(t: WTrip, from: End, to: Into, ctx: DistCtx): { dist
     // One review item, never two: the SEG-03 or SEG-06 item (its question already doubts the trip) or the DIST-06 one.
     // A drive waiting for its SEG-12 answer asks that first: it may be no drive of the car (issue #383).
     if (!t.reviews.some((r) => r.rule === 'SEG-03' || r.rule === 'SEG-06' || r.rule === 'DIST-06' || (t.awaiting === 'SEG-12' && r.rule === 'SEG-12'))) {
-      reviews.push({ rule: 'DIST-06', question: unknownReason(d.source, t.way !== undefined, mapped), key });
+      if (t.way?.dash) d.confidence = SUBSTITUTED_CONFIDENCE; // SEG-18, D-137: nothing to ask, the car went at least this far
+      else reviews.push({ rule: 'DIST-06', question: unknownReason(d.source, t.way !== undefined, mapped), key });
     }
   } else if (overlapsDash && !onlyActivity) {
     // DIST-07 g: a stretch drive inside dashcam time, measured through the Timeline points between its stops.
@@ -432,7 +441,7 @@ export function measureTrip(t: WTrip, from: End, to: Into, ctx: DistCtx): { dist
   if (ctx.map !== undefined && way !== null && !t.way) {
     const plainOnly: DistCtx = { ...ctx, map: { release: ctx.map.release, route: null } };
     const both = `its fastest way is ${distanceText(way.meters)}, the distance without it ${distanceText(d.value)}`;
-    if (way.meters >= DETOUR_RATIO * d.value && way.meters - d.value >= DETOUR_MIN_M) {
+    if (isDetour(way.meters, d.value)) {
       const known = pathMeters([...(guessed(from) ? [] : [A]), ...inside, ...(guessed(to) ? [] : [B])]);
       const path = `the path through the recorded places is ${distanceText(known)}`;
       if (known * known <= way.meters * Math.max(d.value, 1)) {
@@ -484,6 +493,7 @@ export function measureTrip(t: WTrip, from: End, to: Into, ctx: DistCtx): { dist
   }
   for (const r of reviews) r.question = unsure(r.question, d.value, mapped); // after SEG-05's meters: the distance the drive has
   const noWay = route === 'outside' ? 'the road map does not measure this drive: a stop or a recorded point lies outside the map'
+    : route === 'detour' ? 'the road map is not used for this drive: its way is several times the straight line between the two places, and nothing recorded shows such a detour'
     : route === null ? 'the road map does not measure this drive: it has no way between the two places' : undefined;
   return { distance: d, reviews, ...(noWay === undefined ? {} : { noWay }) };
 }

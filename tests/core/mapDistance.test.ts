@@ -406,6 +406,14 @@ describe('DIST-12, SEG-18: the missing way of the car by road', () => {
     expect(plainMeters(yes(true))).toBeCloseTo(1000, 0);
     expect(go([gap], true).flatMap((i) => i.reviews).find((r) => r.question.startsWith('Your drive that ended'))!.question).toContain('"Yes" adds 0.98 mi by road');
   });
+  it('inside a dash session (D-137) the way by road counts without a question, but a detour of the map counts the straight line', () => {
+    const go = (k: number) => { const items = buildTimeline({ ...expandDay({ ...walked(4000), sessions: [[5, 65]] }), map: mapOf(times(k)) }).items; return drives(items).find((t) => t.way !== undefined)!; };
+    expect(go(1.5)).toMatchObject({ reviews: [], distance: { source: 'map' } });
+    expect(go(1.5).distance!.value).toBeCloseTo(1500, 0);
+    expect(go(4)).toMatchObject({ reviews: [], distance: { source: 'line' } });
+    expect(go(4).distance!.value).toBeCloseTo(1000, 0);
+    expect(go(4).evidence.some((e) => e.rule === 'DIST-12' && e.note.includes('detour'))).toBe(true);
+  });
   it('no way by road: the straight line, as without the map', () => {
     expect(build([], () => null).flatMap((i) => i.reviews).map((r) => r.question)).toEqual(build([]).flatMap((i) => i.reviews).map((r) => r.question));
   });
