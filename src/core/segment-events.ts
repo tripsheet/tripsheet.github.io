@@ -306,7 +306,7 @@ export function attachEvents(items: WItem[], ctx: EventCtx): { items: WItem[]; u
   // SEG-14: the fallbacks lean toward the bracketing stops' positions, not Google's activity endpoints (issue #103).
   function evt02Stop(trip: WTrip, t: number, evs: readonly OrderEvent[], waypoints: readonly TimedPoint[], before: WStop, after: WStop): WStop {
     // SEG-19: such a drive often starts and ends at one place, so a time outside its points away from there takes the nearest of them, never the way back to that place.
-    const far = trip.left ? waypoints.filter((w) => haversineMeters(w, trip.from) > SHORT_METERS) : [];
+    const far = trip.left === 'visit' ? waypoints.filter((w) => haversineMeters(w, trip.from) > SHORT_METERS) : [];
     const guess = interpolate(waypoints, t, leftFrom(trip, before), cameTo(trip, after), trip.start, trip.end);
     const near = far.length === 0 ? undefined : t <= far[0]!.time ? far[0]! : t >= far.at(-1)!.time ? far.at(-1)! : undefined;
     const p = near ? { pos: { lat: near.lat, lng: near.lng }, why: near.time === t ? null : 'no point was recorded at that time, only one shortly before or after', note: 'at the nearest recorded point away from the stop' } : guess;
